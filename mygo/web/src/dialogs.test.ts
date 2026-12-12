@@ -15,12 +15,12 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, confirmDlg, copyText, showError, type Project, type Variable } from "./api";
+import { api, ApiError, confirmDlg, copyText, showError, snack, type Project, type Variable } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
 import { openSheet, type Sheet } from "./overlay";
 import { navigate } from "./router";
 import { readVersions, type DetailState } from "./sdk-data";
-import { copyInstallPath, openAliasSet, openChooser, openInstallByName, openLinkManual, openUseInProject, openVariable } from "./sdk-dialogs";
+import { copyDirectory, copyInstallPath, openAliasSet, openChooser, openCopy, openInstallByName, openLinkManual, openUseInProject, openVariable } from "./sdk-dialogs";
 import { state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
@@ -122,6 +122,16 @@ describe("the link of a folder", () => {
     typeInto("linkVer", "1.22.0");
     typeInto("linkPath", "/usr/local/go");
   };
+
+  // The line under the folder turned red without saying so, which a screen reader did not read out.
+  it("says that the folder is missing as an alert", async () => {
+    openLinkManual("go");
+    typeInto("linkVer", "1.22.0");
+    expect(drawn(view())).not.toContain('id="linkPathHelp" role=alert');
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    expect(drawn(view())).toContain('id="linkPathHelp" role=alert');
+  });
 
   // The audit: a path linked under the name of an installed version closed the dialog, lost the path, and said why for four seconds.
   it("stays where the computer refuses the name, with the reason and what was typed", async () => {
@@ -315,6 +325,25 @@ describe("the use of a version in a project", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  // The list was of paths only: what each project uses of the plugin now, and which one the person came from, were not said.
+  it("says what each project uses of the plugin, and picks the one whose tools the person came from", () => {
+    state.projects = {
+      projects: [
+        { ...project("shop"), tools: [{ sdk: "nodejs", required: "22", current: "22.21.0", plugin: true }] },
+        { ...project("web"), tools: [{ sdk: "java", required: "21", current: "21", plugin: true }] },
+      ],
+      suggestions: [],
+    };
+    state.shownProject = "/work/shop";
+    openUseInProject("nodejs", "24.11.1");
+    expect(drawn(view())).toContain("Uses 22.21.0");
+    expect(enabled("useProjectOk")).toBe(true);
+    state.shownProject = "/work/web";
+    openUseInProject("nodejs", "24.11.1");
+    expect(enabled("useProjectOk")).toBe(false);
+    state.shownProject = null;
+  });
+
   it("has the only project that there is picked", () => {
     state.projects = { projects: [project("shop")], suggestions: [] };
     openUseInProject("nodejs", "24.11.1");
@@ -355,11 +384,165 @@ describe("the copy of the directory of a version", () => {
     expect(copyText).toHaveBeenCalledWith("/home/u/.version-fox/cache/nodejs/v-24.11.1/nodejs-24.11.1");
   });
 
+  // Safari lets a page write the clipboard only during a press: after the answer of the computer, it refused.
+  it("gives the clipboard the promise of the text during the press, where it takes one", async () => {
+    const written: string[] = [];
+    vi.stubGlobal(
+      "ClipboardItem",
+      class {
+        constructor(readonly items: Record<string, Promise<Blob>>) {}
+      },
+    );
+    const write = vi.fn(async ([item]: { items: Record<string, Promise<Blob>> }[]) => {
+      written.push(await (await item.items["text/plain"]).text());
+    });
+    vi.stubGlobal("navigator", { clipboard: { write } });
+    let answer!: (value: unknown) => void;
+    vi.mocked(api).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const done = copyInstallPath("nodejs", "24.11.1");
+    expect(write).toHaveBeenCalled();
+    answer({ path: "/sdks/nodejs" });
+    await done;
+    expect(written).toEqual(["/sdks/nodejs"]);
+    expect(copyText).not.toHaveBeenCalled();
+    expect(snack).toHaveBeenCalledWith("Copied.");
+    vi.unstubAllGlobals();
+  });
+
   it("asks for names that are not plain as they are, and says why where the computer has no directory", async () => {
     refusing("No version 26.0.0 of nodejs is installed.", "noSuchVersion");
     await copyInstallPath("nodejs", "a b/26.0.0+x");
     expect(api).toHaveBeenCalledWith("/api/sdks/nodejs/path?version=a%20b%2F26.0.0%2Bx");
     expect(copyText).not.toHaveBeenCalled();
     expect(showError).toHaveBeenCalledWith("No version 26.0.0 of nodejs is installed.");
+  });
+});
+
+// vfox 1.1.1 installs a second copy of a version under a name of its own (`vfox install --as`).
+describe("a second copy of a version", () => {
+  const detail = { name: "nodejs", profile: null, aliases: [{ sdk: "nodejs", alias: "lts", target: "nodejs@22.12.0" }] } as unknown as DetailState;
+
+  beforeEach(() => {
+    state.inventory = {
+      vfox: { availability: "ready", version: "1.1.1" },
+      installed: {
+        value: [{ Name: "nodejs", Versions: ["22.12.0", "22.12.0-copy", "22-db"], HasCurrent: false, Current: "", Marks: { "22-db": { CopyOf: "22.12.0" } } }],
+      },
+      registry: { value: [] },
+      config: { value: [] },
+      features: ["installCopy", "restoreClearedTasks"],
+    };
+  });
+
+  it("suggests a name that no installed version has, and installs under it", async () => {
+    openCopy(detail, "22.12.0");
+    expect(sheet().title()).toBe("Install a copy of nodejs 22.12.0");
+    expect(typed("copyName")).toBe("22.12.0-copy-2");
+    await submit();
+    expect(asked()).toEqual({ operation: "install", sdk: "nodejs", version: "22.12.0", as: "22.12.0-copy-2", use: false });
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("copies what a copy holds, and sets the copy as the global version where that is chosen", async () => {
+    openCopy(detail, "22-db");
+    expect(sheet().title()).toBe("Install a copy of nodejs 22.12.0");
+    (bound(view(), 'role="switch"', "@click=") as () => void)();
+    typeInto("copyName", "22-test");
+    await submit();
+    expect(asked()).toEqual({ operation: "install", sdk: "nodejs", version: "22.12.0", as: "22-test", use: true });
+  });
+
+  it("says as it is typed why vfox would not take a name, and asks nothing for it", async () => {
+    openCopy(detail, "22.12.0");
+    const said = (name: string) => {
+      typeInto("copyName", name);
+      return drawn(view());
+    };
+    expect(said("22")).toContain("22 is only a version number: add letters, such as 22-copy.");
+    expect(said("22.12.0-copy")).toContain("A version of nodejs called 22.12.0-copy is installed already.");
+    expect(said("lts")).toContain("An alias of nodejs is called lts already");
+    expect(said("my copy")).toContain("my copy cannot be the name of a version.");
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    typeInto("copyName", "");
+    await submit();
+    expect(drawn(view())).toContain("Type a name for the copy.");
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  // An older vfox+ ignores the name of a copy, and installs the version under its own.
+  it("is not offered by the install by name where the computer cannot make one", async () => {
+    delete state.inventory!.features;
+    openInstallByName(detail);
+    typeInto("nameIn", "22.12.0");
+    expect(drawn(view())).not.toContain('id="nameAsToggle"');
+    await submit();
+    expect(asked()).toEqual({ operation: "install", sdk: "nodejs", version: "22.12.0", use: false });
+  });
+
+  // The page learns anew what the computer can do when the events come back, as after the gateway was paired with another one.
+  it("sends no name of a copy where the computer stops making them while the dialog is open", async () => {
+    openInstallByName(detail);
+    typeInto("nameIn", "22.12.0");
+    (bound(view(), 'id="nameAsToggle"', "@click=") as () => void)();
+    typeInto("copyName", "22-api");
+    delete state.inventory!.features;
+    expect(drawn(view())).not.toContain('id="copyName"');
+    await submit();
+    expect(asked()).toEqual({ operation: "install", sdk: "nodejs", version: "22.12.0", use: false });
+  });
+
+  it("can be asked for in the install by name, whose field of the copy is folded away", async () => {
+    openInstallByName(detail);
+    typeInto("nameIn", "22.12.0");
+    expect(drawn(view())).not.toContain('id="copyName"');
+    (bound(view(), 'id="nameAsToggle"', "@click=") as () => void)();
+    typeInto("copyName", "22");
+    expect(drawn(view())).toContain("22 is only a version number");
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    typeInto("copyName", "22-api");
+    await submit();
+    expect(asked()).toEqual({ operation: "install", sdk: "nodejs", version: "22.12.0", as: "22-api", use: false });
+  });
+});
+
+// The field of the copy was open and empty, and the version was installed under its own name, as if it were not.
+describe("the install by name with the field of a copy open", () => {
+  it("asks for the name of the copy, and installs nothing without it", async () => {
+    state.inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, features: ["installCopy"] };
+    openInstallByName({ name: "nodejs", profile: null, aliases: [] } as unknown as DetailState);
+    typeInto("nameIn", "22.12.0");
+    (bound(view(), 'id="nameAsToggle"', "@click=") as () => void)();
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    expect(drawn(view())).toContain("Type a name for the copy.");
+  });
+});
+
+// vfox 1.1.1 says where a plugin keeps the headers and the libraries of a version, for build tools.
+describe("the include and lib folders of a version", () => {
+  beforeEach(() => vi.mocked(snack).mockReset());
+
+  it("are put on the clipboard, and said where the plugin reports none", async () => {
+    vi.mocked(api).mockResolvedValue({ include: "/sdks/java/21/include", lib: "" });
+    await copyDirectory("java", "21", "include");
+    expect(api).toHaveBeenCalledWith("/api/sdks/java/directories?version=21");
+    expect(copyText).toHaveBeenCalledWith("/sdks/java/21/include");
+    vi.mocked(copyText).mockClear();
+    await copyDirectory("java", "21", "lib");
+    expect(copyText).not.toHaveBeenCalled();
+    expect(snack).toHaveBeenCalledWith("The plugin reports no such folder for this version.");
+  });
+});
+
+// An empty directory was answered with "Type a version name.".
+describe("linking a directory", () => {
+  it("asks for the directory where there is none, and links nothing", async () => {
+    openLinkManual("nodejs", { version: "system" });
+    await submit();
+    expect(api).not.toHaveBeenCalled();
+    expect(drawn(view())).toContain("Type the directory of the SDK.");
+    expect(drawn(view())).not.toContain("Type a version name.");
   });
 });

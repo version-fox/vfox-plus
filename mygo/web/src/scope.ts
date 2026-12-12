@@ -20,17 +20,21 @@
 /** The ID of the computer itself among the environments. */
 export const LOCAL = "local";
 
-// The calls about vfox, which every environment has under its own route.
-const SCOPED = /^\/api\/(inventory|doctor|plugins|settings|config|projects|projects\/install|scene|system|shells|notices|vfox\/installer)$/;
+// The calls about vfox, which every environment has under its own route (mygo/pair/environments.go, which scope.test.ts
+// reads so that a route that is added there is not forgotten here).
+const SCOPED = /^\/api\/(inventory|doctor|doctor\/ignore|plugins|settings|config|storage|projects|projects\/install|scene|system|shells|notices|vfox\/installer)$/;
+
+// The finished tasks are forgotten, and given back, in every environment, as the list that the page shows is of all.
+const EVERYWHERE = new Set(["/api/tasks/finished", "/api/tasks/finished/restore"]);
 
 /**
  * The address of a call of the page. The calls about vfox go to the routes of the
  * environment that is shown; the tasks are listed, and their finished ones
- * forgotten, for every environment; and everything else is of the computer.
+ * forgotten or given back, for every environment; and everything else is of the computer.
  */
 export function scopedPath(path: string, method: string, environment: string): string {
   const route = path.split("?")[0];
-  if ((route === "/api/tasks" && method === "GET") || route === "/api/tasks/finished") {
+  if ((route === "/api/tasks" && method === "GET") || EVERYWHERE.has(route)) {
     return path + (path.includes("?") ? "&" : "?") + "environment=all";
   }
   if (environment === LOCAL) return path;

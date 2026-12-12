@@ -129,7 +129,7 @@ func TestNoDetectionForAnOutdatedVfoxOrAPluginThatCannotLook(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := detectFake(t)
 			change(fake)
-			_, tt := javaPage(t, fake)
+			root, tt := javaPage(t, fake)
 			sdkWaitText(t, tt, "No versions installed yet.")
 			sdkSettle(tt)
 			if sdkHasText(tt, "Found on this computer") {
@@ -138,6 +138,13 @@ func TestNoDetectionForAnOutdatedVfoxOrAPluginThatCannotLook(t *testing.T) {
 			asked := len(fake.Requests("GET", "/api/sdks/java/detect"))
 			if name != "a plugin that the computer says cannot look" && asked != 0 {
 				t.Errorf("%d requests for what the plugin finds", asked)
+			}
+			// A vfox that is too old links nothing: the page browses the versions only.
+			if name == "an outdated vfox" {
+				if n := buttons(root, tt, "More ways to add"); n != 0 {
+					t.Errorf("a folder can be linked; the frame shows %q", tt.Texts())
+				}
+				return
 			}
 			// The way to link one goes to the folder at once, where the plugin is known
 			// not to look.
@@ -274,5 +281,24 @@ func TestALinkedVersionShowsWhereItPoints(t *testing.T) {
 	sdkWaitText(t, tt, "In app")
 	if !sdkHasText(tt, "Linked") {
 		t.Errorf("the version is not tagged as linked; the frame shows %q", tt.Texts())
+	}
+}
+
+// Two installs of one version in two folders are told apart by their folders where a screen reader names them.
+func TestTheInstallsOfOneVersionAreNamedByTheirFolders(t *testing.T) {
+	fake := detectFake(t)
+	fake.Found["java"] = []remote.Detected{{Version: "21.0.8", Path: "/usr/lib/jvm/21"}, {Version: "21.0.8", Path: "/opt/jdk-21"}}
+	root, tt := javaPage(t, fake)
+	sdkWaitText(t, tt, "/opt/jdk-21")
+	names := map[string]int{}
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleListItem && n.Visible() {
+			names[n.Name]++
+		}
+	}
+	for _, want := range []string{"21.0.8, /usr/lib/jvm/21", "21.0.8, /opt/jdk-21"} {
+		if names[want] != 1 {
+			t.Errorf("no row is named %q: %v", want, names)
+		}
 	}
 }

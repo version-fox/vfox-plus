@@ -26,10 +26,10 @@ import { installAbout, linkable, unreported } from "./outside-model";
 import { openSheet } from "./overlay";
 import { detect, mayDetect, type DetailState } from "./sdk-data";
 import { openLinkManual } from "./sdk-dialogs";
-import { state } from "./state";
+import { readOnly, state } from "./state";
 import { installAction, reconcileSystem } from "./system";
 import { queueTask, runTask } from "./tasks";
-import { icon, spinner } from "./ui";
+import { icon, named, spinner } from "./ui";
 import { versionTask } from "./version-model";
 
 /** The installs of other tools that a plugin can link besides those that its detection reported. */
@@ -59,7 +59,9 @@ function detectedRow(detail: DetailState, found: Detected, here?: Here) {
     </span>
     ${task
       ? spinner(found.version, true)
-      : html`<button type="button" class="btn tonal" data-link=${found.version} ?disabled=${!!here?.sending.busy} @click=${link}>${icon("link", "sm")}<span>${t("link")}</span></button>`}
+      : readOnly()
+        ? nothing
+        : html`<button type="button" class="btn tonal" data-link=${found.version} aria-label=${named(t("link"), found.version)} ?disabled=${!!here?.sending.busy} @click=${link}>${icon("link", "sm")}<span>${t("link")}</span></button>`}
   </div>`;
 }
 
@@ -77,6 +79,12 @@ function otherRow(detail: DetailState, install: OutsideInstall, linked: () => vo
 
 const row = (said: unknown) => html`<div class="item"><span class="grow muted">${said}</span></div>`;
 
+// Why looking for installs failed, with the button that looks again.
+const failure = (detail: DetailState, reason: string) => html`<div class="detectfailed" role="alert">
+  <span class="bad t-body">${reason}</span>
+  <button type="button" class="btn text" data-detect-again @click=${() => void detect(detail)}>${icon("refresh", "sm")}<span>${t("retry")}</span></button>
+</div>`;
+
 /**
  * What can be linked of the computer: what detection found, each with the button that links it, that it looks, or that
  * there are none, and the installs of other tools that it did not report.
@@ -86,7 +94,7 @@ export function detectedList(detail: DetailState, id: string, here?: Here) {
   const others = othersOf(detail);
   const cannotLook = detection.status === "unsupported" || (detail.profileRead && !mayDetect(detail));
   const looking = !cannotLook && (detection.status === "idle" || (detection.status === "loading" && !detection.found.length));
-  const error = detection.status === "error" ? html`<p class="bad t-body">${detection.error}</p>` : nothing;
+  const error = detection.status === "error" ? failure(detail, detection.error) : nothing;
   const detecting = html`<div class="item detecting">${spinner(t("detecting"), true)}<span class="grow muted">${t("detecting")}</span></div>`;
   if (!others.length) {
     if (looking) return html`<div class="list">${detecting}</div>`;
@@ -95,14 +103,19 @@ export function detectedList(detail: DetailState, id: string, here?: Here) {
     if (!detection.found.length) return html`<div class="list">${row(t("nothingFound"))}</div>`;
   }
   const shared = others.some((install) => !linkable(install));
+  // What the plugin found, where it can look: the installs of other tools have a heading of their own under it.
+  const own = looking
+    ? detecting
+    : cannotLook || detection.status === "error" || !detection.found.length
+      ? nothing
+      : repeat(detection.found, (found) => found.version + "\n" + found.path, (found) => detectedRow(detail, found, here));
   return html`${error} ${shared ? html`<p class="t-body muted note" id=${id + "Shared"}>${t("systemSharedNote")}</p>` : nothing}
-    <div class="list" id=${id}>
-      ${looking
-        ? detecting
-        : cannotLook || detection.status === "error"
-          ? nothing
-          : repeat(detection.found, (found) => found.version + "\n" + found.path, (found) => detectedRow(detail, found, here))}
-      ${repeat(others, (install) => install.path, (install) => otherRow(detail, install, here?.linked ?? (() => {})))}
+    <div id=${id}>
+      ${own === nothing ? nothing : html`<div class="list">${own}</div>`}
+      ${others.length
+        ? html`<h3 class="sectionlabel" id=${id + "Others"}>${t("systemByOtherTools")}</h3>
+            <div class="list" aria-labelledby=${id + "Others"}>${repeat(others, (install) => install.path, (install) => otherRow(detail, install, here?.linked ?? (() => {})))}</div>`
+        : nothing}
     </div>`;
 }
 
@@ -124,7 +137,7 @@ export function openLinkDetected(detail: DetailState): void {
     body: (close) => html`${sending.refusal ? html`<p class="t-body bad" id="linkProblem" role="alert">${sending.refusal}</p>` : nothing}
       ${detectedList(detail, "linkList", { sending, linked: close })}
       <div class="actions">
-        ${chooseFolderButton(detail, "linkChoose")}
+        ${readOnly() ? nothing : chooseFolderButton(detail, "linkChoose")}
         <button type="button" class="btn text" data-autofocus @click=${close}>${t("close")}</button>
       </div>`,
   });

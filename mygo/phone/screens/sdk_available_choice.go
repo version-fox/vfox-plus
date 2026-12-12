@@ -33,12 +33,14 @@ import (
 // availChoiceButton is the button above the versions that names the search choice of
 // the plugin, and opens the chooser. Its label is the name of the choice that the
 // plugin lists now, or its value when the profile does not name it. profile gives the
-// profile, which has a search, and which the button follows.
-func (r *Root) availChoiceButton(k kit.Ctx, name string, profile func() *remote.Profile) {
+// profile, which has a search, and which the button follows, and picked the choice that
+// the person made, which shows until the computer says it.
+func (r *Root) availChoiceButton(k kit.Ctx, name string, profile func() *remote.Profile, picked *ui.Signal[asked[string]]) {
 	env := k.Env
 	kit.Button(k, func() kit.ButtonSpec {
 		p := profile()
-		value := availSearchValue(p)
+		said := availSearchValue(p)
+		value := chosenValue(picked, said)
 		label := value
 		var search remote.ProfileSearch
 		if p != nil && p.Search != nil {
@@ -48,19 +50,26 @@ func (r *Root) availChoiceButton(k kit.Ctx, name string, profile func() *remote.
 			}
 		}
 		return kit.ButtonSpec{
-			ID:      "choose",
-			Kind:    kit.TonalButton,
-			Label:   label,
-			Icon:    "registry",
-			OnClick: func() { r.availOpenChooser(env, name, search, value) },
+			ID:    "choose",
+			Kind:  kit.TonalButton,
+			Label: label,
+			Icon:  "registry",
+			OnClick: func() {
+				r.availOpenChooser(env, name, search, value, func(to string) { asking(picked, said, to) },
+					func(took uint64, err error) { answered(picked, took, err) })
+			},
 		}
 	})
 }
 
 // availOpenChooser opens the chooser of the search choice of the plugin name: its
 // choices, which the search narrows, and the one that the person picks. The computer
-// keeps the choice, and the versions list follows it once the profile is read again.
-func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.ProfileSearch, current string) {
+// keeps the choice, and picked shows it at once, so that the list of the choice before
+// goes; then tells, on the main thread, how that ended, and the reading of the clock of the
+// computer after it (see answered).
+func (r *Root) availOpenChooser(
+	env *kit.Env, name string, search remote.ProfileSearch, current string, picked func(string), then func(took uint64, err error),
+) {
 	r.showDialog(env, "availChooser", func(c kit.Ctx, close func()) kit.DialogSpec {
 		query := ui.NewSignal("")
 		rows := func() []remote.Choice {
@@ -107,7 +116,16 @@ func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.Profile
 									}
 									items := make([]kit.ListItemSpec, 0, len(shown))
 									for i, choice := range shown {
-										item := r.availChoiceItem(c, name, search, current, choice, close)
+										item := r.availChoiceItem(c, search, current, choice, func(to string) {
+											close()
+											picked(to)
+											r.Do(func(ctx context.Context) error {
+												err := r.Service().SetSearch(ctx, name, to)
+												took := r.Service().ProfileTook(name)
+												r.later(func() { then(took, err) })
+												return err
+											}, "")
+										})
 										item.AutoFocus = i == focus
 										items = append(items, item)
 									}
@@ -128,9 +146,11 @@ func (r *Root) availOpenChooser(env *kit.Env, name string, search remote.Profile
 }
 
 // availChoiceItem is the row of one choice in the chooser: its name, its maker and its
-// value, a check on the choice in use, and the tag of the default. Choosing it closes
-// the chooser and saves the choice on the computer.
-func (r *Root) availChoiceItem(c kit.Ctx, name string, search remote.ProfileSearch, current string, choice remote.Choice, close func()) kit.ListItemSpec {
+// value, a check on the choice in use, and the tag of the default. pick takes the choice,
+// which closes the chooser and saves it on the computer.
+func (r *Root) availChoiceItem(
+	c kit.Ctx, search remote.ProfileSearch, current string, choice remote.Choice, pick func(string),
+) kit.ListItemSpec {
 	value := choice.Value
 	chosen := value == current
 	maker := choice.Maker.In(availChinese())
@@ -154,12 +174,7 @@ func (r *Root) availChoiceItem(c kit.Ctx, name string, search remote.ProfileSear
 				kit.Gap(c, 24, 24)
 			}
 		},
-		OnClick: func() {
-			close()
-			r.Do(func(ctx context.Context) error {
-				return r.Service().SetSearch(ctx, name, value)
-			}, "")
-		},
+		OnClick: func() { pick(value) },
 	}
 	if value == search.Default {
 		item.Trailing = func() {

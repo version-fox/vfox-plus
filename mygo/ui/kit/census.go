@@ -180,7 +180,9 @@ func TakeCensus(nodes []*Node, window ui.Rect, img image.Image) Census {
 			}
 			words := CountWords(n.Text)
 			census.Words += words
-			if !n.Mono && proseWords(n.Text) >= 8 {
+			// What is monospaced is data, and so is the start of data that is read in full elsewhere, such as what vfox
+			// says: neither is copy of the application.
+			if !n.Mono && !n.Excerpt && proseWords(n.Text) >= 8 {
 				prose = append(prose, n)
 			}
 			// A title of 22 dp and more, the title of a group or of a card, and the text of a tooltip are copy: a name, which the title of a

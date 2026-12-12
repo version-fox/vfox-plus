@@ -295,6 +295,9 @@ func (s *Server) listen(changes *changes) {
 		s.workspace.OnModel(listenTo),
 		s.workspace.AddListener(func() { changes.add(event{kind: "environments"}) }),
 		s.workspace.Tasks.AddListener(func() { changes.add(event{kind: "task"}) }),
+		// The settings of the application, which other devices show, change on the
+		// computer or on one of them.
+		s.workspace.Settings.AddListener(func() { changes.add(event{kind: "settings"}) }),
 	)
 	for _, model := range s.workspace.Models() {
 		listenTo(model)

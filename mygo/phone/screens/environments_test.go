@@ -178,7 +178,7 @@ func TestTheStripSwitchesTheEnvironment(t *testing.T) {
 	}
 	pairSavePicture(t, tt, "environment-picker")
 	envClick(t, tt, "Ubuntu")
-	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.0: read only")
+	pairWaitFor(t, tt, "vfox 1.0.13 is older than 1.1.1: read only")
 	pairWaitFor(t, tt, "rust")
 	// The dialog and the computer's view leave with a transition.
 	settle(tt)

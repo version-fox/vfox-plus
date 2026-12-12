@@ -35,6 +35,30 @@
 
 最小窗口 360×480 dp。默认 1280×820 dp。两者都是窗口在标题栏下显示的内容的尺寸。
 
+## 键盘
+
+**按键。** `Ctrl+K`（macOS `⌘K`）打开、关闭命令面板，导航栏（窄屏在顶部）也有按钮。`Ctrl+1`～`Ctrl+5` 打开总览、项目、工具链、
+设置和任务，`Ctrl+,` 打开设置；导航提示里写出快捷键。`/` 与 `Ctrl+F` 聚焦本页搜索；没有搜索框的页面上 `/` 打开面板。`Escape`
+到返回按钮要去的地方：任务和通知页回到打开它的页面，下级页面回到上级；列表与详情并排时，只回到打开它们的别的页面。对话框、面板或
+菜单打开时按键归它们。网页界面不占用 `F5`、`Ctrl+R`，没有搜索框的页面上的 `Ctrl+F` 也留给浏览器；本该有搜索框的页面（工具链、
+下载版本、插件仓库）此刻没有时，`Ctrl+F` 打开面板。
+
+**命令面板**（`paletteTitle`）：输入框（`paletteHint`）下是分组结果，底部 `paletteKeys`；↑↓ 选择、↵ 执行、`Escape` 关闭，以强调
+缓动进场。没有输入时列出命令、已装 SDK（下面写 `sdksCurrent` / `sdksNoCurrent`）和项目。输入按词匹配各条目的标题和其他词（命令的
+英文名，短名 `node`、`go`、`py`、`jdk`、`js`），词首匹配优先；未在用的已装版本和插件库里未添加的插件在输入后才出现（SDK 最多 8 条、
+项目 6 条、插件 6 条）。表达意图的输入排在最前、不带标题：`node 24` 或 `use go` 列出可设为全局的已装版本（版本号以它开头的，否则
+包含它的），`install java 21` 打开下载列表并搜索 `21`、另有按名安装，`打开 api` 打开项目，`add plugin zig` 添加插件（中英文动词都认；
+版本号前的 “go” 指 golang）。“open” 也能按页面名打开页面（窗口语言或英文名，如 `open settings`、`打开任务`），
+名字打全时排在最前。未安装的版本给出下载项；已装版本只是“包含”这个号时（`18` 之于 `20.18.1`）下载项排在前面；正在使用中的版本
+不给下载项，改为打开它的插件。命令有：
+前往各页、`doctorCheck`、`actionRefresh`、`pluginsUpdateAll`、`tasksClearFinished`、`navAddPlugin`、从来源添加、`systemTitle`、
+`storageMigrateTitle`、`projectsAdd`、`noticesMarkAllRead` 与切换环境——能执行时才列出。vfox 只读时不给改动项，点名的插件改为打开。
+
+桌面端里，高亮的条目在其他条目增减时（如某个任务结束）仍是 `↵` 执行的那一条；它消失时高亮落到顶替它位置的条目上。在条目旁边、
+分组标题或底部按键行上点按，键盘仍留在输入框；面板所在的页面被离开、或切换到别的运行环境时面板关闭。输入法组字时 `↵` 与 `Escape`
+只归输入法。`navAddPlugin` 打开插件库并把键盘放在它的搜索框上；`projectsAdd` 与 `pluginsAddCustom` 先到各自的页面再在那里打开
+对话框，关闭后键盘回到该页面上的同名按钮。没有可用的 vfox 时项目页不存在，因此只在 vfox 可用时列出 `projectsAdd`。
+
 ## 通用状态
 
 每个加载数据的视图有 4 种状态：
@@ -47,6 +71,12 @@
 - **内容**。重载时旧内容保留。
 
 长耗时操作永不阻塞界面：都成为[任务](#任务)。
+
+带按钮或常驻的提示条不会被后来的顶掉，桌面与手机上必须让人看到的（如撤销为何没有做任何事、更改没能保存）也不会；超过三条时
+最旧的离开。能撤回的事直接做，提示条带 `actionUndo`（见[确认](#确认与对话框)）。
+刷新按钮在读取期间显示加载指示器。网页界面里关闭的东西（对话框、底部表单、菜单、面板、提示条）按快速弹簧退场，手机上底部表单
+向下滑走；版本、项目、工具、任务列表的行增删像通知一样按默认空间弹簧折叠和展开；开启减少动画时原地变化。拥有焦点的行消失后
+（卸载版本、移除项目），焦点移到相邻行。
 
 网页界面收不到应用的事件时，顶部出现一个小标签说明正在重新连接（`reconnecting`），事件恢复后消失。它是连接状态
 唯一的提示：它在的时候，页面上显示的内容可能是旧的。
@@ -74,7 +104,7 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 - vfox 无法运行或无法进入环境：`environmentBrokenTitle`、原因，能进入环境时带 `installVfox`，重试，桌面端还可前往设置；
 - 检查 vfox 时：加载指示器配 `environmentChecking`。
 
-低于 1.1.0 的 vfox（电脑本身也一样）**只读**：页面照常显示它列出的内容，上方横幅说明（`environmentReadOnlyTitle`、`environmentReadOnly`），带 `installVfoxUpdate`（[安装器](#安装-vfox)）与打开安装指南的 `environmentUpgrade`；做改动时说明拒绝原因，不会变成任务。它的总览没有健康检查结果。
+低于 1.1.1 的 vfox（电脑本身也一样）**只读**：页面照常显示它列出的内容，上方横幅说明（`environmentReadOnlyTitle`、`environmentReadOnly`），带 `installVfoxUpdate`（[安装器](#安装-vfox)）与打开安装指南的 `environmentUpgrade`；做改动时说明拒绝原因，不会变成任务。它的总览没有健康检查结果。
 
 在电脑之外的环境中，选目录的输入框填写环境内部的路径（`environmentPathInside`）。当环境能看到电脑上的文件时（发行版挂载的盘、容器的挂载），桌面端提供浏览按钮并转换所选路径，环境看不到时提示 `environmentPathHidden`。
 
@@ -95,7 +125,10 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 显示 `vfoxMissingTitle` / `vfoxMissingBody`，四个动作：`installVfox`（[安装器](#安装-vfox)）、
 选择可执行文件（`vfoxLocate`）、重试、打开安装指南（<https://vfox.dev/guides/quick-start.html>）。
 可执行文件报不出版本显示 `vfoxBrokenTitle` / `vfoxBrokenBody`，动作相同。
-设置页始终可达。以上是电脑本身的 vfox；其他环境显示[各自的状态](#运行环境)，低于 1.1.0 的 vfox 只读。
+设置页始终可达。以上是电脑本身的 vfox；其他环境显示[各自的状态](#运行环境)，低于 1.1.1 的 vfox 只读。
+
+只读时，改动 vfox 的控件不出现或禁用：菜单只留只读项（版本的各个路径），“添加版本”变为 `sdkBrowseVersions`，配置的开关和菜单
+禁用；插件的别名只在电脑列出时显示（过旧的 vfox 它拒绝列出）。
 
 网页界面不能选择电脑上的文件，也不修改 vfox 的路径（电脑会拒绝，`changeOnComputer`）；它用此状态代替除设置与任务列表之外的页面，
 带其中三个动作：`installVfox`、重试与安装指南。`vfoxMissingBody` 说明请安装 vfox，或在电脑上的 vfox+ 设置中指定它的位置；
@@ -153,12 +186,13 @@ vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健�
   - 每个缺版本的[项目](#项目)一项，错误配色，方块标记上带错误徽标：`overviewMissing`、缺少的版本（`golang 1.27.0, nodejs 22`；
     超过四个时写前三个与余数 `+17`），安装能补上其中一些时带 `overviewInstall`（补齐），对第一个这样的项目它就是这一分区的填充按钮。
     点击打开该项目；
+  - 全局版本未安装时（`InstalledSdk.Missing`）：`noticeMissingTitle` / `noticeMissingBody`，带“安装”，点按打开插件；
   - 有 vfox 可以链接的[系统里的 SDK](#系统里的-sdk) 时：带数量的 `systemOverview` 与打开其页面的 `systemView`；
   - vfox 与已安装 SDK 的健康状况，来自 `vfox doctor --json`（见 [CLI 契约](vfox-cli-contract.md#健康别名与链接版本)）：
     vfox 未被要求忽略的每条结果各一项。第一次自动询问，任务结束时、点击页眉按钮时，以及桌面端窗口重新获得焦点且报告超过一分钟时再问。
     一项显示插件头像（与插件无关的用 `health` 图标，上面带严重程度的徽标）、用应用语言写的简短说明（`findingTitle…`，带 `<插件>@<版本>`；
-    应用不认识的检查项显示 vfox 的消息）、用文字写出的严重程度（`findingSeverityError`、`findingSeverityWarning`、
-    `findingSeverityNotice`），项尾是应用能做的事（见[健康结果](#健康结果)），在它前面的各行都没有按钮时它是这一分区的填充按钮，
+    应用不认识的检查项显示 vfox 的消息）、vfox 的第一条建议（桌面端与网页端显示其开头的一行，读屏会同时读出严重程度；没有时是用文字写出的严重程度：`findingSeverityError`、
+    `findingSeverityWarning`、`findingSeverityNotice`），项尾是应用能做的事（见[健康结果](#健康结果)），在它前面的各行都没有按钮时它是这一分区的填充按钮，
     否则是 tonal 按钮。点击显示详情。vfox 关于发问进程本身的结果
     （它的 shell 未激活）不列在其中（下面的[终端](#终端)说明哪里激活了 vfox）。
 
@@ -224,6 +258,10 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 的值，如 Flutter 检出的提交：`findingChange`），以及带建议和可复制命令的 `findingHints`；应用能做的操作按钮在
 `actionClose` 旁边。
 
+健康结果可以在详情（`findingIgnore`，带 `findingIgnoreHelp`）和列表行（图标 `ignoreFinding`）忽略：立即生效，只针对这个插件的
+这个版本，提示条可撤销（从别处取消忽略后该提示条随即消失）。新通知下方和通知页底部按数量折叠“已忽略”的结果，每项有
+`findingStopIgnoring`；vfox 的 `diagnostics.ignore` 里的写 `configListReadOnly`。
+
 ## 系统里的 SDK
 
 环境里 vfox 安装的版本之外的 SDK，按 SDK 汇总：每个已添加插件找到的安装（`vfox link --detect`，不链接任何东西）、其他
@@ -253,8 +291,7 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 - vfox 安装的版本之外什么也没有时 `systemNothing` 配 `systemWhere`，没有插件时带 `navAddPlugin`。
 - `systemSuggestions`：命令在 PATH 上、又没有发现任何安装的未添加插件，带命令（`systemSuggestion`）与
   `systemAddPlugin`。
-- `systemFailed`：查找失败的插件及原因（vfox 1.1.0 在 Windows 上无法运行时为 `detectBrokenOnWindows`）、
-  `systemLinkFolder` 与重试；`systemUnsupported`：不能查找的插件与 `systemLinkFolder`。
+- `systemFailed`：查找失败的插件及原因、`systemLinkFolder` 与重试；`systemUnsupported`：不能查找的插件与 `systemLinkFolder`。
 - `systemSkipped`：vfox 略过的安装及原因（`systemSkippedInstalled`、`systemSkippedLinked`、`systemSkippedAlias` 或
   vfox 的原话）。
 
@@ -263,7 +300,7 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 
 ## 项目
 
-项目是一个文件夹，它的 `.vfox.toml` 指定了 vfox 在其中生效的版本。一个运行环境的项目是：应用连接过开发容器后它的项目
+项目是一个文件夹，它的 `.vfox.toml`（或 `vfox.toml`，或 `.tool-versions`、`.nvmrc` 等版本文件）指定了 vfox 在其中生效的版本。一个运行环境的项目是：应用连接过开发容器后它的项目
 文件夹，然后是用户添加的文件夹（按[运行环境](environments.md)保存在设置里）。项目要求什么、缺什么，以 vfox 在该文件夹里的
 回答为准（见 [CLI 契约](vfox-cli-contract.md#项目)）；第一次显示项目时询问，该环境的任务结束时再问一次。
 
@@ -290,11 +327,14 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
   插件的其他任务不在这里显示。插件已添加的项点击后在工具链中打开，没有显示任务时项尾还有菜单（`projectsToolActions`），
   其中的 `projectsRemoveTool` 在该文件夹中排队 `vfox unuse --project <插件>`：vfox 把这个工具从 `.vfox.toml` 里删掉。
   桌面端与手机端用同一个函数画这些项（`pages.ToolList`），用网页端的词；窗格窄得放不下两者时，桌面端把项提供的操作放到文字下方。列表下的 `projectsAddTool` 打开对话框（`projectsAddToolTitle`），选一个已安装插件及其一个版本，
-  排队在项目中使用。没有 `.vfox.toml` 时：`projectsNoFileTitle` / `projectsNoFileBody` 配 `projectsAddTool`。读不了的文件夹：
+  排队在项目中使用。缺失的版本写明实际使用哪个（`projectToolFallback`）。由版本文件要求的版本写 `projectToolLegacy`，没有“从项目移除”；只有版本
+  文件、没有项目文件的目录照样列出其工具并计缺失，也列在 `overviewInUse`。路径单行显示、中间省略，旁边可复制。移除版本已安装的
+  工具不问，带“撤销”；版本未安装的先问。
+  项目文件和版本文件都没有时：`projectsNoFileTitle` / `projectsNoFileBody` 配 `projectsAddTool`。读不了的文件夹：
   `projectsError`、原因与重试。
 - **添加项目**（`projectsAddTitle`）：字段 `projectsPath`，填该环境中文件夹的完整路径（`projectsPathAbsolute`、
   `useProjectInvalid`），环境能弹出选择器时带浏览按钮，另为每个建议提供一个筛选 Chip。网页界面与手机端应用只能添加建议的
-  文件夹。
+  文件夹。刚添加的项目把键盘放在详情里的第一个按钮上，因为添加它的控件可能已随“没有项目”页面一起消失。
 
 ## 工具链
 
@@ -311,6 +351,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   名过滤的搜索栏（`sdksSearchHint`）。
 - 已安装插件分段列表：头像、名称、当前版本（`sdksCurrent` 或 `sdksNoCurrent`）与已安装
   版本数（`sdksVersionCount`）。选中项高亮。
+- 全局版本未安装的插件带警告色标签标出该版本（`missingVersion`）。
 - 空：`sdksEmptyTitle` / `sdksEmptyBody` 配 `navAddPlugin`。
 
 ### 详情
@@ -323,6 +364,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   （[按名称安装对话框](#选择与名称)）。
 - 有[配置档案](architecture.md#插件配置档案)的插件，连接按钮组在 `sdkTabVersions` 与 `sdkTabOptions`
   （图标 `options`）间切换。页签淡入淡出切换。
+
+全局版本未安装时，版本列表上方显示 `versionMissingGlobal` 和“安装”；有任务正在安装该版本（包括“安装并使用”）时，按钮换成加载指示。
 
 **版本**列出已安装版本，新版在前，各带说明用途的标签：当前版本的 `versionGlobal`、每个使用它的项目的
 `versionInProject`、`versionLinked`（第二行以它指向的文件夹结尾）、`versionCopyOf`，以及每个别名的 `@<别名>`。健康检查认为有
@@ -399,7 +442,18 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 不能撤回的事，以及会让电脑向他人敞开的事，要先问：移除插件、卸载或重装版本、修复或取消链接健康检查找到的问题、批量链接系统 SDK、
 撤销已配对的设备、允许其他设备、公网隧道、退出。能撤回的事什么也不问：直接做，告诉结果的消息条带有*撤销*（`actionUndo`），
-把通知标为已读或未读、把项目从列表里移除都是这样（电脑会记住被移除的项目十分钟，设备因此能把它放回去）。
+把通知标为已读或未读、取消全局版本、删除别名、从项目移除版本已安装的工具、把项目从列表里移除（电脑会记住被移除的项目十分钟，
+设备因此能把它放回去）、忽略健康结果、把配置恢复默认、清除已完成任务都是这样。移除版本未安装的工具（撤销放不回去）和恢复列表型
+配置（`vfox config` 写不回去）要先问。卸载和移除插件的确认框列出正在用它的项目；“在项目中使用”在每个项目下写它现在用该插件的
+哪个版本，并预选打开对话框时所在的项目。
+
+桌面端的“在项目中使用”有文件夹输入框和浏览按钮，下面列出各项目的路径以及它现在用该插件的情况：点一个项目即填入输入框。起初
+选中打开插件时所在的项目，否则在只有一个项目时选中它。
+
+“撤销”只在操作写入的值仍然保持时才写回原值：这之后在电脑上或别的设备上改过，就什么都不写，并提示 `undoChangedSince`；读不到
+当前值时同样不写，并说明（`undoUnchecked`，桌面端显示错误）。卸载“撤销”要写回的版本、删除它的插件，也算这样的改动。这个操作之后提出的改动，读到之前也算改过：写同一目标（插件的全局版本、某个别名、项目要求的版本）的任务，
+在排队、运行中和成功之后都算；正在保存的配置值也算。“原值”指这个操作实际拿走的值：操作时已有写同一目标的任务在排队或运行、且之后
+成功的，是那个任务写入的值，即使页面当时还显示着更早的值。失败的操作撤销时不写任何东西；任务还没运行的操作，撤销任务排在它后面。
 
 - 移除插件：`sdkRemoveTitle` / `sdkRemoveBody`（含将删除的版本数），危险确认
   `sdkRemoveConfirm`。
@@ -430,7 +484,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   或是路径（含 `/` 或 `\`，或就是 `.`、`..`）的名称也会被拒绝（`installNameInvalid`）。vfox 会把版本原样拼进它的
   文件夹路径，并在安装某个版本前先删除它的文件夹，所以路径永远不会交给它；手机和网页界面在询问电脑之前就拒绝。
   链接对话框与别名对话框对它们所接受的名称说法相同。开关 `installUseAfter`（默认关）加上 `--use`。确认后排队
-  `vfox install --yes [--use] <插件>@<名称>` 并打开任务列表。
+  `vfox install --yes [--use] <插件>@<名称>` 并打开任务列表。折叠项 `installNameAsCopy` 填写副本名称（`copyNameLabel`），
+  加上 `--as <名称>`；桌面端与手机上，展开后没填名称则什么也不安装，用 `copyNameRequired` 要求填写。
 - **链接**（`linkPath…`）：vfox 列出该版本用的名称（`linkVersionField`，规则同版本名称）与放着 SDK 的目录
   （`linkPathField`，带浏览按钮，必填），以及开关 `linkForce`（默认关），让已链接的版本指向别处
   （`--force`）。确认后排队 `vfox link [--force] <插件>@<版本> <路径>` 并打开任务列表。
@@ -478,14 +533,16 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 所有[运行环境](#运行环境)的任务列表，由任务条、总览的 `tasksAll` 与 snack bar 打开。返回按钮回到打开它的页面，导航仍选中
 那个目的地。分段列表：先是运行中的，再是按开始顺序排列的排队任务，然后是已结束的（新在前），页眉
-`tasksClearFinished`。每任务展示：
+`tasksClearFinished`（可撤销：只撤回自己那一次清除，此后又清除过时什么也不放回，并提示 `tasksNotRestored`）。运行中被取消的任务，
+进程结束后才算已结束：在那之前留在列表里，也不计入清除数。每任务展示：
 
 - 标记：加载指示器（运行中）、排队时在队列中的位置（每个运行环境从 1 单独计）、`error`（失败），其余为它所涉插件的
   头像，让大量安装的行彼此区分（与插件无关的用 `succeeded` 或 `cancel`）；
 - 标题（`taskInstall`、`taskUse` 等）与状态文本，电脑有多个运行环境时状态文本前带环境名；失败的任务在其后用错误色显示 vfox
   的错误信息，最多两行（网页端在展开的行里，于输出上方完整显示）；
 - 安装中显示波浪进度；
-- 取消（排队或运行中）、重试（失败或取消）与展开输出开关：命令行与等宽可选输出
+- 取消（排队或运行中）、重试（失败或取消；任务所在环境的 vfox [只读](#运行环境)时，桌面端改为提示 `environmentReadOnly`，
+  电脑以 `vfoxOutdated` 拒绝）与展开输出开关：命令行与等宽可选输出
   块，配复制按钮；新的输出行到达时，输出块跟随到末尾，除非用户已把它从末尾向上滚动（滚回末尾后再次跟随）。已完成任务只保留最新 500 行，
   更早的只计数不显示（`taskDroppedLines`）。
 
@@ -504,6 +561,9 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 某个运行环境里需要人处理的事，以及后来怎样了。应用在运行 vfox 的电脑上只判定一次（[`mygo/core/notice`](../../../mygo/core/notice)，由环境的模型保管，
 见[架构](architecture.md#通知)），各个界面只负责画出判定的结果，所以桌面端、手机和浏览器说的是一样的，在一处标为已读的在各处都是已读：
 [总览](#总览)列出未读的通知，通知页列出所有已知的通知。
+
+除项目、系统里的 SDK 和健康结果外，还有“缺失版本”一类通知：全局版本未安装。健康结果行除“标为已读”外有“忽略”；通知页底部
+折叠“已忽略”，被忽略结果的“已解决”通知不再列出。
 
 通知讲的是三件事之一：缺版本的[项目](#项目)（`overviewMissing`，错误）、vfox 可以链接的[系统里的 SDK](#系统里的-sdk)（`systemOverview`，提示），
 或 vfox 健康检查的一条[结果](#健康结果)（严重程度是 vfox 给的）。它讲的是什么，就靠这个与别的通知区分：同一个项目、同一插件同一版本的同一检查项、系统里的 SDK。
@@ -610,9 +670,15 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
   （如 `path.preserve`、`diagnostics.ignore`）`vfox config` 无法设置，按 vfox 打印的样子显示，带 `configListReadOnly`，非空时
-  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面列出每个键及其值，各有一个菜单：
-  *修改*打开带输入框的对话框，清空即重置该键，vfox 拒绝这个值时对话框保持打开并显示电脑给出的原因；
-  *重置*把该键恢复为默认值。
+  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面按同样的名称列出各键并附键名：布尔值用开关，`legacyVersionFile.strategy`（`specified`、
+  `latest_installed`、`latest_available`）和 `path.mode` 用菜单，其余是带菜单的文本（*修改*的对话框在 vfox 拒绝时保持打开并说明
+  原因；*恢复默认*可撤销），列表只读、*恢复默认*先问；很少改的键折叠在“高级”。开关和菜单立即变化，vfox 拒绝时退回。
+  `github.baseUrl`（`configGithubBaseUrl`）打开带预设 `https://gh-proxy.org/https://github.com` 的对话框，只收 `http(s)` 地址，
+  保存非空值前确认（`configGithubBaseUrlWarning`）。`storage.sdkPath` 显示当前目录和 `storageMigrate`：对话框输入新目录，说明
+  后果（`storageMigrateBody`、`storageMigrateProjects` 与项目名、`storageMigrateRefused`），与现目录相同时显示
+  `storageSameFolder` 并禁用按钮，执行任务 `migrate`。中断的迁移显示 `storageInterrupted` 和 `storageResume`（留下中断的任务从列表
+  清除后也一样）；取消的迁移在 vfox 收尾结束前不说中断，结束后只有 vfox 没能撤回时才说。桌面端从命令面板打开时，对话框要等 vfox 答出版本所在目录，期间已离开
+  该页面或该运行环境的话就不再弹出。
 - **应用更新**（桌面端）：版本与检查新版本，有新版本时提供其安装包或发布页；以及更新镜像（`updateMirror`，GitHub
   下载的前缀）：回车或失焦保存的文本框，设置在别处改变时它跟随。既不为空、也不是 `http://` 或 `https://`
   地址的内容不会保存：文本框保留它，其下一行说明地址要怎么写（`variableInvalidAddress`）；已经存着的这种镜像同样提示。
@@ -625,6 +691,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 ## 无障碍
 
 - 纯图标按钮都有 tooltip，同时作为无障碍名。
+- 插件的标签页和“选择项目”列表支持方向键、Home、End，Tab 键只停一处。
 - 选中项、开关、按钮组暴露选中状态。
 - 标题标记为标题。
 - 对话框和底部面板获得键盘焦点，打开期间一直保持，关闭后交还原处；它后面的内容收不到按键。网页界面在页面
@@ -705,6 +772,34 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 总览像桌面端那样列出未读的[通知](#通知)：每条带标为已读的按钮，另有一个把全部标为已读的按钮，以及通往全部通知的页面的入口，该页面在标签页之上打开，返回键和 Escape 都能关闭它；
 总览标签上的角标数着未读的通知。它还列出电脑的[终端](#终端)。通知打开的[系统里的 SDK](#系统里的-sdk) 的页面，工具链的 `detect` 图标也能打开。比手机端应用旧的电脑没有通知可给，
 这一分区会这样说（`phoneNoticesOld`）。
+
+**只读。** vfox 低于 1.1.1 时，会改动它的各个页面（某个 SDK、它的下载版本、插件仓库、项目、系统里的 SDK、通知）顶部有横幅
+（`environmentReadOnlyTitle`、`environmentReadOnly`），带 `installVfoxUpdate`（电脑能安装 vfox 时）与 `environmentUpgrade`，环境条上
+给出二者之一。会改动 vfox 的控件不出现或禁用：更新与移除插件、链接和按名安装、添加插件、项目的工具、链接系统里的 SDK，以及该环境
+任务的重试（改为显示 `phoneErrReadOnly`）。下载版本仍可浏览。插件的选项里 vfox 配置是禁用的，没有别名（这么旧的 vfox 读不出）；
+插件变量是 vfox+ 自己的设置，仍可修改。
+
+**旧版电脑端。** [清单](remote-protocol.md#总览)里没有 `installCopy` 时不提供任何副本安装入口（版本菜单、按名安装），因为旧版电脑会
+忽略副本名、直接按版本本名安装；没有 `restoreClearedTasks` 时清除已完成任务没有“撤销”；没有 `ignoreFindings` 时不提供
+忽略健康结果，没有 `moveStorage` 时不显示“到电脑上移动已装版本”那一行。
+
+**搜索无结果**给出下一步：已装插件的搜索给 `phoneFindInRegistry`（打开按同样的词搜索的插件仓库）；插件仓库给
+`phoneAddFromSource`；下载版本给 `phoneInstallNamed`（打开填好搜索词的按名安装，仅当它能作版本名且 vfox 非只读时）。
+
+**返回**先取消系统里的 SDK 页上的多选，再按一次才离开页面。
+
+**忙碌与乐观更新。** 添加插件、更新插件和全部更新在任务排队或运行期间显示加载指示。设置里的开关与下拉、发行版的选择立即显示
+所选值，电脑拒绝时退回；上一个发行版的列表立即撤下。
+
+**为另一部手机配对**（*配对手机*对话框）：电脑没有生成配对码时说明原因并可*重试*；链接的五分钟有倒计时（`phoneSetPairExpiresIn`），
+过期的链接不再显示和复制，改为说明（`phoneSetPairExpired`）并提供 `webPairNew`。配对页上键盘的“前往”键即连接，*重新配对*直接核验
+剪贴板里的链接，配对请求不因应用切到后台而取消。
+
+**读屏**把复制命令的按钮按命令所属的对象命名（`phoneCopyCommandFor`），电脑上发现的安装行按版本和目录命名。
+
+**关于**在许可证上方显示应用版本（`aboutVersion`）。
+
+**已忽略的结果。** 从行或详情里重新显示某条结果后，提供撤销忽略的 snackbar 换成 `findingRestored`。
 
 它的组件、颜色、形状与弹簧与桌面相同，见[设计系统](design-system.md#手机端应用)。
 

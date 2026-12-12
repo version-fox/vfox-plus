@@ -36,6 +36,14 @@ const (
 // chosen. A value that is not chosen is not in the map.
 type availChosen map[string]map[string]bool
 
+// The kinds of version that the list can be narrowed to: all of them, those with a note such as LTS, and those that are
+// installed.
+const (
+	availKindAll       = "all"
+	availKindTagged    = "tagged"
+	availKindInstalled = "installed"
+)
+
 // availFacet is a group of the filters of the versions: the facet, and the values
 // that at least one version has, in the order of the profile.
 type availFacet struct {
@@ -197,11 +205,14 @@ func availVersionMatches(version remote.AvailableVersion, q string, chosen avail
 		strings.Contains(strings.ToLower(version.Note), q)
 }
 
-// availRows returns the versions that pass the search and the filters, in their
-// order. q is the search in lower case.
-func availRows(versions []remote.AvailableVersion, q string, chosen availChosen) []remote.AvailableVersion {
+// availRows returns the versions of the kind that pass the search and the filters, in
+// their order. q is the search in lower case.
+func availRows(versions []remote.AvailableVersion, q string, chosen availChosen, kind string, installed map[string]bool) []remote.AvailableVersion {
 	rows := make([]remote.AvailableVersion, 0, len(versions))
 	for _, version := range versions {
+		if kind == availKindTagged && !version.HasNote || kind == availKindInstalled && !installed[version.Version] {
+			continue
+		}
 		if availVersionMatches(version, q, chosen) {
 			rows = append(rows, version)
 		}

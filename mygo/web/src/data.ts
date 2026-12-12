@@ -19,7 +19,7 @@
 // The events of the application say what changed, and a burst of them reads each
 // once more, not once for each.
 
-import { api, ApiError, messageOf, showError, type DoctorReport, type Inventory, type Notices, type Projects, type Shells, type SystemSDKs, type Task } from "./api";
+import { api, ApiError, messageOf, showError, type DoctorReport, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
 import { normalizeNotices } from "./notices-model";
 import { update } from "./render";
 import type { Scene } from "./scene";
@@ -30,25 +30,27 @@ import { applyTheme, type Theme } from "./theme";
 /**
  * Runs `load` once at a time for what `key` names, such as the environment that is shown: a call while it runs makes it
  * run once more when it is done, for what changed meanwhile, and a call for another key runs at once, without waiting
- * for a slow answer about the last one.
+ * for a slow answer about the last one. A call answers what the run that it waited for answered, the last one of it.
  */
-export function coalesced(load: () => Promise<void>, key: () => string = () => ""): () => Promise<void> {
-  const runs = new Map<string, { again: boolean; done: Promise<void> }>();
+export function coalesced<T>(load: () => Promise<T>, key: () => string = () => ""): () => Promise<T> {
+  const runs = new Map<string, { again: boolean; done?: Promise<T> }>();
   return () => {
     const name = key();
     const running = runs.get(name);
     if (running) {
       running.again = true;
-      return running.done;
+      return running.done!;
     }
-    const run = { again: false, done: Promise.resolve() };
+    const run: { again: boolean; done?: Promise<T> } = { again: false };
     runs.set(name, run);
     run.done = (async () => {
       try {
+        let answer: T;
         do {
           run.again = false;
-          await load();
+          answer = await load();
         } while (run.again && key() === name);
+        return answer;
       } finally {
         runs.delete(name);
       }
@@ -81,50 +83,76 @@ export function onTasks(listener: (tasks: Task[]) => void): void {
   taskListeners.push(listener);
 }
 
-async function readInventory(query = ""): Promise<void> {
+// Reads the inventory: what it read, or null where it could not, or where another environment is shown by then.
+async function readInventory(query = ""): Promise<Inventory | null> {
   // An answer about another environment than the one that is shown by then is dropped.
   const environment = state.environment;
   try {
     const inventory = normalizeInventory((await api(`/api/inventory${query}`)) as Inventory);
-    if (environment !== state.environment) return;
+    if (environment !== state.environment) return null;
     state.inventory = inventory;
+    state.inventoryError = "";
     inventoryListeners.forEach((listener) => listener());
     update();
+    return inventory;
   } catch (error) {
-    if (environment === state.environment) showError(messageOf(error));
+    if (environment !== state.environment) return null;
+    showError(messageOf(error));
+    // Where nothing was read, the pages say why, with a way to ask again, and not that they are still reading.
+    if (!state.inventory) {
+      state.inventoryError = messageOf(error);
+      update();
+    }
+    return null;
   }
+}
+
+/**
+ * Whether the inventory that was just read says what one of its sections holds now: it was read, vfox runs, and the section
+ * was read to its end without an error. What undoes a change writes only over what it read so.
+ */
+export function readNow(inventory: Inventory | null | undefined, section: "installed" | "config"): boolean {
+  return !!inventory && inventory.vfox.availability === "ready" && !inventory[section].loading && !inventory[section].error;
 }
 
 export const loadInventory = coalesced(() => readInventory(), shownEnvironment);
 /** Reads the installed plugins anew, as the application asks vfox again, such as after a change that it did not make. */
 export const reloadInstalled = coalesced(() => readInventory("?refresh=installed"), shownEnvironment);
+/** Reads the configuration of vfox anew, which a terminal may have changed. */
+export const reloadConfig = coalesced(() => readInventory("?refresh=config"), shownEnvironment);
 /** Reads the plugin registry anew, and the installed plugins with it. */
 export const reloadRegistry = coalesced(() => readInventory("?refresh=registry"), shownEnvironment);
 
-export const loadTasks = coalesced(async () => {
+/** Reads the tasks: what it read, or null where it could not. */
+export const loadTasks = coalesced(async (): Promise<Task[] | null> => {
   try {
     const tasks = (await api("/api/tasks")) as Task[];
     taskListeners.forEach((listener) => listener(tasks));
     state.tasks = tasks;
     state.tasksLoaded = true;
     update();
+    return tasks;
   } catch (error) {
     showError(messageOf(error));
+    return null;
   }
 });
 
-async function readProjects(query = ""): Promise<void> {
+// Reads the projects: what it read, or null where it could not, or where another environment is shown by then.
+async function readProjects(query = ""): Promise<Projects | null> {
   const environment = state.environment;
+  let projects: Projects | null = null;
   try {
-    const projects = (await api(`/api/projects${query}`)) as Projects;
-    if (environment !== state.environment) return;
+    projects = (await api(`/api/projects${query}`)) as Projects;
+    if (environment !== state.environment) return null;
     state.projects = projects;
     state.projectsError = "";
   } catch (error) {
-    if (environment !== state.environment) return;
+    if (environment !== state.environment) return null;
     state.projectsError = messageOf(error);
   }
   update();
+  return projects;
 }
 
 export const loadProjects = coalesced(() => readProjects(), shownEnvironment);
@@ -234,9 +262,11 @@ function read<T>(of: () => Read<T>, path: string): () => Promise<void> {
 export const loadShells = read<Shells>(() => state.shells, "/api/shells");
 /** Reads the SDKs of the system, which the application looks for in the background. */
 export const loadSystem = read<SystemSDKs>(() => state.system, "/api/system");
+/** Reads where the versions are installed, and whether a move of them was interrupted. */
+export const loadStorage = read<StorageFolder>(() => state.storage, "/api/storage");
 
-/** Has the pages read the shells or the SDKs of the system again, as soon as they show them. */
-export function outdate(...reads: ("shells" | "system")[]): void {
+/** Has the pages read the shells, the SDKs of the system or the folder of the versions again, as soon as they show them. */
+export function outdate(...reads: ("shells" | "system" | "storage")[]): void {
   for (const name of reads) state[name].stale = true;
   update();
 }
@@ -284,6 +314,7 @@ export function refreshAll(anew = false): Promise<unknown> {
   state.sceneStale = true;
   state.shells.stale = true;
   state.system.stale = true;
+  state.storage.stale = true;
   state.shells.anew ||= anew;
   state.system.anew ||= anew;
   update();

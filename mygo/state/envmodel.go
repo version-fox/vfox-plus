@@ -177,6 +177,7 @@ func (m *EnvModel) wire() {
 	m.Shells = NewAsyncResource(m.detectShells)
 	m.Notices = newNotices(m)
 	m.Notices.follow()
+	m.Tasks.SetTakenReader(m.TakenBy)
 	m.VfoxConfig.onSaved = m.onConfigSaved
 	m.stops = []Unsubscribe{
 		m.Tasks.OnFinished(m.onTaskFinished),
@@ -332,6 +333,7 @@ func (m *EnvModel) UpdatePreference(change func(settings.EnvironmentSettings) se
 		preference := current.Environment(m.id)
 		preference.ExtraEnvironment = maps.Clone(preference.ExtraEnvironment)
 		preference.Projects = slices.Clone(preference.Projects)
+		preference.IgnoredFindings = slices.Clone(preference.IgnoredFindings)
 		if preference.ExtraEnvironment == nil {
 			preference.ExtraEnvironment = map[string]string{}
 		}
@@ -382,6 +384,73 @@ func (m *EnvModel) SetPluginVariable(p profile.Profile, key, value string) error
 	return nil
 }
 
+// Migrate queues `vfox migrate <directory>`, which moves the installed versions
+// of the environment to directory, an absolute path there.
+func (m *EnvModel) Migrate(directory string) (*VfoxTask, error) {
+	command, err := m.Cli.Migrate(strings.TrimSpace(directory))
+	if err != nil {
+		return nil, err
+	}
+	return m.Run(command), nil
+}
+
+// Storage is where the versions of an environment are installed.
+type Storage struct {
+	// Path is the folder that vfox installs into.
+	Path string `json:"path"`
+	// Pending is the folder that an interrupted migration was moving them to,
+	// empty where none is: running Migrate with it again finishes it.
+	Pending string `json:"pending,omitempty"`
+}
+
+// Storage asks vfox where it installs the versions of the environment, until ctx
+// is done.
+func (m *EnvModel) Storage(ctx context.Context) (Storage, error) {
+	files, goos, err := m.Vfox.Machine()
+	if err != nil {
+		return Storage{}, err
+	}
+	configured, err := m.Cli.WithContext(ctx).StoragePath()
+	if err != nil {
+		return Storage{}, err
+	}
+	root := vfox.InstallRoot(files, goos, vfox.VfoxEnvironment(m.Cli.LaunchConfig(), false), configured)
+	storage := Storage{Path: root, Pending: vfox.PendingMigration(files, root)}
+	// vfox writes its mark before it moves anything, and takes it away again as
+	// it undoes a migration that is stopped: while a migration of the
+	// application waits, runs or has not ended, none was interrupted. A task
+	// that was cancelled ends once its process has, and stays listed until then.
+	if slices.ContainsFunc(m.Tasks.Tasks(), func(task *VfoxTask) bool {
+		return task.Command.Operation == vfox.OperationMigrate && !task.over()
+	}) {
+		storage.Pending = ""
+	}
+	return storage, nil
+}
+
+// VersionDirectories are the directories of a version that its plugin reports
+// for build tools, each empty where it reports none.
+type VersionDirectories struct {
+	Include string `json:"include"`
+	Lib     string `json:"lib"`
+}
+
+// SdkDirectories asks vfox for the include and lib directories of a version of
+// sdk, which only a plugin with the Paths hook has (see
+// SdkDetailController.ReportsDirectories), until ctx is done.
+func (m *EnvModel) SdkDirectories(ctx context.Context, sdk, version string) (VersionDirectories, error) {
+	cli := m.Cli.WithContext(ctx)
+	include, err := cli.ReportedDirectory(vfox.IncludeDirectory, sdk, version)
+	if err != nil {
+		return VersionDirectories{}, err
+	}
+	lib, err := cli.ReportedDirectory(vfox.LibDirectory, sdk, version)
+	if err != nil {
+		return VersionDirectories{}, err
+	}
+	return VersionDirectories{Include: include, Lib: lib}, nil
+}
+
 // Run queues command and returns its task.
 func (m *EnvModel) Run(command vfox.VfoxCommand) *VfoxTask {
 	return m.Tasks.Enqueue(command)
@@ -390,13 +459,12 @@ func (m *EnvModel) Run(command vfox.VfoxCommand) *VfoxTask {
 // AddPluginFromSource adds a plugin from source, a URL or a `.zip` or `.lua`
 // file of the machine of the application, optionally under alias.
 //
-// vfox moves a local `.lua` file away instead of reading it, so such a file is
-// copied into the temporary directory of vfox first and vfox gets the copy;
-// another environment gets a copy of any file, which it cannot read otherwise.
-// The copy is deleted once the task has finished, and a retry of the task copies
-// the file again, as it is then. It returns an error if alias is not a valid
-// plugin name, or if the environment cannot get the file; for another
-// environment than the machine, it blocks while the file is copied.
+// vfox reads a file of the machine of the application where it is; another
+// environment gets a copy of it, which it cannot read otherwise. The copy is
+// deleted once the task has finished, and a retry of the task copies the file
+// again, as it is then. It returns an error if alias is not a valid plugin name,
+// or if the environment cannot get the file; for another environment than the
+// machine, it blocks while the file is copied.
 //
 // The copy is bound to the task when it is enqueued, so that a task which
 // finishes immediately cannot outrun the registration of the copy.
@@ -648,6 +716,10 @@ func (m *EnvModel) onTaskFinished(task *VfoxTask) {
 	m.System.taskFinished(task.Command)
 	m.reloadDoctor()
 	m.Projects.reload()
+	// A migration writes storage.sdkPath.
+	if task.Command.Operation == vfox.OperationMigrate && (m.VfoxConfig.HasValue() || m.VfoxConfig.Error() != nil) {
+		m.VfoxConfig.Load()
+	}
 }
 
 func (m *EnvModel) dispose() {

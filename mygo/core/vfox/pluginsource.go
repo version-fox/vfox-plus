@@ -30,17 +30,6 @@ func IsRemotePluginSource(source string) bool {
 	return strings.HasPrefix(source, "http://") || strings.HasPrefix(source, "https://")
 }
 
-// VfoxMovesPluginSource reports whether vfox would move source instead of
-// reading it.
-//
-// vfox (still in 1.1.0) renames a local `.lua` plugin into its temporary
-// directory, which deletes the user's file and fails when the file is on
-// another filesystem; local `.zip` archives and URLs are only read. See
-// docs/en/dev/vfox-cli-contract.md.
-func VfoxMovesPluginSource(source string) bool {
-	return !IsRemotePluginSource(source) && strings.HasSuffix(strings.ToLower(source), ".lua")
-}
-
 // VfoxTemporaryDirectory is the temporary directory of vfox when it runs with
 // environment on a machine of goos, whose files are files: `~/.version-fox/tmp`
 // if the legacy `~/.version-fox` exists, `~/.vfox/tmp` otherwise (on Windows
@@ -82,21 +71,13 @@ func (p PreparedPluginSource) Dispose() {
 // temporary directory is temporaryRoot, and which runs on another machine when
 // elsewhere is true.
 //
-// A local `.lua` file is copied into a new directory under temporaryRoot, so
-// that vfox moves the copy and the user's file stays where it is. Pass the
-// VfoxTemporaryDirectory: vfox moves the file with a rename into a new directory
-// there, which only works on the same filesystem. If the copy cannot be made on
-// the machine of the application, the original path is returned and vfox reports
-// the problem; it fails to create its own directory in temporaryRoot before
-// moving anything. Other sources are returned as they are.
-//
-// A vfox on another machine reads no file of this one, so every file is copied
-// there, and it fails when that cannot be done: the same path there may be
-// another file, which vfox would move.
+// A vfox on another machine reads no file of this one, so a file is copied into
+// a new directory under temporaryRoot there, and it fails when that cannot be
+// done: the same path there may be another file. A URL, and a file for a vfox of
+// this machine, are returned as they are.
 func PreparePluginSource(files core.Files, source, temporaryRoot string, elsewhere bool) (PreparedPluginSource, error) {
-	original := PreparedPluginSource{Path: source}
-	if IsRemotePluginSource(source) || !elsewhere && !VfoxMovesPluginSource(source) {
-		return original, nil
+	if IsRemotePluginSource(source) || !elsewhere {
+		return PreparedPluginSource{Path: source}, nil
 	}
 	content, err := readPluginSource(source)
 	if err == nil {
@@ -106,9 +87,6 @@ func PreparePluginSource(files core.Files, source, temporaryRoot string, elsewhe
 		if err == nil {
 			return PreparedPluginSource{Path: path, dispose: dispose}, nil
 		}
-	}
-	if !elsewhere {
-		return original, nil
 	}
 	return PreparedPluginSource{}, fmt.Errorf("Cannot copy the plugin file: %w", err) //nolint:staticcheck // Shown to the user as it is.
 }

@@ -66,7 +66,7 @@ func TestWebInstallerInstallsTheReleaseThatItPlanned(t *testing.T) {
 		}
 	}
 	planned, text := read("planned")
-	if planned.Plan == nil || planned.Plan.Version != "1.1.0" || planned.Plan.Path != home+"/.local/bin/vfox" || planned.Plan.Replaces ||
+	if planned.Plan == nil || planned.Plan.Version != "1.1.1" || planned.Plan.Path != home+"/.local/bin/vfox" || planned.Plan.Replaces ||
 		!strings.Contains(text, `"commands":[`) || planned.Progress != nil {
 		t.Fatalf("%s", text)
 	}
@@ -75,10 +75,10 @@ func TestWebInstallerInstallsTheReleaseThatItPlanned(t *testing.T) {
 			t.Errorf("%s: %d %s", body, status, answer)
 		}
 	}
-	if status, answer := webPost(t, server, session, "/api/vfox/installer", `{"version":"1.1.0"}`, "http://evil.example"); status == http.StatusAccepted {
+	if status, answer := webPost(t, server, session, "/api/vfox/installer", `{"version":"1.1.1"}`, "http://evil.example"); status == http.StatusAccepted {
 		t.Errorf("from another origin: %d %s", status, answer)
 	}
-	if status, answer := webPost(t, server, session, "/api/vfox/installer", `{"version":"1.1.0"}`, ""); status != http.StatusAccepted {
+	if status, answer := webPost(t, server, session, "/api/vfox/installer", `{"version":"1.1.1"}`, ""); status != http.StatusAccepted {
 		t.Fatalf("%d %s", status, answer)
 	}
 	if done, text := read("done"); done.Vfox.Availability != "ready" {
@@ -100,8 +100,8 @@ func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
 		t.Fatalf("%q in %s", got, text)
 	}
 	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[2]
-	if script.Administrator || !script.Mirrored || script.MirrorLeftOut || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.0 ") ||
-		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh") {
+	if script.Administrator || !script.Mirrored || script.MirrorLeftOut || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.1 ") ||
+		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh") {
 		t.Errorf("%+v", script)
 	}
 	if brew.Administrator || brew.Mirrored || brew.Unsigned || brew.Script != "brew install vfox" || brew.Manager != "Homebrew" {
@@ -121,7 +121,7 @@ func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
 // GitHub, and the answer says that the mirror is left out, on the script alone, so that a client tells the person who set
 // it. Without a mirror, nothing is said of one.
 func TestWebInstallerSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
-	const github = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)"
+	const github = "https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)"
 	dto, text := answeredWays(t, "http://gh-proxy.org/")
 	script := dto.Plan.Commands[0]
 	if script.ID != "script" || !script.MirrorLeftOut || script.Mirrored || !strings.HasSuffix(script.Script, github) {
@@ -235,7 +235,7 @@ func TestWebInstallerKeepsAFailureUntilAskedToLookAgain(t *testing.T) {
 	if looked.Load() != 1 {
 		t.Errorf("looked %d times", looked.Load())
 	}
-	if planned := read("?refresh=true", "planned"); planned.Plan.Version != "1.1.0" || looked.Load() != 2 {
+	if planned := read("?refresh=true", "planned"); planned.Plan.Version != "1.1.1" || looked.Load() != 2 {
 		t.Errorf("%+v, looked %d times", planned, looked.Load())
 	}
 }

@@ -84,7 +84,7 @@ application shows, with the differences that
 | ![The overview of the phone app](https://basepic.com/V7BAzcWd/android-overview.png) | ![The projects in the phone app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The toolchain in the phone app](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![The settings of the phone app](https://basepic.com/PxeXfE9B/android-settings.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
-older than 1.1.0, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
+older than 1.1.1, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
 carries out as [its application does](using.md#when-vfox-is-missing), where its vfox+ is new enough to.
 
 **Overview** shows the version of vfox with a refresh button; **Activity** (进行中), the installations that

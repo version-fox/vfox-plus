@@ -99,6 +99,12 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
 		}
 		return ids
 	}
+	// What is ignored is listed under the notices that are new, folded, as on their page.
+	ignored := ui.NewMemoFunc(func() []remote.DoctorFinding {
+		report, _ := data.doctor().Value()
+		return ignoredOf(report)
+	}, func(a, b []remote.DoctorFinding) bool { return reflect.DeepEqual(a, b) })
+	ignoredOpen := ui.NewSignal(false)
 	// The rows are made once for the section and the list of them follows them: they are items with parts that are made
 	// as the notice is, so they are not told apart by what they hold.
 	rows := ui.NewMemoFunc(func() []kit.ListItemSpec {
@@ -110,8 +116,9 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
 		case noticesFailed:
 			items = append(items, r.noticesFailedRow(k, data))
 		}
+		readOnly := data.view().outdated()
 		for _, n := range l.Shown {
-			items = append(items, r.overviewRow(k, n, by, listed, projects))
+			items = append(items, r.overviewRow(k, n, by, listed, projects, readOnly))
 		}
 		if h.failed {
 			items = append(items, r.healthFailed(k, failure))
@@ -144,6 +151,7 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
 			ui.Show(func() bool { return state.Get() == noticesLoading || health.Get().checking }, func() {
 				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
 			})
+			r.ignoredSection(k, ignored.Get, ignoredOpen)
 		})
 	})
 }
@@ -281,7 +289,12 @@ func (r *Root) findingRun(env *kit.Env, finding remote.DoctorFinding) func() {
 	if !ok {
 		return nil
 	}
-	run := func() { r.queueTask(request) }
+	run := func() {
+		// Where it asked first, a task may have started meanwhile.
+		if !ui.Untrack(func() bool { return r.installingFinding(finding) }) {
+			r.queueTask(request)
+		}
+	}
 	subject := findingSubject(finding)
 	ask := func(icon string, title, body, label func() string) func() {
 		return func() { r.confirmDialog(env, "fix/"+subject, icon, title, body, label, true, run) }
@@ -295,6 +308,16 @@ func (r *Root) findingRun(env *kit.Env, finding remote.DoctorFinding) func() {
 		return ask("alias", msg("findingUnsetAliasTitle", "name", finding.Alias), msg("findingUnsetAliasBody"), msg("findingUnsetAlias"))
 	}
 	return run
+}
+
+// installingFinding reports whether a task of the environment shown installs the version that the fix of the finding would
+// install, or install again, so that it is not queued a second time. A binding follows the tasks.
+func (r *Root) installingFinding(finding remote.DoctorFinding) bool {
+	if finding.Action != remote.ActionInstall && finding.Action != remote.ActionReinstall {
+		return false
+	}
+	_, busy := installingTask(r.tasks.Get().Tasks, r.place.Get().Environment, finding.Sdk, finding.Version)
+	return busy
 }
 
 // findingLabel is the label of the button of what can be done about a finding, which a binding follows.
@@ -324,13 +347,48 @@ func (r *Root) showFinding(env *kit.Env, finding remote.DoctorFinding) {
 				return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: tr("actionClose"), OnClick: close}
 			})
 		}}
-		if run := r.findingRun(env, finding); run != nil {
+		// A finding is ignored from its details, where the computer can, and one that is ignored is shown again where a rule of
+		// vfox+ hides it.
+		view, ignores := r.environments(c), r.supports(c, remote.FeatureIgnoreFindings)
+		switch {
+		case !finding.Ignored && canIgnore(finding):
+			actions = append(actions, func() {
+				ui.Show(ignores, func() {
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "ignore", Kind: kit.TextButton, Icon: "ignoreFinding", Label: tr("findingIgnore"),
+							OnClick: func() {
+								close()
+								r.ignoreFinding(finding)
+							},
+						}
+					})
+				})
+			})
+		case finding.Ignored && finding.Rule != "":
 			actions = append(actions, func() {
 				kit.Button(c, func() kit.ButtonSpec {
-					return kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: findingLabel(finding), OnClick: func() {
-						close()
-						run()
-					}}
+					return kit.ButtonSpec{
+						ID: "restore", Kind: kit.TextButton, Icon: "restoreFinding", Label: tr("findingStopIgnoring"),
+						OnClick: func() {
+							close()
+							r.stopIgnoring(finding)
+						},
+					}
+				})
+			})
+		}
+		// What can be done about it changes vfox, which one that is only read is not asked.
+		if run := r.findingRun(env, finding); run != nil {
+			actions = append(actions, func() {
+				ui.Show(func() bool { return !view().outdated() }, func() {
+					kit.Button(c, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "fix", Kind: kit.FilledButton, Label: findingLabel(finding), Disabled: r.installingFinding(finding),
+							OnClick: func() {
+								close()
+								run()
+							}}
+					})
 				})
 			})
 		}

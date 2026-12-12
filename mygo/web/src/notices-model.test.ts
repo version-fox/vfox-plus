@@ -59,6 +59,29 @@ const many = (...states: ("new" | "read" | "resolved")[]): Notice[] =>
     return state === "read" ? asRead(one) : state === "resolved" ? asResolved(one) : one;
   });
 
+// vfox+ hides what the person ignores: the computer keeps the notice of a finding that is ignored as one that was resolved,
+// which would say that it was put right.
+// A finding said only how bad it was, which told nothing of what to do.
+describe("the line of a finding", () => {
+  it("says how bad it is and the first thing that vfox suggests", () => {
+    expect(noticeDetail(found({ severity: "error", hints: ["Reinstall it", "Or unlink it"] }))).toBe("Error · Reinstall it");
+    expect(noticeDetail(found({ severity: "warn", hints: [] }))).toBe("Warning");
+  });
+});
+
+describe("the notices of the findings that the person ignores", () => {
+  it("are not listed, resolved or not, while the report says that they are ignored", () => {
+    const drift = found();
+    const shadowed = found({ id: "path.shadowed", sdk: "", version: "", detail: { directory: "/usr/bin" } }, { id: "finding:path.shadowed:@:/usr/bin" });
+    const store = storeOf([drift, asResolved(shadowed), project("shop")]);
+    expect(noticesOf(store)!.map((notice) => notice.id)).toEqual([drift.id, shadowed.id, "project:/work/shop"]);
+    state.doctor.report = { ok: true, findings: [{ ...drift.finding!, ignored: true }, { ...shadowed.finding!, ignored: true }] };
+    expect(noticesOf(store)!.map((notice) => notice.id)).toEqual(["project:/work/shop"]);
+    state.doctor.report = { ok: false, findings: [drift.finding!] };
+    expect(noticesOf(store)).toHaveLength(3);
+  });
+});
+
 describe("what the overview lists of the notices", () => {
   const states = [...Array<"new">(7).fill("new"), "read", "read", "resolved"] as ("new" | "read" | "resolved")[];
 

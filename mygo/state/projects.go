@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The projects of an environment: the folders whose .vfox.toml names the versions
-// that they use, how vfox answers each, and what puts the missing ones right (see
+// that they use, or another file of versions that vfox reads, how vfox answers each, and what puts the missing ones right (see
 // docs/en/dev/ui-spec.md#projects).
 
 package state
@@ -67,9 +67,18 @@ func (r ProjectRef) Name() string {
 type ProjectTool struct {
 	// Sdk is the name of the plugin, Required the version as the file writes it.
 	Sdk, Required string
+	// Unlink says the project file asks vfox not to make a symlink for this version.
+	Unlink bool
 	// Current is the version that vfox puts in effect in the project, empty when it
 	// cannot.
 	Current string
+	// Fallback is the version that is in effect instead of Required where that is
+	// not installed, such as the global one, empty where none is.
+	Fallback string
+	// Legacy reports that the version comes from a version file such as .nvmrc or
+	// .tool-versions, which vfox reads, and not from the .vfox.toml or vfox.toml of
+	// the project.
+	Legacy bool
 	// Plugin reports whether the plugin is added.
 	Plugin bool
 	// Candidates are the installed versions that a Required that vfox cannot use
@@ -84,7 +93,13 @@ func (t ProjectTool) Missing() bool { return t.Current == "" }
 // Refusal says why the application asks vfox to install nothing for the tool, and
 // is empty where it may (see vfox.Requirement.Refusal).
 func (t ProjectTool) Refusal() vfox.Refusal {
-	return vfox.Requirement{Sdk: t.Sdk, Version: t.Required}.Refusal()
+	refusal := vfox.Requirement{Sdk: t.Sdk, Version: t.Required}.Refusal()
+	// A version file may name a release line of Node.js, such as lts/iron: vfox
+	// installs it under no such name, but it is no attempt to reach a folder.
+	if refusal == vfox.RefusedPath && t.Legacy && strings.HasPrefix(t.Required, "lts/") && !strings.Contains(t.Required, "..") {
+		return vfox.RefusedName
+	}
+	return refusal
 }
 
 // Installable reports whether installing Required is what puts the tool right: it
@@ -97,9 +112,10 @@ func (t ProjectTool) Installable() bool {
 type Project struct {
 	// Path is its folder in the environment.
 	Path string
-	// File reports whether it has a .vfox.toml.
+	// File reports whether it has a project file of vfox, .vfox.toml or vfox.toml.
 	File bool
-	// Tools are the versions that the file asks for, by name.
+	// Tools are the versions that the file asks for, by name, and after them those
+	// that other version files ask for.
 	Tools []ProjectTool
 }
 
@@ -140,10 +156,12 @@ const (
 	forgottenFor = 10 * time.Minute
 )
 
-// forgottenProject is a project that was removed, and when.
+// forgottenProject is a project that was removed, when, and where it was in the
+// list of those that the person added.
 type forgottenProject struct {
 	folder string
 	at     time.Time
+	index  int
 }
 
 // now is the time of the clock of the workspace, which tests set: that of the wall clock, without the reading of the
@@ -174,12 +192,27 @@ func (c *ProjectsController) Forgotten(folder string) (string, bool) {
 	return c.forgotten[i].folder, true
 }
 
-// forget remembers that the project in folder was removed, so that its removal can be undone.
-func (c *ProjectsController) forget(folder string) {
+// removedAt is where the project in folder was in the list, if it was removed
+// lately, which is where its removal is undone to.
+func (c *ProjectsController) removedAt(folder string) (int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	for _, f := range c.forgotten {
+		if f.folder == folder && now.Sub(f.at) <= forgottenFor {
+			return f.index, true
+		}
+	}
+	return 0, false
+}
+
+// forget remembers that the project in folder, which was at index, was removed,
+// so that its removal can be undone.
+func (c *ProjectsController) forget(folder string, index int) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
-	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now()})
+	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now(), index: index})
 	if extra := len(c.forgotten) - maxForgotten; extra > 0 {
 		c.forgotten = slices.Clone(c.forgotten[extra:])
 	}
@@ -271,13 +304,19 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 // Keep adds the folder that Find returned to the projects, unless it is one of
 // them.
 func (c *ProjectsController) Keep(folder string) {
+	index, undone := c.removedAt(folder)
 	c.remembered(folder)
 	if slices.ContainsFunc(c.List(), func(ref ProjectRef) bool { return ref.Path == folder }) {
 		return
 	}
 	c.model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 		if !slices.Contains(current.Projects, folder) {
-			current.Projects = append(current.Projects, folder)
+			// The undo of a removal puts it back where it was.
+			if undone && index >= 0 && index <= len(current.Projects) {
+				current.Projects = slices.Insert(current.Projects, index, folder)
+			} else {
+				current.Projects = append(current.Projects, folder)
+			}
 		}
 		return current
 	})
@@ -305,14 +344,15 @@ func cleanFolder(goos, folder string) (string, error) {
 
 // Remove forgets the project in folder that the user added; its files stay.
 func (c *ProjectsController) Remove(folder string) {
-	added := slices.Contains(c.model.Preference().Projects, folder)
+	index := slices.Index(c.model.Preference().Projects, folder)
+	added := index >= 0
 	c.model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
 	if added {
 		// What was removed may be put back for a while: the undo of a removal never asks.
-		c.forget(folder)
+		c.forget(folder, index)
 	}
 	c.mu.Lock()
 	resource := c.resources[folder]
@@ -365,32 +405,76 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 	if !files.IsDir(folder) {
 		return project, fmt.Errorf("%s: %w", folder, ErrNoDirectory)
 	}
-	content, err := files.ReadFile(files.Join(folder, vfox.ProjectFile), vfox.MaxProjectFile)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return project, nil
-	case err != nil:
-		return project, err
+	var requirements []vfox.Requirement
+	for _, name := range vfox.ProjectFiles {
+		content, err := files.ReadFile(files.Join(folder, name), vfox.MaxProjectFile)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return project, err
+		}
+		project.File = true
+		// A file that is not parsed is not handed to vfox either, which would
+		// read it as slowly.
+		if requirements, err = vfox.ParseProjectFile(name, content); err != nil {
+			return project, err
+		}
+		break
 	}
-	project.File = true
-	requirements, err := vfox.ParseProjectFile(content)
-	if err != nil || len(requirements) == 0 {
-		return project, err
+	// Other version files, which only a vfox that can be changed reports, are
+	// read even where the project file asks for nothing.
+	if version, _ := c.model.Vfox.Version(); len(requirements) == 0 && !vfox.IsSupportedVersion(version) {
+		return project, nil
+	}
+	// Without a project file, vfox reads a .tool-versions and writes a .vfox.toml
+	// beside it, so that the application reads that file itself and runs no vfox
+	// in the folder: looking at a project changes nothing in it. Version files
+	// such as .nvmrc beside it, which only vfox reads, are not seen then. A
+	// .tool-versions that names no tool is left to vfox, which writes nothing of it.
+	var asdf []vfox.Requirement
+	if !project.File {
+		content, err := files.ReadFile(files.Join(folder, vfox.ToolVersionsFile), vfox.MaxProjectFile)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return project, err
+		default:
+			asdf = vfox.ParseToolVersions(content)
+		}
 	}
 	cli := c.model.Cli.WithContext(ctx)
-	installed, err := cli.InstalledSdks()
-	if err != nil {
-		return project, err
+	var current []vfox.CurrentDetail
+	var installed []core.InstalledSdk
+	legacy := asdf
+	if len(asdf) > 0 {
+		if installed, err = cli.InstalledSdks(); err != nil {
+			return project, err
+		}
+		current = currentOf(asdf, installed)
+	} else {
+		if current, err = cli.CurrentIn(folder); err != nil {
+			return project, err
+		}
+		legacy = legacyRequirements(current, requirements)
+		if len(requirements) == 0 && len(legacy) == 0 {
+			return project, nil
+		}
+		if installed, err = cli.InstalledSdks(); err != nil {
+			return project, err
+		}
 	}
-	current, err := cli.CurrentIn(folder)
-	if err != nil {
-		return project, err
-	}
-	for _, requirement := range requirements {
-		tool := ProjectTool{Sdk: requirement.Sdk, Required: requirement.Version}
+	tool := func(requirement vfox.Requirement, fromLegacy bool) ProjectTool {
+		tool := ProjectTool{Sdk: requirement.Sdk, Required: requirement.Version, Unlink: requirement.Unlink, Legacy: fromLegacy}
 		for _, one := range current {
-			if strings.EqualFold(one.Name, tool.Sdk) && one.HasVersion {
-				tool.Current = one.Version
+			if !strings.EqualFold(one.Sdk, tool.Sdk) || one.Active == "" {
+				continue
+			}
+			// A vfox without `--json` says what is in effect only.
+			if one.Installed {
+				tool.Current = one.Active
+			} else {
+				tool.Fallback = one.Active
 			}
 		}
 		for _, sdk := range installed {
@@ -402,9 +486,56 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 				tool.Candidates = candidates(sdk, tool.Required)
 			}
 		}
-		project.Tools = append(project.Tools, tool)
+		return tool
+	}
+	for _, requirement := range requirements {
+		project.Tools = append(project.Tools, tool(requirement, false))
+	}
+	for _, requirement := range legacy {
+		project.Tools = append(project.Tools, tool(requirement, true))
 	}
 	return project, nil
+}
+
+// legacyRequirements are the versions that current says that the project asks
+// for and that the .vfox.toml, whose requirements are listed, does not name:
+// those of version files such as .nvmrc.
+func legacyRequirements(current []vfox.CurrentDetail, listed []vfox.Requirement) []vfox.Requirement {
+	var legacy []vfox.Requirement
+	for _, one := range current {
+		// vfox says "unknown" of a table of the .vfox.toml without a version.
+		if one.Scope != vfox.ScopeProject || one.Required == "" || one.Required == "unknown" {
+			continue
+		}
+		if slices.ContainsFunc(listed, func(r vfox.Requirement) bool { return strings.EqualFold(r.Sdk, one.Sdk) }) {
+			continue
+		}
+		legacy = append(legacy, vfox.Requirement{Sdk: one.Sdk, Version: one.Required})
+	}
+	return legacy
+}
+
+// currentOf is what vfox would put in effect of the versions that a
+// .tool-versions asks for, given the installed SDKs: the version where it is
+// installed, else the global one. The plugins that are not added have none.
+func currentOf(requirements []vfox.Requirement, installed []core.InstalledSdk) []vfox.CurrentDetail {
+	var current []vfox.CurrentDetail
+	for _, requirement := range requirements {
+		for _, sdk := range installed {
+			if !strings.EqualFold(sdk.Name, requirement.Sdk) {
+				continue
+			}
+			one := vfox.CurrentDetail{Sdk: sdk.Name, Required: requirement.Version, Scope: vfox.ScopeProject}
+			switch {
+			case slices.Contains(sdk.Versions, requirement.Version):
+				one.Installed, one.Active = true, requirement.Version
+			case sdk.HasCurrent:
+				one.Active = sdk.Current
+			}
+			current = append(current, one)
+		}
+	}
+	return current
 }
 
 // candidates are the installed versions of sdk that required names in part, or

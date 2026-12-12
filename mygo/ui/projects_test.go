@@ -15,12 +15,18 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	mui "github.com/egoist/mygo/ui"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -401,5 +407,166 @@ func TestTwoProjectsOfOneNameAreTwoTagsOfTheVersionThatTheyUse(t *testing.T) {
 	}
 	if count != 2 {
 		t.Errorf("%d tags of my-app: %q", count, ta.texts())
+	}
+}
+
+// slowFiles stands for the files of a distribution or an SSH host, where every look takes as long as delay says.
+type slowFiles struct {
+	core.LocalFiles
+	delay *atomic.Int64
+}
+
+func (f slowFiles) IsDir(path string) bool {
+	time.Sleep(time.Duration(f.delay.Load()))
+	return f.LocalFiles.IsDir(path)
+}
+
+// The undo of a removal looks for the folder in the environment, which takes a while in another one than the computer:
+// the window does not wait for it, and the project comes back where it was.
+func TestTheUndoOfARemovalDoesNotKeepTheWindowWaiting(t *testing.T) {
+	const id = "wsl:Ubuntu"
+	var delay atomic.Int64
+	ubuntu := testsupport.NewFakeEnvironment(env.Info{ID: id, Kind: env.KindWSL, Name: "Ubuntu", Running: true},
+		testsupport.FixtureRunner(), t.TempDir())
+	ubuntu.SetFiles(slowFiles{delay: &delay})
+	ta := newTestAppOn(t, "linux", testsupport.FixtureRunner(), windowWidth, windowHeight,
+		settings.NewMemorySettingsStore(settings.DefaultSettings()), ubuntu)
+	ta.start()
+	<-ta.app.workspace.Discover()
+	ta.settle()
+	ta.app.selectEnvironment(id)
+	ta.settle()
+	model := ta.app.model()
+	ta.until("vfox of the distribution", func() bool { return model.Vfox.Availability().Usable() })
+	first, second := projectFolder(t, ""), projectFolder(t, "")
+	model.Projects.Keep(first)
+	model.Projects.Keep(second)
+	ta.app.showProject(first)
+	ta.settle()
+	ta.button("More actions")
+	ta.click(kit.RoleMenuItem, "Remove from list")
+	// From now on a look into the distribution takes three seconds, as one over a slow connection does.
+	delay.Store(int64(3 * time.Second))
+	started := time.Now()
+	ta.button("Undo")
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("pressing Undo kept the window waiting for %v", took.Round(100*time.Millisecond))
+	}
+	ta.until("the project to be back where it was", func() bool {
+		list := model.Projects.List()
+		return len(list) == 2 && list[0].Path == first && ta.app.shell.selectedProject.Peek() == first
+	})
+}
+
+// On a wide page the first project shows beside the list although none was chosen, and its row looks as it does once it
+// is chosen: what is wrong with it is not drawn in a colour of its own on the highlight.
+func TestTheProjectBesideTheListLooksTheSameChosenOrNot(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), 1280, 800, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nnodejs = \"22\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.navigate(destProjects)
+	ta.settle()
+	colour := func() (string, bool) {
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleText && n.Text == "1 missing" {
+				return fmt.Sprintf("%+v", n.Color), true
+			}
+		}
+		return "", false
+	}
+	ta.until("the state of the project", func() bool { _, ok := colour(); return ok })
+	before, _ := colour()
+	ta.app.showProject(folder)
+	ta.settle()
+	if after, _ := colour(); before != after {
+		t.Errorf("the highlighted project draws its state in %s before it is chosen and in %s after", before, after)
+	}
+}
+
+// The overview marks a missing version with a cross; assistive technology is told in words that it is missing.
+func TestTheOverviewSaysInWordsWhatAProjectMisses(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nnodejs = \"22\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.settle()
+	ta.app.updateSettings(func(s *settings.AppSettings) { s.OverviewList = true })
+	ta.until("the project to be listed", func() bool {
+		_, ok := ta.find(kit.RoleListItem, "my-app, ")
+		return ok
+	})
+	item, _ := ta.find(kit.RoleListItem, "my-app, ")
+	if strings.Contains(item.Name, "✕") || !strings.Contains(item.Name, "nodejs 22 Not installed") {
+		t.Errorf("assistive technology reads %q", item.Name)
+	}
+}
+
+// A project whose versions only a version file such as .tool-versions names has them listed, with what they miss, on the
+// page of the projects and on the overview, and none of them can be taken out of a project file that does not name them.
+func TestAProjectOfVersionFilesAloneListsItsTools(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), 1280, 800, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "")
+	if err := os.WriteFile(filepath.Join(folder, ".tool-versions"), []byte("maven 3.9.16\nnodejs 99.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the tools", func() bool { return ta.text("maven 3.9.16") })
+	ta.mustText("nodejs 99.0.0")
+	ta.mustText("1 missing")
+	ta.mustText("Uses 3.9.16\nFrom a version file such as .nvmrc")
+	if ta.text("No .vfox.toml yet") || ta.text("This folder has no .vfox.toml yet") {
+		t.Errorf("the project is said to have no file: %q", ta.texts())
+	}
+	for _, name := range []string{"Actions: maven", "Actions: nodejs"} {
+		if _, ok := ta.find(kit.RoleButton, name); ok {
+			t.Errorf("a tool of a version file is offered to be removed: %q", name)
+		}
+	}
+	ta.app.navigate(destOverview)
+	ta.app.updateSettings(func(s *settings.AppSettings) { s.OverviewList = true })
+	ta.until("the project among what is in use", func() bool {
+		_, ok := ta.find(kit.RoleListItem, "my-app, ")
+		return ok
+	})
+}
+
+// The folder of a project is copied from its header.
+func TestTheFolderOfAProjectIsCopied(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the project", func() bool { return ta.text("maven 3.9.16") })
+	ta.button("Copy")
+	if !slices.Contains(ta.desktop.copied, folder) {
+		t.Errorf("copied %q", ta.desktop.copied)
+	}
+}
+
+// The folder of a project is on one line, whose middle gives way where the window is too narrow for it: the name stays,
+// and assistive technology reads the whole folder.
+func TestTheFolderOfAProjectGivesUpItsMiddle(t *testing.T) {
+	ta := newTestApp(t, projectRunner(), 412, 800, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	folder := projectFolder(t, "[tools]\nmaven = \"3.9.16\"\n")
+	ta.app.model().Projects.Keep(folder)
+	ta.app.showProject(folder)
+	ta.until("the project", func() bool { return ta.text("maven 3.9.16") })
+	ta.settle()
+	var shown []string
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleText && n.Mono && strings.Contains(n.Text, "…") {
+			shown = append(shown, n.Text)
+		}
+	}
+	if len(shown) != 1 || !strings.HasSuffix(shown[0], "…/my-app") {
+		t.Errorf("the folder shows %q", shown)
+	}
+	if _, ok := ta.tester.AccessByRole(mui.RoleText, folder); !ok {
+		t.Errorf("assistive technology does not read the folder whole")
 	}
 }

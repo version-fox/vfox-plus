@@ -29,14 +29,26 @@ import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { scopedPath } from "./scope";
 import { installedSdk } from "./sdk-data";
-import { state } from "./state";
+import { readOnly, state } from "./state";
 import { addingPlugin, runTask } from "./tasks";
-import { avatar, icon, pageHeader, sectionStatus, spinner, stateBlock } from "./ui";
+import { avatar, icon, named, pageHeader, sectionStatus, spinner, stateBlock } from "./ui";
 
 type Filter = "all" | "official" | "community";
 
 let query = "";
 let filter: Filter = "all";
+// Whether the registry is read anew, which the refresh button says.
+let refreshing = false;
+
+function refresh(): void {
+  if (refreshing) return;
+  refreshing = true;
+  update();
+  void Promise.all([reloadRegistry(), loadTasks()]).finally(() => {
+    refreshing = false;
+    update();
+  });
+}
 
 /** The repository as its owner names it: github.com/version-fox/vfox-java, not a URL. */
 export function shortSource(url: string): string {
@@ -69,16 +81,19 @@ function card(plugin: RegistryEntry) {
     </div>
     <div class="actions">
       ${plugin.Homepage
-        ? html`<button type="button" class="iconbtn sm" data-home=${plugin.Homepage} aria-label=${t("homepage")} title=${t("homepage")}
+        ? html`<button type="button" class="iconbtn sm" data-home=${plugin.Homepage} aria-label=${named(t("homepage"), plugin.Name)} title=${t("homepage")}
             @click=${() => openExternal(plugin.Homepage)}>${icon("open-in-new", "sm")}</button>`
         : ""}
       <span class="grow"></span>
       ${installedSdk(plugin.Name)
-        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name}
+        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)}
             @click=${() => navigate({ page: "toolchain", sdk: plugin.Name, download: false })}>${t("added")}</button>`
         : addingPlugin(plugin.Name)
           ? spinner(plugin.Name, true)
-          : html`<button type="button" class="btn tonal" data-addname=${plugin.Name} @click=${() => runTask({ operation: "add", source: plugin.Name })}>
+          : readOnly()
+            ? nothing
+            : html`<button type="button" class="btn tonal" data-addname=${plugin.Name} aria-label=${named(t("registryAdd"), plugin.Name)}
+              @click=${() => runTask({ operation: "add", source: plugin.Name })}>
               ${icon("add", "sm")}<span>${t("registryAdd")}</span></button>`}
     </div>
   </div>`;
@@ -101,7 +116,7 @@ async function post(request: () => Promise<unknown>): Promise<string | null> {
  * the plugin, and says why where it did not, with what was typed: a path of a file of the computer is refused, as is a file
  * that cannot be read.
  */
-function openAddFromSource(): void {
+export function openAddFromSource(): void {
   let source = "";
   let alias = "";
   const sending = notSending();
@@ -181,9 +196,10 @@ export function registryPage() {
     title: t("plugins"),
     back: () => goUp({ page: "toolchain", sdk: null, download: false }),
     backId: "registryBack",
-    actions: html`<button type="button" class="iconbtn" id="regRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${() => void Promise.all([reloadRegistry(), loadTasks()])}>
-        ${icon("refresh")}</button>
-      <button type="button" class="btn tonal" id="addPluginBtn" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`,
+    actions: html`${refreshing
+        ? spinner(t("refresh"), true)
+        : html`<button type="button" class="iconbtn" id="regRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>`}
+      ${readOnly() ? nothing : html`<button type="button" class="btn tonal" id="addPluginBtn" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`}`,
   })}
   <div class="row searchrow">
     <div class="search grow">

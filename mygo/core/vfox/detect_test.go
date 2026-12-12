@@ -64,45 +64,19 @@ func TestParseDetectionReadsWhatIsLeftOutAndWhy(t *testing.T) {
 	}
 }
 
-// brokenOutput is what vfox 1.1.0 says on Windows of a plugin that reads the
-// output of a program line by line, as vfox-golang does (captured on Linux with a
-// handle without lines).
-const brokenOutput = "plugin [Detect] method error: C:\\Users\\u\\.vfox\\plugin\\golang\\hooks\\detect.lua:44: attempt to call a non-function object\n" +
-	"stack traceback:\n\tC:\\Users\\u\\.vfox\\plugin\\golang\\hooks\\detect.lua:44: in main chunk\n\t[G]: ?\n"
-
-func TestDetectionSaysThatVfoxCannotRunAPluginOnWindows(t *testing.T) {
+// The failure of a hook of a plugin is the sentence of the plugin, with the file and the line left out, whatever the
+// system is; one that cannot look and a name that would be an option are told apart.
+func TestDetectionTellsTheFailureOfAPlugin(t *testing.T) {
 	runner := testsupport.FixtureRunner().
-		On("link --detect golang", core.ProcessOutput{ExitCode: 1, Stderr: brokenOutput}).
-		On("link --detect java", core.ProcessOutput{ExitCode: 1, Stderr: "plugin [Detect] method error: attempt to index a nil value\n"}).
+		On("link --detect golang", core.ProcessOutput{ExitCode: 1, Stderr: "plugin [Detect] method error: C:\\Users\\u\\.vfox\\plugin\\golang\\hooks\\detect.lua:44: attempt to call a non-function object\n" +
+			"stack traceback:\n\t[G]: ?\n"}).
 		On("link --detect testsdk", core.ProcessOutput{ExitCode: 1, Stderr: "testsdk: the plugin cannot detect SDKs installed elsewhere\n"})
-	for _, c := range []struct {
-		os, version string
-		broken      bool
-	}{
-		{"windows", "1.1.0", true},
-		{"windows", "", true},
-		{"windows", "1.2.0", false},
-		{"linux", "1.1.0", false},
-		{"darwin", "1.1.0", false},
-	} {
-		config := vfox.DefaultLaunchConfig()
-		config.OS = c.os
-		cli := vfox.NewClient(runner, config)
-		cli.SetVersion(c.version)
-		_, err := cli.Detection("golang")
-		var failure *vfox.VfoxError
-		if errors.Is(err, vfox.ErrDetectBrokenOnWindows) != c.broken || !errors.As(err, &failure) {
-			t.Errorf("%s with vfox %q: %v", c.os, c.version, err)
-		}
-		if failure != nil && failure.Message != "attempt to call a non-function object" {
-			t.Errorf("the sentence of vfox is %q", failure.Message)
-		}
-		// Another failure of a plugin is only that.
-		if _, err := cli.Detection("java"); errors.Is(err, vfox.ErrDetectBrokenOnWindows) || err == nil {
-			t.Errorf("%s: java %v", c.os, err)
-		}
-	}
 	cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
+	_, err := cli.Detection("golang")
+	var failure *vfox.VfoxError
+	if !errors.As(err, &failure) || failure.Message != "attempt to call a non-function object" {
+		t.Errorf("%v", err)
+	}
 	if _, err := cli.Detection("testsdk"); !errors.Is(err, vfox.ErrDetectUnsupported) {
 		t.Errorf("%v", err)
 	}

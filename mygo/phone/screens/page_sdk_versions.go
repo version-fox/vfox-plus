@@ -24,8 +24,10 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // sdkVersionsTab lists the versions of the plugin that are installed, a page at a
@@ -48,24 +50,36 @@ func (r *Root) sdkVersionsTab(k kit.Ctx, data sdkData) {
 	})
 }
 
-// versionRow is what the row of an installed version shows besides the version: whether
-// it is the global one, whether it is a link, the line of where it comes from, its
-// tags, and the task that runs or waits for it.
+// versionRow is what the row of an installed version shows besides the version and the
+// task that works on it: whether it is the global one, whether it is a link, the line of
+// where it comes from, its tags, and what the health check finds of it. paths says that
+// the plugin reports the include and lib folders of a version, and readOnly that vfox is
+// too old to change anything.
 type versionRow struct {
 	current, linked bool
-	detail          string
-	tags            []kit.TagSpec
-	busy            bool
-	task            remote.Task
+	paths, readOnly bool
+	// copies says that the computer makes copies (remote.FeatureInstallCopy), and source is
+	// the version that a copy of this one is of: its own, or the one that it is a copy of,
+	// as vfox installs no version by the name of a copy.
+	copies bool
+	source string
+	detail string
+	tags   []kit.TagSpec
+	// finding is the first finding of the version, which its menu shows, where hurt.
+	finding remote.DoctorFinding
+	hurt    bool
 }
 
 // sdkVersions is the list of the installed versions of the plugin, the first page of
 // them, with the button that shows more.
 func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 	name := data.name
-	// A vfox that does not run is not asked (see environmentView.ready).
-	aliases := r.src.aliases.followIf(k, func() (string, bool) { return name, data.view().runs() })
+	// A vfox that does not run is not asked (see environmentView.ready), nor one that is
+	// too old to say its aliases; the inventory marks those that it knows all the same.
+	aliases := r.src.aliases.followIf(k, func() (string, bool) { return name, data.view().ready() })
 	projects := r.src.projects.use(k, one{})
+	// The health of an outdated vfox is not checked, nor that of one that does not run (see environmentView.ready).
+	doctor := r.src.doctor.followIf(k, func() (doctorKey, bool) { return doctorKey{}, data.view().ready() })
 	versions := func() []string {
 		sdk, _ := data.installed()
 		return sdk.Versions
@@ -83,10 +97,20 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 		current := sdk.HasCurrent && sdk.Current == version
 		row := versionRow{
 			current: current, linked: marks.LinkedTo != "", detail: sdkJoin(" · ", parts, marks.LinkedTo),
-			tags: sdkVersionTags(name, version, current, marks, aliases, projects.Projects),
+			paths: profile.ReportsDirectories(), readOnly: data.view().outdated(), copies: data.supports(remote.FeatureInstallCopy),
+			source: cmp.Or(marks.CopyOf, version),
+			tags:   sdkVersionTags(name, version, current, marks, aliases, projects.Projects),
 		}
-		row.task, row.busy = versionTask(r.tasks.Get().Tasks, r.place.Get().Environment, name, version)
+		report, _ := doctor().Value()
+		if row.finding, row.hurt = versionFinding(report, name, version); row.hurt {
+			row.tags = append(row.tags, findingTag(row.finding))
+		}
 		return row
+	}
+	// The task that works on a version, which is read by the parts of its row that show it
+	// only: the progress of a task does not make the rows again.
+	working := func(version string) (remote.Task, bool) {
+		return versionTask(r.tasks.Get().Tasks, r.place.Get().Environment, name, version)
 	}
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
@@ -95,7 +119,9 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 				shown := min(limit.Get(), len(all))
 				rows := make([]kit.ListItemSpec, 0, shown)
 				for _, version := range all[:shown] {
-					rows = append(rows, r.sdkVersionRow(k, name, version, func() versionRow { return rowOf(version) }))
+					row := func() versionRow { return rowOf(version) }
+					task := func() (remote.Task, bool) { return working(version) }
+					rows = append(rows, r.sdkVersionRow(k, name, version, row, task))
 				}
 				return rows
 			})
@@ -105,6 +131,27 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 			})
 		})
 	})
+}
+
+// versionFinding is the first finding of the health check of the version of the plugin sdk that is not ignored.
+func versionFinding(report remote.DoctorReport, sdk, version string) (remote.DoctorFinding, bool) {
+	i := slices.IndexFunc(report.Findings, func(finding remote.DoctorFinding) bool {
+		return !finding.Ignored && finding.Sdk == sdk && finding.Version == version
+	})
+	if i < 0 {
+		return remote.DoctorFinding{}, false
+	}
+	return report.Findings[i], true
+}
+
+// findingTag is the tag of a version that the health check finds something of: that it changed since it was installed, or
+// how bad what is wrong with it is.
+func findingTag(finding remote.DoctorFinding) kit.TagSpec {
+	label := tr("driftTag")
+	if finding.ID != vfox.FindingDrift {
+		label = pages.SeverityLabel(tr, finding.Severity)
+	}
+	return kit.TagSpec{Label: label, Icon: "warning"}
 }
 
 // versionTask returns the task that runs or waits for a version of the plugin sdk in
@@ -153,11 +200,13 @@ func sdkVersionTags(name, version string, current bool, marks remote.VersionMark
 // sdkVersionRow is the row of one installed version: the version with its tags, and a
 // second line with its source, its flavours and the directory that a linked version
 // points to. Its actions are a button that sets the version as the global one (not
-// offered for the global one already), and a menu with reinstalling, naming an alias
-// and uninstalling; while a task runs or waits for the version, a spinner stands for
+// offered for the global one already, nor where vfox is only read), and a menu of the
+// rest (sdkVersionMenu); while a task runs or waits for the version, a spinner stands for
 // them. row gives what the row shows, which a binding makes it with, and which its parts
-// follow.
-func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, row func() versionRow) kit.ListItemSpec {
+// follow; working gives the task, which only the parts that show it follow.
+func (r *Root) sdkVersionRow(
+	k kit.Ctx, name, version string, row func() versionRow, working func() (remote.Task, bool),
+) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID:       version,
 		Name:     version,
@@ -171,17 +220,17 @@ func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, row func() version
 			})
 		},
 		Trailing: func() {
-			ui.DynamicOn(func() bool { return row().busy }, func(busy bool) {
+			ui.DynamicOn(func() bool { _, busy := working(); return busy }, func(busy bool) {
 				if busy {
 					// While a task runs or waits for a version, a spinner stands for what can be done with it.
 					kit.LoadingIndicator(k, func() kit.LoadingSpec {
-						task := row().task
+						task, _ := working()
 						return kit.LoadingSpec{ID: "sdkBusy", Size: 40, Label: taskTitle(task) + ", " + taskStateText(task)}
 					})
 					return
 				}
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-					ui.Show(func() bool { return !row().current }, func() {
+					ui.Show(func() bool { return !row().current && !row().readOnly }, func() {
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID:    "sdkUse",
@@ -199,7 +248,7 @@ func (r *Root) sdkVersionRow(k kit.Ctx, name, version string, row func() version
 							ID:      "sdkVersionMenu",
 							Icon:    "more",
 							Tooltip: tr("phoneActions"),
-							Menu:    r.sdkVersionMenu(name, version, row().linked),
+							Menu:    r.sdkVersionMenu(name, version, row()),
 						}
 					})
 				})
@@ -224,30 +273,42 @@ func indexTags(tags []kit.TagSpec) []indexedTag {
 	return out
 }
 
-// sdkVersionMenu is the menu of an installed version: reinstalling it, which vfox does
-// not for a linked version, as what it points to is not vfox's, naming an alias, and
-// uninstalling it.
-func (r *Root) sdkVersionMenu(name, version string, linked bool) []kit.MenuItem {
+// sdkVersionMenu is the menu of an installed version: what the health check found of it, using it in a project, giving the
+// global version up, copying the folders that it is in, reinstalling it, which vfox does not for a linked version, as what
+// it points to is not vfox's, naming an alias, installing a copy of it and uninstalling it. A vfox that is too old to
+// change anything keeps what only reads.
+func (r *Root) sdkVersionMenu(name, version string, row versionRow) []kit.MenuItem {
 	var menu []kit.MenuItem
-	if !linked {
-		menu = append(menu, kit.MenuItem{
-			Label: tr("versionReinstall"),
-			Icon:  "refresh",
-			OnClick: func() {
-				r.runTask(remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Reinstall: true})
-			},
-		})
+	if finding := row.finding; row.hurt {
+		menu = append(menu, kit.MenuItem{Label: tr("findingDetails"), Icon: "health", OnClick: func() { r.showFinding(r.env, finding) }})
 	}
-	return append(menu,
-		kit.MenuItem{
-			Label:   tr("aliasSet"),
-			Icon:    "alias",
-			OnClick: func() { r.sdkOpenAlias(name, version) },
-		},
-		kit.MenuItem{
-			Label:   tr("versionUninstall"),
-			Icon:    "uninstall",
-			Danger:  true,
-			OnClick: func() { r.sdkConfirmUninstall(name, version) },
-		})
+	if !row.readOnly {
+		menu = append(menu, kit.MenuItem{Label: tr("versionUseInProject"), Icon: "projectScope", OnClick: func() { r.sdkUseInProject(name, version) }})
+		if row.current {
+			menu = append(menu, kit.MenuItem{Label: tr("versionUnuse"), Icon: "unsetGlobal", OnClick: func() { r.sdkUnuse(name, version) }})
+		}
+	}
+	menu = append(menu, kit.MenuItem{Label: tr("versionCopyPath"), Icon: "copy", OnClick: func() { r.sdkCopyPath(name, version) }})
+	if row.paths {
+		menu = append(menu,
+			kit.MenuItem{Label: tr("versionCopyInclude"), Icon: "includeFolder", OnClick: func() { r.sdkCopyDirectory(name, version, false) }},
+			kit.MenuItem{Label: tr("versionCopyLib"), Icon: "libFolder", OnClick: func() { r.sdkCopyDirectory(name, version, true) }},
+		)
+	}
+	if row.readOnly {
+		return menu
+	}
+	if !row.linked {
+		menu = append(menu, kit.MenuItem{Label: tr("versionReinstall"), Icon: "reinstall", OnClick: func() { r.sdkConfirmReinstall(name, version) }})
+	}
+	menu = append(menu, kit.MenuItem{Label: tr("aliasSet"), Icon: "alias", OnClick: func() { r.sdkOpenAlias(name, version) }})
+	if !row.linked && row.copies {
+		menu = append(menu, kit.MenuItem{Label: tr("versionInstallCopy"), Icon: "copyVersion", OnClick: func() { r.sdkInstallCopy(name, row.source) }})
+	}
+	return append(menu, kit.MenuItem{
+		Label:   tr("versionUninstall"),
+		Icon:    "uninstall",
+		Danger:  true,
+		OnClick: func() { r.sdkConfirmUninstall(name, version) },
+	})
 }

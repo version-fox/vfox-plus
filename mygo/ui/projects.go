@@ -74,7 +74,7 @@ func (a *App) describeProjectError(err error) string {
 	case errors.Is(err, state.ErrNoDirectory):
 		return a.T("useProjectInvalid")
 	}
-	return describeError(err)
+	return a.describeError(err)
 }
 
 // installMissing has the environment that the pages show install what the project misses
@@ -178,12 +178,12 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 			return kit.StatusSpec{
 				Icon: "projects", Shape: shapes.ShapeFlower, Title: a.T("projectsEmptyTitle"), Body: a.T("projectsEmptyBody"),
 				Actions: []func(){func() {
-					kit.Button(k, func() kit.ButtonSpec {
+					a.keepOpener(openerProject, kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add-project", Kind: kit.FilledButton, Icon: "addProject", Label: a.T("projectsAdd"),
 							OnClick: func() { a.askProject(model) },
 						}
-					})
+					}))
 				}},
 			}
 		}).Style(s.MinHeight(360))
@@ -198,18 +198,18 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) {
 	mui.ScrollView().Style(s.Grow(1)).Children(func() {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil, func() {
-			kit.Button(k, func() kit.ButtonSpec {
+			a.keepOpener(openerProject, kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
 					ID: "add-project", Kind: kit.TonalButton, Icon: "addProject", Label: a.T("projectsAdd"),
 					OnClick: func() { a.askProject(model) },
 				}
-			})
+			}))
 		})
 		mui.Column().Style(s.Padding(0, gapL, gapL, gapL)).Children(func() {
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				var items []kit.ListItemSpec
 				for _, view := range a.projectViews(model) {
-					items = append(items, a.projectItem(k, model, view, view.ref.Path == selected(), chevrons))
+					items = append(items, a.projectItem(k, model, view, selected, chevrons))
 				}
 				return items
 			})
@@ -226,7 +226,7 @@ func (a *App) projectState(view projectView) (string, bool) {
 		return a.describeProjectError(view.err), true
 	case !view.known:
 		return a.T("projectsChecking"), false
-	case !view.project.File:
+	case !view.project.File && len(view.project.Tools) == 0:
 		return a.T("projectsNoFile"), false
 	case view.project.Missing() > 0:
 		return a.T("projectsMissing", "count", view.project.Missing()), true
@@ -234,20 +234,22 @@ func (a *App) projectState(view projectView) (string, bool) {
 	return a.T("projectsTools", "count", len(view.project.Tools)), false
 }
 
-// projectItem is a project of the list. A binding makes it.
-func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, selected, chevron bool) kit.ListItemSpec {
+// projectItem is a project of the list, highlighted where selected, which a binding follows, says that its details
+// show. A binding makes it.
+func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, selected func() string, chevron bool) kit.ListItemSpec {
 	cs := k.Colors()
 	path := view.ref.Path
 	text, _ := a.projectState(view)
 	item := kit.ListItemSpec{
-		ID: "project:" + path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected,
+		ID: "project:" + path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected() == path,
 		Leading: func(func() kit.Color) { projectTile(k, view.ref.Name(), 40) },
 		SubtitleWidget: func(secondary func() kit.Color) {
 			now := func() projectView { return a.projectOf(model, path) }
 			mui.Column().Children(func() {
 				kit.Label(k, path, kit.Type(kit.BodySmall), secondary, kit.Lines(1))
 				kit.Label(k, func() string { text, _ := a.projectState(now()); return text }, kit.Type(kit.BodyMedium), func() kit.Color {
-					if _, wrong := a.projectState(now()); wrong && a.shell.selectedProject.Get() != path {
+					// The highlighted row says it in its own colour, whether it was chosen or shows beside the list by itself.
+					if _, wrong := a.projectState(now()); wrong && selected() != path {
 						return cs.Error
 					}
 					return secondary()
@@ -259,7 +261,11 @@ func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, se
 				}
 			})
 		},
-		OnClick: func() { a.showProject(path) },
+		// What is chosen in the list is not what was opened from elsewhere.
+		OnClick: func() {
+			a.shell.origin.Set(destNone)
+			a.showProject(path)
+		},
 	}
 	if chevron {
 		item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
@@ -298,9 +304,11 @@ func (a *App) suggestionGroup(k kit.Ctx, model *state.EnvModel) {
 }
 
 // addProject adds folder to the projects of the environment of model, once it is
-// found there, and shows it. done, when it is not nil, takes the outcome, and
-// reports whether the person still waits for it: a dialog that closed meanwhile
-// adds nothing. Without done, a failure is said in a snack bar.
+// found there, and shows it where the pages still show that environment. done, when
+// it is not nil, takes the outcome, and reports whether the person still waits for
+// it: a dialog that closed meanwhile adds nothing. Without done, a failure is said
+// in a snack bar. The folder is looked for off the main thread, which looking into
+// another environment would keep waiting.
 func (a *App) addProject(model *state.EnvModel, folder string, done func(error) bool) {
 	go func() {
 		found, err := model.Projects.Find(folder)
@@ -314,7 +322,11 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 			case err == nil:
 				model.Projects.Keep(found)
 				a.settingsSaved()
-				a.showProject(found)
+				if a.model() == model {
+					a.showProject(found)
+					// What added it may be gone, as the button of the page without projects is: the project takes the keyboard.
+					a.openOn(openerDetails(found), nil)
+				}
 			}
 		})
 	}()
@@ -329,37 +341,56 @@ func (a *App) projectDetail(k kit.Ctx, model *state.EnvModel, folder string, onB
 	})
 }
 
+// copyRoom is the width in dp that the button that copies the folder of a project takes beside it, with the gap before it.
+const copyRoom = 48 + gapXS
+
 // projectHeader is the name and the folder of a project, with the buttons that
 // read it again and forget it, on a row of their own in a narrow pane, as the
 // header of an SDK has them.
 func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onBack func()) {
 	cs := k.Colors()
 	ref := mui.Untrack(func() projectView { return a.projectOf(model, folder) }).ref
+	leave, leaving := a.leaveDetails(onBack)
 	back := func() {
-		if onBack != nil {
+		mui.Show(leaving, func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
-				return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack}
+				return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: leave}
 			})
-		}
+		})
 	}
 	name := func() {
 		projectTile(k, ref.Name(), 56)
-		mui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Align(s.Start), s.Gap(gapXS)).Children(func() {
+		titles := mui.Column().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start), s.Gap(gapXS))
+		titles.Children(func() {
 			kit.Label(k, ref.Name(), kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
-			kit.Label(k, ref.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Selectable(), kit.Breakable())
+			mui.Row().Style(s.Align(s.Center), s.Gap(gapXS)).Children(func() {
+				// The folder is on one line, whose middle gives way to its name, beside the button that copies it whole.
+				path := func() string {
+					return k.MiddleCut(ref.Path, kit.Type(kit.BodySmall), titles.Size().Get().Width-copyRoom)
+				}
+				kit.Label(k, path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Selectable(), kit.Lines(1)).
+					Label(ref.Path).Style(s.Shrink(1), s.MinWidth(0))
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					return kit.IconButtonSpec{ID: "copy-folder", Icon: "copy", Tooltip: a.T("actionCopy"), Size: 32, OnClick: func() {
+						a.copy(ref.Path)
+						a.notify(a.T("actionCopied"))
+					}}
+				})
+			})
 			if ref.Source == state.ProjectContainer {
 				kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"} })
 			}
 		})
 	}
 	actions := func() {
-		a.refreshButton(k, "projectRefresh", func() bool { return a.projectOf(model, folder).loading },
-			func() { model.Projects.Status(folder).Load() })
+		// The first button of the details takes the keyboard as a project is added (addProject).
+		a.keepOpener(openerDetails(folder), a.refreshButton(k, "projectRefresh", func() bool { return a.projectOf(model, folder).loading },
+			func() { model.Projects.Status(folder).Load() }))
 		if ref.Source == state.ProjectAdded {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
 					ID: "projectMenu", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
-					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "cancel", OnClick: func() { a.removeProject(model, ref) }}},
+					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "removeProject", OnClick: func() { a.removeProject(model, ref) }}},
 				}
 			})
 		}
@@ -391,14 +422,8 @@ func (a *App) removeProject(model *state.EnvModel, ref state.ProjectRef) {
 	a.showProject("")
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("projectsRemoved", "name", ref.Name()), Action: a.T("actionUndo"),
-		OnAction: func() {
-			if _, err := model.Projects.Add(ref.Path); err != nil {
-				a.notify(a.describeProjectError(err))
-				return
-			}
-			a.showProject(ref.Path)
-			a.settingsSaved()
-		},
+		// The computer remembers where it was, and puts it back there.
+		OnAction: func() { a.addProject(model, ref.Path, nil) },
 	})
 	// A change that was not kept says so after the removal does, and in its place: a newer snack bar replaces the older, and that the
 	// list will be as it was before the next start is what the person has to read.
@@ -411,7 +436,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 	addTool := func(kind kit.ButtonKind) {
 		kit.Button(k, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
-				ID: "addTool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"),
+				ID: "addTool", Kind: kind, Icon: "add", Label: a.T("projectsAddTool"), Disabled: a.readOnly(model),
 				OnClick: func() { a.askProjectTool(model, mui.Untrack(view).ref) },
 			}
 		})
@@ -430,7 +455,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 			return failed
 		case !now.known:
 			return checking
-		case !now.project.File || len(now.project.Tools) == 0:
+		case len(now.project.Tools) == 0:
 			return noFile
 		}
 		return tools
@@ -464,7 +489,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 					kit.Button(k, func() kit.ButtonSpec {
 						state := installing()
 						return kit.ButtonSpec{
-							ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle(),
+							ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle() || a.readOnly(model),
 							Label:   a.T("projectsInstallMissing", "count", state.Count),
 							OnClick: func() { a.installMissing(mui.Untrack(project)) },
 						}
@@ -485,7 +510,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 func pageTool(tool state.ProjectTool) pages.Tool {
 	return pages.Tool{
 		Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin,
-		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refusal()),
+		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refusal()), Fallback: tool.Fallback, Legacy: tool.Legacy,
 	}
 }
 
@@ -543,6 +568,9 @@ func (r projectRows) Cancel(task pages.TaskInfo) {
 	}
 }
 
+// ReadOnly reports whether vfox of the environment is only read (pages.ReadOnlyRows).
+func (r projectRows) ReadOnly() bool { return r.app.readOnly(r.model) }
+
 // Install installs the version that the tool asks for.
 func (r projectRows) Install(tool pages.Tool) { r.app.installTool(tool) }
 
@@ -554,8 +582,20 @@ func (r projectRows) Use(folder string, tool pages.Tool, version string) {
 
 // Remove takes the tool out of the .vfox.toml of the project in folder.
 func (r projectRows) Remove(folder string, tool pages.Tool) {
-	command, err := r.model.Cli.Unuse(tool.Sdk, core.UseScopeProject, folder)
-	r.app.runIn(r.model, command, err)
+	model := r.model
+	command, err := model.Cli.Unuse(tool.Sdk, core.UseScopeProject, folder)
+	// vfox puts a version back in a project once it is installed, as the file writes it; one that is missing could not
+	// be, so it is asked about first.
+	if tool.Missing() {
+		r.app.confirm("remove-tool", confirmation{
+			Title: r.app.says("projectsRemoveToolTitle", "name", tool.Sdk), Body: r.app.says("projectsRemoveToolBody"),
+			ConfirmLabel: r.app.says("projectsRemoveTool"), Icon: "removeProject", Destructive: true,
+			OnConfirm: func() { r.app.runIn(model, command, err) },
+		})
+		return
+	}
+	said := r.app.T("projectsToolRemoved", "name", tool.Sdk, "project", state.ProjectRef{Path: folder}.Name())
+	r.app.runUndoably(model, command, err, said, tool.Required, requiredVersion(model, folder, tool.Sdk))
 }
 
 // Open shows the plugin of the tool in the toolchain.
@@ -620,6 +660,7 @@ func (a *App) askProject(model *state.EnvModel) {
 						a.browseButton(k, browse).Style(s.Margin(gapS, 0, 0, 0))
 					}
 				})
+				a.looking(k, checking.Get)
 				if len(suggestions) == 0 {
 					return
 				}
@@ -756,7 +797,7 @@ func (a *App) projectsUsing(model *state.EnvModel, sdk, version string) []string
 	var names []string
 	for _, view := range a.projectViews(model) {
 		if slices.ContainsFunc(view.project.Tools, func(t state.ProjectTool) bool {
-			return strings.EqualFold(t.Sdk, sdk) && t.Current == version
+			return strings.EqualFold(t.Sdk, sdk) && t.Current != "" && (version == "" || t.Current == version)
 		}) {
 			names = append(names, view.ref.Name())
 		}
@@ -764,13 +805,35 @@ func (a *App) projectsUsing(model *state.EnvModel, sdk, version string) []string
 	return names
 }
 
+// projectsMissing are the names of the projects of model that ask for version of sdk and miss it, which a binding
+// follows.
+func (a *App) projectsMissing(model *state.EnvModel, sdk, version string) []string {
+	var names []string
+	for _, view := range a.projectViews(model) {
+		if slices.ContainsFunc(view.project.Tools, func(t state.ProjectTool) bool {
+			return strings.EqualFold(t.Sdk, sdk) && t.Required == version && t.Missing()
+		}) {
+			names = append(names, view.ref.Name())
+		}
+	}
+	return names
+}
+
+// usedBy is body with the projects of names under it, where there are any: what is to go is used by them.
+func (a *App) usedBy(body func() string, names []string) func() string {
+	if len(names) == 0 {
+		return body
+	}
+	return func() string {
+		return body() + "\n" + a.T("versionUsedByProjects", "projects", strings.Join(names, a.T("listSeparator")))
+	}
+}
+
 // vfoxDetectError is the message of a detection that failed.
 func (a *App) vfoxDetectError(err error) string {
 	switch {
 	case errors.Is(err, vfox.ErrDetectUnsupported):
 		return a.T("detectUnsupported")
-	case errors.Is(err, vfox.ErrDetectBrokenOnWindows):
-		return a.T("detectBrokenOnWindows")
 	}
-	return describeError(err)
+	return a.describeError(err)
 }

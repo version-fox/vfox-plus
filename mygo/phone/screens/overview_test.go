@@ -165,6 +165,9 @@ func TestTheWorstFindingsComeFirstAndAllOnRequest(t *testing.T) {
 		t.Error("an ignored finding is listed")
 	}
 	pairSavePicture(t, tt, "overview-all-findings")
+	// The button is below the findings, which the window scrolls to.
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 1e4)
+	settle(tt)
 	envClick(t, tt, "Show fewer")
 	pairWaitUntil(t, tt, "the first findings only", func() bool { return !hasText(tt, "elixir needs a look") })
 }
@@ -256,5 +259,34 @@ func TestAComputerThatSaysNothingOfItsShellsHasNoShellCard(t *testing.T) {
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "homeActiveEmpty"))
 	if title := i18n.TextIn(i18n.English, "homeShellTitle"); hasText(tt, title) {
 		t.Errorf("the overview has the card %q without any shell", title)
+	}
+}
+
+// A call that fails in the background says why: the computer's reason, in the words of the phone where it gives a code.
+func TestAFailedCallInTheBackgroundSaysWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		failure sdkFailure
+		said    string
+	}{
+		"its reason": {sdkFailure{Status: 502, Message: "open config.yaml: permission denied"}, "open config.yaml: permission denied"},
+		"in the phone's words": {sdkFailure{Status: 409, Message: "settings were not saved", Code: "settingsNotSaved",
+			Params: map[string]string{"reason": "disk full"}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := sdkDetailFake(t)
+			fake.Fail["PUT /api/config"] = c.failure
+			root := sdkRoot(t, fake)
+			tt := sdkWindow(t, root)
+			root.sdkPutConfig("proxy.url", "http://proxy:1")
+			want := c.said
+			if want == "" {
+				words, ok := i18n.Refusal(c.failure.Code, c.failure.Params)
+				if !ok {
+					t.Fatalf("the phone has no words for %s", c.failure.Code)
+				}
+				want = words
+			}
+			sdkWaitText(t, tt, want)
+		})
 	}
 }

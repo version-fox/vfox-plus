@@ -1,0 +1,8 @@
+All installed sdk versions
+├─┬maven
+│ ├──3.9.16
+│ └──3.9-copy (3.9.16)
+└─┬nodejs
+  ├──24.11.1
+  └──22.21.0
+

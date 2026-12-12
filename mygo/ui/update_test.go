@@ -16,7 +16,9 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/update"
@@ -112,4 +114,43 @@ func TestUpdateDownloadsTheFileOfHowTheApplicationWasInstalled(t *testing.T) {
 			t.Error("the page of the release is not offered")
 		}
 	})
+}
+
+// A download of an update shows how far it has come, and can be cancelled, which is no failure.
+func TestADownloadOfAnUpdateShowsItsProgressAndCanBeCancelled(t *testing.T) {
+	oldCheck, oldDownload, oldAsset := checkRelease, downloadRelease, platformAsset
+	defer func() { checkRelease, downloadRelease, platformAsset = oldCheck, oldDownload, oldAsset }()
+	platformAsset = func(release update.Release) (update.Asset, bool) {
+		return update.PlatformAsset(release, "linux", "amd64", update.FromDeb)
+	}
+	checkRelease = func(context.Context) (update.Release, error) {
+		return update.Release{Tag: "v9.9.9", Assets: []update.Asset{{Name: "vfox-plus_9.9.9_amd64.deb", URL: "https://example.com/x.deb"}}}, nil
+	}
+	ended := make(chan error, 1)
+	downloadRelease = func(ctx context.Context, _ update.Asset, _ string, progress func(float64)) (string, error) {
+		progress(0.42)
+		<-ctx.Done()
+		ended <- ctx.Err()
+		return "", ctx.Err()
+	}
+	ta := newTestApp(t, testsupport.FixtureRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Settings")
+	ta.button("Check for updates")
+	ta.until("the available update", func() bool { return ta.text("Update 9.9.9 available") })
+	ta.button("Download")
+	ta.until("the progress", func() bool { return ta.shows("42%") })
+	ta.button("Cancel")
+	select {
+	case err := <-ended:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("the download ended with %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the download goes on")
+	}
+	ta.until("the choice to download again", func() bool { _, ok := ta.find(kit.RoleButton, "Download"); return ok })
+	if ta.shows("context canceled") {
+		t.Errorf("a cancelled download is said to have failed: %q", ta.texts())
+	}
 }

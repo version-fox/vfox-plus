@@ -19,38 +19,31 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, openExternal, showError, type Profile, type Variable } from "./api";
-import { txt } from "./dom";
-import { loadInventory } from "./data";
-import { getLang, t } from "./i18n";
+import { api, messageOf, openExternal, showError, snack, type Profile, type Task, type Variable, type VersionAlias } from "./api";
+import { configValue, setConfig, STRATEGIES } from "./config";
+import { loadTasks } from "./data";
+import { aliasesOf, txt } from "./dom";
+import { getLang, t, tf } from "./i18n";
 import { needsConfirmation } from "./plugin-profile";
-import type { DetailState } from "./sdk-data";
+import { update } from "./render";
+import { readAliases, type DetailState } from "./sdk-data";
 import { confirmValue, openAliasSet, openVariable, setVariable } from "./sdk-dialogs";
-import { state } from "./state";
-import { runTask } from "./tasks";
-import { groupHeader, icon, spinner, tag } from "./ui";
+import { readOnly, state } from "./state";
+import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { groupHeader, icon, named, spinner, tag } from "./ui";
 
-function configValue(key: string): string {
-  return state.inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
-}
-
-/** Sets a key of the configuration of vfox, or takes it back to its default with null. */
-export async function vfoxConfig(key: string, value: string | null): Promise<void> {
-  try {
-    if (value == null) await api("/api/config?key=" + encodeURIComponent(key), { method: "DELETE" });
-    else await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
-  } catch (error) {
-    showError(messageOf(error));
-  }
-  await loadInventory();
-}
-
+// Turns a variable on or off, which the switch shows at once, and takes back where the computer refuses it.
 async function toggle(detail: DetailState, variable: Variable): Promise<void> {
-  const next = variable.value === variable.on ? variable.off || "" : variable.on || "";
+  const before = variable.value;
+  const next = before === variable.on ? variable.off || "" : variable.on || "";
   try {
     if (needsConfirmation(variable, next) && !(await confirmValue(variable, next))) return;
+    variable.value = next;
+    update();
     await setVariable(detail, variable, next);
   } catch (error) {
+    variable.value = before;
+    update();
     showError(messageOf(error));
   }
 }
@@ -68,7 +61,7 @@ function variableRow(detail: DetailState, variable: Variable) {
     ${variable.kind === "toggle"
       ? html`<button type="button" class="switch" role="switch" data-toggle=${variable.key} aria-checked=${variable.value === variable.on}
           aria-label=${label} @click=${() => toggle(detail, variable)}></button>`
-      : html`<button type="button" class="btn tonal" data-var=${variable.key} @click=${() => openVariable(detail, variable)}>${t("change")}</button>`}
+      : html`<button type="button" class="btn tonal" data-var=${variable.key} aria-label=${named(t("change"), label)} @click=${() => openVariable(detail, variable)}>${t("change")}</button>`}
   </div>`;
 }
 
@@ -77,25 +70,21 @@ function versionFiles(profile: Profile) {
   if (!profile.legacyFiles.length) return nothing;
   const enabled = configValue("legacyVersionFile.enable") === "true";
   const strategy = configValue("legacyVersionFile.strategy");
-  const strategies: [string, string][] = [
-    ["specified", t("strategySpecified")],
-    ["installed", t("strategyInstalled")],
-    ["available", t("strategyAvailable")],
-  ];
+  const strategies = STRATEGIES.map(([value, label]) => [value, t(label)] as const);
   return html`${groupHeader(t("legacyTitle"), nothing, "legacyHead")}
     <div class="list">
       <div class="item">
         <span class="grow"><b>${t("legacyEnable")}</b><span class="tags">${profile.legacyFiles.map((file) => tag(file))}</span></span>
         <button type="button" class="switch" role="switch" id="legacySwitch" aria-checked=${enabled} aria-label=${t("legacyEnable")}
-          @click=${() => vfoxConfig("legacyVersionFile.enable", enabled ? "false" : "true")}></button>
+          ?disabled=${readOnly()} @click=${() => void setConfig("legacyVersionFile.enable", enabled ? "false" : "true")}></button>
       </div>
       ${profile.legacyStrategy
         ? html`<div class="item">
             <div class="grow stack">
               <b id="legacyStrategyLabel">${t("legacyStrategy")}</b>
               <div class="seg" id="legacyStrategy" role="group" aria-labelledby="legacyStrategyLabel">${strategies.map(
-                ([value, label]) => html`<button type="button" data-s=${value} aria-pressed=${strategy === value}
-                  @click=${() => vfoxConfig("legacyVersionFile.strategy", value)}>${label}</button>`,
+                ([value, label]) => html`<button type="button" data-s=${value} aria-pressed=${strategy === value} ?disabled=${readOnly()}
+                  @click=${() => void setConfig("legacyVersionFile.strategy", value)}>${label}</button>`,
               )}</div>
             </div>
           </div>`
@@ -103,25 +92,97 @@ function versionFiles(profile: Profile) {
     </div>`;
 }
 
+// Removes an alias at once, with Undo that names the same version again; vfox says the target as `plugin@version`. Where a
+// task that gives the alias another version waits or runs, that one was chosen last, which the list does not show yet.
+function removeAlias(sdk: string, alias: string, target: string): Promise<boolean> {
+  const shown = target.slice(target.indexOf("@") + 1);
+  const naming = state.tasks
+    .filter((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "aliasSet" && task.sdk === sdk && task.alias === alias)
+    .sort((a, b) => a.id - b.id);
+  const waiting = naming[naming.length - 1] as Task | undefined;
+  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since, taken) => void nameAgain(sdk, alias, shown, waiting, since, taken));
+}
+
+// Names the version again, as Undo of removing the alias with the task `since` does, unless anything was asked for since that
+// changes the alias or removes the version, or the alias was given to another one elsewhere meanwhile, or waits to be. The
+// computer is asked first, as it is of every alias that the page lists.
+async function nameAgain(sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined, taken: UndoTaken): Promise<void> {
+  const environment = state.environment;
+  let named: VersionAlias[];
+  let tasks: Task[] | null;
+  try {
+    [named, tasks] = await Promise.all([api("/api/sdks/" + encodeURIComponent(sdk) + "/aliases") as Promise<VersionAlias[]>, loadTasks()]);
+  } catch (error) {
+    showError(messageOf(error));
+    return;
+  }
+  if (environment !== state.environment) return;
+  if (!tasks) {
+    snack(t("undoUnchecked"));
+    return;
+  }
+  // What was waiting chose nothing where it failed or was cancelled.
+  const chosen = waiting && !["failed", "cancelled"].includes(tasks.find((task) => task.id === waiting.id)?.status ?? "");
+  // What the computer read as the task ran wins over what the page showed, which a terminal may have changed before it.
+  const version = taken.kind === "known" ? taken.version : chosen ? (waiting.version ?? shown) : shown;
+  // While the removal waits, the alias stands for this version still.
+  const elsewhere =
+    (named.some((one) => one.sdk === sdk && one.alias === alias) && !aliasesOf(named, sdk, version).includes(alias)) ||
+    state.tasks.some(
+      (task) => isActive(task) && (task.environment || "local") === environment && task.operation === "aliasSet" && task.sdk === sdk && task.alias === alias && task.version !== version,
+    );
+  const changed = askedSince(
+    since,
+    (task) =>
+      task.sdk === sdk &&
+      (task.operation === "removePlugin" ||
+        (task.operation === "uninstall" && task.version === version) ||
+        (task.alias === alias && (task.operation === "aliasUnset" || (task.operation === "aliasSet" && task.version !== version)))),
+  );
+  if (changed || elsewhere) snack(t("undoChangedSince"));
+  else await runTask({ operation: "aliasSet", sdk, alias, version });
+}
+
+// Asks vfox for the aliases again: what it said before stays meanwhile, unless nothing came.
+function askAgain(detail: DetailState): void {
+  if (detail.aliasesError) {
+    detail.aliasesRead = false;
+    update();
+  }
+  void readAliases(detail);
+}
+
 function aliases(detail: DetailState) {
-  return html`${groupHeader(t("aliasTitle"), nothing, "aliasHead")}
+  // Where vfox is only read, the aliases that the computer listed show, and nothing where it listed none: it refuses to list
+  // those of a vfox that is too old.
+  if (readOnly() && !detail.aliases.length) return nothing;
+  const refresh = html`<button type="button" class="iconbtn sm" id="aliasRefresh" aria-label=${t("refresh")} title=${t("refresh")}
+    ?disabled=${!detail.aliasesRead} @click=${() => askAgain(detail)}>${icon("refresh", "sm")}</button>`;
+  const add = readOnly()
+    ? nothing
+    : html`<div class="item"><span class="grow"></span>
+        <button type="button" class="btn tonal" id="aliasAdd" @click=${() => openAliasSet(detail)}>${icon("add", "sm")}<span>${t("aliasSet")}</span></button>
+      </div>`;
+  return html`${groupHeader(t("aliasTitle"), refresh, "aliasHead")}
     <div class="list" id="aliasList">
       ${!detail.aliasesRead
         ? html`<div class="item">${spinner(t("loading"), true)}</div>`
         : detail.aliasesError
-          ? html`<div class="item"><span class="grow bad">${detail.aliasesError}</span></div>`
+          ? html`<div class="item"><span class="grow bad" role="alert">${detail.aliasesError}</span>
+              <button type="button" class="btn tonal" id="aliasRetry" @click=${() => askAgain(detail)}>${t("retry")}</button></div>
+            ${add}`
           : html`${repeat(
               detail.aliases,
               (a) => a.alias,
               (a) => html`<div class="item">
                 <span class="grow"><code>${a.alias}</code><span class="muted t-body">${a.target}</span></span>
-                <button type="button" class="btn text" data-unalias=${a.alias}
-                  @click=${() => runTask({ operation: "aliasUnset", sdk: detail.name, alias: a.alias })}>${t("aliasUnset")}</button>
+                ${readOnly()
+                  ? nothing
+                  : html`<button type="button" class="btn text" data-unalias=${a.alias} aria-label=${named(t("aliasUnset"), a.alias)}
+                      @click=${() => void removeAlias(detail.name, a.alias, a.target)}>${t("aliasUnset")}</button>`}
               </div>`,
             )}
-            <div class="item"><span class="grow"></span>
-              <button type="button" class="btn tonal" id="aliasAdd" @click=${() => openAliasSet(detail)}>${icon("add", "sm")}<span>${t("aliasSet")}</span></button>
-            </div>`}
+            ${add}`}
     </div>`;
 }
 

@@ -131,5 +131,6 @@ func Switch[W SwitchValue](k Ctx, spec W) ui.Element {
 			Icon(k, "check", 16, func() Color { return cs.OnPrimaryContainer.Alpha(position.Get()) }, 0).
 				Style(s.Position(s.Absolute), s.Left(func() float32 { return centreX() - 8 }), s.Top(switchHeight/2-8))
 		})
+		touchTarget(switchHeight)
 	})
 }

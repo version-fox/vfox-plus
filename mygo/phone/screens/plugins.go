@@ -24,6 +24,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -35,9 +36,9 @@ type pluginsState struct {
 	limit  *ui.Signal[int]
 }
 
-// pluginsPage is the page of the plugin registry.
-func (r *Root) pluginsPage(k kit.Ctx) {
-	st := &pluginsState{query: ui.NewSignal(""), filter: ui.NewSignal(pluginFilterAll), limit: ui.NewSignal(availPageSize)}
+// pluginsPage is the page of the plugin registry, which opens searched for the search of the page, if it has one.
+func (r *Root) pluginsPage(k kit.Ctx, page app.Page) {
+	st := &pluginsState{query: ui.NewSignal(page.Search), filter: ui.NewSignal(pluginFilterAll), limit: ui.NewSignal(availPageSize)}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.pluginsBody(k, st)
 	})
@@ -47,6 +48,7 @@ func (r *Root) pluginsPage(k kit.Ctx) {
 // adding a plugin from its source.
 func (r *Root) pluginsActions(k kit.Ctx) []func() {
 	env := k.Env
+	readOnly := r.readOnly(k)
 	return []func(){
 		func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
@@ -59,16 +61,18 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 			})
 		},
 		func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{
-					ID:    "addFromSource",
-					Kind:  kit.TonalButton,
-					Label: tr("phoneAddFromSource"),
-					Icon:  "add",
-					OnClick: func() {
-						r.pluginsOpenAdd(env)
-					},
-				}
+			ui.Show(func() bool { return !readOnly() }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID:    "addFromSource",
+						Kind:  kit.TonalButton,
+						Label: tr("phoneAddFromSource"),
+						Icon:  "add",
+						OnClick: func() {
+							r.pluginsOpenAdd(env)
+						},
+					}
+				})
 			})
 		},
 	}

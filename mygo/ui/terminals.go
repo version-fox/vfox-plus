@@ -76,7 +76,7 @@ func (a *App) terminalsSection(k kit.Ctx, model *state.EnvModel) {
 			case failed:
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					return []kit.ListItemSpec{{
-						ID: "shells-error", Title: a.T("shellsError"), Subtitle: errorText(found.Get().Err), SubtitleLines: 3,
+						ID: "shells-error", Title: a.T("shellsError"), Subtitle: a.errorText(found.Get().Err), SubtitleLines: 3,
 						Leading: icon(k, "terminal"),
 						Trailing: func() {
 							kit.Button(k, func() kit.ButtonSpec {
@@ -463,8 +463,6 @@ func (a *App) shellNote(note shells.Note) string {
 		return a.T("shellNoteExecutionPolicy", "value", note.Value)
 	case shells.NoteLoginFile:
 		return a.T("shellNoteLoginFile", "file", note.File)
-	case shells.NoteMintty:
-		return a.T("shellNoteMintty", "value", note.Value)
 	case shells.NoteGlobalOnly:
 		return a.T("shellNoteGlobalOnly")
 	case shells.NoteClinkNotStarted:
@@ -550,7 +548,7 @@ func (a *App) activate(model *state.EnvModel, id, name string) {
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(a.T("shellActivateFailed", "shell", name, "error", describeError(err)))
+				a.notify(a.T("shellActivateFailed", "shell", name, "error", a.describeError(err)))
 			case result.Shell.State == shells.StateActive || result.Changed && len(result.Shell.Notes) == 0:
 				a.notify(a.T("shellActivated", "shell", name))
 			default:

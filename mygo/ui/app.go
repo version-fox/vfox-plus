@@ -139,6 +139,9 @@ type App struct {
 	// toolkit is the language that the toolkit was told last, nil before it was told any;
 	// mu guards it.
 	toolkit *string
+	// undos are what the tasks that were queued with an undo say once they succeed, in place of the usual words, until
+	// they finish. The main thread's.
+	undos map[*state.VfoxTask]func() kit.Snack
 
 	// tray is the icon in the tray while the application runs without its window, and
 	// nil otherwise. It is changed from the main thread, and read from goroutines of any
@@ -352,11 +355,33 @@ const staleAfter = time.Minute
 // windowFocused looks again at what the person may have changed while the window
 // did not have the focus.
 func (a *App) windowFocused() {
-	a.post(func() {
-		model := a.model()
-		model.RefreshDoctorOlderThan(staleAfter)
-		model.RefreshShellsOlderThan(staleAfter)
-	})
+	a.post(func() { a.refreshStale(a.model(), staleAfter) })
+}
+
+// refreshStale reads again what the environment of model was asked longer ago than age: the health, the shells, the
+// installed versions and what vfox says of the projects, which the person may have changed in a terminal or an editor.
+func (a *App) refreshStale(model *state.EnvModel, age time.Duration) {
+	model.RefreshDoctorOlderThan(age)
+	model.RefreshShellsOlderThan(age)
+	if !model.Vfox.Availability().Usable() {
+		return
+	}
+	reloadOlderThan(model.Installed, age)
+	for _, project := range model.Projects.List() {
+		reloadOlderThan(model.Projects.Status(project.Path), age)
+	}
+}
+
+// reloadOlderThan loads r again where what it holds was read longer ago than age, as the clock of the wall tells, which
+// goes on while the machine sleeps.
+func reloadOlderThan[T any](r *state.AsyncResource[T], age time.Duration) {
+	settled, ok := r.Settled()
+	if !ok || r.IsLoading() {
+		return
+	}
+	if elapsed := time.Now().Round(0).Sub(settled.Round(0)); elapsed < 0 || elapsed >= age {
+		r.Load()
+	}
 }
 
 // showWindow brings the window of the application to the front, and opens it
@@ -596,6 +621,14 @@ func (a *App) view() {
 	env := a.env
 	mui.Watch(func() bool { return size.Get().Width < compactWidth }, func(compact, _ bool) { env.Compact.Set(compact) })
 	a.followShell()
+	// A narrow window has no rail, whose button opens the command palette: the header of each page has one.
+	env.PageActions = func(k kit.Ctx) {
+		mui.Show(env.Compact.Get, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "palette", Icon: "search", Tooltip: a.T("navShortcut", "label", a.T("paletteOpen"), "keys", keysText(paletteMods, paletteKey)), Name: a.T("paletteOpen"), OnClick: a.openPalette}
+			}).KeyShortcuts(paletteMods, paletteKey)
+		})
+	}
 	k := kit.Ctx{Env: env}
 	env.Window(func() { a.layoutShell(k) })
 }
@@ -641,7 +674,7 @@ func (a *App) followTheme(c *mui.Context) {
 		themed := func(dark bool) *kit.Theme {
 			theme := newTheme(key.seed, dark, key.motion == settings.MotionReduced, key.textScale)
 			if key.motion == settings.MotionFull {
-				theme.MoveRegardless()
+				theme.MoveFully()
 			}
 			return theme
 		}
@@ -742,19 +775,27 @@ func (a *App) say(key string) string {
 
 // announce tells the user that a task has finished, in a snack bar.
 func (a *App) announce(task *state.VfoxTask) {
-	if task.Status() == state.TaskCancelled {
-		return
-	}
 	a.post(func() {
+		undo, undoable := a.undos[task]
+		delete(a.undos, task)
+		if task.Status() == state.TaskCancelled {
+			return
+		}
 		failed := task.Status() == state.TaskFailed
-		if !failed && a.shell.destination.Peek() == destTasks || failed && a.dockSays(task) {
+		// What can be undone says so wherever the person is, as the way to undo it is there.
+		if undoable && !failed {
+			a.env.ShowSnackbar(undo())
+			return
+		}
+		// The person who looks at the tasks sees how it ended there, and the dock says a failure where it shows.
+		if a.shell.destination.Peek() == destTasks || failed && a.dockSays(task) {
 			return
 		}
 		// What the snack bar says is what every interface says (pages.TaskInfo.Ended): the task by its title, with its environment on a
 		// computer that has more than one, as done or failed, and for a failure what vfox said, on the line after.
 		about := a.taskInfo(taskViewOf(task))
 		about.Place = a.taskPlace(task.Environment)
-		snack := kit.Snack{CloseLabel: a.T("actionClose"), Text: about.Ended(a.T)}
+		snack := kit.Snack{CloseLabel: a.T("actionClose"), Text: about.Ended(a.T), Kind: snackTask}
 		if failed {
 			// Failures stay until the user dismisses them, so that they can be
 			// read in full.
@@ -781,4 +822,10 @@ func (a *App) copy(text string) { a.desktop.copy(text) }
 // notify shows a short message in a snack bar. It runs on the main thread.
 func (a *App) notify(text string) {
 	a.env.ShowSnackbar(kit.Snack{Text: text})
+}
+
+// mustSee is notify for text that the person has to see, such as why an undo did nothing: what comes after it, as how a
+// task ended, does not push it out.
+func (a *App) mustSee(text string) {
+	a.env.ShowSnackbar(kit.Snack{Text: text, Keep: true})
 }

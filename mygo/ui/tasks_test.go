@@ -24,6 +24,7 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -349,4 +350,163 @@ func TestTheOutputOfATaskSaysWhenThereIsNoneAndWhereTheFullLogIs(t *testing.T) {
 			t.Errorf("copied %q, want %q", o.desktop.copied, strings.Join(want, "\n"))
 		}
 	})
+}
+
+// A snack bar that says that a task failed stays until the person dismisses it: what the application says next, such as
+// that another task is done, stacks over it.
+func TestAFailureStaysInItsSnackBarUntilItIsDismissed(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("install --yes maven@3.9.1", core.ProcessOutput{ExitCode: 1, Stderr: "disk full"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	shows := func(part string) func() bool { return func() bool { return ta.shows(part) } }
+	run := func(version string) {
+		command, err := ta.app.model().Cli.Install("maven", version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ta.app.model().Run(command)
+	}
+	run("3.9.1")
+	ta.until("the failure to be told", shows("maven@3.9.1 failed\n"))
+	run("3.9.2")
+	ta.until("the second task to be told", func() bool { return ta.text("Install maven@3.9.2: done") })
+	ta.settle()
+	if !ta.shows("maven@3.9.1 failed\n") {
+		t.Errorf("the failure left its snack bar: %q", ta.texts())
+	}
+}
+
+// The output of a task stays open while the list scrolls its row out of view and back, which makes the row anew.
+func TestTheOutputOfATaskStaysOpenWhenItsRowScrollsAway(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	process := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes maven@3.9.0", func() *testsupport.FakeRunningProcess { return process })
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	for i := range 20 {
+		command, err := ta.app.model().Cli.Install("maven", "3.9."+strconv.Itoa(i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ta.app.model().Run(command)
+	}
+	t.Cleanup(func() { process.Exit(0) })
+	ta.openTasks()
+	ta.buttonNear("Install maven@3.9.0", "Show output")
+	// Another one is looked at, so that the focus leaves the first row, and the list is scrolled to its end.
+	ta.buttonNear("Install maven@3.9.1", "Show output")
+	open := func() bool {
+		_, ok := ta.inRow("Install maven@3.9.0", func(n *kit.Node) bool { return n.Role == kit.RoleButton && n.Name == "Hide output" })
+		return ok
+	}
+	if !open() {
+		t.Fatal("the output of the first task did not open")
+	}
+	ta.app.pages.tasksList.ScrollTo(0, 100000)
+	ta.settle()
+	ta.app.pages.tasksList.ScrollTo(0, 0)
+	ta.settle()
+	if !open() {
+		t.Error("the output of the first task is folded again once its row came back into view")
+	}
+}
+
+// Clearing the finished tasks asks nothing, and Undo puts them back with their output.
+func TestClearingTheFinishedTasksIsUndone(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("install --yes maven@3.9.1", core.ProcessOutput{Stdout: "Installed.\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	command, err := ta.app.model().Cli.Install("maven", "3.9.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := ta.app.model().Run(command)
+	ta.until("the task to end", func() bool { return !task.Status().IsActive() })
+	ta.openTasks()
+	ta.button("Clear finished")
+	ta.mustText("1 task cleared")
+	if tasks := ta.app.workspace.Tasks.Tasks(); len(tasks) != 0 {
+		t.Fatalf("%d tasks are left", len(tasks))
+	}
+	ta.button("Undo")
+	ta.until("the task back", func() bool { return ta.text("Install maven@3.9.1") })
+}
+
+// Undo of a clearing takes back its own clearing alone: where the tasks were cleared again since, as from another
+// device, it says so.
+func TestUndoOfAClearingThatAnotherFollowedSaysSo(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("install --yes maven@3.9.1", core.ProcessOutput{Stdout: "Installed.\n"}).
+		On("install --yes maven@3.9.2", core.ProcessOutput{Stdout: "Installed.\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	run := func(version string) {
+		t.Helper()
+		command, err := ta.app.model().Cli.Install("maven", version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := ta.app.model().Run(command)
+		ta.until("the task to end", func() bool { return !task.Status().IsActive() })
+	}
+	run("3.9.1")
+	ta.openTasks()
+	ta.button("Clear finished")
+	ta.mustText("1 task cleared")
+	run("3.9.2")
+	ta.app.workspace.Tasks.ClearFinished()
+	ta.button("Undo")
+	ta.until("why not", func() bool {
+		return ta.text("The tasks were cleared again since, so they could not be put back.")
+	})
+	if tasks := ta.app.workspace.Tasks.Tasks(); len(tasks) != 0 {
+		t.Errorf("%d tasks were put back", len(tasks))
+	}
+}
+
+// On the page of the tasks, no snack bar says how a task ended, failed or not: the row of the task does.
+func TestNoSnackBarSaysOnTheTasksPageHowATaskEnded(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("install --yes maven@3.9.1", core.ProcessOutput{ExitCode: 1, Stderr: "disk full"}).
+		On("install --yes maven@3.9.2", core.ProcessOutput{Stdout: "Installed.\n"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.openTasks()
+	for _, version := range []string{"3.9.1", "3.9.2"} {
+		command, err := ta.app.model().Cli.Install("maven", version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		task := ta.app.model().Run(command)
+		ta.until("the task to end", func() bool { return !task.Status().IsActive() })
+	}
+	ta.settle()
+	for _, said := range []string{"maven@3.9.1 failed\n", "maven@3.9.2: done"} {
+		if ta.shows(said) {
+			t.Errorf("a snack bar says %q: %q", said, ta.texts())
+		}
+	}
+	// The one who was looking at them sees the failure on its row, and it is no news once they leave.
+	ta.app.navigate(destOverview)
+	ta.settle()
+	if ta.shows("maven@3.9.1 failed\n") {
+		t.Errorf("the failure that was seen is said again: %q", ta.texts())
+	}
+}
+
+// A snack bar that says how a task ended goes once the list of the tasks opens, which says it.
+func TestTheSnackBarsOfTasksGoOnceTheListOfTheTasksOpens(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("install --yes maven@3.9.1", core.ProcessOutput{ExitCode: 1, Stderr: "disk full"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	command, err := ta.app.model().Cli.Install("maven", "3.9.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ta.app.model().Run(command)
+	ta.until("the failure to be told", func() bool { return ta.shows("maven@3.9.1 failed\n") })
+	ta.openTasks()
+	ta.settle()
+	if ta.shows("maven@3.9.1 failed\n") {
+		t.Errorf("the snack bar stays on the list of the tasks: %q", ta.texts())
+	}
 }

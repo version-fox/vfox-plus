@@ -112,13 +112,17 @@ func PageHeader[T, U Text](k Ctx, title T, subtitle U, leading func(), actions .
 				Label(k, line, Type(BodyMedium), cs.OnSurfaceVariant, Lines(2))
 			})
 		})
-		if len(actions) > 0 {
+		more := k.Env.PageActions
+		ui.Show(func() bool { return len(actions) > 0 || more != nil && k.Env.Compact.Get() }, func() {
 			ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.End), s.Margin(0, 0, 0, 8)).Children(func() {
 				for _, action := range actions {
 					action()
 				}
+				if more != nil {
+					more(k)
+				}
 			})
-		}
+		})
 	})
 }
 

@@ -72,8 +72,7 @@ type PluginDetection struct {
 	// that it leaves out, with why.
 	Found   []vfox.DetectedInstall
 	Skipped []vfox.SkippedInstall
-	// Err is why the latest look failed, such as vfox.ErrDetectBrokenOnWindows,
-	// where State is DetectionFailed.
+	// Err is why the latest look failed, where State is DetectionFailed.
 	Err error
 	// Checked is when the latest look ended, zero before one did.
 	Checked time.Time
@@ -115,8 +114,7 @@ type SystemSDKs struct {
 	// found: a look that fails says nothing of what is there.
 	Known int
 	// Unsure reports that a latest look failed, that of a plugin or that of the places of the profiles, and that no look
-	// before it said what is there: where nothing is found, it is not known that there is nothing. A detection that vfox
-	// cannot run at all (vfox.ErrDetectBrokenOnWindows) never will, and is none.
+	// before it said what is there: where nothing is found, it is not known that there is nothing.
 	Unsure bool
 }
 
@@ -286,7 +284,7 @@ func (c *SystemController) knownLocked(
 		}
 		failed = true
 		before[i].Found = slices.Clone(scan.last)
-		unsure = unsure || !scan.looked && !errors.Is(scan.result.Err, vfox.ErrDetectBrokenOnWindows)
+		unsure = unsure || !scan.looked
 	}
 	if !failed {
 		return snapshot.Found(), unsure
@@ -428,13 +426,7 @@ func (c *SystemController) ready() bool { return c.model.Vfox.Availability() == 
 
 // list waits for the list of the added plugins, and looks with them.
 func (c *SystemController) list(epoch uint64) {
-	for done := c.model.Installed.EnsureLoadedUnlessFailed(listRetry); ; done = c.model.Installed.EnsureLoadedUnlessFailed(listRetry) {
-		<-done
-		// A load that another one replaced ends before its list is in.
-		if !c.model.Installed.IsLoading() {
-			break
-		}
-	}
+	<-c.model.Installed.EnsureLoadedUnlessFailed(listRetry)
 	installed, loaded := c.model.Installed.Value()
 	ready := c.ready()
 	c.mu.Lock()
@@ -656,7 +648,7 @@ func (c *SystemController) taskFinished(command vfox.VfoxCommand) {
 	case vfox.OperationAddPlugin, vfox.OperationRemovePlugin:
 		// A plugin of that name may be another one now.
 		c.forget(command.Sdk)
-	case vfox.OperationUpdateAllPlugins:
+	case vfox.OperationUpdateAllPlugins, vfox.OperationMigrate:
 		c.invalidate()
 	}
 }

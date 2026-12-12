@@ -48,6 +48,16 @@ type ProjectRows interface {
 	Open(tool Tool)
 }
 
+// ReadOnlyRows are rows that can say that nothing may be changed where their project is, as where vfox is too old: the
+// rows then offer nothing that changes it. A binding follows what ReadOnly says.
+type ReadOnlyRows interface{ ReadOnly() bool }
+
+// readOnly reports whether the rows say that nothing may be changed, which a binding follows.
+func readOnly(rows ProjectRows) bool {
+	only, ok := rows.(ReadOnlyRows)
+	return ok && only.ReadOnly()
+}
+
 // ToolsValue is what ToolList takes as the tools of a project: a slice, which it reads once, or a function giving one,
 // which it follows.
 type ToolsValue interface {
@@ -117,8 +127,8 @@ func toolKeys(tools []Tool) []toolKey {
 // the task that works on it has come, or else what it offers (Tool.Offer): the mark of a
 // version in effect, the installed version that stands for the one that is written, with
 // the others in the menu of a split button, its installation, or nothing where vfox may
-// not be asked for it. A tool of a plugin that is added has the menu that takes it out of
-// the project, and opens the plugin. wrap moves what the row offers under its text, for a
+// not be asked for it. A tool of a plugin that is added opens the plugin, and has the menu
+// that takes it out of the project where vfox can (Tool.Removable). wrap moves what the row offers under its text, for a
 // pane that the application finds too narrow for both; a row that only has its mark keeps
 // it beside its text. What the end of the row shows, it reads of live, the tool as it is now.
 func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, live func() Tool, wrap bool) kit.ListItemSpec {
@@ -132,7 +142,8 @@ func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, l
 	}
 	if tool.Plugin {
 		item.OnClick = func() { rows.Open(tool) }
-	} else if !busy && tool.Bare() {
+	}
+	if !busy && (tool.Bare() || readOnly(rows) && tool.Missing()) {
 		item.Trailing = nil
 	}
 	return item
@@ -141,15 +152,15 @@ func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, l
 // offered is what the end of the row of a tool shows, which is made again as it changes: the task that works on the tool,
 // or what the row offers, and the menu of a tool of a plugin that is added.
 type offered struct {
-	busy   bool
-	offer  Offer
-	plugin bool
+	busy      bool
+	offer     Offer
+	removable bool
 	// candidates are the installed versions that stand for the one that is written, one after the other.
 	candidates string
 }
 
 // toolEnd is the end of the row of the tool that live gives: how far the task that works on it has come, or what the row
-// offers, and the menu that takes a tool of an added plugin out of the project in folder.
+// offers, and the menu that takes a removable tool out of the project in folder.
 func toolEnd(k kit.Ctx, text Text, rows ProjectRows, folder string, live func() Tool) {
 	cs := k.Colors()
 	// The menu goes under the button that puts the tool right where they do not fit
@@ -158,7 +169,15 @@ func toolEnd(k kit.Ctx, text Text, rows ProjectRows, folder string, live func() 
 		ui.DynamicOn(func() offered {
 			tool := live()
 			_, busy := rows.Task(folder, tool)
-			return offered{busy: busy, offer: tool.Offer(), plugin: tool.Plugin, candidates: strings.Join(tool.Candidates, "\n")}
+			o := offered{busy: busy, offer: tool.Offer(), removable: tool.Removable(), candidates: strings.Join(tool.Candidates, "\n")}
+			if readOnly(rows) {
+				// Only the mark of a version in effect is left.
+				o.removable = false
+				if o.offer != OfferInEffect {
+					o.offer, o.candidates = OfferRefused, ""
+				}
+			}
+			return o
 		}, func(o offered) {
 			tool := ui.Untrack(live)
 			switch {
@@ -184,12 +203,12 @@ func toolEnd(k kit.Ctx, text Text, rows ProjectRows, folder string, live func() 
 				// There is nothing to run: the line under the name says why.
 			}
 			// vfox takes a tool of an added plugin out of the .vfox.toml.
-			if o.plugin {
+			if o.removable {
 				kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
 						ID: "toolMenu", Icon: "more", Tooltip: text("projectsToolActions", "name", tool.Sdk), MenuAlignEnd: true,
 						Menu: []kit.MenuItem{{
-							Label: text("projectsRemoveTool"), Icon: "close", OnClick: func() { rows.Remove(folder, live()) },
+							Label: text("projectsRemoveTool"), Icon: "removeProject", OnClick: func() { rows.Remove(folder, live()) },
 						}},
 					}
 				})

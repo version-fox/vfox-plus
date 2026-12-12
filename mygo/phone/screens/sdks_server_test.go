@@ -92,6 +92,10 @@ type sdkFake struct {
 	Found map[string][]remote.Detected
 	// Versions are the answers of GET /api/sdks/<name>/versions.
 	Versions map[string][]remote.AvailableVersion
+	// Paths are the answers of GET /api/sdks/<name>/path, by "name@version", and Directories those of
+	// GET /api/sdks/<name>/directories; a version without one gets 404.
+	Paths       map[string]string
+	Directories map[string]remote.Directories
 	// Doctor is the answer of GET /api/doctor.
 	Doctor remote.DoctorReport
 	// Environments is the answer of GET /api/environments; nil answers 404, as a
@@ -100,6 +104,8 @@ type sdkFake struct {
 	// System is the answer of GET /api/system; nil answers 404, as a computer with
 	// an older vfox+ does.
 	System *remote.System
+	// outside is what was changed on the computer outside of vfox+, as in a terminal (see readAnew).
+	outside map[string]func()
 
 	// desk is the notices of the computer, which it decides from the health report, the SDKs of the system and the projects that the
 	// phone asks for (see notices_fake_test.go), and events are the events that it sends over its stream.
@@ -115,14 +121,16 @@ type sdkFake struct {
 func newSDKFake(t *testing.T) *sdkFake {
 	t.Helper()
 	fake := &sdkFake{
-		Profiles: map[string]remote.Profile{},
-		Aliases:  map[string][]remote.VersionAlias{},
-		Infos:    map[string]remote.PluginInfo{},
-		Fail:     map[string]sdkFailure{},
-		Found:    map[string][]remote.Detected{},
-		Versions: map[string][]remote.AvailableVersion{},
-		Doctor:   remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}},
-		events:   make(chan [2]string, 16),
+		Profiles:    map[string]remote.Profile{},
+		Aliases:     map[string][]remote.VersionAlias{},
+		Infos:       map[string]remote.PluginInfo{},
+		Fail:        map[string]sdkFailure{},
+		Found:       map[string][]remote.Detected{},
+		Versions:    map[string][]remote.AvailableVersion{},
+		Paths:       map[string]string{},
+		Doctor:      remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}},
+		Directories: map[string]remote.Directories{},
+		events:      make(chan [2]string, 16),
 	}
 	fake.desk = newNoticeDesk(fake.noticeSources, fake.tellNotices)
 	fake.server = newTLSServer(t, http.HandlerFunc(fake.serve))
@@ -136,6 +144,8 @@ func (f *sdkFake) noticeSources() noticeSources {
 	var sources noticeSources
 	doctor := f.Doctor
 	sources.doctor = &doctor
+	inventory := f.Inventory
+	sources.inventory = &inventory
 	if f.System != nil {
 		system := *f.System
 		sources.system = &system
@@ -179,6 +189,26 @@ func (f *sdkFake) Requests(method, prefix string) []sdkCall {
 	return out
 }
 
+// readAnew makes the changes that were made outside of vfox+ where req asks the computer to read anew what they are in: the
+// installed plugins ("installed") and the configuration ("config") of GET /api/inventory?refresh=…, and the projects
+// ("projects") of GET /api/projects?refresh=true. Until then the computer answers with what it read before, as vfox+ does.
+func readAnew(outside map[string]func(), req *http.Request) {
+	var parts []string
+	switch {
+	case req.Method != http.MethodGet:
+	case req.URL.Path == "/api/inventory":
+		parts = req.URL.Query()["refresh"]
+	case req.URL.Path == "/api/projects" && req.URL.Query().Get("refresh") == "true":
+		parts = []string{"projects"}
+	}
+	for _, part := range parts {
+		if change := outside[part]; change != nil {
+			change()
+			delete(outside, part)
+		}
+	}
+}
+
 // serve answers the requests of the remote API that the screens make.
 func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	body, _ := io.ReadAll(req.Body)
@@ -205,9 +235,13 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	if req.Method == http.MethodGet && req.URL.Path == "/api/inventory" && gate != nil {
 		<-gate
 	}
+	f.mu.Lock()
+	readAnew(f.outside, req)
+	f.mu.Unlock()
 	switch {
 	case req.Method == http.MethodGet && req.URL.Path == "/api/inventory":
 		f.reply(w, f.Inventory)
+		f.desk.ask("inventory")
 	case req.Method == http.MethodGet && req.URL.Path == "/api/tasks":
 		f.mu.Lock()
 		tasks := append([]remote.Task{}, f.Tasks...)
@@ -315,6 +349,20 @@ func (f *sdkFake) serveSdk(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		f.reply(w, found)
+	case req.Method == http.MethodGet && what == "path":
+		path, ok := f.Paths[name+"@"+req.URL.Query().Get("version")]
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		f.reply(w, map[string]string{"path": path})
+	case req.Method == http.MethodGet && what == "directories":
+		directories, ok := f.Directories[name+"@"+req.URL.Query().Get("version")]
+		if !ok {
+			http.NotFound(w, req)
+			return
+		}
+		f.reply(w, directories)
 	case req.Method == http.MethodPut && (what == "variables" || what == "search"):
 		w.WriteHeader(http.StatusNoContent)
 	default:

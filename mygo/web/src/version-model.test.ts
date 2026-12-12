@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { InstalledSdk, Projects, Task } from "./api";
 import { setLang } from "./i18n";
 import { LOCAL } from "./scope";
-import { canReinstall, isGlobal, linkedTarget, versionTags, versionTask } from "./version-model";
+import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask } from "./version-model";
 
 const java: InstalledSdk = {
   Name: "java",
@@ -88,5 +88,16 @@ describe("a version", () => {
     expect(versionTask([task], LOCAL, "java", "17-system")).toBe(task);
     expect(versionTask([{ ...task, environment: "wsl:Ubuntu" }], LOCAL, "java", "17-system")).toBeUndefined();
     expect(versionTask([{ ...task, status: "succeeded" }], LOCAL, "java", "17-system")).toBeUndefined();
+  });
+});
+
+// Uninstalling a version said nothing of the projects that use it, which lose it.
+describe("what an uninstall or a removal takes from the projects", () => {
+  it("names the projects that use the version, or any version of the plugin", () => {
+    expect(uninstallBody(java, "21.0.8-tem", projects)).toBe("The files of this version will be deleted.\nProjects that use it: web");
+    expect(uninstallBody(java, "17-system", projects)).toBe("The files of this version will be deleted.");
+    expect(removePluginBody(4, ["shop", "web"])).toBe("The plugin and its 4 installed versions will be deleted.\nProjects that use it: shop, web");
+    setLang("zh");
+    expect(uninstallBody(java, "21.0.8-tem", projects)).toContain("用到它的项目：web");
   });
 });

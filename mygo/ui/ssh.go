@@ -161,7 +161,7 @@ func (a *App) sshStatus(k kit.Ctx, model *state.EnvModel) {
 						Actions: actions,
 					}
 				}
-				body := describeError(err)
+				body := a.describeError(err)
 				if failure := sshFailureOf(err); failure != nil {
 					body = a.sshFailureText(failure.Failure)
 				}
@@ -256,7 +256,7 @@ func (a *App) sshSection(k kit.Ctx) {
 							ID: "ssh-more:" + host.ID, Icon: "more", Tooltip: a.T("sshMore", "name", now.Name), MenuAlignEnd: true,
 							Menu: []kit.MenuItem{
 								{Label: a.T("sshEdit"), Icon: "edit", OnClick: func() { a.editSSHHost(now) }},
-								{Label: a.T("sshRemove"), Icon: "uninstall", Danger: true, OnClick: func() { a.confirmRemoveSSHHost(now) }},
+								{Label: a.T("sshRemove"), Icon: "removeHost", Danger: true, OnClick: func() { a.confirmRemoveSSHHost(now) }},
 							},
 						}
 					})
@@ -478,7 +478,7 @@ func (a *App) announceSSHHost(host settings.SSHHost) {
 func (a *App) confirmRemoveSSHHost(host settings.SSHHost) {
 	a.confirm("ssh-remove", confirmation{
 		Title: a.says("sshRemoveTitle", "name", host.Name), Body: a.says("sshRemoveBody"), ConfirmLabel: a.says("sshRemove"),
-		Icon: "uninstall", Destructive: true,
+		Icon: "removeHost", Destructive: true,
 		OnConfirm: func() {
 			if a.shell.environment.Peek() == host.ID {
 				a.selectEnvironment(env.LocalID)

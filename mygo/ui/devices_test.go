@@ -233,3 +233,23 @@ func TestATunnelThatEndsIsShownOffWithWhy(t *testing.T) {
 		t.Errorf("links name the computer again: %q %v", link, err)
 	}
 }
+
+// Turning other devices off ends every pairing, which only a new link makes again: it asks first while devices are
+// paired, and does nothing without a yes.
+func TestTurningOtherDevicesOffAsksFirstWhileDevicesArePaired(t *testing.T) {
+	ta := defaultApp(t)
+	ta.pairSomeDevices()
+	ta.item("Other devices")
+	ta.mustText("Turn off other devices?")
+	ta.mustText("Every paired device loses its connection and has to pair again, with a new link.")
+	ta.button("Cancel")
+	if !ta.app.workspace.Settings.Settings().WebRemote || len(ta.web.Devices()) != 3 {
+		t.Fatalf("nothing is turned off without a yes: %v", ta.web.Devices())
+	}
+	ta.item("Other devices")
+	ta.button("Turn off")
+	ta.until("other devices to be off", func() bool { return !ta.web.Status().Remote })
+	if ta.app.workspace.Settings.Settings().WebRemote {
+		t.Error("the settings still let other devices in")
+	}
+}

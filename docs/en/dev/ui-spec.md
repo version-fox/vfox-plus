@@ -45,6 +45,42 @@ the others are outlined.
 The minimum window size is 360 × 480 dp. The default size is 1280 × 820 dp. Both are the size of what the
 window shows, under its title bar.
 
+## Keyboard
+
+**Keys.** `Ctrl+K` (`⌘K` on macOS) opens and closes the command palette, which the navigation also has a button for
+(the rail, and the top of a narrow window). `Ctrl+1` to `Ctrl+5` open the overview, the projects, the toolchain, the
+settings and the tasks, and `Ctrl+,` the settings; the tooltips of the navigation name them. `/` and `Ctrl+F` focus the
+search of the page; on a page without one `/` opens the palette. `Escape` goes where the back button leads: the tasks and
+the notices back to the page that they were opened from, a page below another up to it; where a list and its details are
+side by side, only back to another page that opened them. While a dialog, a sheet or a menu is open, the keys are its own.
+The web interface leaves `F5`, `Ctrl+R` and, on a page without a search, `Ctrl+F` to the browser; on a page that has one
+(the toolchain, the versions to download, the registry) while its field is not there, `Ctrl+F` opens the palette.
+
+**Command palette** (`paletteTitle`): a field (`paletteHint`) over grouped results, `paletteKeys` at its foot, ↑↓ to
+choose, ↵ to run, `Escape` to close; it enters with the emphasized motion. Nothing typed, it lists the commands, the
+installed SDKs (`sdksCurrent` / `sdksNoCurrent` under each) and the projects. What is typed is matched word by word
+against each entry's title and other words (the English names of the commands, the short names `node`, `go`, `py`, `jdk`,
+`js`), best at the start of a word; installed versions that are not in use and plugins of the registry that are not added
+show once something is typed (at most 8 SDK entries, 6 projects, 6 plugins). Words that ask for something list it first,
+without a heading: `node 24` or `use go` the installed versions to use globally (those whose numbers start with it, and
+else those that hold it), `install java 21` the versions to download, searching `21`, and *install by name*, `open api`
+the project, `add plugin zig` the plugin to add (verbs also in Chinese; "go" before a version is golang). `open` takes a
+page by its name as well, in the language of the window or in English (`open settings`, `打开任务`), which goes first
+where it is named in full. A version that is not installed is offered for download, first
+where the installed ones only hold its numbers (`18` in `20.18.1`); one that is in use already is not, and its plugin
+opens instead.
+Commands: go to each page, `doctorCheck`, `actionRefresh`, `pluginsUpdateAll`, `tasksClearFinished`, `navAddPlugin`, add
+from source, `systemTitle`, `storageMigrateTitle`, `projectsAdd`, `noticesMarkAllRead` and the switch of environments —
+each only where it can run. Where vfox is read only, nothing that changes it is offered; what is named opens instead.
+
+In the desktop application the entry that is highlighted stays the one that `↵` runs while entries come and go around
+it, as when a task ends; where it goes, the one that takes its place is highlighted. A press beside the entries, on the
+title of a group or on the line of the keys leaves the keyboard in the field, and the palette closes as the page that it
+is over is left or another environment is shown. While an input method composes, `↵` and `Escape` are the input
+method's. `navAddPlugin` opens the plugin registry with the keyboard on its search; `projectsAdd` and
+`pluginsAddCustom` go to their page and open their dialog there, which gives the keyboard back to that page's own button
+as it closes. `projectsAdd` is offered only where vfox works, as the projects have no page without it.
+
 ## Common states
 
 Every view that loads data has four states:
@@ -59,6 +95,16 @@ Every view that loads data has four states:
 - **Content**. While reloading, the previous content stays visible.
 
 Long-running operations never block the interface: they become [tasks](#tasks).
+
+A snack bar that has a button or stays is not pushed out by newer ones, nor, on the desktop and in the phone app, is one
+that has to be seen, such as why an Undo did nothing or that a change was not saved; of more than three, the oldest
+goes. What can
+be taken back is done at once, with a snack bar that has `actionUndo` (see [confirmations](#confirmations-and-dialogs)).
+A refresh button shows a loading indicator while what it reads is being read. In the web interface, what is closed
+(dialog, bottom sheet, menu, palette, snack bar) leaves on the fast springs — a bottom sheet slides down on a phone —
+and the rows of the lists of versions, projects, tools and tasks fold away and grow in on the default spatial spring,
+as notices do; with reduced motion everything is in place. After the row that had the focus goes (a version is
+uninstalled, a project removed), the focus goes to the row beside it.
 
 While the web interface does not receive the events of the application, a chip at
 the top says that it reconnects (`reconnecting`); it goes away when they arrive
@@ -118,7 +164,7 @@ Overview, Projects and Toolchain; Settings and the list of the tasks stay reacha
   reason, `installVfox` where it was reached, to try again and, on the desktop, to the settings;
 - while vfox is checked: the loading indicator with `environmentChecking`.
 
-A vfox older than 1.1.0, on the computer too, is **read only**: the pages show what it lists, a
+A vfox older than 1.1.1, on the computer too, is **read only**: the pages show what it lists, a
 banner above them says so (`environmentReadOnlyTitle`, `environmentReadOnly`) with
 `installVfoxUpdate` (the [installer](#installing-vfox)) and `environmentUpgrade`, which opens the
 installation guide, and a change says why it is refused instead of becoming a task. Its overview has no health findings.
@@ -177,7 +223,11 @@ indicator with `vfoxCheckingTitle`. If no executable is found it shows
 the installation guide (<https://vfox.dev/guides/quick-start.html>). If the executable
 does not report a version it shows `vfoxBrokenTitle` / `vfoxBrokenBody` with the same
 actions. Settings stay reachable in every case. This is the computer's vfox; the others
-say [their own state](#environments), and an older vfox than 1.1.0 is read only.
+say [their own state](#environments), and an older vfox than 1.1.1 is read only.
+
+Read only, what would change vfox is left out or disabled: the menus keep what only reads (the paths of a version),
+*Add version* becomes `sdkBrowseVersions`, the switches and menus of the configuration are disabled, and the aliases of a
+plugin show only where the computer listed them (it refuses to list those of a vfox that is too old).
 
 The web interface, which cannot choose a file of the computer and does not change the path of vfox
 (the computer refuses it, `changeOnComputer`), shows this in place of its pages but Settings and the
@@ -270,6 +320,8 @@ than the title of a group, which leads the eye down the page.
     many more, `+17`) and, when installing puts some of them right, `overviewInstall`, which is the
     filled button of the section for the first of them.
     Tapping it opens the project;
+  - when a global version is not installed (`InstalledSdk.Missing`): `noticeMissingTitle` / `noticeMissingBody`, with
+    Install and a press that opens the plugin;
   - when there are [SDKs of the system](#sdks-of-the-system) that vfox could link,
     `systemOverview` with their number and `systemView`, which opens their page;
   - the health of vfox and of the installed SDKs, from `vfox doctor --json` (see
@@ -279,8 +331,9 @@ than the title of a group, which leads the eye down the page.
     minute. An item shows the avatar of its plugin (the
     icon `health` for one about no plugin) with the badge of its severity, what it is in a few words in the language of the
     application (`findingTitle…`, with `<plugin>@<version>`; the message of vfox for a check
-    that the application does not know), its severity in words (`findingSeverityError`,
-    `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
+    that the application does not know), the first hint of vfox where it has one (the desktop and the web interface show its start on one line, and say the
+    severity with it to assistive technology) and else its severity in words
+    (`findingSeverityError`, `findingSeverityWarning`, `findingSeverityNotice`) and, at its end, what the application
     can do about it, when it can (see [findings](#findings)), as the filled button of the
     section when no row before it has a button, or else a tonal one. A press shows its details. What vfox finds about the process that asked, that
     its shell is not activated, is not among them (the [terminals](#terminals) below show where
@@ -392,6 +445,12 @@ of a Flutter checkout, as it was and is: `findingChange`), and `findingHints` wi
 and the commands that vfox suggests, each with a copy button; the button of what the
 application can do stands beside `actionClose`.
 
+A finding can be ignored from its details (`findingIgnore`, with `findingIgnoreHelp`) and from its row (icon
+`ignoreFinding`): done at once for that plugin and version only, with a snack bar that undoes it (and that goes if the
+finding is taken back another way). Under the notices that are new, and at the foot of the page of the notices, the
+ignored findings are folded under their count, each with `findingStopIgnoring`; those that vfox's `diagnostics.ignore`
+holds say `configListReadOnly` instead.
+
 ## SDKs of the system
 
 The SDKs that the environment has besides those that vfox installed, by SDK: what every added
@@ -434,8 +493,7 @@ A few plugins look at once; the page says which do (`systemScanning…`), and fi
   `navAddPlugin` when there is no plugin.
 - `systemSuggestions`: each plugin that is not added whose commands are on the PATH and of which no
   install was found, with the commands (`systemSuggestion`) and `systemAddPlugin`.
-- `systemFailed`: the plugins whose look failed, with the reason (`detectBrokenOnWindows` for what
-  vfox 1.1.0 cannot run on Windows), `systemLinkFolder` and a retry; `systemUnsupported`: the
+- `systemFailed`: the plugins whose look failed, with the reason, `systemLinkFolder` and a retry; `systemUnsupported`: the
   plugins that cannot look, with `systemLinkFolder`.
 - `systemSkipped`: what vfox leaves out, with why (`systemSkippedInstalled`, `systemSkippedLinked`,
   `systemSkippedAlias` or vfox's sentence).
@@ -445,7 +503,8 @@ SDK, the web interface and the phone app show what its plugins find and the plug
 
 ## Projects
 
-A project is a folder whose `.vfox.toml` names the versions that vfox puts in effect in it.
+A project is a folder whose `.vfox.toml` (or `vfox.toml`, or version files such as `.tool-versions` and `.nvmrc`) names
+the versions that vfox puts in effect in it.
 The projects of an environment are the folder of the project of a development container,
 once the application connected to it, and then the folders that the person added, which
 the settings keep for each [environment](environments.md). What a project asks for, and
@@ -496,12 +555,18 @@ pane at a time below, where the detail has a back button.
   function (`pages.ToolList`), in the words of the web interface; the desktop moves what an
   item offers under its text where its pane is too narrow for both. Under the list, `projectsAddTool` opens a dialog (`projectsAddToolTitle`) that picks an installed plugin
   and one of its versions and queues its use in the project.
-  Without a `.vfox.toml`: `projectsNoFileTitle` / `projectsNoFileBody` with
+  A missing version says what is used instead (`projectToolFallback`). A version asked for by a version file says
+  `projectToolLegacy` and has no *Remove from project*; a folder with version files and no project file lists their tools
+  (and counts what it misses), and is in `overviewInUse` too. The path is one line whose middle gives way, with a button
+  that copies it. Removing an installed tool from a project asks nothing and has *Undo*; one that is not installed asks
+  first.
+  Without a project file or version files: `projectsNoFileTitle` / `projectsNoFileBody` with
   `projectsAddTool`. A folder that cannot be read: `projectsError`, the reason and a retry.
 - **Add a project** (`projectsAddTitle`): the field `projectsPath`, which takes the full
   path of a folder of the environment (`projectsPathAbsolute`, `useProjectInvalid`), a
   browse button where the environment can show a chooser, and a filter chip for each
-  suggestion. The web interface and the phone app add suggested folders only.
+  suggestion. The web interface and the phone app add suggested folders only. A project that was just added takes the
+  keyboard on the first button of its details, since what added it may be gone with the page without projects.
 
 ## Toolchain
 
@@ -527,6 +592,7 @@ has a back button.
 - A segmented list of the installed plugins: avatar, name, current version
   (`sdksCurrent` or `sdksNoCurrent`) and number of installed versions
   (`sdksVersionCount`). The selected plugin is highlighted.
+- A plugin whose global version is not installed is tagged with it, in the colour of warnings (`missingVersion`).
 - Empty: `sdksEmptyTitle` / `sdksEmptyBody` with `navAddPlugin`.
 
 ### Detail
@@ -543,6 +609,9 @@ has a back button.
 - For a plugin that has a [profile](architecture.md#plugin-profiles), a connected button
   group switches between `sdkTabVersions` and `sdkTabOptions` (icon `options`). The tabs
   fade through.
+
+Above the versions of a plugin whose global version is not installed: `versionMissingGlobal` with *Install*; while a
+task installs that version, also one that switches to it, a loading indicator takes the place of the button.
 
 **Versions** lists the installed versions, newest first, each with tags that say how it is
 used: `versionGlobal` for the current one, `versionInProject` for each project that uses
@@ -566,6 +635,12 @@ visited before it: the tags are there when the page is opened by its address, to
   on the clipboard (`vfox info <plugin>@<version>`; the web interface asks the computer for it,
   see [the protocol](remote-protocol.md#sdk-detail)), and `versionUnuse` gives up the global
   version (`vfox unuse --global`).
+- The menu of a version has, besides the path, `versionCopyInclude` and `versionCopyLib` where the plugin has the
+  `Paths` hook (`capabilities.paths`; `versionNoDirectory` where it reports none), and `versionInstallCopy` (not for a
+  linked version), which opens the dialog of a copy: a suggested name `<version>-copy`, checked as it is typed
+  (`copyName…`), and a switch to use it once installed; it queues `vfox install --yes [--use] --as <name>
+  <plugin>@<version>`. *Install by name* has a folded field for the name of a copy, and a version that projects miss is
+  tagged `{project} needs it` among the versions to download.
 - While a task runs for a version, its actions are replaced by a loading
   indicator.
 - Empty: `sdkInstalledEmpty` with `sdkBrowseVersions`. For a plugin that can find installs
@@ -665,8 +740,27 @@ are its chips):
 A question is asked of what cannot be taken back, and of what opens the computer to others: removing a plugin, uninstalling
 or reinstalling a version, fixing or unlinking what the health check found, linking a batch of the SDKs of the system,
 revoking a paired device, allowing other devices, the public tunnel, and quitting. What can be taken back asks nothing: it is
-done at once, and the snack bar that tells it has *Undo* (`actionUndo`), as marking notices as read or as unread and removing a
-project from the list do (the computer remembers a removed project for ten minutes, so that a device can put it back).
+done at once, and the snack bar that tells it has *Undo* (`actionUndo`): marking notices as read or as unread, giving up the
+global version, removing an alias, removing from a project a tool whose version is installed, removing a project from the
+list (the computer remembers a removed project for ten minutes, so that a device can put it back), ignoring a finding,
+resetting a configuration value and clearing the finished tasks. Removing a tool whose version is not installed (Undo could
+not put it back) and resetting a list of the configuration (which `vfox config` cannot write again) are asked first. The
+questions of uninstalling and of removing a plugin name the projects that use what goes, and *Use in project* says under
+each project what it uses of the plugin and chooses the one that the dialog was opened from.
+
+On the desktop, *Use in project* has the field of the folder with its browse button and, under it, the projects with
+their folders and what each uses of the plugin: a press on one fills the field. The project that the plugin was opened
+from is chosen at first, else the only one that there is.
+
+An Undo writes back what was there before only while what the action wrote is still there: where it was changed since, on
+the computer or from another device, nothing is written and `undoChangedSince` says so, and where it cannot be read, nothing
+is written either, which is said (`undoUnchecked`, or the error on the desktop). Uninstalling the version that the Undo
+would write back, or removing its plugin, counts as such a change too. What was asked for after the action counts as such a change before it can be read: a task that writes the
+same thing (the global version of a plugin, an alias, the version that a project asks for), while it waits or runs and once
+it has succeeded, and a value of the configuration that is being saved. What was there before is what the action takes
+away: where a task that writes the same thing waited or ran when the action was taken, and succeeded, it is what that task
+wrote, also where the page still showed the older value. The Undo of an action that failed writes nothing, and one whose
+task has not run yet is queued after it.
 
 - Removing a plugin: `sdkRemoveTitle` / `sdkRemoveBody` (with the number of
   versions that will be deleted), destructive confirmation `sdkRemoveConfirm`.
@@ -713,7 +807,9 @@ did not ship is asked about over the dialog, which stays beneath the question wh
   phone and the web interface refuse one before they ask the computer. The link dialog and the
   alias dialog say the same of the names that they take. A switch
   `installUseAfter`, off at first, adds `--use`. The confirmation queues `vfox install --yes [--use] <plugin>@<name>`
-  and shows the list of the tasks.
+  and shows the list of the tasks. A disclosure `installNameAsCopy` takes the name of a copy (`copyNameLabel`), which
+  adds `--as <name>`; in the desktop application and the phone app, one that is open with no name installs nothing, and
+  `copyNameRequired` asks for it.
 - **Link** (`linkPath…`): the name that vfox lists the version under
   (`linkVersionField`, with the rules of a version name) and the directory that holds
   the SDK (`linkPathField`, with a browse button; it is required), and a switch
@@ -789,18 +885,22 @@ The list of the tasks of every [environment](#environments), which the dock, `ta
 the overview and the snack bars open. Its back button returns to the page that it was
 opened from, whose destination stays selected in the navigation. A segmented list of what
 runs, then what waits in the order that it starts in, then what ended, the newest first,
-with `tasksClearFinished` in the header. Each task shows:
+with `tasksClearFinished` in the header, which has *Undo*: it takes back that clearing alone, and where the tasks were
+cleared again since, as from another device, nothing is put back and `tasksNotRestored` says so. A task that was cancelled
+while it ran is finished once its process has ended: until then it stays in the list and is not counted. Each task shows:
 
 - a mark: the loading indicator (running), its place in line while it waits (each
   environment counts its own, from 1), `error` (failed), and else the avatar of the plugin
   that it was about, which tells the rows of many installations apart (`succeeded` or
   `cancel` for one about no plugin);
-- its title (`taskInstall`, `taskUse`, …) and status text, which begins with the
+- its title (`taskInstall`, `taskInstallCopy` for a copy, `taskMigrate` for a move, `taskUse`, …) and status text, which begins with the
   name of its environment on a computer with more than one; failed tasks show
   vfox's error message after it, in the colour of errors and in two lines at most (the
   web interface says it whole above the output of the row that is open);
 - for running installations, the wavy progress indicator;
-- cancel (queued or running), retry (failed or cancelled) and a toggle that
+- cancel (queued or running), retry (failed or cancelled; where the vfox of the environment of the task is
+  [read only](#environments), the desktop says `environmentReadOnly` instead and the computer refuses it with
+  `vfoxOutdated`) and a toggle that
   expands the output: the command line and the output in a monospaced, selectable
   block with a copy button, which follows its end while lines arrive, unless the person
   scrolled it up from there (it follows again once they scroll it back to its end). Only
@@ -821,6 +921,8 @@ interface, one that says what the one shown says takes its place, so that many t
 not stack the same message. One that offers to undo what was done in an environment is not replaced so:
 two that read the same undo two things.
 
+A task's result is not reported by a snack bar on the list of the tasks, and those shown go once it is opened.
+
 The web interface says why a request failed, in the words of the computer, in a message in the
 colour of errors that goes after four seconds. It is one of the stack of the snack bars, which stays
 above the task dock and the toolbar of a selection, however high they are; on a narrow window,
@@ -833,6 +935,10 @@ vfox ([`mygo/core/notice`](../../../mygo/core/notice), kept by the model of the 
 [architecture](architecture.md#the-notices)), and every interface draws what it decides, so that the desktop, the phone
 and the browser say the same, and what is marked as read on one is read on all: the
 [overview](#overview) lists the notices that are new, and the page of the notices lists every notice that is known.
+
+Besides projects, the SDKs of the system and findings, a notice tells of global versions that are not installed
+(*missing*). A finding's row has *Ignore* besides *Mark as read*; the ignored findings are folded at the foot of the page,
+and a resolved notice of a finding that is ignored is not listed.
 
 A notice is about one of three things: a [project](#projects) that misses versions (`overviewMissing`, an error), the
 [SDKs of the system](#sdks-of-the-system) that vfox could link (`systemOverview`, a notice) or a [finding](#findings) of
@@ -1002,9 +1108,20 @@ Grouped in segmented lists:
   table, such as `path.preserve` or `diagnostics.ignore`, which `vfox config` cannot set,
   is shown as vfox prints it, with `configListReadOnly` and, when it is not empty,
   `actionReset`. `aliases` is not edited here: the aliases of a plugin are in its options.
-  The web interface lists every key with its value and a menu: *Edit* opens a dialog with a
-  field, in which an empty value resets the key and which stays open with what the computer
-  says where vfox refuses the value, and *Reset* takes the key back to its default.
+  The web interface lists the same keys with their names and the keys beside them: switches for booleans, menus for
+  `legacyVersionFile.strategy` (`specified`, `latest_installed`, `latest_available`) and `path.mode`, text with a menu
+  (*Edit*, whose dialog stays open with what the computer says where vfox refuses the value, and *Reset* with *Undo*) for
+  the rest, lists read only with *Reset* that asks first; the keys that change rarely are folded under *Advanced*. A
+  switch or a menu moves at once and goes back where vfox refuses. `github.baseUrl` (`configGithubBaseUrl`) opens a dialog
+  with the preset `https://gh-proxy.org/https://github.com`, which takes only `http(s)` addresses and asks before it saves
+  a value (`configGithubBaseUrlWarning`). `storage.sdkPath` shows the folder and `storageMigrate`: a dialog with the new
+  folder, what comes of the move (`storageMigrateBody`, `storageMigrateProjects` with the projects,
+  `storageMigrateRefused`), `storageSameFolder` and a disabled button for the folder that holds the versions, and the task
+  `migrate`. An interrupted move says `storageInterrupted` with `storageResume`, also once the task that left it so is
+  cleared from the list; a move that is cancelled is not said to be interrupted while vfox still ends it, and once it has,
+  only where vfox could not undo it. In the desktop application,
+  the dialog that the command palette opens comes once vfox has said where the versions are, and not where the person has
+  left the page or the environment meanwhile.
 - **Application updates** (desktop): the version with the check for a newer release, which
   offers its package or the releases page, and the update mirror (`updateMirror`, a prefix
   for GitHub downloads), a text field saved on Enter or when leaving the field that follows
@@ -1023,6 +1140,8 @@ What the person typed into it is saved then, as leaving it saves it (`kit.Env.Le
 
 - Every icon-only button has a tooltip, which also serves as its accessible
   name.
+- The tabs of a plugin and the list of projects to choose from take the arrow keys, Home and End, with one stop of
+  the Tab key.
 - Selected items, toggles and button groups expose their selected state.
 - Headers are marked as headers.
 - A dialog or a sheet takes the keyboard focus, keeps it while it is open and gives it back
@@ -1151,6 +1270,43 @@ that marks every one, and the way to the page of all of them, which opens above 
 a badge on the Overview tab counts the notices that are new. It lists the [terminals](#terminals) of the computer too. The page of the
 [SDKs of the system](#sdks-of-the-system), which a notice opens, is opened by the icon `detect` of the toolchain as well. A computer that
 is older than the phone has no notices to give, and the section says so (`phoneNoticesOld`).
+
+**Read only.** Where vfox is older than 1.1.1, the pages above the tabs that act on it (an SDK, its versions to download,
+the plugin registry, a project, the SDKs of the system, the notices) have a banner (`environmentReadOnlyTitle`,
+`environmentReadOnly`) with `installVfoxUpdate` where the computer can install vfox and `environmentUpgrade`, and the strip
+of the environment offers one of the two. What would change vfox is left out or disabled: updating and removing plugins,
+linking and installing by name, adding plugins, the tools of a project, linking the SDKs of the system, and the retry of a
+task of that environment, which says `phoneErrReadOnly` instead. The versions to download can still be browsed. The options
+of a plugin show the configuration of vfox disabled and no aliases, which a vfox that old cannot say; the variables, which
+are those of vfox+, can still be changed.
+
+**Older computers.** Without the feature `installCopy` in the [inventory](remote-protocol.md#inventory) no way to install a
+copy is offered (the menu of a version, the install by name), as an older computer would install the version under its own
+name; without `restoreClearedTasks`, clearing the finished tasks has no Undo. Without `ignoreFindings` no finding can be
+ignored, and without `moveStorage` no row sends the person to the computer to move the installed versions.
+
+**Searches that find nothing** offer the next step: the installed plugins `phoneFindInRegistry`, which opens the registry
+searched for the same words; the registry `phoneAddFromSource`; the versions to download `phoneInstallNamed`, which opens
+the install by name with what was searched, where that can be a version and vfox is not read only.
+
+**Back** gives up the selected installs of the SDKs of the system first, and leaves the page the next time.
+
+**Busy and optimistic.** Adding a plugin, updating one and updating all show a loading indicator while their task waits or
+runs. The switches and dropdowns of the settings and the choice of a distribution show what was chosen at once and go back
+where the computer refuses it; the list of the distribution before goes at once.
+
+**Pairing another phone** (the dialog of *Pair a phone*): where the computer made no code it says why, with *Retry*; the
+five minutes of a link are counted down (`phoneSetPairExpiresIn`), and a link that ran out is neither shown nor copied, but
+says so (`phoneSetPairExpired`) with `webPairNew`. On the pairing page the keyboard's *Go* connects, *Pair again* confirms
+the link on the clipboard at once, and a pairing goes on while the app is in the background.
+
+**Screen readers** hear the buttons that copy a command named for what it is of (`phoneCopyCommandFor`), and an install
+found on the computer named by its version and folder.
+
+**About** has the version of the app (`aboutVersion`) above the licenses.
+
+**Ignored findings.** The snack bar that offers to undo an ignoring gives way to `findingRestored` once the finding is shown
+again from its row or its details.
 
 Its components, colours, shapes and springs are the desktop's; see [the design system](design-system.md#phone-app).
 

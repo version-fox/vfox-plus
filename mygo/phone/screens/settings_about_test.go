@@ -19,6 +19,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/assets"
@@ -88,5 +89,20 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	settle(tt)
 	if root.env.HasDialog() {
 		t.Errorf("the licenses stay after Close; the frame shows %q", tt.Texts())
+	}
+}
+
+// The settings say which version of the app this is, as the desktop's do.
+func TestTheSettingsSayTheVersionOfTheApp(t *testing.T) {
+	f := settingsServer(t)
+	previous := mygo.App.Version()
+	mygo.App.SetVersion("2.3.4")
+	t.Cleanup(func() { mygo.App.SetVersion(previous) })
+	_, tt := settingsWindow(t, f)
+	settingsWaitSections(t, tt)
+	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 6000)
+	settle(tt)
+	if !tsHas(tt, "Version 2.3.4") {
+		t.Errorf("the settings do not say the version; the frame shows %q", tt.Texts())
 	}
 }

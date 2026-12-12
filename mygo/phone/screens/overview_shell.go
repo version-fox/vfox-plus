@@ -262,7 +262,7 @@ func (r *Root) offerItem(k kit.Ctx, at func() (shells.Offer, kit.Position), stat
 			item.Below = func() {
 				ui.Dynamic(func() {
 					for i, command := range offer.Get().Commands {
-						r.copyCommand(k, "command"+strconv.Itoa(i), command, state)
+						r.copyCommand(k, "command"+strconv.Itoa(i), func() string { return o.Name }, i, command, state)
 					}
 				})
 			}
@@ -398,6 +398,12 @@ func (r *Root) shellDetail(k kit.Ctx, found func() shells.Shell, last func() boo
 		// What the shell says, made again as it changes.
 		ui.Dynamic(func() {
 			s := found()
+			// The buttons that copy are told apart by the shell and the order of their commands.
+			copies := 0
+			copied := func(id, command string) {
+				r.copyCommand(k, id, func() string { return phoneShellName(s) }, copies, command, state)
+				copies++
+			}
 			if s.Path != "" {
 				kit.Label(k, s.Path, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
 			}
@@ -406,7 +412,7 @@ func (r *Root) shellDetail(k kit.Ctx, found func() shells.Shell, last func() boo
 			}
 			if s.State != shells.StateActive && s.ActivatedIn == "" && s.Command != "" {
 				say(activationInstruction(remote.Activation{Name: phoneShellName(s), Kind: string(s.Kind), File: s.File}))
-				r.copyCommand(k, "command", s.Command, state)
+				copied("command", s.Command)
 				if s.Kind == remote.ActivationScript && s.URL != "" {
 					ui.Row().Children(func() {
 						kit.Button(k, func() kit.ButtonSpec {
@@ -421,18 +427,31 @@ func (r *Root) shellDetail(k kit.Ctx, found func() shells.Shell, last func() boo
 			for i, note := range s.Notes {
 				say(shellNoteText(note))
 				if note.Command != "" {
-					r.copyCommand(k, "note"+strconv.Itoa(i), note.Command, state)
+					copied("note"+strconv.Itoa(i), note.Command)
 				}
 			}
 		})
 	})
 }
 
+// commandName is how a screen reader names the button that copies the nth command (from 0) of what of names, a shell or
+// what installs one or vfox; it is empty, for the tooltip to name the button, where of is nil.
+func commandName(of func() string, n int) string {
+	if of == nil {
+		return ""
+	}
+	name := of()
+	if n > 0 {
+		name += " (" + strconv.Itoa(n+1) + ")"
+	}
+	return tr("phoneCopyCommandFor", "name", name)
+}
+
 // shellNoteText says a note of a shell.
 func shellNoteText(note shells.Note) string {
 	key := map[shells.NoteKind]string{
 		shells.NoteExecutionPolicy: "shellNoteExecutionPolicy", shells.NoteLoginFile: "shellNoteLoginFile",
-		shells.NoteMintty: "shellNoteMintty", shells.NoteGlobalOnly: "shellNoteGlobalOnly",
+		shells.NoteGlobalOnly:      "shellNoteGlobalOnly",
 		shells.NoteClinkNotStarted: "shellNoteClinkNotStarted", shells.NoteScriptMissing: "shellNoteScriptMissing",
 		shells.NoteUnreadable: "shellNoteUnreadable", shells.NoteZDotDir: "shellNoteZdotdir",
 		shells.NoteMinimumVersion: "shellNoteMinimumVersion", shells.NoteCommunityPackage: "shellNoteCommunityPackage",
@@ -446,8 +465,10 @@ func shellNoteText(note shells.Note) string {
 
 // copyCommand is a command in the monospaced font with the button that copies it,
 // which shows a check mark for a moment after the copy. command is a text, or a
-// function that it follows.
-func (r *Root) copyCommand(k kit.Ctx, id string, command string, state *shellState) {
+// function that it follows. Where a page has several such buttons, of names what the
+// command is of, and n which of its commands it is, from 0, for a screen reader to tell
+// them apart; of is nil where there is one.
+func (r *Root) copyCommand(k kit.Ctx, id string, of func() string, n int, command string, state *shellState) {
 	cs := k.Colors()
 	c := ui.Current()
 	kit.Card(k, func() kit.CardSpec {
@@ -470,6 +491,7 @@ func (r *Root) copyCommand(k kit.Ctx, id string, command string, state *shellSta
 							ID:      "copyCommand",
 							Icon:    icon,
 							Tooltip: tr("actionCopy"),
+							Name:    commandName(of, n),
 							OnClick: func() {
 								c.WriteClipboard(command)
 								copied := copiedCommand{command: command, copy: state.copied.Peek().copy + 1}
@@ -558,7 +580,7 @@ func (r *Root) shellCard(k kit.Ctx, inventory func() app.Resource[remote.Invento
 						})
 						ui.DynamicOn(chosen, func(chosen remote.Activation) {
 							kit.Label(k, func() string { return activationInstruction(chosen) }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-							r.copyCommand(k, "command", chosen.Command, state)
+							r.copyCommand(k, "command", nil, 0, chosen.Command, state)
 							if chosen.Kind == remote.ActivationScript {
 								ui.Row().Children(func() {
 									kit.Button(k, func() kit.ButtonSpec {

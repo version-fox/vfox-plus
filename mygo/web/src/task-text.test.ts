@@ -16,6 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { TASK_OPERATIONS } from "./api";
 import { progressText, statusLabel, statusLine, taskTitle } from "./task-text";
 
 describe("taskTitle", () => {
@@ -29,9 +30,10 @@ describe("taskTitle", () => {
     const names = [...readFileSync(new URL("../../core/vfox/command.go", import.meta.url), "utf8").matchAll(/Operation\w+\s+VfoxOperation = "(\w+)"/g)].map(
       (m) => m[1],
     );
-    expect(names.length).toBeGreaterThan(10);
+    // The compiler holds the page to these names, such as removePlugin where the request says remove.
+    expect([...TASK_OPERATIONS].sort()).toEqual([...names].sort());
     // A name without words would show as it is, such as "UpdatePlugin x@1".
-    for (const operation of names) {
+    for (const operation of TASK_OPERATIONS) {
       expect(taskTitle({ operation, sdk: "x", version: "1", alias: "a" }), operation).not.toMatch(/[a-z][A-Z]|\{/);
     }
   });

@@ -15,6 +15,9 @@
 package kit
 
 import (
+	"sort"
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -69,6 +72,25 @@ func (k Ctx) Measure(text string, style TextStyle, scale float32, width float32)
 // MeasureMono is Ctx.Measure in the monospaced font.
 func (k Ctx) MeasureMono(text string, style TextStyle, scale float32, width float32) (w, h float32) {
 	return k.shape(text, textAttrs(style, scale, true), width)
+}
+
+// MiddleCut is path as it shows on one line of width dp, in the monospaced font in style: whole where it fits, else
+// with its middle left out for "…", which keeps its start and the name of what it leads to. A width of 0 or less, as before
+// the layout, cuts nothing, and a path without a separator before its name is left to the line, which ends it with "…".
+func (k Ctx) MiddleCut(path string, style TextStyle, width float32) string {
+	scale := k.TextScale()
+	fits := func(text string) bool {
+		w, _ := k.MeasureMono(text, style, scale, 0)
+		return w <= width
+	}
+	name := strings.LastIndexAny(strings.TrimRight(path, `/\`), `/\`)
+	if width <= 0 || name <= 0 || fits(path) {
+		return path
+	}
+	head, tail := []rune(path[:name]), "…"+path[name:]
+	// The longest start that fits beside the name.
+	n := sort.Search(len(head), func(n int) bool { return !fits(string(head[:n+1]) + tail) })
+	return string(head[:n]) + tail
 }
 
 // shape is the size of text with attrs in the room of width dp, shaped by the window of the environment, or outside any

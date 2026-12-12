@@ -36,17 +36,35 @@ import (
 // availOpenInstallName opens the dialog that installs a version of the plugin name by
 // the name that the person types. The plugin's profile suggests names, and its guide
 // explains them. The name is checked as the desktop checks it, before it is sent: a name that is
-// a path is refused here, and the computer never hears of it.
+// a path is refused here, and the computer never hears of it. A part that is folded away installs
+// the version as a copy under a name of its own.
 func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.Profile, initial string) {
 	r.showDialog(env, "availInstallName", func(c kit.Ctx, close func()) kit.DialogSpec {
 		// What is typed, what the check that refused it said, and whether to use the
 		// version after it is installed.
 		text, refused, use := ui.NewSignal(initial), ui.NewSignal(""), ui.NewSignal(false)
+		// Whether the version is installed as a copy, under the name in as, and what the check that refused that name said.
+		copied, as, asRefused := ui.NewSignal(false), ui.NewSignal(""), ui.NewSignal("")
+		inventory := r.src.inventory.use(c, one{})
+		aliases := r.src.aliases.use(c, name)
+		// A computer with an older vfox+ ignores the name of a copy and would install the
+		// version under its own, so no copy is offered there.
+		copies := func() bool {
+			value, _ := inventory.Get().Value()
+			return value.Supports(remote.FeatureInstallCopy)
+		}
+		taken := func(chosen string) string {
+			value, _ := inventory.Get().Value()
+			sdk, _ := sdkFindInstalled(value.Installed.Value, name)
+			known, _ := aliases.Get().Value()
+			return copyNameProblem(name, chosen, sdk.Versions, known)
+		}
 		call := newDialogCall()
 		call.close = close
 		// What is typed changes: what was said of it goes.
 		edited := func() {
 			refused.Set("")
+			asRefused.Set("")
 			call.edited()
 		}
 		submit := func() {
@@ -57,7 +75,20 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			case !availValidSpec(version):
 				refused.Set(once("installNameInvalid"))
 			default:
-				r.submitTask(call, remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: use.Peek()})
+				request := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: name, Version: version, Use: use.Peek()}
+				if copied.Peek() && ui.Untrack(copies) {
+					chosen := availTrim(as.Peek())
+					if chosen == "" {
+						asRefused.Set(once("copyNameRequired"))
+						return
+					}
+					if problem := ui.Untrack(func() string { return taken(chosen) }); problem != "" {
+						asRefused.Set(problem)
+						return
+					}
+					request.As = chosen
+				}
+				r.submitTask(call, request)
 			}
 		}
 		guide := func() string {
@@ -79,7 +110,7 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 							Text:      text,
 							Monospace: true,
 							Helper:    guide(),
-							Error:     cmp.Or(refused.Get(), call.problem.Get()),
+							Error:     cmp.Or(refused.Get(), problemUnder(!copied.Get(), call)),
 							AutoFocus: true,
 							OnChange:  func(string) { edited() },
 							OnSubmit:  func(string) { submit() },
@@ -91,6 +122,37 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 					availSwitch(c, "use", msg("installUseAfter"), use, func(on bool) {
 						use.Set(on)
 						call.edited()
+					})
+					// A computer with an older vfox+ would install the version under its own name.
+					ui.Show(copies, func() {
+						ui.Column().Style(s.Gap(12)).Children(func() {
+							ui.Row().Children(func() {
+								kit.Discloses(kit.Button(c, func() kit.ButtonSpec {
+									icon := "expandMore"
+									if copied.Get() {
+										icon = "expandLess"
+									}
+									return kit.ButtonSpec{
+										ID: "asCopy", Kind: kit.TextButton, Icon: icon, Label: tr("installNameAsCopy"),
+										OnClick: func() {
+											copied.Set(!copied.Peek())
+											edited()
+										},
+									}
+								}), copied.Get, expandedWords)
+							})
+							kit.Collapsible(c, "asCopyName", copied, func() {
+								kit.TextField(c, func() kit.TextFieldSpec {
+									chosen := availTrim(as.Get())
+									return kit.TextFieldSpec{
+										ID: "copyName", Label: tr("copyNameLabel"), Helper: tr("copyNameHelp"), Text: as, Monospace: true,
+										Error:    cmp.Or(asRefused.Get(), taken(chosen), problemUnder(copied.Get(), call)),
+										OnChange: func(string) { edited() },
+										OnSubmit: func(string) { submit() },
+									}
+								})
+							})
+						})
 					})
 				})
 			},
@@ -110,6 +172,14 @@ func (r *Root) availOpenInstallName(env *kit.Env, name string, profile *remote.P
 			},
 		}
 	})
+}
+
+// problemUnder is why the computer refused the request of call, where it is said under the field, and "" under another.
+func problemUnder(here bool, call *dialogCall) string {
+	if !here {
+		return ""
+	}
+	return call.problem.Get()
 }
 
 // availShorthands makes the names that the plugin suggests: a chip for each, which

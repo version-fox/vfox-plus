@@ -108,6 +108,11 @@ describe("a row of a list of notices", () => {
     expect(of(".trail>.btn")["white-space"]).toBe("nowrap");
     expect(of(".notice .grow>*")["overflow-wrap"]).toBe("anywhere");
   });
+
+  // On a phone the buttons stayed beside the text, which broke its title into a narrow column of two and three lines.
+  it("lets its buttons go under the text before the text gets narrow", () => {
+    expect(of(".list .item.linkrow.notice .grow")["flex-basis"]).toBe("12rem");
+  });
 });
 
 describe("the badge of the overview", () => {

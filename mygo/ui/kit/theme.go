@@ -93,9 +93,11 @@ type Theme struct {
 	// ReducedMotion says that nothing moves: the springs of the components and the motion of their transitions take what
 	// they move to its target at once, and indeterminate indicators stop.
 	ReducedMotion bool
-	// MotionRegardless says that the interface moves even while the desktop asks
-	// for less motion (MoveRegardless).
-	MotionRegardless bool
+	// Setting is how much the window of the environment moves besides what the
+	// desktop asks, which Env.Window tells mygo (ui.Context.SetMotion): as the
+	// desktop asks, fully (MoveFully), or less, where nothing moves
+	// (ReducedMotion).
+	Setting ui.MotionSetting
 	// Transitions says that a view gives way to another one, that a section opens
 	// and that a check mark grows with a transition. The toolkit draws the children
 	// of a transition in a layer of its own and composites it as a full-window image
@@ -112,13 +114,17 @@ func NewTheme(seed uint32, dark, reducedMotion bool, textScale float32) *Theme {
 		textScale = 1
 	}
 	colors := PaletteFor(seed, dark)
-	return &Theme{
+	theme := &Theme{
 		Colors: colors, Dark: dark, Motion: Expressive,
 		Layers:        Layers{Window: colors.Surface, Pane: colors.SurfaceContainerLow, Item: colors.SurfaceContainer},
 		ReducedMotion: reducedMotion, TextScale: textScale,
 		// No transitions: their layers cost memory (see Theme.Transitions).
 		Transitions: false,
 	}
+	if reducedMotion {
+		theme.Setting = ui.MotionReduced
+	}
+	return theme
 }
 
 // StandApart gives the panes more contrast against the window, and the items of the lists against the panes. In the light theme
@@ -134,18 +140,13 @@ func (t *Theme) StandApart() {
 	t.Layers = Layers{Window: cs.SurfaceContainerHigh, Pane: cs.SurfaceContainerLowest, Item: cs.SurfaceContainer}
 }
 
-// MoveRegardless makes the interface move even while the desktop asks for less
-// motion: its springs say so, and its indicators go on.
-func (t *Theme) MoveRegardless() {
-	t.Motion = t.Motion.Regardless()
-	t.MotionRegardless = true
-}
+// MoveFully makes the interface move fully even while the desktop asks for less
+// motion, as the setting of the person says.
+func (t *Theme) MoveFully() { t.Setting = ui.MotionFull }
 
-// Still reports that nothing moves, given whether the desktop asks for less
-// motion.
-func (t *Theme) Still(desktopAsks bool) bool {
-	return t.ReducedMotion || desktopAsks && !t.MotionRegardless
-}
+// Still reports that nothing moves, given whether the window moves less, which is
+// what the desktop asks unless the theme says otherwise (Setting).
+func (t *Theme) Still(less bool) bool { return t.ReducedMotion || less }
 
 // UI is the theme of mygo's own widgets, the text fields, scroll bars and
 // tooltips, in the colours of the scheme, and the theme that mygo's palette

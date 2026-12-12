@@ -16,7 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type Notices } from "./api";
-import { askNotices, isOldComputer, loadNotices, loadScene, noticeLine, refreshAll, wasSuperseded } from "./data";
+import { askNotices, isOldComputer, loadInventory, loadNotices, loadScene, loadTasks, noticeLine, refreshAll, reloadConfig, reloadInstalled, reloadProjects, wasSuperseded } from "./data";
 import { answerOf, asRead, project, system } from "./notice-fixtures";
 import { noticesOf } from "./notices-model";
 import type { Scene } from "./scene";
@@ -38,6 +38,69 @@ function answers() {
   );
   return asked;
 }
+
+// The first read of the inventory that failed was said in a message of four seconds, after which every page spun for ever.
+describe("reading the inventory", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("keeps why it could not be read where nothing was read before, and forgets it once it is read", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("The computer did not answer in time.", 504, "timeout"));
+    await loadInventory();
+    expect([state.inventory, state.inventoryError]).toEqual([null, "The computer did not answer in time."]);
+    vi.mocked(api).mockResolvedValue({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } });
+    await loadInventory();
+    expect([state.inventory?.vfox.version, state.inventoryError]).toEqual(["1.1.1", ""]);
+    vi.mocked(api).mockRejectedValue(new ApiError("connection lost", 0));
+    await loadInventory();
+    // What was read stays, and the pages go on showing it.
+    expect([state.inventory?.vfox.version, state.inventoryError]).toEqual(["1.1.1", ""]);
+  });
+});
+
+// Undo of a change writes only where the computer said just now what is there, which the reads answer.
+describe("what a read answers", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("is what it read, and nothing where it could not", async () => {
+    const inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } };
+    vi.mocked(api).mockResolvedValue(inventory);
+    expect(await reloadConfig()).toEqual(inventory);
+    vi.mocked(api).mockRejectedValue(new ApiError("connection lost", 0));
+    expect(await reloadConfig()).toBeNull();
+    expect(await reloadInstalled()).toBeNull();
+    expect(await reloadProjects()).toBeNull();
+    expect(await loadTasks()).toBeNull();
+    vi.mocked(api).mockResolvedValue([]);
+    expect(await loadTasks()).toEqual([]);
+  });
+});
+
+// What a terminal did is in none of what the page holds: the reads that Undo goes by ask the computer to ask vfox again, and not
+// for what it kept.
+describe("what Undo goes by", () => {
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+    forgetEnvironmentData();
+  });
+
+  it("asks the computer to read the installed versions, the configuration and the projects anew, and the tasks", async () => {
+    vi.mocked(api).mockResolvedValue({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, projects: [], suggestions: [] });
+    await loadTasks();
+    await reloadInstalled();
+    await reloadConfig();
+    await reloadProjects();
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed", "/api/inventory?refresh=config", "/api/projects?refresh=true"]);
+  });
+});
 
 describe("reading the scene", () => {
   beforeEach(() => {

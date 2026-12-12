@@ -32,6 +32,51 @@ type entry[T any] struct {
 	gen uint64
 	// read is the tick of the last read, which chooses the entry a cache forgets.
 	read uint64
+	// writing counts the writes of the computer that the entry shows, which it has not answered yet, and crowded says that two
+	// of them were asked for at once since there was none: their answers come in any order, each says the state as of its own
+	// moment, and the last to come may be the older. None is shown then, but the computer is read again once the last has come.
+	writing int
+	crowded bool
+	// took is the reading of the clock of the service (Service.tick) when the computer last took a write that the entry shows.
+	took uint64
+}
+
+// beginWrite notes that a write of the entry is asked for. The caller holds s.mu.
+func (e *entry[T]) beginWrite() {
+	if e.writing > 0 {
+		e.crowded = true
+	}
+	e.writing++
+}
+
+// endWrite ends a write of e that was noted (beginWrite). Where the computer took it, took says so, and answer is what it
+// says of e as of then, which e is set to at once, with a number that is after the one of the write, unless another write of e
+// was asked for meanwhile, which it may not have made yet, or made after: e is read again then, at once, and once the last of
+// them has ended, as it says what the computer has by then, which no answer of the writes says. The caller holds s.mu.
+func endWrite[T any](s *Service, e *entry[T], took bool, answer T) {
+	e.writing--
+	alone := !e.crowded
+	if e.writing == 0 {
+		e.crowded = false
+	}
+	if !alone {
+		e.dirty = true
+	}
+	if !took {
+		return
+	}
+	e.took = s.tick()
+	if alone {
+		set(e, answer)
+		e.res.answer = s.tick()
+	}
+}
+
+// begin notes that a write of e is asked for, with s.mu not held.
+func begin[T any](s *Service, e *entry[T]) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e.beginWrite()
 }
 
 // load starts the load of e with fetch when e is due: it has no value and no error
@@ -54,8 +99,7 @@ func load[T any](s *Service, client *remote.Client, e *entry[T], fetch func(ctx 
 	e.dirty = false
 	gen := e.gen
 	e.res.Begin()
-	s.loads++
-	e.res.load = s.loads
+	e.res.load = s.tick()
 	ctx := s.reqCtx
 	go func() {
 		value, err := fetch(ctx)
@@ -82,7 +126,7 @@ func load[T any](s *Service, client *remote.Client, e *entry[T], fetch func(ctx 
 // set stores value as the current answer of e, without a load. A load that is
 // running when it is set does not overwrite it. The caller holds s.mu.
 func set[T any](e *entry[T], value T) {
-	e.res.Succeed(value)
+	e.res.put(value)
 	e.dirty = false
 	e.gen++
 }

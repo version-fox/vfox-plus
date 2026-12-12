@@ -21,13 +21,13 @@ import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk, Notice, Project } from "./api";
 import { loadDoctor, loadNotices, loadScene, loadShells, loadSystem, refreshAll } from "./data";
-import { doctorAvailable, reconcileDoctor } from "./findings";
+import { doctorAvailable, ignoredSection, reconcileDoctor } from "./findings";
 import { t, tf } from "./i18n";
-import { folding, markAllButton, noticeRow, rowClock } from "./notices";
+import { folding, markAllButton, noticeRow, offersButton, rowClock } from "./notices";
 import { emptyText, noticesOf, OVERVIEW_SHOWN, overviewOf, type OverviewList } from "./notices-model";
 import { activityCard, activityHeader, chosenView, mapCard, viewChoice } from "./pictures";
 import { openProject } from "./project-actions";
-import { projectsWithFile, summarize, toolInUse, toolsInOrder } from "./project-model";
+import { projectsWithTools, summarize, toolInUse, toolsInOrder } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
 import { RowMemory } from "./row-memory";
@@ -91,7 +91,7 @@ const checkButton = () => html`<button type="button" class="btn tonal" id="docto
  * asking failed, that the computer has no notices or has not given them yet, and that none needs attention.
  */
 type AttentionRow =
-  | { kind: "notice"; notice: Notice }
+  | { kind: "notice"; notice: Notice; filled: boolean }
   | { kind: "checking" }
   | { kind: "failed"; error: string }
   | { kind: "old" }
@@ -118,7 +118,9 @@ function rowsOf(notices: Notice[] | null, list: OverviewList): AttentionRow[] {
   const store = state.notices;
   // A computer without notices lists none: the page does not work them out itself.
   if (store.old) return [{ kind: "old" }];
-  const rows: AttentionRow[] = list.shown.map((notice) => ({ kind: "notice", notice }));
+  // The first action of the section is the filled button of the page, and the others are tonal.
+  const first = list.shown.find(offersButton);
+  const rows: AttentionRow[] = list.shown.map((notice) => ({ kind: "notice", notice, filled: notice === first }));
   const doctor = doctorRow();
   if (doctor) rows.push(doctor);
   else if (!notices) rows.push(store.error ? { kind: "unavailable", error: store.error } : { kind: "loading" });
@@ -129,7 +131,7 @@ function rowsOf(notices: Notice[] | null, list: OverviewList): AttentionRow[] {
 function attentionRow(row: AttentionRow) {
   switch (row.kind) {
     case "notice":
-      return noticeRow(row.notice, "overview", 0);
+      return noticeRow(row.notice, "overview", 0, row.filled);
     case "checking":
       return html`<div class="item" data-doctor="checking"><span class="lead">${icon("health-and-safety")}</span><span class="grow">${t("doctorCheck")}</span>${spinner(t("loading"), true)}</div>`;
     case "failed":
@@ -147,14 +149,24 @@ function attentionRow(row: AttentionRow) {
   }
 }
 
-// What the header of the section has: the button that marks every notice that is new as read, while there are two or more, and the
-// one that opens the page of all of them, once the computer has said them.
+// The button that has vfox check its health again, where it can be asked, and that it is being checked.
+function healthButton() {
+  if (!doctorAvailable()) return nothing;
+  if (state.doctor.loading) return spinner(t("doctorCheck"), true);
+  return html`<button type="button" class="iconbtn sm" id="healthCheck" aria-label=${t("doctorCheck")} title=${t("doctorCheck")}
+    @click=${checkHealth}>${icon("health-and-safety")}</button>`;
+}
+
+// What the header of the section has, as that of the desktop: the button that opens the page of all the notices, once the computer
+// has said them, the one that marks every notice that is new as read, while there are two or more, and the one that checks the
+// health.
 function attentionActions(list: OverviewList, answered: boolean) {
   const markAll = list.unread >= 2 ? markAllButton("noticesMarkAll") : nothing;
   const all = answered
     ? html`<button type="button" class="btn text" id="noticesAll" data-all-notices @click=${() => navigate({ page: "notices" })}>${t("noticesAll")}</button>`
     : nothing;
-  return markAll === nothing && all === nothing ? nothing : html`<span class="groupactions">${markAll}${all}</span>`;
+  const health = healthButton();
+  return markAll === nothing && all === nothing && health === nothing ? nothing : html`<span class="groupactions">${all}${markAll}${health}</span>`;
 }
 
 // The button under the notices that lists all of those that are new, or the first ones only; none where those are all there are.
@@ -189,7 +201,7 @@ function attention() {
   return html`<section class="group" id="attention">
     ${sectionHeader(t("needsAttention"), attentionActions(list, notices !== null), "h-attention")}
     <div class="list grouped nlist" id="attentionList">${repeat(drawn, (row) => row.key, (row) => folding(row, attentionRow(row.value)))}</div>
-    ${newToggle(list)}
+    ${newToggle(list)} ${ignoredSection()}
   </section>`;
 }
 
@@ -227,7 +239,7 @@ function inUseList() {
   const inventory = state.inventory;
   const installed = inventory?.installed.value ?? [];
   const globals = installed.filter((sdk) => sdk.HasCurrent);
-  const projects = projectsWithFile(state.projects);
+  const projects = projectsWithTools(state.projects);
   return html`<div class="list grouped" id="inUseList">
     ${!inventory
       ? spinner()
@@ -261,16 +273,16 @@ function recent() {
   </section>`;
 }
 
-// Whether the refresh button spins, for a moment after it was pressed.
+// Whether the refresh button spins, until everything is read again.
 let spinning = false;
 
 function refresh(): void {
   spinning = true;
-  window.setTimeout(() => {
+  update();
+  void Promise.resolve(refreshAll(true)).finally(() => {
     spinning = false;
     update();
-  }, 650);
-  void refreshAll(true);
+  });
   // An older vfox+ looks again for a vfox that the computer lacks, or one that does not work, only when it is asked for
   // its health, which a press does once.
   const availability = state.inventory?.vfox.availability;

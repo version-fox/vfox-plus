@@ -60,8 +60,8 @@ type VfoxLaunchConfig struct {
 	// cannot contain one. The filesystem root is used by default.
 	NeutralDirectory string
 	// OS is the operating system of the machine that vfox runs on, as
-	// `runtime.GOOS` names it, for what depends on it (see
-	// ErrDetectBrokenOnWindows).
+	// `runtime.GOOS` names it, for what depends on it, such as how the names of
+	// environment variables are compared.
 	OS string
 	// QueryTimeout is how long a query may take before it is ended, with what it
 	// started; zero takes DefaultQueryTimeout, which follows the
@@ -451,6 +451,10 @@ type InstallOptions struct {
 	// Reinstall replaces an installed version with a fresh copy, for example
 	// after the SDK modified itself in place (`flutter upgrade`).
 	Reinstall bool
+	// As, when set, installs a second copy of the version under this name
+	// (`vfox install --as`), which vfox lists, uses and uninstalls by that name
+	// (see IsValidCopyName). It does not go with Reinstall.
+	As string
 }
 
 // InstallWithOptions installs version of name with options.
@@ -470,25 +474,36 @@ func (c *Client) InstallWithOptions(name, version string, options InstallOptions
 	if options.Use {
 		args = append(args, "--use")
 	}
+	if options.As != "" {
+		if options.Reinstall {
+			return VfoxCommand{}, errors.New("A copy cannot be made while a version is reinstalled") //nolint:staticcheck // Shown to the user as it is.
+		}
+		if !IsValidCopyName(options.As) {
+			return VfoxCommand{}, fmt.Errorf("Not a name for a copy: %s", options.As) //nolint:staticcheck // Shown to the user as it is.
+		}
+		args = append(args, "--as", options.As)
+	}
 	args = append(args, checkedName+"@"+checkedVersion)
 	operation := OperationInstall
 	if options.Use {
 		operation = OperationInstallUse
 	}
+	// The command is about the version that it installs: the copy where it makes
+	// one.
+	installed := version
+	if options.As != "" {
+		installed = options.As
+	}
 	return VfoxCommand{
 		Operation: operation,
 		Arguments: args,
 		Sdk:       name,
-		Version:   version,
+		Version:   installed,
 	}, nil
 }
 
-// Uninstall uninstalls version of name.
-//
-// Uninstalling the current version makes vfox switch to another installed one,
-// and that switch needs the shell hook, as use does. Without it vfox prints the
-// switch, exits with status 1 and leaves no current version, so the command
-// runs with the hook environment.
+// Uninstall uninstalls version of name. Uninstalling the current version makes
+// vfox switch to another installed one, or leave none.
 func (c *Client) Uninstall(name, version string) (VfoxCommand, error) {
 	checkedName, err := checkName(name)
 	if err != nil {
@@ -499,11 +514,10 @@ func (c *Client) Uninstall(name, version string) (VfoxCommand, error) {
 		return VfoxCommand{}, err
 	}
 	return VfoxCommand{
-		Operation:               OperationUninstall,
-		Arguments:               []string{"uninstall", checkedName + "@" + checkedVersion},
-		Sdk:                     name,
-		Version:                 version,
-		RequiresHookEnvironment: true,
+		Operation: OperationUninstall,
+		Arguments: []string{"uninstall", checkedName + "@" + checkedVersion},
+		Sdk:       name,
+		Version:   version,
 	}, nil
 }
 
@@ -511,6 +525,11 @@ func (c *Client) Uninstall(name, version string) (VfoxCommand, error) {
 //
 // projectDirectory is required for the project scope.
 func (c *Client) Use(name, version string, scope core.UseScope, projectDirectory string) (VfoxCommand, error) {
+	return c.UseWithOptions(name, version, scope, projectDirectory, false)
+}
+
+// UseWithOptions is Use with the project link option that `--unlink` sets.
+func (c *Client) UseWithOptions(name, version string, scope core.UseScope, projectDirectory string, unlink bool) (VfoxCommand, error) {
 	checkedName, err := checkName(name)
 	if err != nil {
 		return VfoxCommand{}, err
@@ -519,16 +538,25 @@ func (c *Client) Use(name, version string, scope core.UseScope, projectDirectory
 	if err != nil {
 		return VfoxCommand{}, err
 	}
+	if unlink && scope != core.UseScopeProject {
+		return VfoxCommand{}, errors.New("--unlink is only valid for a project use")
+	}
 	directory, err := scopeDirectory(scope, projectDirectory)
 	if err != nil {
 		return VfoxCommand{}, err
 	}
+	args := []string{"use", scopeFlag(scope)}
+	if unlink {
+		args = append(args, "--unlink")
+	}
+	args = append(args, checkedName+"@"+checkedVersion)
 	return VfoxCommand{
 		Operation:               OperationUse,
-		Arguments:               []string{"use", scopeFlag(scope), checkedName + "@" + checkedVersion},
+		Arguments:               args,
 		Sdk:                     name,
 		Version:                 version,
 		WorkingDirectory:        directory,
+		Unlink:                  unlink,
 		RequiresHookEnvironment: true,
 	}, nil
 }
@@ -743,9 +771,8 @@ func (c *Client) AliasUnset(sdk, alias string) (VfoxCommand, error) {
 // `vfox link <sdk>@<version> <path>`. Force repoints an already linked
 // version to a different directory.
 //
-// vfox 1.1.0 links a name that is an alias of the SDK, which then no longer
-// works: check the name against `vfox alias list <sdk>` before (see
-// state.EnvModel.Link).
+// vfox refuses a name that an alias of the SDK has; state.EnvModel.Link says so
+// before it is queued.
 func (c *Client) Link(sdk, version, path string, force bool) (VfoxCommand, error) {
 	checkedSdk, err := checkName(sdk)
 	if err != nil {
@@ -810,6 +837,31 @@ func (c *Client) VersionDetail(name, version string) (VersionDetail, error) {
 		return detail, &VfoxError{Message: "Unrecognised version information", Arguments: []string{"info", "--json", target}, Stdout: output.Stdout, Stderr: output.Stderr}
 	}
 	return detail, nil
+}
+
+// Migrate moves the installed versions to directory and records it as
+// `storage.sdkPath`: `vfox migrate <directory>`. vfox refuses an install root
+// that holds anything it does not manage, and relinks the global versions;
+// projects are relinked by using their versions there again.
+func (c *Client) Migrate(directory string) (VfoxCommand, error) {
+	if !IsAbsoluteDirectory(c.LaunchConfig().OS, directory) {
+		return VfoxCommand{}, fmt.Errorf("Not an absolute folder: %s", directory) //nolint:staticcheck // Shown to the user as it is.
+	}
+	return VfoxCommand{Operation: OperationMigrate, Arguments: []string{"migrate", directory}}, nil
+}
+
+// IsAbsoluteDirectory reports whether directory names a folder of a machine of
+// goos from its root, without a character that a path has none of.
+func IsAbsoluteDirectory(goos, directory string) bool {
+	if strings.ContainsFunc(directory, unicode.IsControl) {
+		return false
+	}
+	if goos == "windows" {
+		drive := len(directory) > 2 && directory[1] == ':' && (directory[2] == '\\' || directory[2] == '/') &&
+			unicode.IsLetter(rune(directory[0]))
+		return drive || strings.HasPrefix(directory, `\\`)
+	}
+	return strings.HasPrefix(directory, "/")
 }
 
 // Start starts command and returns the running process.

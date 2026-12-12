@@ -16,6 +16,7 @@ package ui
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -113,6 +114,15 @@ func (a *App) browseButton(k kit.Ctx, onClick func()) mui.Element {
 	})
 }
 
+// looking shows that a folder is being looked for, while shown says so, as in another environment, which takes a while.
+func (a *App) looking(k kit.Ctx, shown func() bool) {
+	mui.Show(shown, func() {
+		kit.LoadingIndicator(k, func() kit.LoadingSpec {
+			return kit.LoadingSpec{ID: "looking", Size: 32, Label: a.T("loading")}
+		}).Style(s.AlignSelf(s.Center), s.Margin(gapM, 0, 0, 0))
+	})
+}
+
 // askProjectDirectory asks for the project that a version is used in, and uses it
 // there: a directory of the environment that the pages show, which starts at the
 // folder of the project of a container.
@@ -123,6 +133,14 @@ func (a *App) askProjectDirectory(name, version string) {
 		if connection := model.Vfox.Connection(); connection != nil {
 			initial = connection.Directory
 		}
+	}
+	// The project that the plugin was opened from is chosen, and, where there is only one, it.
+	projects := model.Projects.List()
+	switch from := a.shell.selectedProject.Peek(); {
+	case a.shell.origin.Peek() == destProjects && slices.ContainsFunc(projects, func(p state.ProjectRef) bool { return p.Path == from }):
+		initial = from
+	case len(projects) == 1 && initial == "":
+		initial = projects[0].Path
 	}
 	a.env.ShowDialog("project-directory", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		path, problem := mui.NewSignal(initial), mui.NewSignal("")
@@ -158,7 +176,7 @@ func (a *App) askProjectDirectory(name, version string) {
 					checking.Set(false)
 					switch {
 					case err != nil:
-						problem.Set(describeError(err))
+						problem.Set(a.describeError(err))
 					case !found:
 						problem.Set(a.T("useProjectInvalid"))
 					default:
@@ -195,6 +213,8 @@ func (a *App) askProjectDirectory(name, version string) {
 						a.browseButton(k, browse).Style(s.Margin(gapS, 0, 0, 0))
 					}
 				})
+				a.looking(k, checking.Get)
+				a.projectChoices(k, model, name, path, func() { problem.Set("") })
 			},
 			Actions: []func(){
 				func() {
@@ -214,13 +234,58 @@ func (a *App) askProjectDirectory(name, version string) {
 	})
 }
 
+// projectChoices lists the projects under the folder of a dialog that has one use a version of sdk, to choose one by
+// pressing it, with what each uses of the plugin; chosen is called as one is.
+func (a *App) projectChoices(k kit.Ctx, model *state.EnvModel, sdk string, path *mui.Signal[string], chosen func()) {
+	a.askAboutProjects(model)
+	cs := k.Colors()
+	mui.Show(func() bool { return len(a.projectViews(model)) > 0 }, func() {
+		mui.Column().Style(s.Margin(gapL, 0, 0, 0)).Children(func() {
+			kit.GroupHeader(k, func() string { return a.T("useProjectList") }, nil)
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				current := strings.TrimSpace(path.Get())
+				var rows []kit.ListItemSpec
+				for _, view := range a.projectViews(model) {
+					folder, said := view.ref.Path, view.ref.Path
+					for _, tool := range view.project.Tools {
+						if strings.EqualFold(tool.Sdk, sdk) {
+							said += "\n" + pageTool(tool).State(a.T)
+							break
+						}
+					}
+					rows = append(rows, kit.ListItemSpec{
+						ID: "use-in:" + folder, Title: view.ref.Name(), Subtitle: said, SubtitleLines: 4, Wrap: a.itemWraps(),
+						Name:     strings.Join(append([]string{view.ref.Name()}, strings.Split(said, "\n")...), ", "),
+						Selected: folder == current,
+						Trailing: func() {
+							mui.Show(func() bool { return strings.TrimSpace(path.Get()) == folder }, func() {
+								kit.Icon(k, "succeeded", 24, cs.Primary, 0)
+							})
+						},
+						OnClick: func() {
+							path.Set(folder)
+							chosen()
+						},
+					})
+				}
+				return rows
+			}).FocusGroup(mui.Vertical).Label(a.T("useProjectList"))
+		})
+	})
+}
+
 // askCustomPlugin asks for the source of a plugin that is not in the registry, and
-// adds it.
+// adds it. The dialog stays while vfox adds it, and keeps what was typed where vfox cannot, with why under the source.
 func (a *App) askCustomPlugin() {
 	a.env.ShowDialog("custom-plugin", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		source, alias := mui.NewSignal(""), mui.NewSignal("")
 		sourceProblem, aliasProblem := mui.NewSignal(""), mui.NewSignal("")
+		adding := mui.NewSignal(false)
+		closed := false
 		submit := func() {
+			if adding.Peek() {
+				return
+			}
 			from, as := strings.TrimSpace(source.Peek()), strings.TrimSpace(alias.Peek())
 			sourceProblem.Set("")
 			aliasProblem.Set("")
@@ -233,18 +298,35 @@ func (a *App) askCustomPlugin() {
 			if sourceProblem.Peek() != "" || aliasProblem.Peek() != "" {
 				return
 			}
-			closeDialog()
 			model := a.model()
 			if model.Vfox.Availability() == state.VfoxOutdated {
-				a.notify(a.T("environmentReadOnly"))
+				sourceProblem.Set(a.T("environmentReadOnly"))
 				return
 			}
-			// A file of this machine is copied into another environment, which takes
-			// a while.
+			adding.Set(true)
+			// A file of this machine is copied into another environment, which takes a while, as vfox does to add it.
 			go func() {
-				if _, err := model.AddPluginFromSource(from, as); err != nil {
-					a.post(func() { a.notify(describeError(err)) })
+				task, err := model.AddPluginFromSource(from, as)
+				if err == nil {
+					<-task.Done()
 				}
+				a.post(func() {
+					switch {
+					case err != nil && closed:
+						a.notify(a.describeError(err))
+					case closed:
+						// How the task ended is said as of any task.
+					case err != nil:
+						adding.Set(false)
+						sourceProblem.Set(a.describeError(err))
+					case task.Status() == state.TaskFailed:
+						adding.Set(false)
+						message, _ := task.ErrorMessage()
+						sourceProblem.Set(message)
+					default:
+						closeDialog()
+					}
+				})
 			}()
 		}
 		browse := func() {
@@ -257,7 +339,8 @@ func (a *App) askCustomPlugin() {
 			})
 		}
 		return kit.DialogSpec{
-			Icon: "plugins", TitleFunc: func() string { return a.T("pluginsCustomTitle") }, MaxWidth: 560,
+			OnClose: func() { closed = true },
+			Icon:    "plugins", TitleFunc: func() string { return a.T("pluginsCustomTitle") }, MaxWidth: 560,
 			Content: func() {
 				mui.Row().Style(s.Gap(gapS), s.Align(s.Start)).Children(func() {
 					kit.TextField(k, func() kit.TextFieldSpec {
@@ -274,6 +357,15 @@ func (a *App) askCustomPlugin() {
 						Text: alias, OnSubmit: func(string) { submit() },
 					}
 				}).Style(s.Margin(gapL, 0, 0, 0))
+				mui.Show(adding.Get, func() {
+					mui.Row().Style(s.Gap(gapM), s.Align(s.Center), s.Margin(gapL, 0, 0, 0)).Children(func() {
+						kit.LoadingIndicator(k, func() kit.LoadingSpec {
+							return kit.LoadingSpec{ID: "adding-from-source", Size: 32, Label: a.T("loading")}
+						})
+						kit.Label(k, func() string { return a.T("taskAddPluginFromSource") }, kit.Type(kit.BodyMedium),
+							k.Colors().OnSurfaceVariant, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+					})
+				})
 			},
 			Actions: []func(){
 				func() {
@@ -283,7 +375,9 @@ func (a *App) askCustomPlugin() {
 				},
 				func() {
 					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Label: a.T("pluginsCustomConfirm"), OnClick: submit}
+						return kit.ButtonSpec{
+							ID: "confirm", Kind: kit.FilledButton, Label: a.T("pluginsCustomConfirm"), Disabled: adding.Get(), OnClick: submit,
+						}
 					})
 				},
 			},

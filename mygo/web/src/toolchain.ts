@@ -23,17 +23,19 @@ import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk } from "./api";
 import { refreshAll, reloadInstalled } from "./data";
 import { reconcileDoctor } from "./findings";
-import { t, tn } from "./i18n";
+import { t, tf, tn } from "./i18n";
 import { twoPanes } from "./layout";
 import { update } from "./render";
 import { navigate } from "./router";
-import { detect, ensureDetail, installedSdk, mayDetect, readDetail, readVersions } from "./sdk-data";
+import { LOCAL } from "./scope";
+import { detect, ensureDetail, installedSdk, mayDetect, readVersions, reloadDetail } from "./sdk-data";
 import { detailView } from "./sdk-detail";
-import { state } from "./state";
+import { readOnly, state } from "./state";
 import { reconcileSystem } from "./system";
-import { runTask } from "./tasks";
+import { isActive, runTask } from "./tasks";
 import { growFrom } from "./transition";
-import { avatar, icon, pageHeader, sectionStatus, stateBlock, tag } from "./ui";
+import { avatar, icon, pageHeader, sectionStatus, spinner, stateBlock, tag, warningTag } from "./ui";
+import { withPendingGlobal } from "./version-model";
 
 let query = "";
 
@@ -89,7 +91,8 @@ function openSdk(name: string, event: Event): void {
   navigate({ page: "toolchain", sdk: name, download: false });
 }
 
-function row(sdk: InstalledSdk, shown: string | null) {
+function row(installed: InstalledSdk, shown: string | null) {
+  const sdk = withPendingGlobal(installed, state.tasks, state.environment);
   // The version in use goes under the count, not beside the name: the list is narrow, and the
   // names of Java and Flutter versions (21.0.12.1+1-tem, 3.47.7-x64) are long.
   return html`<button type="button" class="item" data-container data-sdk=${sdk.Name} aria-current=${shown === sdk.Name} @click=${(event: Event) => openSdk(sdk.Name, event)}>
@@ -97,7 +100,9 @@ function row(sdk: InstalledSdk, shown: string | null) {
     <span class="grow">
       <b><code>${sdk.Name}</code></b>
       <span class="muted t-body">${tn("oneVersion", "nVersions", sdk.Versions?.length ?? 0)}</span>
-      ${sdk.HasCurrent ? html`<span class="tags">${tag(sdk.Current, true)}</span>` : nothing}
+      ${sdk.HasCurrent || sdk.Missing
+        ? html`<span class="tags">${sdk.HasCurrent ? tag(sdk.Current, true) : nothing}${sdk.Missing ? warningTag(tf("sdkMissingTag", { version: sdk.Missing })) : nothing}</span>`
+        : nothing}
     </span>
     ${icon("chevron-right", "sm muted chevron")}
   </button>`;
@@ -111,7 +116,9 @@ function list(shown: string | null) {
     return stateBlock({
       icon: "inventory-2",
       title: t("noSdks"),
-      actions: html`<button type="button" class="btn primary" id="addFirstPlugin" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("add")}</span></button>`,
+      actions: readOnly()
+        ? undefined
+        : html`<button type="button" class="btn primary" id="addFirstPlugin" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("add")}</span></button>`,
     });
   }
   const rows = matching();
@@ -128,19 +135,40 @@ function list(shown: string | null) {
       : html`<div id="sdkList">${stateBlock({ icon: "search-off", title: t("noSdkMatch") })}</div>`}`;
 }
 
+// Whether everything is being read again, which the refresh button says.
+let refreshing = false;
+
 function refresh(): void {
-  void refreshAll(true);
-  if (state.detail) void readDetail(state.detail);
+  if (refreshing) return;
+  refreshing = true;
+  update();
+  const detail = state.detail ? reloadDetail(state.detail) : undefined;
+  void Promise.all([refreshAll(true), detail]).finally(() => {
+    refreshing = false;
+    update();
+  });
+}
+
+// The button that updates every plugin, which says that it does while it is under way.
+function updateAll() {
+  const updating = state.tasks.some(
+    (task) => isActive(task) && (task.environment || LOCAL) === state.environment && task.operation === "updateAllPlugins",
+  );
+  if (updating) return spinner(t("updateAll"), true);
+  if (readOnly()) return nothing;
+  return html`<button type="button" class="btn text" id="updateAllBtn" @click=${() => runTask({ operation: "update" })}>${icon("update", "sm")}<span>${t("updateAll")}</span></button>`;
 }
 
 export function toolchainPage() {
   const shown = shownSdk();
   const open = state.route.page === "toolchain" && state.route.sdk !== null;
   const empty = !!state.inventory?.installed.value && !installedList().length && !state.inventory.installed.loading;
-  const actions = html`<button type="button" class="iconbtn" id="sdkRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>
-    <button type="button" class="btn text" id="updateAllBtn" @click=${() => runTask({ operation: "update" })}>${icon("update", "sm")}<span>${t("updateAll")}</span></button>
+  const actions = html`${refreshing
+      ? spinner(t("refresh"), true)
+      : html`<button type="button" class="iconbtn" id="sdkRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>`}
+    ${updateAll()}
     <button type="button" class="iconbtn" id="openSystem" aria-label=${t("systemTitle")} title=${t("systemTitle")} @click=${() => navigate({ page: "system" })}>${icon("travel-explore")}</button>
-    <button type="button" class="btn tonal" id="openRegistry" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("add")}</span></button>`;
+    ${readOnly() ? nothing : html`<button type="button" class="btn tonal" id="openRegistry" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("add")}</span></button>`}`;
   return html`<div class=${"listdetail" + (open ? " detail-open" : "") + (empty ? " none" : "")} id="toolchainGrid">
     <div class="listhead">${pageHeader({ title: t("toolchain"), actions })}</div>
     <div class="pane-list">${list(shown)}</div>

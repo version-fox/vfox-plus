@@ -54,10 +54,12 @@ const (
 	// destTasks is the list of the tasks, which the dock and the overview open: no
 	// destination of the navigation.
 	destTasks
-	// destNotices is the page of all the notices of the environment that the pages show, which the overview opens: no
-	// destination of the navigation either, and over the overview in it, as the list of the tasks is over the page that it
-	// was opened from.
+	// destNotices is the page of all the notices of the environment that the pages show, which the overview and the command
+	// palette open: no destination of the navigation either, and over the page that it was opened from, as the list of the
+	// tasks is.
 	destNotices
+	// destNone is no page.
+	destNone destination = -1
 )
 
 // shellState is where the user is: signals of the window, which the views follow and the handlers write.
@@ -73,32 +75,43 @@ type shellState struct {
 	registry, system *mui.Signal[bool]
 	// selectedProject is the folder of the project that the projects page shows.
 	selectedProject *mui.Signal[string]
-	// back is where the list of the tasks was opened from: the page of the notices is one of the places, and the one that
-	// the page of the notices leads back to is always the overview, which is the only page that opens it.
+	// back is where the list of the tasks was opened from.
 	back *mui.Signal[destination]
+	// noticesFrom is the page that the page of the notices was opened over, which it leads back to as it was, and whose
+	// destination stays selected in the navigation.
+	noticesFrom *mui.Signal[pagePlace]
+	// origin is the page that the one on show was opened from, such as the overview that a project was opened from, which
+	// the way back leads to; destNone where the navigation opened it.
+	origin *mui.Signal[destination]
 	// seenFailures are the failed tasks that were seen, by ID, in the list of the
 	// tasks or by dismissing the dock: other failures are news. Tasks of other
 	// environments can fail after ones with greater IDs.
 	seenFailures *mui.Signal[map[int]bool]
 }
 
+// pagePlace is a page that another one is opened over: its destination, and the way back from it.
+type pagePlace struct{ destination, origin destination }
+
 // newShellState is where a window that opens starts: the overview of the machine of the application.
 func newShellState() shellState {
 	return shellState{
 		destination: mui.NewSignal(destOverview), environment: mui.NewSignal(""), selectedSdk: mui.NewSignal(""),
 		registry: mui.NewSignal(false), system: mui.NewSignal(false), selectedProject: mui.NewSignal(""),
-		back: mui.NewSignal(destOverview), seenFailures: mui.NewSignalFunc[map[int]bool](nil, maps.Equal),
+		back: mui.NewSignal(destOverview), noticesFrom: mui.NewSignal(pagePlace{destOverview, destNone}), origin: mui.NewSignal(destNone),
+		seenFailures: mui.NewSignalFunc[map[int]bool](nil, maps.Equal),
 	}
 }
 
-// navigate opens a page of the navigation, or the list of the tasks, or the page of the notices.
+// navigate opens a page of the navigation, or the list of the tasks, from nowhere: the way back leads nowhere else. The
+// page of the notices opens over the page that is shown, which it leads back to.
 func (a *App) navigate(d destination) {
-	switch d {
-	case destTasks:
-		a.showTasks()
-		return
-	case destNotices:
+	if d == destNotices {
 		a.showNotices()
+		return
+	}
+	a.shell.origin.Set(destNone)
+	if d == destTasks {
+		a.showTasks()
 		return
 	}
 	sh := a.shell
@@ -112,6 +125,7 @@ func (a *App) navigate(d destination) {
 // showSdk opens the toolchain with the plugin selected, or without any.
 func (a *App) showSdk(name string) {
 	sh := a.shell
+	a.keepOrigin(destToolchain)
 	sh.destination.Set(destToolchain)
 	sh.selectedSdk.Set(name)
 	sh.registry.Set(false)
@@ -133,6 +147,7 @@ func (a *App) showRegistry() {
 // showSystem opens the SDKs of the system in the toolchain.
 func (a *App) showSystem() {
 	sh := a.shell
+	a.keepOrigin(destToolchain)
 	sh.destination.Set(destToolchain)
 	sh.registry.Set(false)
 	sh.system.Set(true)
@@ -141,25 +156,62 @@ func (a *App) showSystem() {
 // showProject opens the projects with the project in folder selected, or without
 // any.
 func (a *App) showProject(folder string) {
+	a.keepOrigin(destProjects)
 	a.shell.destination.Set(destProjects)
 	a.shell.selectedProject.Set(folder)
 }
 
-// showTasks opens the list of the tasks, to come back from to where it was opened.
+// showTasks opens the list of the tasks, to come back from to where it was opened. The snack bars that say how tasks
+// ended go: the list says it.
 func (a *App) showTasks() {
-	if current := a.shell.destination.Peek(); current != destTasks {
-		a.shell.back.Set(current)
-		a.shell.destination.Set(destTasks)
+	a.env.DismissSnackbars(snackTask)
+	sh := a.shell
+	if current := sh.destination.Peek(); current != destTasks {
+		// The page of the notices that was opened over the list keeps the way back of the list.
+		if current != destNotices || sh.noticesFrom.Peek().destination != destTasks {
+			sh.back.Set(current)
+		}
+		sh.destination.Set(destTasks)
 	}
 	a.seeTasks()
 }
 
-// showNotices opens the page of all the notices of the environment that the pages show. It leads back to the overview, whose
-// section opens it, whatever page was open: the list of the tasks, which was opened over it, leads back to it.
+// showNotices opens the page of all the notices of the environment that the pages show, over the page that is shown, such
+// as the overview, whose section opens it, which it leads back to.
 func (a *App) showNotices() {
-	if a.shell.destination.Peek() != destNotices {
-		a.shell.destination.Set(destNotices)
+	sh := a.shell
+	current := sh.destination.Peek()
+	if current == destNotices {
+		return
 	}
+	// The list of the tasks that was opened over the page of the notices keeps what that page was opened over.
+	if current != destTasks || sh.back.Peek() != destNotices {
+		sh.noticesFrom.Set(pagePlace{current, sh.origin.Peek()})
+	}
+	sh.origin.Set(destNone)
+	sh.destination.Set(destNotices)
+}
+
+// leaveNotices goes back from the page of the notices, to the page that it was opened over as that page was.
+func (a *App) leaveNotices() {
+	sh := a.shell
+	from := sh.noticesFrom.Peek()
+	sh.origin.Set(from.origin)
+	sh.destination.Set(from.destination)
+	if from.destination == destTasks {
+		a.seeTasks()
+	}
+}
+
+// returnTo goes back to the page of destination d, which the one that is shown was opened from: the page of the notices as
+// it was, over the page that it was opened over.
+func (a *App) returnTo(d destination) {
+	if d == destNotices {
+		a.shell.origin.Set(destNone)
+		a.shell.destination.Set(destNotices)
+		return
+	}
+	a.navigate(d)
 }
 
 // pageKey tells pages apart: the shell makes a page anew for another key.
@@ -280,31 +332,40 @@ func (a *App) pageWidth() float32 {
 // layoutShell makes the navigation and the page.
 func (a *App) layoutShell(k kit.Ctx) {
 	destinations := func() []kit.NavDestination {
-		return []kit.NavDestination{
+		list := []kit.NavDestination{
 			a.overviewDestination(),
 			{Icon: "projects", Label: a.T("navProjects")},
 			{Icon: "toolchain", Label: a.T("navToolchain")},
 			{Icon: "settings", Label: a.T("navSettings")},
 		}
+		// Each says the keys that open it.
+		for i := range list {
+			list[i].Mods, list[i].Key = mui.Cmd, mui.Key1+mui.Key(i)
+			list[i].Tooltip = a.T("navShortcut", "label", list[i].Label, "keys", keysText(mui.Cmd, mui.Key1+mui.Key(i)))
+		}
+		return list
 	}
 	onSelect := func(index int) { a.navigate(destination(index)) }
 	selected := func() int {
-		// The list of the tasks is over the page that it was opened from, and the page of the notices over the overview.
-		switch current := a.shell.destination.Get(); current {
+		// The list of the tasks and the page of the notices are over the page that they were opened from, which stays
+		// selected.
+		current := a.shell.destination.Get()
+		switch current {
 		case destTasks:
-			if back := a.shell.back.Get(); back != destNotices {
-				return int(back)
+			if current = a.shell.back.Get(); current == destNotices {
+				current = a.shell.noticesFrom.Get().destination
 			}
-			return int(destOverview)
 		case destNotices:
-			return int(destOverview)
-		default:
-			return int(current)
+			if current = a.shell.noticesFrom.Get().destination; current == destTasks {
+				current = a.shell.back.Get()
+			}
 		}
+		return int(current)
 	}
 	page := func() {
 		kit.SwitchView(k, kit.FadeThrough, nil, a.page, func(key pageKey) { a.pageView(k, key) }).Style(s.Grow(1), s.Shrink(1))
 	}
+	a.keys(k)
 	// A window that crosses the width of the compact layout is laid out anew: the navigation goes to the other side.
 	mui.DynamicOn(a.env.Compact.Get, func(compact bool) {
 		if compact {
@@ -329,6 +390,8 @@ func (a *App) layoutShell(k kit.Ctx) {
 						a.updateSettings(func(s *settings.AppSettings) { s.RailExpanded = expanded })
 					},
 					ExpandTooltip: a.T("navExpand"), CollapseTooltip: a.T("navCollapse"),
+					FABIcon: "search", FABLabel: a.T("paletteOpen"), FABTooltip: a.T("navShortcut", "label", a.T("paletteOpen"), "keys", keysText(paletteMods, paletteKey)),
+					FABMods: paletteMods, FABKey: paletteKey, OnFAB: a.openPalette,
 				}
 				if a.environmentsShown() {
 					rail.Switcher = a.environmentSwitcher()

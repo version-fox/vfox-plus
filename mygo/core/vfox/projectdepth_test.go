@@ -87,7 +87,7 @@ func TestTheDeepestProjectFilesAreAtTheLimit(t *testing.T) {
 		}
 		first := lines[0]
 		// An array is no tool, which the parser says once it read the file.
-		if _, err := vfox.ParseProjectFile([]byte(head + first + "\n")); errors.Is(err, vfox.ErrProjectTooDeep) {
+		if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(head+first+"\n")); errors.Is(err, vfox.ErrProjectTooDeep) {
 			t.Errorf("%s: %v", name, err)
 		}
 		// The first item, nested one level deeper.
@@ -100,7 +100,7 @@ func TestTheDeepestProjectFilesAreAtTheLimit(t *testing.T) {
 		default:
 			deeper = head + "a." + first
 		}
-		if _, err := vfox.ParseProjectFile([]byte(deeper + "\n")); !errors.Is(err, vfox.ErrProjectTooDeep) {
+		if _, err := vfox.ParseProjectFile(vfox.ProjectFile, []byte(deeper+"\n")); !errors.Is(err, vfox.ErrProjectTooDeep) {
 			t.Errorf("%s: one level more is not refused: %v", name, err)
 		}
 	}
@@ -127,7 +127,7 @@ func BenchmarkReadingTheDeepestProjectFile(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			b.SetBytes(int64(len(content)))
 			for b.Loop() {
-				if _, err := vfox.ParseProjectFile(content); errors.Is(err, vfox.ErrProjectTooDeep) {
+				if _, err := vfox.ParseProjectFile(vfox.ProjectFile, content); errors.Is(err, vfox.ErrProjectTooDeep) {
 					b.Fatal(err)
 				}
 			}

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/env"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
@@ -941,7 +942,8 @@ func TestClearingTheFinishedTasksDeletesTheirLogFiles(t *testing.T) {
 	queue := state.NewTaskQueue(cli, 0, 0)
 	dir := t.TempDir()
 	queue.TaskLogDir = dir
-	defer queue.Dispose()
+	dispose := sync.OnceFunc(queue.Dispose)
+	defer dispose()
 	fail := func(version string) *state.VfoxTask {
 		process := testsupport.NewFakeRunningProcess()
 		runner.OnStart("install --yes maven@"+version, func() *testsupport.FakeRunningProcess { return process })
@@ -970,26 +972,39 @@ func TestClearingTheFinishedTasksDeletesTheirLogFiles(t *testing.T) {
 	if len(queue.Tasks()) != 1 {
 		t.Fatalf("%d tasks are left", len(queue.Tasks()))
 	}
-	waitFor(t, "the log of the running task", func() bool { return len(logFiles(t, dir)) == 1 })
-	if _, ok := first.LogFile(); ok {
-		t.Error("a forgotten task still points to its log")
+	// What a clearing took is kept, with its logs, so that it can be taken back.
+	waitFor(t, "the logs", func() bool { return len(logFiles(t, dir)) == 3 })
+	if got := queue.RestoreCleared(); got != 2 || len(queue.Tasks()) != 3 || queue.Tasks()[2] != first || queue.Tasks()[1] != second {
+		t.Fatalf("restored %d: %v", got, queue.Tasks())
 	}
+	if _, ok := first.LogFile(); !ok {
+		t.Error("a restored task lost its log")
+	}
+	if got := queue.RestoreCleared(); got != 0 {
+		t.Errorf("restored %d twice", got)
+	}
+	queue.ClearFinished()
 	busy.Exit(1)
 	waitFor(t, "failure", func() bool { return running.Status() == state.TaskFailed })
 	// The tasks of one environment alone: the others keep theirs.
 	view := queue.View("container:x", cli, "")
 	other := view.Enqueue(mustCommand(cli.Install("maven", "9.4")))
 	waitFor(t, "the other one", func() bool { return !other.Status().IsActive() })
-	if len(logFiles(t, dir)) != 1 {
+	if len(logFiles(t, dir)) != 3 {
 		t.Fatalf("the logs are %v", logFiles(t, dir))
 	}
+	// The next clearing lets go of what the one before took.
 	view.ClearFinished()
 	if len(queue.Tasks()) != 1 || len(logFiles(t, dir)) != 1 {
 		t.Errorf("clearing another environment forgot a task of the computer or deleted its log: %d tasks, %v", len(queue.Tasks()), logFiles(t, dir))
 	}
 	queue.ClearFinished()
+	if files := logFiles(t, dir); len(files) != 1 {
+		t.Errorf("a cleared task keeps its log until the next clearing: %v", files)
+	}
+	dispose()
 	if files := logFiles(t, dir); len(files) != 0 {
-		t.Errorf("the logs of forgotten tasks are left: %v", files)
+		t.Errorf("the logs of cleared tasks are left: %v", files)
 	}
 }
 
@@ -1061,5 +1076,98 @@ func TestFailedTaskLogsArePrunedToTheNewest(t *testing.T) {
 			names = append(names, entry.Name())
 		}
 		t.Errorf("want at most 20 log files, got %d: %v", len(entries), names)
+	}
+}
+
+// An undo names the clearing that it takes back, and takes nothing back where another clearing came since.
+func TestAnUndoOfAClearingTakesBackItsOwnAlone(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 0, 0)
+	defer queue.Dispose()
+	done := func(version string) {
+		process := testsupport.NewFakeRunningProcess()
+		runner.OnStart("install --yes maven@"+version, func() *testsupport.FakeRunningProcess { return process })
+		task := queue.Enqueue(mustCommand(cli.Install("maven", version)))
+		waitFor(t, "running", func() bool { return task.Status() == state.TaskRunning })
+		process.Exit(0)
+		waitFor(t, "the end", func() bool { return !task.Status().IsActive() })
+	}
+	done("9.1")
+	first := queue.ClearFinished()
+	done("9.2")
+	second := queue.ClearFinished()
+	if first == 0 || second == first {
+		t.Fatalf("the clearings %d and %d", first, second)
+	}
+	if got := queue.RestoreClearing(first); got != 0 {
+		t.Errorf("an earlier clearing gave back %d tasks", got)
+	}
+	if got := queue.RestoreClearing(second); got != 1 || len(queue.Tasks()) != 1 {
+		t.Errorf("the latest clearing gave back %d tasks", got)
+	}
+	queue.ClearFinished()
+	if got := queue.ClearFinished(); got != 0 {
+		t.Errorf("a clearing of nothing is numbered %d", got)
+	}
+}
+
+// outlived runs commands as its FakeProcessRunner does, but their processes go on after they are told to end, until the
+// test ends them, as vfox does while it undoes what it moved.
+type outlived struct{ *testsupport.FakeProcessRunner }
+
+func (r outlived) Start(executable string, args []string, options core.ProcessOptions, listener core.ProcessListener) (core.RunningProcess, error) {
+	process, err := r.FakeProcessRunner.Start(executable, args, options, listener)
+	if fake, ok := process.(*testsupport.FakeRunningProcess); ok && err == nil {
+		return deafProcess{fake}, nil
+	}
+	return process, err
+}
+
+// deafProcess is a process that does not end as it is told to.
+type deafProcess struct {
+	*testsupport.FakeRunningProcess
+}
+
+func (deafProcess) Kill() {}
+
+// A task that was cancelled while it ran is not finished before its process has ended: clearing the finished tasks
+// leaves it, and the queue does not forget it for those that finished since. The moves that have ended are counted also
+// once their tasks are cleared.
+func TestACancelledTaskIsNotFinishedBeforeItsProcessHasEnded(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	process := testsupport.NewFakeRunningProcess()
+	// vfox moves the versions to an absolute folder, which has a drive on Windows.
+	folder := filepath.Join(t.TempDir(), "new")
+	runner.OnStart("migrate "+folder, func() *testsupport.FakeRunningProcess { return process })
+	config := vfox.DefaultLaunchConfig()
+	config.Executable = "vfox"
+	cli := vfox.NewClient(outlived{runner}, config)
+	queue := state.NewTaskQueue(cli, 0, 1)
+	t.Cleanup(queue.Dispose)
+	t.Cleanup(func() { process.Exit(-15) })
+	view := queue.View(env.LocalID, cli, "")
+	task := queue.Enqueue(mustCommand(cli.Migrate(folder)))
+	waitFor(t, "the move to start", func() bool { return len(runner.Calls("migrate")) == 1 })
+	queue.Cancel(task)
+	if queue.HasFinished() || view.HasFinished() || queue.ClearFinished() != 0 || len(queue.Tasks()) != 1 {
+		t.Errorf("a move that vfox still ends counts as finished: %d tasks", len(queue.Tasks()))
+	}
+	for _, version := range []string{"1", "2", "3"} {
+		queue.Cancel(queue.Enqueue(mustCommand(cli.Install("maven", version))))
+	}
+	if !slices.Contains(queue.Tasks(), task) {
+		t.Error("a move that vfox still ends is forgotten")
+	}
+	if ended := view.MovesEnded(); ended != 0 {
+		t.Errorf("%d moves have ended", ended)
+	}
+	process.Exit(-15)
+	<-task.Done()
+	if ended := view.MovesEnded(); ended != 1 {
+		t.Errorf("%d moves have ended", ended)
+	}
+	if queue.ClearFinished() == 0 || slices.Contains(queue.Tasks(), task) || view.MovesEnded() != 1 {
+		t.Errorf("the move that has ended is not cleared: %d tasks, %d moves ended", len(queue.Tasks()), view.MovesEnded())
 	}
 }

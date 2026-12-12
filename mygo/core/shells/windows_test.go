@@ -140,7 +140,7 @@ func TestTheShellsOfWindowsAreFoundWhereWindowsTerminalFindsThem(t *testing.T) {
 		},
 		{
 			gitBashID, "Git Bash", "5.2.26", `C:\Users\me\.bashrc`, shells.FamilyGitBash, shells.StateInactive,
-			[]shells.NoteKind{shells.NoteMintty}, true,
+			nil, true,
 		},
 		{
 			nushellID, "Nushell", "0.101.0", `C:\Users\me\AppData\Roaming\nushell\config.nu`, shells.FamilyNushell,

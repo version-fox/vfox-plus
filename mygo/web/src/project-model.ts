@@ -52,7 +52,7 @@ export interface ProjectState {
 export function projectState(project: Project): ProjectState {
   if (project.error) return { text: project.error, error: true };
   if (project.loading && !project.tools.length) return { text: t("loading"), error: false };
-  if (!project.file) return { text: t("noProjectFile"), error: false };
+  if (!project.file && !project.tools.length) return { text: t("noProjectFile"), error: false };
   const missing = missingTools(project).length;
   if (missing) return { text: tf("nMissing", { n: missing }), error: true };
   return { text: tn("oneTool", "nTools", project.tools.length), error: false };
@@ -78,13 +78,26 @@ export function toolInUse(tool: ProjectTool): { text: string; missing: boolean }
   return { text: tool.sdk + " " + (tool.current || tool.required), missing: isMissing(tool) };
 }
 
-/** The projects that have a .vfox.toml, which "In use" lists. */
-export function projectsWithFile(projects: Projects | null): Project[] {
-  return (projects?.projects ?? []).filter((p) => p.file && !p.error);
+/** The projects that ask for versions, in a .vfox.toml or in version files, which "In use" lists. */
+export function projectsWithTools(projects: Projects | null): Project[] {
+  return (projects?.projects ?? []).filter((p) => (p.file || p.tools.length > 0) && !p.error);
 }
 
-/** The second line of a tool in the details of a project. */
+/**
+ * The second line of a tool in the details of a project: how the version that is asked for stands, what a terminal uses in its
+ * place where it is missing, and where a version file such as .nvmrc asks for it rather than the .vfox.toml.
+ */
 export function toolDetail(tool: ProjectTool): string {
+  return [
+    toolStands(tool),
+    tool.fallback ? tf("projectToolFallback", { version: tool.fallback }) : "",
+    tool.legacy ? t("projectToolLegacy") : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function toolStands(tool: ProjectTool): string {
   if (!isMissing(tool)) return tf("toolUses", { version: tool.current || "" });
   if (tool.candidates?.length) return tf("toolCandidates", { versions: tool.candidates.join(t("listSeparator")) });
   if (tool.refused) return t(tool.refused === "path" ? "toolRefusedPath" : "toolRefusedName");
@@ -114,6 +127,13 @@ export function toolTask(tasks: Task[], environment: string, tool: ProjectTool, 
 export function projectsUsing(projects: Projects | null, sdk: string, version: string): string[] {
   return (projects?.projects ?? [])
     .filter((p) => p.tools.some((tool) => tool.sdk === sdk && tool.current === version))
+    .map((p) => p.name);
+}
+
+/** The names of the projects that ask for a version of a plugin that is not installed. */
+export function neededBy(projects: Projects | null, sdk: string, version: string): string[] {
+  return (projects?.projects ?? [])
+    .filter((p) => p.tools.some((tool) => tool.sdk === sdk && tool.required === version && !tool.current))
     .map((p) => p.name);
 }
 

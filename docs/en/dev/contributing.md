@@ -143,10 +143,7 @@ job of the release that pushes keeps it (a test of vfxtool checks every checkout
 Code scanning is the default setup of CodeQL, which has no workflow file in the repository: it analyzes `actions`, `go` and
 `javascript-typescript` on every push to `main`, on every pull request and every week. When it finds a language that it does not
 analyze yet, it starts a run that only validates it (the workflow of that run says `VALIDATION RUN ONLY`), takes the language in
-when that succeeds and drops it when it fails. The Kotlin plugin of the phone app (`mygo/phone/internal/androidrecreate/android/`)
-is compiled by `mygo build` and by nothing else, so the validation of Kotlin failed once (`Analyze (java-kotlin)` of the run
-of `de974d7`: "Could not detect a suitable build command for the source checkout"); [`.gitattributes`](../../../.gitattributes)
-keeps the file out of the languages that GitHub counts for the repository, so that a push does not start that validation again.
+when that succeeds and drops it when it fails.
 
 The workflows install their Ubuntu packages with
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml), which
@@ -615,7 +612,7 @@ shoot() {
   echo '{"webRemote":true,"vfoxExecutable":"'$demo'/bin/vfox"'"$projects" > $home/.config/vfox-plus/settings.json
   (
     export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$demo/bin:$PATH NO_COLOR=1 \
-      VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.0 VFOX_PLUS_E2E_LINK=$home/link.txt \
+      VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.1 VFOX_PLUS_E2E_LINK=$home/link.txt \
       VFOX_PLUS_E2E_ADDRESSES=192.168.1.20
     [ -n "${INVENTORY:-}" ] && export VFOX_PLUS_FAKE_INVENTORY=$INVENTORY
     [ "${INVENTORY:-}" = official ] && export VFOX_PLUS_E2E_MACHINE=1

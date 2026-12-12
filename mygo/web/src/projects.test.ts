@@ -15,21 +15,22 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, showError, type Project } from "./api";
-import { reloadProjects } from "./data";
-import { bound, drawn } from "./fake-page";
+import { api, ApiError, confirmDlg, copyText, showError, snack, type Project } from "./api";
+import { loadTasks, reloadProjects } from "./data";
+import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
-import { openSheet, type Sheet } from "./overlay";
+import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
 import { projectsPage } from "./projects";
+import { forgetRows } from "./row-memory";
 import { state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), confirmDlg: vi.fn(), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
-  reloadProjects: vi.fn(async () => {}),
+  reloadProjects: vi.fn(async () => state.projects),
   loadProjects: vi.fn(async () => {}),
-  loadTasks: vi.fn(async () => {}),
+  loadTasks: vi.fn(async () => state.tasks),
 }));
 vi.mock("./router", async (original) => ({ ...(await original<typeof import("./router")>()), navigate: vi.fn() }));
 
@@ -52,11 +53,53 @@ const show = (project: Project) => {
 beforeEach(() => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.mocked(reloadProjects).mockClear();
+  // What the lists drew before this test is no row that leaves.
+  forgetRows();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
   setLang("en");
+});
+
+describe("a tool that a version file such as .nvmrc asks for", () => {
+  it("is not offered to be removed from the project, whose .vfox.toml does not have it", () => {
+    const tools = [
+      { sdk: "nodejs", required: "20", plugin: true, current: "20.18.1", legacy: true },
+      { sdk: "java", required: "21", plugin: true, current: "21" },
+    ];
+    show({ ...broken, error: undefined, file: true, tools, missing: 0 } as Project);
+    const page = drawn(projectsPage());
+    expect(page).not.toContain("data-tool-menu=nodejs");
+    expect(page).toContain("data-tool-menu=java");
+    expect(page).toContain("From a version file such as .nvmrc");
+  });
+});
+
+// A tool that a task worked on had only a spinner and a percentage: no word of what it did, and no way to cancel it.
+describe("a tool that a task works on", () => {
+  const waiting = { ...broken, error: undefined, file: true, tools: [{ sdk: "nodejs", required: "22", plugin: true }], missing: 1 } as Project;
+  const task = (status: "queued" | "running", progress: number | null = null) =>
+    ({ id: 5, status, operation: "install", sdk: "nodejs", version: "22", progress, environment: "local" }) as never;
+
+  beforeEach(() => vi.mocked(api).mockReset().mockResolvedValue({}));
+  afterEach(() => (state.tasks = []));
+
+  it("shows how far it is, with the button that cancels the task", () => {
+    state.tasks = [task("running", 0.45)];
+    show(waiting);
+    const page = drawn(projectsPage());
+    expect(page).toContain('role="progressbar"');
+    expect(page).toContain("Downloading 45%");
+    (bound(projectsPage(), "data-cancel-tool=", "@click=") as () => void)();
+    expect(api).toHaveBeenCalledWith("/api/tasks/5/cancel", { method: "POST" });
+  });
+
+  it("says that it waits where the task is queued", () => {
+    state.tasks = [task("queued")];
+    show(waiting);
+    expect(drawn(projectsPage())).toContain("Queued");
+  });
 });
 
 // A folder that could not be read offered only to forget it, though the file may be put right and the folder asked again.
@@ -145,6 +188,14 @@ describe("the sheets of the projects", () => {
       expect(showError).not.toHaveBeenCalled();
     });
 
+    // The dialog said that there are no versions while the installed ones were still being read.
+    it("waits while the installed versions are read, and says nothing of there being none", () => {
+      state.inventory = null;
+      open();
+      expect(drawn(view())).toContain('role="progressbar"');
+      expect(drawn(view())).not.toContain("No versions installed yet.");
+    });
+
     it("closes once the computer has taken it, and waits meanwhile", async () => {
       let accept!: (answer: unknown) => void;
       vi.mocked(api).mockImplementation(() => new Promise((resolve) => (accept = resolve)));
@@ -188,5 +239,235 @@ describe("the sheets of the projects", () => {
       expect(close).toHaveBeenCalledTimes(1);
       expect(state.projects?.projects.map((project) => project.path)).toEqual(["/work/gone"]);
     });
+  });
+});
+
+// Removing a tool from a project had no way back.
+describe("removing a tool from a project", () => {
+  const project = (tool: object) => ({ ...broken, error: undefined, file: true, tools: [tool], missing: 0 }) as Project;
+  const removeEntry = () => {
+    (allBound(projectsPage(), "data-tool-menu=", "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
+    return (vi.mocked(openMenu).mock.lastCall![1] as MenuItem[])[0];
+  };
+
+  beforeEach(() => {
+    vi.mocked(api).mockReset().mockResolvedValue({ id: 3 });
+    vi.mocked(snack).mockReset();
+    vi.mocked(confirmDlg).mockReset();
+    state.tasks = [];
+  });
+
+  it("is done at once, with Undo that has the project use the version again", async () => {
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    expect(confirmDlg).not.toHaveBeenCalled();
+    const [message, , undo] = vi.mocked(snack).mock.lastCall!;
+    expect(message).toBe("Removed java from shop");
+    vi.mocked(api).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "java", version: "21", scope: "project", path: "/work/shop" }) }));
+    // The files of the projects are read anew first, which change by hand, too.
+    expect(reloadProjects).toHaveBeenCalled();
+  });
+
+  /** Removes java from the project, and presses Undo once the project has what `now` says of the tool. */
+  async function undone(now: object) {
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    vi.mocked(reloadProjects).mockImplementationOnce(async () => (show(project({ sdk: "java", plugin: true, ...now })), state.projects));
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    undo!();
+  }
+
+  // Undo wrote the version of before over the one that was written into the project elsewhere meanwhile.
+  it("is not undone where another version was written into the project meanwhile", async () => {
+    await undone({ required: "17", current: "17" });
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+  });
+
+  it("is not undone where the project's unlink option changed meanwhile", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 3 }).mockResolvedValueOnce({
+      id: 3, taken: "17", takenUnlink: true, takenReady: true, takenKnown: true,
+    });
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    show(project({ sdk: "java", required: "17", unlink: false, plugin: true, current: "17" }));
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+  });
+
+  // A terminal wrote another version into the project file before the task ran, while the page still showed the old one:
+  // the task took the new one, and Undo has the project use that again.
+  it("has the project use what the computer had when the task removed the tool", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 3, takenReady: false }).mockResolvedValueOnce({
+      id: 3, taken: "17", takenUnlink: true, takenReady: true, takenKnown: true,
+    });
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    show({ ...state.projects!.projects[0], tools: [] });
+    undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "java", version: "17", scope: "project", path: "/work/shop", unlink: true }) }));
+    expect(vi.mocked(api).mock.calls.some(([, options]) => String(JSON.stringify(options?.body) ?? "").includes('"version":"21"'))).toBe(false);
+  });
+
+  // The tool was taken out on the page, and a terminal wrote another version of it into the file, which the page has not read: it
+  // still shows the project without the tool. Undo asks the computer to read the folder again, and does not go by what the page shows.
+  it("is not undone where a terminal wrote another version into the file, which the page has not read", async () => {
+    const real = await vi.importActual<typeof import("./data")>("./data");
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    const [shown] = state.projects!.projects;
+    const computer = { projects: [{ ...shown, tools: [{ sdk: "java", required: "17", plugin: true, current: "17" }] }], suggestions: [] };
+    show({ ...shown, tools: [] });
+    vi.mocked(api).mockReset().mockImplementation(async (path) => (path === "/api/projects?refresh=true" ? computer : []));
+    vi.mocked(reloadProjects).mockImplementationOnce(real.reloadProjects);
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/projects?refresh=true"]);
+  });
+
+  // What a version file such as .nvmrc asks for is none of the project file, which the removal left without the tool.
+  it("is undone where only a version file asks for the tool afterwards", async () => {
+    await undone({ required: "17", current: "17", legacy: true });
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" })));
+  });
+
+  // The computer could not be asked, or had not read the folder again, and Undo had the project use the version all the same.
+  it("is not undone where the project cannot be read anew", async () => {
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    const without = { ...state.projects!.projects[0], tools: [] };
+    for (const fail of [
+      () => vi.mocked(loadTasks).mockResolvedValueOnce(null),
+      () => vi.mocked(reloadProjects).mockResolvedValueOnce(null),
+      () => vi.mocked(reloadProjects).mockResolvedValueOnce({ projects: [{ ...without, loading: true }], suggestions: [] }),
+      () => vi.mocked(reloadProjects).mockResolvedValueOnce({ projects: [{ ...without, error: ".vfox.toml: toml: line 2" }], suggestions: [] }),
+    ]) {
+      fail();
+      vi.mocked(api).mockClear();
+      vi.mocked(snack).mockClear();
+      undo!();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+      expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+    }
+  });
+
+  // Another version chosen for the project, whose task waits, was written over by Undo, which queued the old one after it.
+  it("is not undone where the use of another version waits to be written", async () => {
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    state.tasks = [{ id: 9, status: "queued", operation: "use", sdk: "java", version: "17", path: "/work/shop", environment: "local" }] as typeof state.tasks;
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    undo!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+    state.tasks = [];
+  });
+
+  // A tool taken out again, which waits, left the file as Undo wanted it, and Undo wrote the tool back after it.
+  it("is not undone where the tool was changed since, which may wait or have run", async () => {
+    show(project({ sdk: "java", required: "21", plugin: true, current: "21" }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    for (const since of [
+      { id: 4, status: "queued", operation: "unuse", sdk: "java", version: "", path: "/work/shop", environment: "local" },
+      { id: 5, status: "queued", operation: "uninstall", sdk: "java", version: "21", environment: "local" },
+      { id: 6, status: "queued", operation: "removePlugin", sdk: "java", version: "", environment: "local" },
+    ]) {
+      state.tasks = [since] as typeof state.tasks;
+      vi.mocked(api).mockClear();
+      vi.mocked(snack).mockClear();
+      undo!();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+      expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
+    }
+    state.tasks = [];
+  });
+
+  it("asks first where the version is not installed, which could not be put back", async () => {
+    vi.mocked(confirmDlg).mockResolvedValue(false);
+    show(project({ sdk: "java", required: "21", plugin: true }));
+    removeEntry().onclick!();
+    await vi.waitFor(() => expect(confirmDlg).toHaveBeenCalled());
+    expect(api).not.toHaveBeenCalled();
+  });
+});
+
+// Removing a project, or a version, left the focus on the body: the next Tab started from the top of the page.
+describe("the focus once a project is removed", () => {
+  it("goes to the row beside the one that is gone", async () => {
+    const other = { ...broken, path: "/work/web", name: "web", error: undefined, file: true } as Project;
+    state.projects = { projects: [{ ...broken, error: undefined, file: true }, other], suggestions: [] };
+    state.route = { page: "projects", project: "/work/shop" };
+    const row = { focus: vi.fn() };
+    const asked: string[] = [];
+    const body = {};
+    vi.stubGlobal("document", { querySelector: (selector: string) => (asked.push(selector), row), activeElement: body, body });
+    vi.mocked(api).mockReset().mockResolvedValue({ projects: [other], suggestions: [] });
+    (allBound(projectsPage(), 'id="projectMenu"', "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
+    const [remove] = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    remove.onclick!();
+    await vi.waitFor(() => expect(row.focus).toHaveBeenCalled());
+    expect(asked).toContain('#projectList [data-project="/work/web"] .rowopen');
+  });
+});
+
+// Removing a project is a request that takes a moment, after which the focus was taken from what the person had gone to.
+describe("the focus that the person moved while a project was removed", () => {
+  it("stays where it is", async () => {
+    const other = { ...broken, path: "/work/web", name: "web", error: undefined, file: true } as Project;
+    state.projects = { projects: [{ ...broken, error: undefined, file: true }, other], suggestions: [] };
+    state.route = { page: "projects", project: "/work/shop" };
+    const row = { focus: vi.fn() };
+    vi.stubGlobal("document", { querySelector: () => row, activeElement: {}, body: {} });
+    vi.mocked(api).mockReset().mockResolvedValue({ projects: [other], suggestions: [] });
+    (allBound(projectsPage(), 'id="projectMenu"', "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
+    const [remove] = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    remove.onclick!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(row.focus).not.toHaveBeenCalled();
+  });
+});
+
+// A long path filled five lines of a phone.
+describe("the path of a project in its details", () => {
+  it("is one line whose middle gives way, with the button that copies it", () => {
+    show({ ...broken, path: "/home/someone/work/clients/acme/services/shop", error: undefined, file: true } as Project);
+    const page = drawn(projectsPage());
+    expect(page).toContain('<span class="pathhead">/home/someone/work/clients/acme/services/</span><span class="pathtail">shop</span>');
+    (bound(projectsPage(), 'id="copyProjectPath"', "@click=") as () => void)();
+    expect(copyText).toHaveBeenCalledWith("/home/someone/work/clients/acme/services/shop");
+  });
+});
+
+// A folder with a .tool-versions alone has no project file: what it asks for was hidden behind "No .vfox.toml yet".
+describe("a project with version files alone", () => {
+  it("lists what they ask for", () => {
+    show({ ...broken, error: undefined, tools: [{ sdk: "nodejs", required: "20.18.1", fallback: "24.11.1", legacy: true, plugin: true }] } as Project);
+    const page = drawn(projectsPage());
+    expect(page).toContain("data-tool=nodejs");
+    expect(page).not.toContain("No .vfox.toml yet");
   });
 });

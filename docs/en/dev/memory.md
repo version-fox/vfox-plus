@@ -276,7 +276,7 @@ mygo 0.11.1 in the image of the sandbox itself.
 
 What the toolkit could still give back, for egoist/mygo: `PresentDamage` copies each frame (4.0 MB) for the texture, where a
 buffer wrapped with `g_bytes_new_with_free_func` would take one of the three or four blocks of a frame out of the heap;
-`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.10; the pixel buffer and the copy that the
+`IdleSurface.Idle()`, which calls `malloc_trim`, has no caller in mygo 1.0.0-beta.11; the pixel buffer and the copy that the
 texture holds stay for as long as the window does, 8 MB at rest; and the table of styles holds 0.8 MB at the Home page and
 2.1 MB at the Versions page.
 
@@ -788,8 +788,13 @@ Private other. The mapped library is what the app gives back once it rests (see 
    then), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
    application and every process below it.
 3. It opens the available versions of Node.js through the elements of the window
-   (the automation plugin of mygo), waits for the 877 versions and for 3 seconds, and
+   (the automation plugin of mygo), waits for the 885 versions and for 3 seconds, and
    measures again.
+
+The binary that is measured has to lie on a disk. On a tmpfs, as `/tmp` often is, its pages are
+swapped out when the machine is short of memory, and a mapping of which a page is in swap is left
+alone when the application takes the pages of its files out of its mappings: the Versions page then
+read 20 MB more than from a disk (on 2026-12-11).
 
 The sizes are in MiB, which the tool calls MB. The `measure` task of the sandbox runs
 all of this in Docker (`vfxtool sandbox measure`, which needs

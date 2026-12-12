@@ -107,7 +107,6 @@ on:
       - mygo/versions.env
       - mygo/phone/versions.env
       - mygo/phone/mygo.json
-      - mygo/phone/internal/androidrecreate/**
       - mygo/go.mod
       - mygo/go.sum
   workflow_dispatch:

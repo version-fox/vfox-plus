@@ -144,12 +144,28 @@ func (r *Root) announceTasks() {
 	}
 }
 
-// taskClearButton forgets the finished tasks of the computer.
+// taskClearButton forgets the finished tasks of the computer; it is out of use while there is none.
 func (r *Root) taskClearButton(k kit.Ctx) {
+	// The inventory says whether the computer can take a clearing back, so it is read
+	// while the page shows.
+	r.src.inventory.use(k, one{})
 	kit.Button(k, func() kit.ButtonSpec {
 		return kit.ButtonSpec{
 			ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: tr("tasksClearFinished"),
-			OnClick: r.taskClearFinished,
+			Disabled: finishedTasks(r.tasks.Get().Tasks) == 0,
+			OnClick:  r.taskClearFinished,
 		}
 	})
+}
+
+// finishedTasks counts the tasks that have ended, which clearing forgets: one that was cancelled while it ran has once vfox
+// has too, which the computer says with its finish.
+func finishedTasks(tasks []remote.Task) int {
+	n := 0
+	for _, task := range tasks {
+		if !taskActive(task.Status) && (task.Status != remote.TaskCancelled || task.FinishedAt != "") {
+			n++
+		}
+	}
+	return n
 }

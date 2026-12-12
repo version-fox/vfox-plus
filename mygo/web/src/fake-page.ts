@@ -79,8 +79,59 @@ export class FakeElement {
     if (value && this.holds(this.page.activeElement)) this.page.activeElement = this.page.body;
   }
 
+  /** Whether it is in the page: not once it was taken away. */
+  private removed = false;
+
   get isConnected(): boolean {
-    return true;
+    return !this.removed;
+  }
+
+  /**
+   * A copy of it with what it holds, as cloneNode(true) makes it: no listener comes with it, and getElementById does not find
+   * it, which finds the first of an id.
+   */
+  cloneNode(): FakeElement {
+    const copy = new FakeElement(this.page, this.id);
+    for (const name of this.classes) copy.classes.add(name);
+    for (const [name, value] of this.attributes) copy.attributes.set(name, value);
+    Object.assign(copy, { textContent: this.textContent, className: this.className, shown: this.shown, dataset: { ...this.dataset } });
+    for (const child of this.children) copy.appendChild(child.cloneNode());
+    return copy;
+  }
+
+  /** Puts an element beside it, after it. */
+  after(element: FakeElement): void {
+    const parent = this.parentElement;
+    if (!parent) return;
+    element.parentElement = parent;
+    parent.children.splice(parent.children.indexOf(this) + 1, 0, element);
+  }
+
+  remove(): void {
+    if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this);
+    this.parentElement = null;
+    this.removed = true;
+  }
+
+  private heard = new Map<string, Set<(event: unknown) => void>>();
+
+  addEventListener(type: string, listener: (event: unknown) => void): void {
+    if (!this.heard.has(type)) this.heard.set(type, new Set());
+    this.heard.get(type)!.add(listener);
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
+    this.heard.get(type)?.delete(listener);
+  }
+
+  /** Tells its listeners of an event, such as the focusin that comes up from what it holds. */
+  dispatch(type: string, event: object): void {
+    for (const listener of [...(this.heard.get(type) ?? [])]) listener(event);
+  }
+
+  /** The fields of what is copied, whose values a copy takes over: the fake page has no field that holds one. */
+  querySelectorAll(_selector: string): FakeElement[] {
+    return [];
   }
 
   setAttribute(name: string, value: string): void {
@@ -146,8 +197,14 @@ export class FakeElement {
   }
 }
 
-/** What getComputedStyle answers of an element of the fake page, of which the code under test reads the visibility. */
-export const computedStyle = (element: FakeElement): { visibility: string } => ({ visibility: element.hiddenByStyle() ? "hidden" : "visible" });
+/**
+ * What getComputedStyle answers of an element of the fake page, of which the code under test reads the visibility, and the custom
+ * properties of the style sheet, which the page has none of.
+ */
+export const computedStyle = (element: FakeElement): { visibility: string; getPropertyValue(name: string): string } => ({
+  visibility: element.hiddenByStyle() ? "hidden" : "visible",
+  getPropertyValue: () => "",
+});
 
 export class FakePage {
   body: FakeElement = new FakeElement(this, "body");
@@ -189,9 +246,9 @@ export class FakePage {
     this.listeners.get(type)?.delete(listener);
   }
 
-  /** Presses a key, which the listeners of the page get. */
-  press(key: string): void {
-    for (const listener of [...(this.listeners.get("keydown") ?? [])]) listener({ key, preventDefault: () => {} });
+  /** Presses a key, which the listeners of the page get, with what else the browser says of it, such as isComposing. */
+  press(key: string, over: Record<string, unknown> = {}): void {
+    for (const listener of [...(this.listeners.get("keydown") ?? [])]) listener({ key, preventDefault: () => {}, ...over });
   }
 }
 

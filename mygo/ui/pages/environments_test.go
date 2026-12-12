@@ -65,7 +65,7 @@ func TestAnEnvironmentSaysWhatItIs(t *testing.T) {
 // what is said of vfox once it was asked.
 func TestAnEnvironmentSaysHowItIs(t *testing.T) {
 	en, zh := textIn(t, i18n.English), textIn(t, i18n.SimplifiedChinese)
-	ready := &pages.Vfox{Availability: pages.VfoxReady, Version: "1.1.0"}
+	ready := &pages.Vfox{Availability: pages.VfoxReady, Version: "1.1.1"}
 	of := func(a pages.Availability, version string) *pages.Vfox {
 		return &pages.Vfox{Availability: a, Version: version}
 	}
@@ -79,8 +79,8 @@ func TestAnEnvironmentSaysHowItIs(t *testing.T) {
 		health kit.Health
 	}{
 		"the computer, not asked yet":            {local, "", "", kit.HealthUnknown},
-		"the computer, vfox is ready":            {with(local, func(e *pages.Environment) { e.Vfox = ready }), "vfox 1.1.0", "vfox 1.1.0", kit.HealthGood},
-		"the computer, vfox is old":              {with(local, func(e *pages.Environment) { e.Vfox = of(pages.VfoxOutdated, "1.0.13") }), "vfox 1.0.13 is older than 1.1.0: read only", "vfox 1.0.13 低于 1.1.0：只读", kit.HealthWarning},
+		"the computer, vfox is ready":            {with(local, func(e *pages.Environment) { e.Vfox = ready }), "vfox 1.1.1", "vfox 1.1.1", kit.HealthGood},
+		"the computer, vfox is old":              {with(local, func(e *pages.Environment) { e.Vfox = of(pages.VfoxOutdated, "1.0.13") }), "vfox 1.0.13 is older than 1.1.1: read only", "vfox 1.0.13 低于 1.1.1：只读", kit.HealthWarning},
 		"the computer, no vfox":                  {with(local, func(e *pages.Environment) { e.Vfox = of(pages.VfoxNotFound, "") }), "vfox is not installed", "未安装 vfox", kit.HealthError},
 		"the computer, vfox is broken":           {with(local, func(e *pages.Environment) { e.Vfox = of(pages.VfoxBroken, "") }), "vfox does not work", "vfox 无法运行", kit.HealthError},
 		"the computer, vfox is checked":          {with(local, func(e *pages.Environment) { e.Vfox = of(pages.VfoxChecking, "") }), "Checking vfox…", "正在检查 vfox…", kit.HealthUnknown},
@@ -88,7 +88,7 @@ func TestAnEnvironmentSaysHowItIs(t *testing.T) {
 		"a container that is stopped":            {box, "Not running", "未运行", kit.HealthOff},
 		"a container that runs, not asked":       {with(box, func(e *pages.Environment) { e.Running = true }), "Running", "运行中", kit.HealthUnknown},
 		"a container that is starting":           {with(box, func(e *pages.Environment) { e.Starting = true }), "Starting…", "正在启动…", kit.HealthUnknown},
-		"a container with vfox":                  {with(box, func(e *pages.Environment) { e.Running, e.Vfox = true, ready }), "vfox 1.1.0", "vfox 1.1.0", kit.HealthGood},
+		"a container with vfox":                  {with(box, func(e *pages.Environment) { e.Running, e.Vfox = true, ready }), "vfox 1.1.1", "vfox 1.1.1", kit.HealthGood},
 		"a container that stopped, vfox says so": {with(box, func(e *pages.Environment) { e.Running, e.Vfox = true, of(pages.VfoxStopped, "") }), "Not running", "未运行", kit.HealthOff},
 		"an SSH host, not connected":             {ssh, "Not connected", "未连接", kit.HealthOff},
 		"an SSH host that is connecting":         {with(ssh, func(e *pages.Environment) { e.Starting = true }), "Connecting…", "正在连接…", kit.HealthUnknown},
@@ -98,7 +98,7 @@ func TestAnEnvironmentSaysHowItIs(t *testing.T) {
 			e.Running, e.Failure, e.Vfox = true, pages.SSHUnreachable, of(pages.VfoxBroken, "")
 		}), "Unreachable", "无法访问", kit.HealthError},
 		"an SSH host whose vfox fails, no reason": {with(ssh, func(e *pages.Environment) { e.Running, e.Vfox = true, of(pages.VfoxBroken, "") }), "vfox does not work", "vfox 无法运行", kit.HealthError},
-		"an SSH host with vfox":                   {with(ssh, func(e *pages.Environment) { e.Running, e.Vfox = true, ready }), "vfox 1.1.0", "vfox 1.1.0", kit.HealthGood},
+		"an SSH host with vfox":                   {with(ssh, func(e *pages.Environment) { e.Running, e.Vfox = true, ready }), "vfox 1.1.1", "vfox 1.1.1", kit.HealthGood},
 	} {
 		got, health := c.e.State(en)
 		if got != c.en || health != c.health {

@@ -55,7 +55,7 @@ describe("the shells", () => {
     expect(shellLine(shell({ notes: [{ kind: "executionPolicy", value: "Restricted" }] }))).toBe("Not activated · Needs a step");
     expect(shellLine(shell({ family: "wsl", state: "unknown" }))).toBe("WSL distribution");
     expect(shellLine(shell({ state: "unknown" }))).toBe("Activation unknown");
-    expect(blocked(shell({ notes: [{ kind: "globalOnly" }, { kind: "mintty" }] }))).toBe(false);
+    expect(blocked(shell({ notes: [{ kind: "globalOnly" }] }))).toBe(false);
     // A line that calls vfox by a name that no new terminal finds activates nothing.
     const stranded = shell({ notes: [{ kind: "notOnPath", file: "~/.bashrc", value: "/home/u/.local/bin", command: "eval \"$('/home/u/.local/bin/vfox' activate bash)\"" }] });
     expect(blocked(stranded)).toBe(true);

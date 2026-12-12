@@ -38,7 +38,9 @@ type AsyncResource[T any] struct {
 	settled    time.Time
 	loading    bool
 	generation uint64
-	inFlight   chan struct{}
+	// answered is closed once the load in flight, or what takes its place, has an
+	// answer; nil while none is in flight.
+	answered chan struct{}
 	// cancel ends the context of the load in flight, nil without one.
 	cancel context.CancelFunc
 }
@@ -101,16 +103,21 @@ func (r *AsyncResource[T]) IsLoading() bool {
 }
 
 // Load loads the value, replacing any load that is still in progress, whose
-// context it ends. It returns a channel that is closed when this load settles; a
-// replaced load settles as soon as its loader returns, and counts for nothing.
+// context it ends and whose result counts for nothing. It returns a channel that
+// is closed once there is an answer: when this load settles, or, where a newer
+// one replaces it, when that one does, so that what is read then is never the
+// value of the load before. A load that is dropped (SetValue, Reset, Dispose)
+// with none after it settles once its loader returns.
 func (r *AsyncResource[T]) Load() <-chan struct{} {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.mu.Lock()
 	r.generation++
 	generation := r.generation
 	r.loading = true
-	done := make(chan struct{})
-	r.inFlight = done
+	if r.answered == nil {
+		r.answered = make(chan struct{})
+	}
+	done := r.answered
 	replaced := r.cancel
 	r.cancel = cancel
 	r.mu.Unlock()
@@ -118,7 +125,7 @@ func (r *AsyncResource[T]) Load() <-chan struct{} {
 		replaced()
 	}
 	r.NotifyListeners()
-	go r.run(ctx, cancel, generation, done)
+	go r.run(ctx, cancel, generation)
 	return done
 }
 
@@ -138,12 +145,12 @@ func (r *AsyncResource[T]) drop() context.CancelFunc {
 // EnsureLoaded loads the value unless it is already loaded or loading.
 func (r *AsyncResource[T]) EnsureLoaded() <-chan struct{} {
 	r.mu.Lock()
-	inFlight := r.inFlight
+	answered := r.answered
 	loaded := r.loaded
 	loading := r.loading
 	r.mu.Unlock()
-	if loading && inFlight != nil {
-		return inFlight
+	if loading && answered != nil {
+		return answered
 	}
 	if loaded {
 		done := make(chan struct{})
@@ -210,17 +217,26 @@ func (r *AsyncResource[T]) Dispose() {
 	r.Notifier.Dispose()
 }
 
-func (r *AsyncResource[T]) run(ctx context.Context, cancel context.CancelFunc, generation uint64, done chan struct{}) {
+func (r *AsyncResource[T]) run(ctx context.Context, cancel context.CancelFunc, generation uint64) {
 	// The context of a load that settled has nothing more to end.
 	defer cancel()
 	value, err := r.loader(ctx)
 	r.mu.Lock()
 	if generation != r.generation {
+		// A newer load answers those who wait. Where this one was dropped and none
+		// followed, there is nothing more to wait for.
+		var done chan struct{}
+		if !r.loading {
+			done, r.answered = r.answered, nil
+		}
 		r.mu.Unlock()
-		close(done)
+		if done != nil {
+			close(done)
+		}
 		return
 	}
-	r.cancel = nil
+	done := r.answered
+	r.cancel, r.answered = nil, nil
 	if err != nil {
 		r.err, r.failed = err, time.Now()
 	} else {

@@ -61,6 +61,9 @@ type availComputer struct {
 	versionsStatus int
 	// failTasks, when set, makes the computer refuse to start a task.
 	failTasks bool
+	// keeps, when set, makes the computer take the search choice that it is asked for and have what it had still, as one that
+	// is changed back before the phone reads it.
+	keeps bool
 	// hold, when not nil, keeps every read waiting until it is closed, so that a test
 	// can show the loading (see holdReads).
 	hold  chan struct{}
@@ -134,7 +137,7 @@ func (f *availComputer) serve(w http.ResponseWriter, req *http.Request) {
 			Value string `json:"value"`
 		}
 		_ = json.Unmarshal(body, &choice)
-		if profile := f.profiles[availSDKName(path)]; profile != nil && profile.Search != nil {
+		if profile := f.profiles[availSDKName(path)]; profile != nil && profile.Search != nil && !f.keeps {
 			profile.Search.Current = choice.Value
 		}
 		w.WriteHeader(http.StatusNoContent)

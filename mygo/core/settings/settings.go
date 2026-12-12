@@ -102,6 +102,9 @@ type AppSettings struct {
 	// The folders of the projects of the machine of the application that the user
 	// added, in the order that they were added.
 	Projects []string
+	// The findings of `vfox doctor` that the user ignores on the machine of the
+	// application, as `<id>[:<sdk>[@<version>]]`, the form of `--ignore`.
+	IgnoredFindings []string
 	// What the user set for the other environments, such as a distribution of
 	// WSL or a development container, by their ID (see core/env). Environments
 	// with nothing set have no entry.
@@ -161,11 +164,14 @@ type EnvironmentSettings struct {
 	// The folders of the projects of the environment that the user added, in the
 	// order that they were added.
 	Projects []string `json:"projects,omitempty"`
+	// The findings of `vfox doctor` that the user ignores in the environment (see
+	// AppSettings.IgnoredFindings).
+	IgnoredFindings []string `json:"ignoredFindings,omitempty"`
 }
 
 // Equal reports whether two settings of an environment are equal.
 func (e EnvironmentSettings) Equal(other EnvironmentSettings) bool {
-	return e.SameLaunch(other) && slices.Equal(e.Projects, other.Projects)
+	return e.SameLaunch(other) && slices.Equal(e.Projects, other.Projects) && slices.Equal(e.IgnoredFindings, other.IgnoredFindings)
 }
 
 // SameLaunch reports whether two settings of an environment run vfox the same
@@ -176,14 +182,17 @@ func (e EnvironmentSettings) SameLaunch(other EnvironmentSettings) bool {
 
 // IsEmpty reports whether nothing is set.
 func (e EnvironmentSettings) IsEmpty() bool {
-	return e.VfoxExecutable == "" && len(e.ExtraEnvironment) == 0 && len(e.Projects) == 0
+	return e.VfoxExecutable == "" && len(e.ExtraEnvironment) == 0 && len(e.Projects) == 0 && len(e.IgnoredFindings) == 0
 }
 
 // Environment returns the settings of the environment of id: those of the top
 // level for LocalEnvironment. Its map and slice belong to s.
 func (s AppSettings) Environment(id string) EnvironmentSettings {
 	if id == LocalEnvironment {
-		return EnvironmentSettings{VfoxExecutable: s.VfoxExecutable, ExtraEnvironment: s.ExtraEnvironment, Projects: s.Projects}
+		return EnvironmentSettings{
+			VfoxExecutable: s.VfoxExecutable, ExtraEnvironment: s.ExtraEnvironment, Projects: s.Projects,
+			IgnoredFindings: s.IgnoredFindings,
+		}
 	}
 	return s.Environments[id]
 }
@@ -193,6 +202,7 @@ func (s AppSettings) Environment(id string) EnvironmentSettings {
 func (s *AppSettings) SetEnvironment(id string, e EnvironmentSettings) {
 	if id == LocalEnvironment {
 		s.VfoxExecutable, s.ExtraEnvironment, s.Projects = e.VfoxExecutable, e.ExtraEnvironment, e.Projects
+		s.IgnoredFindings = e.IgnoredFindings
 		if s.ExtraEnvironment == nil {
 			s.ExtraEnvironment = map[string]string{}
 		}
@@ -285,18 +295,20 @@ var knownKeys = map[string]bool{
 	"webInterface": true, "lightweight": true, "webRemote": true, "webPort": true,
 	"webCertificate": true, "webKey": true, "webPublicAddress": true,
 	"remoteAccess": true, "searches": true, "updateMirror": true, "environments": true,
-	"projects": true, "sshHosts": true,
+	"projects": true, "sshHosts": true, "ignoredFindings": true,
 }
 
 // Clone returns a copy that shares no map with s, so that it can be modified.
 func (s AppSettings) Clone() AppSettings {
 	s.ExtraEnvironment = maps.Clone(s.ExtraEnvironment)
 	s.Projects = slices.Clone(s.Projects)
+	s.IgnoredFindings = slices.Clone(s.IgnoredFindings)
 	if s.Environments != nil {
 		environments := make(map[string]EnvironmentSettings, len(s.Environments))
 		for id, e := range s.Environments {
 			e.ExtraEnvironment = maps.Clone(e.ExtraEnvironment)
 			e.Projects = slices.Clone(e.Projects)
+			e.IgnoredFindings = slices.Clone(e.IgnoredFindings)
 			environments[id] = e
 		}
 		s.Environments = environments
@@ -351,6 +363,7 @@ func SettingsFromJSON(data interface{}) AppSettings {
 		readStrings(environment, settings.ExtraEnvironment)
 	}
 	settings.Projects = readProjects(object["projects"])
+	settings.IgnoredFindings = readProjects(object["ignoredFindings"])
 	if environments, ok := object["environments"].(map[string]interface{}); ok {
 		for id, value := range environments {
 			one, ok := value.(map[string]interface{})
@@ -365,6 +378,7 @@ func SettingsFromJSON(data interface{}) AppSettings {
 				readStrings(environment, e.ExtraEnvironment)
 			}
 			e.Projects = readProjects(one["projects"])
+			e.IgnoredFindings = readProjects(one["ignoredFindings"])
 			if !e.IsEmpty() {
 				settings.Environments[id] = e
 			}
@@ -417,7 +431,8 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	return settings
 }
 
-// readProjects reads a list of the folders of projects, each once.
+// readProjects reads a list of texts, such as the folders of projects or the
+// ignored findings, each once.
 func readProjects(value interface{}) []string {
 	list, _ := value.([]interface{})
 	var projects []string
@@ -465,6 +480,11 @@ func settingsJSON(settings AppSettings) string {
 	if len(settings.Projects) > 0 {
 		if projects, err := json.Marshal(settings.Projects); err == nil {
 			fmt.Fprintf(&out, ",%q:%s", "projects", projects)
+		}
+	}
+	if len(settings.IgnoredFindings) > 0 {
+		if ignored, err := json.Marshal(settings.IgnoredFindings); err == nil {
+			fmt.Fprintf(&out, ",%q:%s", "ignoredFindings", ignored)
 		}
 	}
 	if len(settings.Environments) > 0 {
@@ -554,7 +574,7 @@ func (s AppSettings) Equal(other AppSettings) bool {
 			return false
 		}
 	}
-	if !slices.Equal(s.Projects, other.Projects) || !maps.EqualFunc(s.Environments, other.Environments, EnvironmentSettings.Equal) ||
+	if !slices.Equal(s.Projects, other.Projects) || !slices.Equal(s.IgnoredFindings, other.IgnoredFindings) || !maps.EqualFunc(s.Environments, other.Environments, EnvironmentSettings.Equal) ||
 		!slices.Equal(s.SSHHosts, other.SSHHosts) {
 		return false
 	}

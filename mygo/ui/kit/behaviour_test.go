@@ -1409,7 +1409,7 @@ func TestAViewThatComesInMovesIntoItsPlace(t *testing.T) {
 			env := testEnv(t, false)
 			if c.regardless {
 				theme := NewTheme(testSeed, false, false, 1)
-				theme.MoveRegardless()
+				theme.MoveFully()
 				env.SetTheme(theme)
 			}
 			tester := newTester(t, env, func(k Ctx) {
@@ -1510,7 +1510,7 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 				env := testEnv(t, false)
 				theme := NewTheme(testSeed, false, c.reduced, 1)
 				if c.regardless {
-					theme.MoveRegardless()
+					theme.MoveFully()
 				}
 				env.SetTheme(theme)
 				tester := newTester(t, env, func(k Ctx) {
@@ -1570,7 +1570,7 @@ func TestAThemeThatMovesRegardlessMovesWhateverTheDesktopAsks(t *testing.T) {
 		env := testEnv(t, false)
 		theme := NewTheme(testSeed, false, false, 1)
 		if regardless {
-			theme.MoveRegardless()
+			theme.MoveFully()
 		}
 		env.SetTheme(theme)
 		target := ui.NewSignal[float32](0)
@@ -1612,7 +1612,7 @@ func sameColor(a, b s.Color) bool { return a.R == b.R && a.G == b.G && a.B == b.
 
 func TestNothingMovesWhenTheThemeOrTheDesktopSaysSo(t *testing.T) {
 	system, reduced, full := NewTheme(testSeed, false, false, 1), NewTheme(testSeed, false, true, 1), NewTheme(testSeed, false, false, 1)
-	full.MoveRegardless()
+	full.MoveFully()
 	for name, c := range map[string]struct {
 		theme       *Theme
 		desktopAsks bool
@@ -1625,12 +1625,20 @@ func TestNothingMovesWhenTheThemeOrTheDesktopSaysSo(t *testing.T) {
 		"full":                    {full, false, false},
 		"full, less motion asked": {full, true, false},
 	} {
-		if got := c.theme.Still(c.desktopAsks); got != c.still {
+		// What the window moves, which the theme tells mygo, and not what the desktop asks.
+		less := c.desktopAsks
+		switch c.theme.Setting {
+		case ui.MotionFull:
+			less = false
+		case ui.MotionReduced:
+			less = true
+		}
+		if got := c.theme.Still(less); got != c.still {
 			t.Errorf("%s: still %v, want %v", name, got, c.still)
 		}
 	}
-	if Expressive.FastSpatial.Regardless || !full.Motion.SlowEffects.Anim().NonMotion || system.Motion.SlowEffects.Anim().NonMotion {
-		t.Error("only the springs of a theme that moves regardless say so, and the scheme stays as it is")
+	if system.Setting != ui.MotionSystem || reduced.Setting != ui.MotionReduced || full.Setting != ui.MotionFull {
+		t.Errorf("the themes ask the window to move as %v, %v and %v", system.Setting, reduced.Setting, full.Setting)
 	}
 	// A theme that moves nothing takes a value to its target at once, wherever the desktop does not ask for less motion.
 	env := testEnv(t, false)
@@ -2299,5 +2307,116 @@ func TestTheDockShowsAssistiveTechnologyWhatItHolds(t *testing.T) {
 	}
 	if opened != 1 || cancelled != 1 {
 		t.Errorf("the list was opened %d times, and the task cancelled %d times", opened, cancelled)
+	}
+}
+
+// The destinations of the navigation are one stop of Tab, at the one on show, and the arrows move among them.
+func TestTheArrowsMoveAmongTheDestinationsOfTheNavigation(t *testing.T) {
+	selected := ui.NewSignal(1)
+	tester := newTester(t, testEnv(t, false), func(k Ctx) {
+		ui.Row().Children(func() {
+			NavRail(k, func() NavRailSpec {
+				return NavRailSpec{
+					Destinations: []NavDestination{{Icon: "overview", Label: "Overview"}, {Icon: "projects", Label: "Projects"}, {Icon: "settings", Label: "Settings"}},
+					Selected:     selected.Get(), OnSelect: selected.Set,
+				}
+			})
+			Button(k, ButtonSpec{Label: "Outside"})
+		})
+	}, 800, 600, motionOptions(true))
+	tester.Frame()
+	tester.Key(0, ui.KeyTab) // the menu button
+	tester.Key(0, ui.KeyTab)
+	if !tester.Focused("Projects") {
+		t.Fatal("Tab does not stop at the destination on show")
+	}
+	tester.Key(0, ui.KeyDown)
+	if !tester.Focused("Settings") {
+		t.Error("the arrow does not move on")
+	}
+	tester.Key(0, ui.KeyDown)
+	if !tester.Focused("Overview") {
+		t.Error("the arrows do not go round")
+	}
+	tester.Key(0, ui.KeyUp)
+	tester.Key(0, ui.KeyTab)
+	if !tester.Focused("Outside") {
+		t.Error("Tab does not leave the destinations")
+	}
+}
+
+// A path that does not fit on a line keeps its start and the name of what it leads to, with "…" for its middle.
+func TestAPathThatDoesNotFitGivesUpItsMiddle(t *testing.T) {
+	h := newTested(t, 400, 300, func(Ctx) {})
+	k := Ctx{Env: h.env}
+	path := "/home/u/code/clients/a-very-long-name-of-a-client/my-app"
+	full, _ := k.MeasureMono(path, Type(BodySmall), 1, 0)
+	if got := k.MiddleCut(path, Type(BodySmall), full+1); got != path {
+		t.Errorf("a path that fits is cut to %q", got)
+	}
+	if got := k.MiddleCut(path, Type(BodySmall), 0); got != path {
+		t.Errorf("a path without room yet is cut to %q", got)
+	}
+	got := k.MiddleCut(path, Type(BodySmall), full/2)
+	if !strings.HasPrefix(got, "/home/") || !strings.HasSuffix(got, "…/my-app") {
+		t.Errorf("cut to %q", got)
+	}
+	if width, _ := k.MeasureMono(got, Type(BodySmall), 1, 0); width > full/2 {
+		t.Errorf("%q is %v dp wide, over %v", got, width, full/2)
+	}
+	if got := k.MiddleCut(`C:\Users\u\code\clients\a-very-long-name\my-app`, Type(BodySmall), full/2); !strings.HasSuffix(got, `…\my-app`) {
+		t.Errorf("a path of Windows is cut to %q", got)
+	}
+	// A name that no separator comes before is left to the line, which ends it with "…".
+	if got := k.MiddleCut("a-name-without-any-separator", Type(BodySmall), 10); got != "a-name-without-any-separator" {
+		t.Errorf("cut to %q", got)
+	}
+}
+
+// Buttons, chips and switches are drawn smaller than 48 dp and take the pointer over 48 dp, centred on them (Material's
+// touch target), without taking that room in the layout.
+func TestSmallControlsTakeThePointerOver48Dp(t *testing.T) {
+	var pressed []string
+	press := func(name string) { pressed = append(pressed, name) }
+	h := newTested(t, 400, 600, func(k Ctx) {
+		ui.Column().Style(s.Padding(40), s.Gap(40), s.Align(s.Start)).Children(func() {
+			Button(k, ButtonSpec{ID: "b", Label: "Press", OnClick: func() { press("button") }})
+			FilterChip(k, ChipSpec{ID: "c", Label: "Filter", OnClick: func() { press("chip") }})
+			Switch(k, SwitchSpec{ID: "s", Label: "Flip", OnChange: func(bool) { press("switch") }})
+			ButtonGroup(k, ButtonGroupSpec{ID: "g", Segments: []Segment{{Value: "x", Label: "Segment"}}, OnSelect: func(string) { press("segment") }})
+			SplitButton(k, SplitButtonSpec{ID: "sb", Label: "Split", MenuTooltip: "More", OnClick: func() { press("split") }})
+		})
+	})
+	h.tester.Advance(time.Second)
+	for _, c := range []struct {
+		role   Role
+		name   string
+		height float32
+	}{
+		{RoleButton, "Press", 40}, {RoleButton, "Filter", 32}, {RoleSwitch, "Flip", 32}, {RoleButton, "Segment", 40},
+		{RoleButton, "Split", 40},
+	} {
+		n, ok := h.node(c.role, c.name)
+		if !ok {
+			t.Fatalf("no %s: %q", c.name, h.tester.Texts())
+		}
+		if n.Rect.H != c.height {
+			t.Errorf("%s is drawn %v dp high, want %v", c.name, n.Rect.H, c.height)
+		}
+		middle := n.Rect.X + n.Rect.W/2
+		for _, y := range []float32{n.Rect.Y + n.Rect.H/2 - 23, n.Rect.Y + n.Rect.H/2 + 23} {
+			pressed = nil
+			h.tester.ClickAt(ui.Point{X: middle, Y: y})
+			h.tester.Frame()
+			if len(pressed) != 1 {
+				t.Errorf("a press %v dp from the middle of %s did %q", y-n.Rect.Y-n.Rect.H/2, c.name, pressed)
+			}
+		}
+		pressed = nil
+		h.tester.ClickAt(ui.Point{X: middle, Y: n.Rect.Y + n.Rect.H/2 + 27})
+		h.tester.Frame()
+		if len(pressed) != 0 {
+			t.Errorf("a press past 48 dp of %s did %q", c.name, pressed)
+		}
 	}
 }

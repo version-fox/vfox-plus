@@ -185,7 +185,7 @@ mygo 1.0.0-beta.8 在 Home 页比 mygo 0.11.1 占得多，差在哪里于 2026-1
 带着 GIO 的模块（dconf、GVfs）、输入法、屏幕阅读器、Wayland 合成器与 GPU，沙箱里一个都不映射；以及沙箱镜像本身里的 mygo 0.11.1。
 
 工具包还能归还的，留给 egoist/mygo：`PresentDamage` 为纹理复制每一帧（4.0 MB），若改用 `g_bytes_new_with_free_func` 包住它自己的缓冲，
-就能把一帧的三四块里的一块移出堆；`IdleSurface.Idle()`（调用 `malloc_trim`）在 mygo 1.0.0-beta.10 里没有调用者；像素缓冲与纹理持有的副本
+就能把一帧的三四块里的一块移出堆；`IdleSurface.Idle()`（调用 `malloc_trim`）在 mygo 1.0.0-beta.11 里没有调用者；像素缓冲与纹理持有的副本
 在窗口存在期间一直占着，静止时 8 MB；样式表在 Home 页占 0.8 MB，在 Versions 页占 2.1 MB。
 
 ## 启动时只运行一次的页
@@ -496,7 +496,10 @@ PSS，这只是一小部分，预计不会在 `apk-cold` 里显现。
    vfox 用 [`shared/fixtures`](../../../shared/fixtures) 的假 vfox（回放捕获输出，不跑真实 vfox）。
 2. 等 Home 页出现，再等 3 秒让应用加载完启动时要加载的东西（这时总览地图的水还在流动），然后从 `/proc/<pid>/smaps_rollup`
    累加应用及以下每个进程的 `Rss` 与 `Pss`。
-3. 经窗口元素（mygo 的自动化插件）打开 Node.js 可用版本，等 877 个版本出现，再等 3 秒，再测一次。
+3. 经窗口元素（mygo 的自动化插件）打开 Node.js 可用版本，等 885 个版本出现，再等 3 秒，再测一次。
+
+被测的二进制要放在磁盘上。放在 tmpfs（`/tmp` 往往就是）上时，机器内存紧张会把它的页换出，而应用把文件页移出自己的映射时，
+有页在交换区的映射整段不动：版本页因此比从磁盘运行多读出 20 MB（2026-12-11）。
 
 大小为 MiB，工具称 MB。沙箱 `measure` 任务在 Docker 中跑全套（`vfxtool sandbox measure`，
 只需 Docker）；上表数字来自 16 逻辑 CPU 的 WSL2 主机。

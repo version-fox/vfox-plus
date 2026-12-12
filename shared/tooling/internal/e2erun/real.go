@@ -216,14 +216,15 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Fill("Project folder", project, false)
 	s.TapDialog(true)
 	s.WaitForText("testsdk 1.0.0")
-	s.WaitForText("Not installed")
+	// The one that is installed is in effect instead, which the item says too.
+	s.WaitForText("Not installed\nTerminals use 2.0.0 instead")
 	s.ClickButton("Install missing (1)")
 	s.WaitForText("Uses 1.0.0")
 
 	// Every task succeeded (the waits above fail on one that did not), the cancelled
 	// one apart, and vfox agrees with what the application shows.
 	s.CheckNoTaskFailed()
-	// vfox 1.1.0 says the name of the version as the plugin lists it; 1.0.x put a v in front of it.
+	// Since 1.1.0 vfox says the name of the version as the plugin lists it; 1.0.x put a v in front of it.
 	current := s.Vfoxcmd("current")
 	s.Check(current == "testsdk -> 2.0.0\n", fmt.Sprintf("vfox uses testsdk 2.0.0, and says %q", current))
 	s.Check(strings.Contains(s.Vfoxcmd("list", "testsdk"), "2.0.0"), "vfox lists testsdk 2.0.0")

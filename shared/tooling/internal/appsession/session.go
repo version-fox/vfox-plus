@@ -57,7 +57,7 @@ type Config struct {
 	// FakeVfoxDirectory is the directory that the fake vfox is made in, which the
 	// pages show with its path; the sandbox of the session by default.
 	FakeVfoxDirectory string
-	// Fixtures is the directory of the captured output (shared/fixtures/vfox-1.1.0)
+	// Fixtures is the directory of the captured output (shared/fixtures/vfox-1.1.1)
 	// that the fake vfox replays.
 	Fixtures string
 	// Env adds NAME=value variables to the environment of the application.
@@ -559,8 +559,15 @@ func FindRepoRoot() (string, error) {
 	return "", errors.New("cannot locate the repository (no shared/fixtures above the working directory)")
 }
 
+// FixturesVfox is the version of the vfox that the tools stand in for, and
+// FixturesName the directory of shared/fixtures that holds its captures.
+const (
+	FixturesVfox = "1.1.1"
+	FixturesName = "vfox-" + FixturesVfox
+)
+
 // FixturesDir is the directory of the captured output of vfox in a repository.
-func FixturesDir(root string) string { return filepath.Join(root, "shared", "fixtures", "vfox-1.1.0") }
+func FixturesDir(root string) string { return filepath.Join(root, "shared", "fixtures", FixturesName) }
 
 // Vfoxcmd runs vfox as the tests see it: in the environment of the application,
 // from the root directory, without colours. It returns what vfox printed.

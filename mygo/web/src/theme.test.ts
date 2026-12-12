@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-import { describe, expect, it } from "vitest";
-import { themeRules, type Theme } from "./theme";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyTheme, themeRules, type Theme } from "./theme";
 
 describe("the colours of the application", () => {
   it("are the rules of the light and of the dark theme", () => {
@@ -42,5 +42,23 @@ describe("the colours of the application", () => {
   it("are none without a role", () => {
     expect(themeRules({ seed: "", light: {}, dark: {} })).toBe("");
     expect(themeRules({} as Theme)).toBe("");
+  });
+});
+
+// The bar of a browser was the primary of the light scheme in the dark too, a bright strip over a dark page.
+describe("the colour of the bars of the browser", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is the surface of the page, in the light and in the dark", () => {
+    const metas = new Map<string, string>();
+    vi.stubGlobal("document", {
+      getElementById: () => ({ textContent: "" }),
+      querySelector: (selector: string) => ({ setAttribute: (_: string, value: string) => void metas.set(selector, value) }),
+    });
+    applyTheme({ seed: "#000000", light: { surface: "#fff8f5", primary: "#88521c" }, dark: { surface: "#19120c", primary: "#ffb779" } });
+    expect([...metas]).toEqual([
+      ['meta[name="theme-color"][media="(prefers-color-scheme: light)"]', "#fff8f5"],
+      ['meta[name="theme-color"][media="(prefers-color-scheme: dark)"]', "#19120c"],
+    ]);
   });
 });

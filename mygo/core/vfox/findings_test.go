@@ -66,8 +66,9 @@ func TestEachFindingAllowsItsAction(t *testing.T) {
 			t.Errorf("%s: %q, %v; want %q", c.finding.ID, command.CommandLine(), err, c.command)
 		}
 	}
-	if command, err := cli.FixCommand(vfox.DoctorFinding{ID: "sdk.link-dangling", Sdk: "java", Version: "1"}); err != nil || !command.RequiresHookEnvironment {
-		t.Errorf("uninstall without the hook environment: %v %v", command, err)
+	if command, err := cli.FixCommand(vfox.DoctorFinding{ID: "sdk.link-dangling", Sdk: "java", Version: "1"}); err != nil ||
+		command.Operation != vfox.OperationUninstall {
+		t.Errorf("a dangling link is not uninstalled: %v %v", command, err)
 	}
 	if _, err := cli.FixCommand(vfox.DoctorFinding{ID: "sdk.plugin-missing", Sdk: "--all"}); err == nil {
 		t.Error("an option as a plugin")

@@ -7,7 +7,7 @@ require (
 	// same library (MIT; see docs/en/dev/architecture.md#dependencies).
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.10
+	github.com/egoist/mygo v1.0.0-beta.11
 	github.com/godbus/dbus/v5 v5.2.4
 	// Takes the lock of the tasks across processes, and waits for it so that
 	// cancelling a task can end the wait. It meets the second rule of "Choosing
@@ -37,14 +37,14 @@ require (
 	// The Windows calls that the standard syscall package lacks: the job
 	// objects that end the processes of a task, and the registry (BSD; same
 	// section of the architecture).
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
-	github.com/cloudflare/circl v1.6.2 // indirect
+	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/klauspost/compress v1.18.6 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/image v0.48.0 // indirect

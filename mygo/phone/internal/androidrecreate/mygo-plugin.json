@@ -1,9 +1,0 @@
-{
-  "mobile": {
-    "id": "androidrecreate",
-    "android": {
-      "sources": ["android/*.kt"],
-      "class": "VfoxRecreatePlugin"
-    }
-  }
-}

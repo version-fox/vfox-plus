@@ -50,3 +50,82 @@ func TestASnackbarStaysAboveWhatIsAtTheBottomOfTheWindow(t *testing.T) {
 		t.Errorf("a room lower than the navigation bar moves the snack bar from %v to %v", plain, above)
 	}
 }
+
+// A snack bar that offers an action, or stays until it is dismissed, is what the person may still need: what comes after
+// it stacks over it instead of taking its place. One that only says something gives way, as does one of the group of the
+// new one, and the toolkit shows three at most.
+func TestASnackbarWithAnActionIsNotPushedOutByTheNextOne(t *testing.T) {
+	h := newTested(t, 400, 600, func(Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	})
+	show := func(sn Snack) {
+		t.Helper()
+		h.env.ShowSnackbar(sn)
+		h.tester.Frame()
+		h.tester.Advance(time.Second)
+	}
+	shows := func(want ...string) {
+		t.Helper()
+		for _, text := range want {
+			if !h.tester.HasText(text) {
+				t.Errorf("%q is not shown: %q", text, h.tester.Texts())
+			}
+		}
+	}
+	gone := func(want ...string) {
+		t.Helper()
+		for _, text := range want {
+			if h.tester.HasText(text) {
+				t.Errorf("%q is still shown: %q", text, h.tester.Texts())
+			}
+		}
+	}
+	show(Snack{Text: "Install failed", Persist: true, Closable: true, CloseLabel: "Dismiss"})
+	show(Snack{Text: "Removed my-app", Action: "Undo", OnAction: func() {}})
+	show(Snack{Text: "Copied"})
+	shows("Install failed", "Removed my-app", "Copied")
+	// A plain one gives way to the next.
+	show(Snack{Text: "Saved"})
+	shows("Install failed", "Removed my-app", "Saved")
+	gone("Copied")
+	// Of a group, the newest takes the place of the one before it.
+	show(Snack{Text: "Marked one", Action: "Undo", OnAction: func() {}, Group: "marks"})
+	show(Snack{Text: "Marked two", Action: "Undo", OnAction: func() {}, Group: "marks"})
+	shows("Marked two")
+	gone("Marked one", "Saved")
+	// No more than three are kept: the oldest goes.
+	show(Snack{Text: "Removed other", Action: "Undo", OnAction: func() {}})
+	shows("Removed my-app", "Marked two", "Removed other")
+	gone("Install failed")
+}
+
+// A snack bar that has to be seen, such as one that says why nothing was undone, is not pushed out by what comes after it,
+// and stays as long as one that offers an action; one of its group takes its place all the same.
+func TestASnackbarThatHasToBeSeenIsNotPushedOut(t *testing.T) {
+	h := newTested(t, 400, 600, func(Ctx) {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
+	})
+	show := func(sn Snack) {
+		t.Helper()
+		h.env.ShowSnackbar(sn)
+		h.tester.Frame()
+		h.tester.Advance(time.Second)
+	}
+	show(Snack{Text: "Not undone", Keep: true})
+	show(Snack{Text: "maven@3.9.1 installed"})
+	for _, text := range []string{"Not undone", "maven@3.9.1 installed"} {
+		if !h.tester.HasText(text) {
+			t.Errorf("%q is not shown: %q", text, h.tester.Texts())
+		}
+	}
+	// Longer than a snack bar that only says something is shown.
+	h.tester.Advance(3 * time.Second)
+	if !h.tester.HasText("Not undone") {
+		t.Errorf("it went as soon as a plain one does: %q", h.tester.Texts())
+	}
+	show(Snack{Text: "Marked one", Keep: true, Group: "marks"})
+	show(Snack{Text: "Marked two", Group: "marks"})
+	if h.tester.HasText("Marked one") {
+		t.Errorf("one of its group did not take its place: %q", h.tester.Texts())
+	}
+}

@@ -20,6 +20,7 @@ package screens
 // Screenshots are written only when VFOX_PHONE_SHOTS names a directory.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"image/png"
@@ -57,8 +58,25 @@ type tsFake struct {
 	web      remote.WebState
 	config   []remote.ConfigEntry
 	calls    []string
+	// storage is the answer of GET /api/storage; nil answers 404, as a computer with an older vfox+ does.
+	storage *remote.Storage
+	// configRefused is why the computer refuses to change the configuration, empty where it takes it.
+	configRefused string
+	// resetBreaks says what the computer cannot do once a key of the configuration has been reset: "read" answers no read of
+	// the inventory, and "config" gives the configuration with an error. broken is what it cannot do now.
+	resetBreaks, broken string
+	// cleared are the tasks that the last clearing of the finished ones forgot, and clearing is its number.
+	cleared  []remote.Task
+	clearing int
+	// pairingRefused is why the computer makes no pairing link, empty where it does.
+	pairingRefused string
 	// environments are those of GET /api/environments, none for an older computer.
 	environments []remote.Environment
+
+	// vfox is how the vfox of the inventory stands, one that runs when nil.
+	vfox *remote.VfoxStatus
+	// older says that the computer has an older vfox+, which names no features.
+	older bool
 
 	// busyPort is a port that the computer cannot use for other devices, 0 for none, and busyCoded
 	// says that the computer gives the code of that refusal, as one of this version does.
@@ -67,12 +85,34 @@ type tsFake struct {
 
 	// gates holds the paths whose answers wait for their test to release them (see tsHold).
 	gates map[string]chan struct{}
+
+	// events are the events that the computer sends over its stream, as pairs of a name and its data.
+	events chan [2]string
+
+	// outside is what was changed on the computer outside of vfox+, as in a terminal (see readAnew).
+	outside map[string]func()
+
+	// keeps says that the computer takes the changes of the configuration, the settings and the connections that it is asked
+	// for and has what it had still, as one that is changed back before the phone reads it: the answer says the old value.
+	keeps bool
+	// reads counts the reads of each path, and holds are the answers that wait for their test (see tsHoldReply).
+	reads map[string]int
+	holds []*tsHold
+}
+
+// tsHold is the answer of one request that waits, once the computer has handled it, until its test lets it go.
+type tsHold struct {
+	method, path string
+	match        func(body string) bool
+	// arrived is closed once the computer has handled the request that the hold keeps, and gate lets its answer go.
+	arrived, gate chan struct{}
+	taken         bool
 }
 
 // tsNewFake starts a computer, and stops it when the test ends.
 func tsNewFake(t *testing.T) *tsFake {
 	t.Helper()
-	f := &tsFake{logs: map[int]string{}}
+	f := &tsFake{logs: map[int]string{}, events: make(chan [2]string, 8)}
 	f.server = newTLSServer(t, http.HandlerFunc(f.serve))
 	base, err := url.Parse(f.server.URL)
 	if err != nil {
@@ -177,20 +217,82 @@ func (f *tsFake) tsHold(t *testing.T, path string) func() {
 	return release
 }
 
+// tsHoldReply makes the computer keep the answer of the next request of method and path whose body match accepts, any where it is
+// nil, once it has handled it, until the returned function is called, or the test ends. arrived is closed once it is kept. A
+// test uses it to have what the computer says arrive in another order than it was said, which a slow network may do.
+func (f *tsFake) tsHoldReply(t *testing.T, method, path string, match func(body string) bool) (arrived <-chan struct{}, release func()) {
+	t.Helper()
+	hold := &tsHold{method: method, path: path, match: match, arrived: make(chan struct{}), gate: make(chan struct{})}
+	f.mu.Lock()
+	f.holds = append(f.holds, hold)
+	f.mu.Unlock()
+	var once sync.Once
+	release = func() { once.Do(func() { close(hold.gate) }) }
+	t.Cleanup(release)
+	return hold.arrived, release
+}
+
+// serve answers the request, and keeps the answer where a test holds it.
 func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/api/events" {
+		f.respond(w, r)
+		return
+	}
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	f.mu.Lock()
+	var held *tsHold
+	for _, hold := range f.holds {
+		if !hold.taken && hold.method == r.Method && hold.path == r.URL.Path && (hold.match == nil || hold.match(string(body))) {
+			hold.taken, held = true, hold
+			break
+		}
+	}
+	f.mu.Unlock()
+	if held == nil {
+		f.respond(w, r)
+		return
+	}
+	answer := httptest.NewRecorder()
+	f.respond(answer, r)
+	close(held.arrived)
+	select {
+	case <-held.gate:
+	case <-r.Context().Done():
+		return
+	}
+	for key, values := range answer.Header() {
+		w.Header()[key] = values
+	}
+	w.WriteHeader(answer.Code)
+	_, _ = w.Write(answer.Body.Bytes())
+}
+
+func (f *tsFake) respond(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie("vfox-plus-session"); err != nil || cookie.Value != tsSession {
 		http.Error(w, "not paired", http.StatusUnauthorized)
 		return
 	}
-	// The events of the computer, which stay open and tell nothing.
+	// The events of the computer, which stay open and tell what the test sends.
 	if r.Method == http.MethodGet && r.URL.Path == "/api/events" {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
-		if flusher, ok := w.(http.Flusher); ok {
-			flusher.Flush()
+		flusher, _ := w.(http.Flusher)
+		flush := func() {
+			if flusher != nil {
+				flusher.Flush()
+			}
 		}
-		<-r.Context().Done()
-		return
+		flush()
+		for {
+			select {
+			case event := <-f.events:
+				_, _ = io.WriteString(w, "event: "+event[0]+"\ndata: "+event[1]+"\n\n")
+				flush()
+			case <-r.Context().Done():
+				return
+			}
+		}
 	}
 	// A held path waits for its test outside the lock, so that the other requests are
 	// answered meanwhile.
@@ -202,9 +304,18 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	readAnew(f.outside, r)
 	path := r.URL.Path
+	if r.Method == http.MethodGet {
+		if f.reads == nil {
+			f.reads = map[string]int{}
+		}
+		f.reads[path]++
+	}
 	body, _ := io.ReadAll(r.Body)
 	switch {
+	case r.Method == http.MethodGet && path == "/api/inventory" && f.broken == "read":
+		http.Error(w, "vfox did not answer", http.StatusInternalServerError)
 	case r.Method == http.MethodGet && path == "/api/inventory":
 		tsWriteJSON(w, f.inventory())
 	case r.Method == http.MethodGet && path == "/api/environments" && f.environments != nil:
@@ -213,14 +324,32 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		tsWriteJSON(w, f.tasks)
 	case r.Method == http.MethodDelete && path == "/api/tasks/finished":
 		f.record(r, "")
-		kept := f.tasks[:0]
+		var kept, forgotten []remote.Task
 		for _, task := range f.tasks {
 			if task.Status == remote.TaskQueued || task.Status == remote.TaskRunning {
 				kept = append(kept, task)
+			} else {
+				forgotten = append(forgotten, task)
 			}
 		}
 		f.tasks = kept
-		w.WriteHeader(http.StatusNoContent)
+		// A clearing that takes nothing is numbered 0, and leaves what the one before took to be put back, as on the computer.
+		number := 0
+		if len(forgotten) > 0 {
+			f.cleared = forgotten
+			f.clearing++
+			number = f.clearing
+		}
+		tsWriteJSON(w, map[string]any{"cleared": true, "clearing": number})
+	case r.Method == http.MethodPost && path == "/api/tasks/finished/restore":
+		f.record(r, "")
+		if n := r.URL.Query().Get("clearing"); n != "" && n != strconv.Itoa(f.clearing) {
+			tsWriteJSON(w, map[string]int{"restored": 0})
+			return
+		}
+		f.tasks = append(f.tasks, f.cleared...)
+		tsWriteJSON(w, map[string]int{"restored": len(f.cleared)})
+		f.cleared = nil
 	case strings.HasPrefix(path, "/api/tasks/"):
 		f.task(w, r, strings.TrimPrefix(path, "/api/tasks/"))
 	case path == "/api/settings" && r.Method == http.MethodGet:
@@ -232,7 +361,7 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 		if raw, ok := patch["vfoxExecutable"]; ok {
 			_ = json.Unmarshal(raw, &f.settings.VfoxExecutable)
 		}
-		if raw, ok := patch["language"]; ok {
+		if raw, ok := patch["language"]; ok && !f.keeps {
 			_ = json.Unmarshal(raw, &f.settings.Language)
 		}
 		if raw, ok := patch["extraEnvironment"]; ok {
@@ -261,18 +390,24 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 			_ = json.NewEncoder(w).Encode(answer)
 			return
 		}
-		if patch.Remote != nil {
+		if patch.Remote != nil && !f.keeps {
 			f.web.Remote = *patch.Remote
 		}
-		if patch.Port != nil {
+		if patch.Port != nil && !f.keeps {
 			f.web.Port = *patch.Port
 		}
-		if patch.Lightweight != nil {
+		if patch.Lightweight != nil && !f.keeps {
 			f.web.Lightweight = *patch.Lightweight
 		}
 		tsWriteJSON(w, f.web)
 	case path == "/api/web/pairing" && r.Method == http.MethodPost:
 		f.record(r, string(body))
+		if f.pairingRefused != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadGateway)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": f.pairingRefused})
+			return
+		}
 		var request struct {
 			Host string `json:"host"`
 		}
@@ -282,16 +417,27 @@ func (f *tsFake) serve(w http.ResponseWriter, r *http.Request) {
 			host = f.web.PublicAddress
 		}
 		tsWriteJSON(w, remote.PairingCode{URL: host + "/auth/connect/0123456789abcdef"})
+	case path == "/api/storage" && r.Method == http.MethodGet && f.storage != nil:
+		tsWriteJSON(w, f.storage)
 	case path == "/api/config" && r.Method == http.MethodPut:
 		f.record(r, string(body))
+		if f.configRefused != "" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": f.configRefused})
+			return
+		}
 		var entry remote.ConfigEntry
 		_ = json.Unmarshal(body, &entry)
-		f.setConfig(entry.Key, entry.Value)
+		if !f.keeps {
+			f.setConfig(entry.Key, entry.Value)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	case path == "/api/config" && r.Method == http.MethodDelete:
 		key := r.URL.Query().Get("key")
 		f.record(r, key)
 		f.setConfig(key, "")
+		f.broken = f.resetBreaks
 		w.WriteHeader(http.StatusNoContent)
 	case path == "/api/quit" && r.Method == http.MethodPost:
 		f.record(r, "")
@@ -361,13 +507,33 @@ func (f *tsFake) setConfig(key, value string) {
 
 // inventory is the inventory of the computer: vfox, which runs, and the configuration.
 func (f *tsFake) inventory() remote.Inventory {
+	vfox := remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "0.9.0"}
+	if f.vfox != nil {
+		vfox = *f.vfox
+	}
+	features := []string{
+		remote.FeatureInstallCopy, remote.FeatureRestoreClearedTasks, remote.FeatureIgnoreFindings, remote.FeatureMoveStorage,
+	}
+	if f.older {
+		features = nil
+	}
 	return remote.Inventory{
-		Vfox:      remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "0.9.0"},
+		Vfox:      vfox,
 		Installed: remote.Section[[]remote.InstalledSdk]{Value: []remote.InstalledSdk{}},
 		Registry:  remote.Section[[]remote.AvailablePlugin]{Value: []remote.AvailablePlugin{}},
-		Config:    remote.Section[[]remote.ConfigEntry]{Value: f.config},
+		Config:    f.configSection(),
 		Complete:  true,
+		Features:  features,
 	}
+}
+
+// configSection is the section of the configuration of the inventory.
+func (f *tsFake) configSection() remote.Section[[]remote.ConfigEntry] {
+	section := remote.Section[[]remote.ConfigEntry]{Value: f.config}
+	if f.broken == "config" {
+		section.Error = "vfox config list failed"
+	}
+	return section
 }
 
 // tsWriteJSON answers v as JSON, with the status 200.
@@ -447,4 +613,11 @@ func tsTask(id int, operation, sdk, version, status string) remote.Task {
 		CommandLine: "vfox " + operation + " " + sdk + "@" + version,
 		CreatedAt:   "2026-11-20T10:00:00Z",
 	}
+}
+
+// tsInventoryReads is how many reads of the inventory the computer has answered.
+func (f *tsFake) tsInventoryReads() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads["/api/inventory"]
 }

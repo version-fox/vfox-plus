@@ -16,18 +16,20 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice, Project } from "./api";
+import { api } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
 import { loadDoctor, loadSystem } from "./data";
 import { openFinding } from "./findings";
 import { setLang } from "./i18n";
 import { adjacent, foldResolved, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
 import { markAllRead, markNotices } from "./notices-actions";
-import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
+import { absent, answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
 import { openProject } from "./project-actions";
 import { navigate } from "./router";
 import { forgetRows } from "./row-memory";
 import { emptyNotices, forgetEnvironmentData, state } from "./state";
 
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn() }));
 vi.mock("./notices-actions", () => ({ markNotices: vi.fn(), markAllRead: vi.fn(), onUndone: vi.fn() }));
 vi.mock("./project-actions", () => ({ openProject: vi.fn(), installMissing: vi.fn(), installing: vi.fn(() => false) }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goBack: vi.fn() }));
@@ -131,6 +133,15 @@ describe("the row of a notice on the overview", () => {
     expect(row).toContain("aria-label=flutter@3.47.7 changed, Warning");
   });
 
+  // The first advice of vfox was drawn whole, in rows of several lines, where the desktop shows its start on one.
+  it("shows the start of what vfox suggests on one line, and says how bad the finding is in the row's name", () => {
+    const hint = "Something modified the SDK in place, for example a self-update command.";
+    const row = flat(noticeRow(found({ hints: [hint] }), "overview", NOW));
+    expect(row).toContain('class="muted t-body excerpt" data-vfox>' + hint + "</span>");
+    expect(row).not.toContain("<span>Warning · ");
+    expect(row).toContain("aria-label=flutter@3.47.7 changed, Warning · " + hint);
+  });
+
   it("has no button for a finding that the application can do nothing about, and an icon where it is about no plugin", () => {
     const row = flat(noticeRow(found({ id: "path.shadowed", sdk: "", version: "", action: "none", message: "another node comes first" }), "overview", NOW));
     expect(row).not.toContain("data-fix");
@@ -157,6 +168,92 @@ describe("the row of a notice on the overview", () => {
     const one = found();
     click(one)({ currentTarget: from });
     expect(openFinding).toHaveBeenCalledWith(one.finding);
+  });
+});
+
+// The rows of what needs attention looked alike, and nothing told an error from a word at a glance.
+describe("how bad a notice is", () => {
+  const rowOf = (notice: Notice, place: "overview" | "page" = "overview") => flat(noticeRow(notice, place, NOW));
+
+  it("puts what is wrong in the colours of errors, and badges what leads each row with its severity", () => {
+    expect(rowOf(project("shop"))).toContain("?data-wrong=true");
+    expect(rowOf(project("shop"))).toContain("sevbadge error");
+    expect(rowOf(found({ severity: "warn" }))).toContain("sevbadge warn");
+    expect(rowOf(found({ severity: "warn" }))).toContain("?data-wrong=false");
+    expect(rowOf(found({ severity: "info" }))).toContain("sevbadge info");
+    // The SDKs of the system are no fault: their icon says what they are.
+    expect(rowOf(system())).not.toContain("sevbadge");
+  });
+
+  it("is quieter once it was read, and shows what was put right once it is resolved", () => {
+    expect(rowOf(asRead(project("shop")), "page")).toContain("?data-wrong=false");
+    expect(rowOf(asRead(project("shop")), "page")).toContain("sevbadge error");
+    expect(rowOf(asResolved(project("shop")), "page")).toContain("sevbadge resolved");
+    expect(rowOf(asResolved(system()), "page")).toContain("sevbadge resolved");
+  });
+});
+
+// vfox 1.1.1 says which versions the global settings ask for and that are not installed, which the pages did not show.
+describe("the row of the global versions that are not installed", () => {
+  beforeEach(() => {
+    state.inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [{ Name: "nodejs", Versions: [], HasCurrent: false, Current: "" }] }, registry: { value: [] }, config: { value: [] } };
+    state.tasks = [];
+    // A press of a row grows it into the page that it opens, which asks what an element is.
+    vi.stubGlobal("Element", class {});
+  });
+
+  it("says how many are, which, and what that means, with the badge of a warning and the button that installs them", async () => {
+    const row = flat(noticeRow(absent([["nodejs", "22"], ["maven", "3.9.16"]]), "overview", NOW, true));
+    expect(row).toContain("2 global versions are not installed");
+    expect(row).toContain("<span>nodejs 22, maven 3.9.16</span>");
+    expect(row).toContain("New terminals have no version of these SDKs.");
+    expect(row).toContain("#i-deployed-code-alert");
+    expect(row).toContain("sevbadge warn");
+    expect(row).toContain('class="btn primary" data-install-missing');
+    vi.mocked(api).mockResolvedValue([]);
+    (bound(noticeRow(absent([["nodejs", "22"], ["maven", "3.9.16"]]), "overview", NOW), "data-install-missing", "@click=") as () => void)();
+    const asked = () => vi.mocked(api).mock.calls.filter(([, opts]) => opts?.method === "POST").map(([, opts]) => opts?.body);
+    await vi.waitFor(() =>
+      expect(asked()).toEqual([JSON.stringify({ operation: "install", sdk: "nodejs", version: "22" }), JSON.stringify({ operation: "install", sdk: "maven", version: "3.9.16" })]),
+    );
+  });
+
+  it("opens the plugin of the only one, and the toolchain of several", () => {
+    const press = (notice: Notice) => (bound(noticeRow(notice, "overview", NOW), 'class="rowopen"', "@click=") as (event: unknown) => void)({ currentTarget: {} });
+    press(absent());
+    expect(navigate).toHaveBeenCalledWith({ page: "toolchain", sdk: "nodejs", download: false });
+    press(absent([["nodejs", "22"], ["maven", "3.9.16"]]));
+    expect(navigate).toHaveBeenLastCalledWith({ page: "toolchain", sdk: null, download: false });
+  });
+
+  it("shows that they are installed in the place of the button", () => {
+    state.tasks = [{ id: 1, status: "running", operation: "install", sdk: "nodejs", version: "22", environment: "local" }] as typeof state.tasks;
+    expect(flat(noticeRow(absent(), "overview", NOW))).not.toContain("data-install-missing");
+    state.tasks = [];
+  });
+});
+
+// A finding that the person does not care about stayed until vfox no longer found it.
+describe("ignoring a finding from its row", () => {
+  const computer = (features?: string[]) => ({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, features });
+  beforeEach(() => (state.inventory = computer(["ignoreFindings"])));
+  afterEach(() => (state.inventory = null));
+
+  // An older vfox+ has no route to ignore a finding: the button of the row failed.
+  it("is not offered by a computer that cannot", () => {
+    state.inventory = computer();
+    for (const place of ["overview", "page"] as const) expect(flat(noticeRow(found(), place, NOW)), place).not.toContain("data-ignore");
+  });
+
+  it("is offered on the overview and on the page, while it needs attention", () => {
+    for (const place of ["overview", "page"] as const) {
+      const row = flat(noticeRow(found(), place, NOW));
+      expect(row, place).toContain("data-ignore=finding:sdk.drift:flutter@3.47.7");
+      expect(row, place).toContain("aria-label=Ignore: flutter@3.47.7 changed");
+      expect(row, place).toContain("#i-visibility-off");
+    }
+    expect(flat(noticeRow(asResolved(found()), "page", NOW))).not.toContain("data-ignore");
+    expect(flat(noticeRow(project("shop"), "overview", NOW))).not.toContain("data-ignore");
   });
 });
 

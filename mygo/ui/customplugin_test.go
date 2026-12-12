@@ -18,6 +18,7 @@ import (
 	"strings"
 	"testing"
 
+	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -57,4 +58,28 @@ func TestTheNameOfAPluginFromSourceIsOneThatVfoxCanStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A plugin that vfox cannot add from its source keeps the dialog, with what was typed and why under the source; one that
+// it adds closes it.
+func TestAPluginFromSourceThatFailsKeepsWhatWasTyped(t *testing.T) {
+	runner := testsupport.FixtureRunner().
+		On("add --source https://example.com/broken.zip", core.ProcessOutput{ExitCode: 1, Stderr: "no metadata.lua in the archive\n"}).
+		On("add --source https://example.com/good.zip", core.ProcessOutput{})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.app.askCustomPlugin()
+	ta.settle()
+	ta.fill(ta.field("Source"), "https://example.com/broken.zip", false)
+	ta.click(kit.RoleButton, "Add plugin")
+	ta.until("why", func() bool { return ta.shows("no metadata.lua in the archive") })
+	if got := ta.fieldValue("Source"); got != "https://example.com/broken.zip" {
+		t.Errorf("the source is %q", got)
+	}
+	ta.fill(ta.field("Source"), "https://example.com/good.zip", false)
+	ta.click(kit.RoleButton, "Add plugin")
+	ta.until("the dialog to close", func() bool {
+		_, open := ta.find(kit.RoleDialog, "Add a plugin from source")
+		return !open
+	})
 }

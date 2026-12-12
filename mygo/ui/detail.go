@@ -15,6 +15,8 @@
 package ui
 
 import (
+	"cmp"
+	"context"
 	"os"
 	"slices"
 	"strings"
@@ -375,20 +377,30 @@ func (a *App) detailTabs(k kit.Ctx, d *detailState) {
 func (a *App) addVersionRow(k kit.Ctx, d *detailState) {
 	browse := func() { a.browse(d) }
 	mui.Row().Style(s.Margin(0, gapXL, gapL, gapXL)).Children(func() {
-		kit.SplitButton(k, func() kit.SplitButtonSpec {
-			return kit.SplitButtonSpec{
-				ID: "add-version", Label: a.T("toolchainAddVersion"), Icon: "add", Filled: true, Wrap: true, OnClick: browse,
-				MenuTooltip: a.T("availableMoreWays"),
-				Items: []kit.MenuItem{
-					{Label: a.T("toolchainDownload"), Icon: "install", OnClick: browse},
-					{Label: a.T("toolchainLinkExisting"), Icon: "link", OnClick: func() { a.askLinkExisting(d) }},
-					{Label: a.T("availableInstallByName"), Icon: "terminal", OnClick: func() {
-						known, hasKnown := d.controller.Profile()
-						a.askInstallName(d.name, known, hasKnown, "")
-					}},
-				},
-			}
-		})
+		// Where vfox is read only, there is nothing to add: the versions to download are browsed.
+		mui.Show(func() bool { return a.readOnly(d.model) }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "browse-versions", Kind: kit.TonalButton, Label: a.T("sdkBrowseVersions"), Icon: "install", OnClick: browse}
+			})
+		}, func() { a.addVersionButton(k, d, browse) })
+	})
+}
+
+// addVersionButton is the split button that adds a version in the ways that there are.
+func (a *App) addVersionButton(k kit.Ctx, d *detailState, browse func()) {
+	kit.SplitButton(k, func() kit.SplitButtonSpec {
+		return kit.SplitButtonSpec{
+			ID: "add-version", Label: a.T("toolchainAddVersion"), Icon: "add", Filled: true, Wrap: true, OnClick: browse,
+			MenuTooltip: a.T("availableMoreWays"),
+			Items: []kit.MenuItem{
+				{Label: a.T("toolchainDownload"), Icon: "install", OnClick: browse},
+				{Label: a.T("toolchainLinkExisting"), Icon: "link", OnClick: func() { a.askLinkExisting(d) }},
+				{Label: a.T("availableInstallByName"), Icon: "terminal", OnClick: func() {
+					known, hasKnown := d.controller.Profile()
+					a.askInstallName(d.name, known, hasKnown, "")
+				}},
+			},
+		}
 	})
 }
 
@@ -459,6 +471,7 @@ func (a *App) availableToolbar(k kit.Ctx, d *detailState, visible func() []core.
 				return kit.TextFieldSpec{
 					ID: "filter", Hint: a.T("availableSearchHint"), LeadingIcon: "search", Dense: true,
 					Value: d.view.Get().Query, OnChange: controller.SetQuery,
+					Ready: func(input mui.Element) { a.keepSearch(&a.pages.detailSearch, input) },
 				}
 			}).Style(s.Width(func() float32 { return min(scaled(k, 280), a.detailWidth()-2*gapXL) }))
 			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
@@ -508,6 +521,7 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 					return tags
 				})
 			})
+			a.missingBanner(k, d, func() string { return a.sdkOf(d).Missing })
 			description := func() string { plugin, _ := info(); return plugin.Description }
 			mui.Show(func() bool { return description() != "" }, func() {
 				// The description may hold an address, a word that has no space to break at: it goes on as many lines as it needs, as the name does,
@@ -526,7 +540,7 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 		}, func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
-					ID: "update", Icon: "update", Tooltip: a.T("sdkUpdatePlugin"),
+					ID: "update", Icon: "update", Tooltip: a.T("sdkUpdatePlugin"), Disabled: a.readOnly(d.model),
 					OnClick: func() { a.queueIn(d.model)(d.model.Cli.UpdatePlugin(name)) },
 				}
 			})
@@ -537,15 +551,22 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 				homepage := plugin.Homepage
 				menu = append(menu, kit.MenuItem{Label: a.T("actionOpenHomepage"), Icon: "openInNew", OnClick: func() { a.openURL(homepage) }})
 			}
-			menu = append(menu, kit.MenuItem{
-				Label: a.T("sdkRemovePlugin"), Icon: "removePlugin", Danger: true, OnClick: func() { a.confirmRemovePlugin(d) },
-			})
-			return kit.IconButtonSpec{ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), Menu: menu, MenuAlignEnd: true}
+			if !a.readOnly(d.model) {
+				menu = append(menu, kit.MenuItem{
+					Label: a.T("sdkRemovePlugin"), Icon: "removePlugin", Danger: true, OnClick: func() { a.confirmRemovePlugin(d) },
+				})
+			}
+			return kit.IconButtonSpec{
+				ID: "more", Icon: "more", Tooltip: a.T("sdkMoreActions"), Menu: menu, MenuAlignEnd: true, Disabled: len(menu) == 0,
+			}
 		})
 	}
+	leave, leaving := a.leaveDetails(onBack)
 	back := func() {
-		kit.IconButton(k, func() kit.IconButtonSpec {
-			return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: onBack}
+		mui.Show(leaving, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: leave}
+			})
 		})
 	}
 	// Narrow panes put the buttons on their own row above the name.
@@ -553,9 +574,7 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 		if narrow {
 			mui.Column().Style(s.Padding(gapXL, gapL, gapXL, gapL), s.Gap(gapS)).Children(func() {
 				mui.Row().Children(func() {
-					if onBack != nil {
-						back()
-					}
+					back()
 					mui.Spacer()
 					actions()
 				})
@@ -567,12 +586,8 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 			return
 		}
 		mui.Row().Style(s.Padding(gapXL, gapL, gapXL, gapL), s.Align(s.Start)).Children(func() {
-			if onBack != nil {
-				back()
-				kit.Gap(k, gapXS, 0)
-			} else {
-				kit.Gap(k, gapS, 0)
-			}
+			back()
+			mui.Show(leaving, func() { kit.Gap(k, gapXS, 0) }, func() { kit.Gap(k, gapS, 0) })
 			avatar(k, name, 72)
 			kit.Gap(k, gapL, 0)
 			textColumn()
@@ -614,11 +629,13 @@ func titleWithTags(k kit.Ctx, title func() string, style kit.TextStyle, foregrou
 func (a *App) confirmRemovePlugin(d *detailState) {
 	sdk := a.sdkOf(d)
 	a.confirm("remove-plugin", confirmation{
-		Title: a.says("sdkRemoveTitle", "name", sdk.Name), Body: a.says("sdkRemoveBody", "count", len(sdk.Versions)),
+		Title:        a.says("sdkRemoveTitle", "name", sdk.Name),
+		Body:         a.usedBy(a.says("sdkRemoveBody", "count", len(sdk.Versions)), a.projectsUsing(d.model, sdk.Name, "")),
 		ConfirmLabel: a.says("sdkRemoveConfirm"), Icon: "removePlugin", Destructive: true,
 		OnConfirm: func() {
-			a.queueIn(d.model)(d.model.Cli.RemovePlugin(sdk.Name))
-			a.showSdk("")
+			if a.queueIn(d.model)(d.model.Cli.RemovePlugin(sdk.Name)) {
+				a.showSdk("")
+			}
 		},
 	})
 }
@@ -669,19 +686,39 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 	menu := func() []kit.MenuItem {
 		var menu []kit.MenuItem
 		inUse := current()
-		if inUse {
+		readOnly := a.readOnly(model)
+		if inUse && !readOnly {
 			menu = append(menu,
 				kit.MenuItem{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
-				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "cancel", OnClick: func() { a.queueIn(model)(model.Cli.Unuse(name, core.UseScopeGlobal, "")) }},
+				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "unsetGlobal", OnClick: func() {
+					command, err := model.Cli.Unuse(name, core.UseScopeGlobal, "")
+					a.runUndoably(model, command, err, a.T("versionUnused", "name", name), version, globalVersion(model, name))
+				}},
 			)
 		}
 		menu = append(menu, a.findingMenu(model, name, version)...)
 		menu = append(menu, kit.MenuItem{Label: a.T("versionCopyPath"), Icon: "copy", OnClick: func() { a.copyInstallPath(model, name, version) }})
+		// Where the plugin says where the headers and the libraries of a version are, each is copied.
+		if a.reportsDirectories(d) {
+			menu = append(menu,
+				kit.MenuItem{Label: a.T("versionCopyInclude"), Icon: "includeFolder", OnClick: func() {
+					a.copyDirectory(model, name, version, func(found state.VersionDirectories) string { return found.Include })
+				}},
+				kit.MenuItem{Label: a.T("versionCopyLib"), Icon: "libFolder", OnClick: func() {
+					a.copyDirectory(model, name, version, func(found state.VersionDirectories) string { return found.Lib })
+				}},
+			)
+		}
+		// vfox copies no linked version: what it points to is not vfox's. A copy of a copy is another copy of its source.
+		if mark := marks(); mark.LinkedTo == "" && !readOnly {
+			source := cmp.Or(mark.CopyOf, version)
+			menu = append(menu, kit.MenuItem{Label: a.T("versionInstallCopy"), Icon: "copyVersion", OnClick: func() { a.askInstallCopy(d, source) }})
+		}
 		// vfox replaces no linked version: what it points to is not vfox's.
-		if marks().LinkedTo == "" {
-			menu = append(menu, kit.MenuItem{Label: a.T("versionReinstall"), Icon: "refresh", OnClick: func() {
+		if marks().LinkedTo == "" && !readOnly {
+			menu = append(menu, kit.MenuItem{Label: a.T("versionReinstall"), Icon: "reinstall", OnClick: func() {
 				a.confirm("reinstall", confirmation{
-					Icon: "refresh", Title: a.says("findingReinstallTitle", "name", name+"@"+version), Body: a.says("findingReinstallBody"),
+					Icon: "reinstall", Title: a.says("findingReinstallTitle", "name", name+"@"+version), Body: a.says("findingReinstallBody"),
 					ConfirmLabel: a.says("versionReinstall"), Destructive: true,
 					OnConfirm: func() {
 						command, err := model.Cli.InstallWithOptions(name, version, vfox.InstallOptions{Reinstall: true})
@@ -689,6 +726,9 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 					},
 				})
 			}})
+		}
+		if readOnly {
+			return menu
 		}
 		return append(menu,
 			kit.MenuItem{Label: a.T("aliasSet"), Icon: "alias", OnClick: func() { a.askAliasSetFor(d, version) }},
@@ -706,6 +746,7 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 					kit.SplitButton(k, func() kit.SplitButtonSpec {
 						return kit.SplitButtonSpec{
 							ID: "use", Label: a.T("versionUse"), Icon: "check", MenuTooltip: a.T("versionUseOptions"), OnClick: useGlobally,
+							Disabled: a.readOnly(model),
 							Items: []kit.MenuItem{
 								{Label: a.T("versionUseGlobally"), Icon: "globalScope", OnClick: useGlobally},
 								{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
@@ -811,14 +852,26 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 					return taskView{}
 				})
 			case present:
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true}
+				mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true}
+					})
+					// What is installed is installed again as a copy, unless it links to what vfox does not own.
+					mui.Show(func() bool { return !a.readOnly(model) && a.sdkOf(d).Marks[version().Version].LinkedTo == "" }, func() {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID: "copy-version", Icon: "copyVersion", Tooltip: a.T("versionInstallCopy"),
+								Name:    a.T("copyTitle", "name", name, "version", version().Version),
+								OnClick: func() { a.askInstallCopy(d, version().Version) },
+							}
+						})
+					})
 				})
 			default:
 				installAndUse := func() {
 					command, err := model.Cli.InstallWithOptions(name, version().Version, vfox.InstallOptions{Use: true})
 					if err != nil {
-						a.notify(describeError(err))
+						a.notify(a.describeError(err))
 						return
 					}
 					a.runIn(model, command, nil)
@@ -826,8 +879,9 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 				kit.SplitButton(k, func() kit.SplitButtonSpec {
 					return kit.SplitButtonSpec{
 						ID: "install", Label: a.T("versionInstall"), Icon: "install", MenuTooltip: a.T("versionInstallOptions"),
-						OnClick: func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
-						Items:   []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
+						Disabled: a.readOnly(model),
+						OnClick:  func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
+						Items:    []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
 					}
 				})
 			}
@@ -850,6 +904,10 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 					}
 					if v := version(); v.HasNote {
 						tags = append(tags, kit.TagSpec{Label: v.Note, Emphasized: true})
+					}
+					// A version that projects miss says which needs it.
+					for _, project := range a.projectsMissing(model, name, version().Version) {
+						tags = append(tags, kit.TagSpec{Label: a.T("versionNeededBy", "project", project), Icon: "projects"})
 					}
 					return tags
 				})
@@ -876,7 +934,8 @@ func (a *App) confirmUninstall(d *detailState, version string, current bool) {
 		body = a.says("versionUninstallCurrentBody")
 	}
 	a.confirm("uninstall", confirmation{
-		Title: a.says("versionUninstallTitle", "name", name, "version", version), Body: body,
+		Title:        a.says("versionUninstallTitle", "name", name, "version", version),
+		Body:         a.usedBy(body, a.projectsUsing(model, name, version)),
 		ConfirmLabel: a.says("versionUninstall"), Icon: "uninstall", Destructive: true,
 		OnConfirm: func() { a.queueIn(model)(model.Cli.Uninstall(name, version)) },
 	})
@@ -890,9 +949,39 @@ func (a *App) copyInstallPath(model *state.EnvModel, name, version string) {
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(describeError(err))
+				a.notify(a.describeError(err))
 			case found:
 				a.copy(path)
+				a.notify(a.T("actionCopied"))
+			default:
+				// vfox knows no such version any more, as one that was uninstalled elsewhere: the list is read again.
+				a.notify(a.T("versionPathGone", "version", name+"@"+version))
+				model.Installed.Load()
+			}
+		})
+	}()
+}
+
+// reportsDirectories reports whether the plugin says where the headers and the libraries of its versions are
+// (state.SdkDetailController.ReportsDirectories), which a binding follows.
+func (a *App) reportsDirectories(d *detailState) bool {
+	files := d.view.Get().Files
+	return files.Has && files.Value.Paths == profile.CapabilityPresent
+}
+
+// copyDirectory copies one of the directories that the plugin reports for a version, which pick takes of them, and says
+// so, or why it cannot: the plugin reports none, or vfox did not answer.
+func (a *App) copyDirectory(model *state.EnvModel, name, version string, pick func(state.VersionDirectories) string) {
+	go func() {
+		directories, err := model.SdkDirectories(context.Background(), name, version)
+		a.post(func() {
+			switch {
+			case err != nil:
+				a.notify(a.describeError(err))
+			case pick(directories) == "":
+				a.notify(a.T("versionNoDirectory"))
+			default:
+				a.copy(pick(directories))
 				a.notify(a.T("actionCopied"))
 			}
 		})

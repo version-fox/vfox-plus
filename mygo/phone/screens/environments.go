@@ -151,14 +151,17 @@ func (r *Root) environmentStrip(k kit.Ctx, view func() environmentView) {
 	installable := r.vfoxInstallable(k, view)
 	kit.Collapsible(k, "environmentStrip", func() bool { return view().stripShown() }, func() {
 		// Another environment than the computer can always be left; a vfox that is too
-		// old can be updated from every tab. The item reacts, and has its parts, as it is
-		// made for them.
-		shape := func() [2]bool {
+		// old can be upgraded from every tab: by the computer where it can install it, and
+		// by the guide where it cannot. The item reacts, and has its parts, as it is made
+		// for them.
+		shape := func() [3]bool {
 			v := view()
-			return [2]bool{len(v.list.Environments) > 1 || v.chosen.ID != remote.LocalEnvironment, v.outdated() && installable()}
+			return [3]bool{
+				len(v.list.Environments) > 1 || v.chosen.ID != remote.LocalEnvironment, v.outdated(), v.outdated() && installable(),
+			}
 		}
-		ui.DynamicOn(shape, func(shape [2]bool) {
-			switchable, update := shape[0], shape[1]
+		ui.DynamicOn(shape, func(shape [3]bool) {
+			switchable, outdated, update := shape[0], shape[1], shape[2]
 			ui.Column().Style(s.Padding(8, 16, 0, 16)).Children(func() {
 				kit.ContextItem(k, func() kit.ContextSpec {
 					v := view()
@@ -174,9 +177,15 @@ func (r *Root) environmentStrip(k kit.Ctx, view func() environmentView) {
 						ID: "environment", Position: kit.PosSingle, Current: true, Icon: environmentIcon(e), Title: environmentName(e),
 						State: state, Health: environmentHealth(e, starting, v.vfox),
 					}
-					if update {
+					if outdated {
 						item.Below = func() {
-							ui.Row().Style(s.Justify(s.End)).Children(func() { r.installVfoxButton(k, view) })
+							ui.Row().Style(s.Justify(s.End)).Children(func() {
+								if update {
+									r.installVfoxButton(k, view)
+									return
+								}
+								r.upgradeGuideButton(k)
+							})
 						}
 					}
 					if switchable {

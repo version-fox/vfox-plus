@@ -32,6 +32,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
@@ -72,9 +73,33 @@ func (s *Service) TasksOf() (Resource[[]remote.Task], int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c := s.client; c != nil {
-		load(s, c, s.tasks, c.Tasks)
+		load(s, c, s.tasks, func(ctx context.Context) ([]remote.Task, error) {
+			tasks, err := c.Tasks(ctx)
+			if err == nil {
+				s.followMoves(tasks)
+			}
+			return tasks, err
+		})
 	}
 	return s.tasks.res, s.computer
+}
+
+// followMoves marks the folder of the versions out of date where the tasks that move them and have not ended are not those of
+// the list before: the computer says of no move that it was interrupted while one of them waits or runs, which no event of
+// the folder tells of. It is called without s.mu held.
+func (s *Service) followMoves(tasks []remote.Task) {
+	var moves []int
+	for _, task := range tasks {
+		if task.Operation == remote.OperationMigrate && (task.Status == remote.TaskQueued || task.Status == remote.TaskRunning) {
+			moves = append(moves, task.ID)
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !slices.Equal(moves, s.moves) {
+		s.moves = moves
+		s.storage.dirty = true
+	}
 }
 
 // Task returns one task with the newest lines of its log. Its key is the ID of the
@@ -293,6 +318,19 @@ func (s *Service) Scene() Resource[scene.Scene] {
 		load(s, c, s.pictures, s.scopedLocked().Scene)
 	}
 	return s.pictures.res
+}
+
+// Storage returns where vfox installs the versions of the chosen environment, and the
+// folder that an interrupted move was moving them to. A change of the configuration or
+// of vfox marks it out of date; a computer with an older vfox+ says nothing of it,
+// which is a failed resource.
+func (s *Service) Storage() Resource[remote.Storage] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		load(s, c, s.storage, s.scopedLocked().Storage)
+	}
+	return s.storage.res
 }
 
 // Shells returns the shells of the chosen environment, which the computer looks

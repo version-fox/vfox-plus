@@ -34,11 +34,11 @@ const MaxPluginName = 64
 // the client of vfox, the profiles and their schema, and the folders of the
 // plugins that are read all take it.
 //
-// vfox 1.1.0 takes more than it can store: it writes the name as a bare key into
-// `.vfox.toml`, where a `+` makes the file unreadable and a `.` a table of its
-// own, and looks a plugin up by its name in lower case, so that one with capitals
-// is never found again (version-fox/vfox#883). A vfox after it refuses a name that
-// is not a letter followed by letters, digits, `_` and `-`.
+// vfox looks a plugin up by its name in lower case, so that one with capitals is
+// never found again (version-fox/vfox#883). Since 1.1.1 it refuses a name that is
+// not a letter followed by letters, digits, `_` and `-`, where an older vfox wrote
+// it into `.vfox.toml` as a bare key: a `+` made the file unreadable, and a `.` a
+// table of its own.
 func IsValidPluginName(name string) bool {
 	if name == "" || len(name) > MaxPluginName || name[0] < 'a' || name[0] > 'z' {
 		return false

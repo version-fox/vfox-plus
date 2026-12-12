@@ -45,7 +45,7 @@ func TestAListOfTheConfigChangedFarDownShowsAsItIs(t *testing.T) {
 	f.mu.Unlock()
 	root.Service().Refresh()
 	// Nothing reads where the rows are before they show: a read would lay them out.
-	tsWaitText(t, tt, folders+"\n"+i18n.TextIn(i18n.English, "configListReadOnly"))
+	tsWaitText(t, tt, "path.preserve\n"+folders+"\n"+i18n.TextIn(i18n.English, "configListReadOnly"))
 	tsSettle(tt)
 
 	for range 8 {
@@ -76,7 +76,8 @@ func configRows(root *Root, tt *ui.Tester) []string {
 			continue
 		}
 		switch {
-		case n.Scope == "proxy.url" || n.Scope == "legacyVersionFile.enable" || n.Scope == "path.preserve",
+		case n.Scope == i18n.TextIn(i18n.English, "configProxyUrl") || n.Scope == i18n.TextIn(i18n.English, "configLegacyEnable") ||
+			n.Scope == i18n.TextIn(i18n.English, "configPathPreserve"),
 			n.Text == i18n.TextIn(i18n.English, "settingsAbout"):
 			out = append(out, fmt.Sprintf("%s %q at %v", n.Role, n.Name+n.Text, n.Rect))
 		}

@@ -44,6 +44,8 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 		}
 		return remote.LanguageSystem
 	}
+	picked := ui.NewSignal(asked[string]{})
+	followComputer(picked, func() (string, uint64, bool) { return language(), res.Get().Answer(), loaded() })
 	ui.Column().Style(s.Gap(8)).Children(func() {
 		kit.GroupHeader(k, msg("phoneApp"), nil)
 		settingsOnComputer(k, "terminal", msg("phoneVfoxExecutable"), func() settingsShown {
@@ -58,16 +60,19 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				settingsChoice(k, func() kit.ButtonGroupSpec {
 					group := kit.ButtonGroupSpec{
-						ID: "language-group", Selected: language(),
+						ID: "language-group", Selected: chosenValue(picked, language()),
 						Segments: []kit.Segment{
 							{Value: remote.LanguageSystem, Label: tr("languageSystem")},
 							{Value: remote.LanguageEnglish, Label: englishName},
 							{Value: remote.LanguageSimplifiedChinese, Label: chineseName},
 						},
 					}
-					// The choice is what the computer keeps: it changes when the answer of the computer does.
+					// The choice is what the computer keeps, which shows at once and goes back where the computer refuses it.
 					if loaded() {
-						group.OnSelect = func(value string) { r.settingsPutLanguage(value) }
+						group.OnSelect = func(value string) {
+							asking(picked, language(), value)
+							r.settingsPutLanguage(value, func(took uint64, err error) { answered(picked, took, err) })
+						}
 					}
 					return group
 				})
@@ -202,10 +207,13 @@ func (r *Root) settingsSetScreenLanguage(k kit.Ctx, preference *ui.Signal[i18n.P
 }
 
 // settingsPutLanguage saves the language of the application: system, english or
-// simplifiedChinese.
-func (r *Root) settingsPutLanguage(language string) {
+// simplifiedChinese; then tells, on the main thread, how it ended, and the reading of the clock of the computer after it (see
+// answered).
+func (r *Root) settingsPutLanguage(language string, then func(took uint64, err error)) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.PutSettings(ctx, remote.SettingsPatch{Language: &language})
+		took := r.service.SettingsTook()
+		r.later(func() { then(took, err) })
 		return err
 	}, "settingsSaved")
 }

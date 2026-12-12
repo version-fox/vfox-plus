@@ -17,6 +17,7 @@ package vfox
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -38,6 +39,7 @@ import (
 //   - OperationAliasSet: `vfox alias set <name> <alias> <version>`
 //   - OperationAliasUnset: `vfox alias unset <name> <alias>`
 //   - OperationDoctorAdopt: `vfox doctor --adopt [<name>[@<version>]]`
+//   - OperationMigrate: `vfox migrate <path>`
 type VfoxOperation string
 
 // The state-changing operations.
@@ -56,6 +58,7 @@ const (
 	OperationAliasSet         VfoxOperation = "aliasSet"
 	OperationAliasUnset       VfoxOperation = "aliasUnset"
 	OperationDoctorAdopt      VfoxOperation = "doctorAdopt"
+	OperationMigrate          VfoxOperation = "migrate"
 )
 
 // VfoxCommand is a state-changing vfox invocation.
@@ -74,6 +77,8 @@ type VfoxCommand struct {
 	// Directory to run in. Empty means a neutral directory, so that no
 	// project configuration is picked up.
 	WorkingDirectory string
+	// Unlink asks a project use to keep the value without making a symlink.
+	Unlink bool
 	// Whether vfox must believe that it runs inside an activated shell.
 	//
 	// `vfox use` refuses to run on Unix without shell integration, but with
@@ -87,6 +92,14 @@ type VfoxCommand struct {
 	DataLock bool
 }
 
+// TakesAway reports whether the command takes a value away that an Undo can
+// write back: a global version given up, an alias unset, or a tool removed from
+// a project. It is false for every command that only writes a value or leaves
+// these alone, so that running one needs no read of the computer for an Undo.
+func (c VfoxCommand) TakesAway() bool {
+	return c.Operation == OperationUnuse || c.Operation == OperationAliasUnset
+}
+
 // IsInstall reports whether the command installs a version.
 func (c VfoxCommand) IsInstall() bool {
 	return c.Operation == OperationInstall || c.Operation == OperationInstallUse
@@ -98,6 +111,16 @@ func (c VfoxCommand) Subject() string {
 		return c.Sdk + "@" + c.Version
 	}
 	return c.Sdk
+}
+
+// CopyOf is the version that a task of `vfox install --as` copies, under the
+// name that Version holds, and "" for every other command.
+func (c VfoxCommand) CopyOf() string {
+	if !c.IsInstall() || !slices.Contains(c.Arguments, "--as") {
+		return ""
+	}
+	_, version, _ := strings.Cut(c.Arguments[len(c.Arguments)-1], "@")
+	return version
 }
 
 // Alias is the alias that a task of `vfox alias set` or `vfox alias unset` names,

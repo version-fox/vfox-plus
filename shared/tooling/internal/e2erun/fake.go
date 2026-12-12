@@ -31,7 +31,7 @@ func freshScenario(s *appsession.Session) {
 	s.ClickItem("nodejs")
 	s.WaitForText("Node.js runtime environment.")
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	s.Fill("Filter versions", "24.11.0", false)
 	s.WaitForText("1 version")
 	s.ClickButtonNear("24.11.0", "Install")
@@ -47,7 +47,7 @@ func fakeScenario(s *appsession.Session) {
 	s.WaitForText("In use")
 	s.Step("overview")
 	// The executable of the settings is the one that the overview names.
-	s.WaitForText("vfox 1.1.0 · " + s.Vfox)
+	s.WaitForText("vfox " + appsession.FixturesVfox + " · " + s.Vfox)
 
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")
@@ -60,7 +60,7 @@ func fakeScenario(s *appsession.Session) {
 
 	// Install a version from the ones to download.
 	s.ClickButton("Add version")
-	s.WaitForText("877 versions")
+	s.WaitForText("885 versions")
 	s.Fill("Filter versions", "24.11.0", false)
 	s.WaitForText("1 version")
 	s.ClickButtonNear("24.11.0", "Install")

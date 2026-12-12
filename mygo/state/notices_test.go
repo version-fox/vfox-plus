@@ -195,6 +195,28 @@ func TestAProjectThatMissesVersionsIsANotice(t *testing.T) {
 
 // What the person marked is kept, and found again by the next run once the sources say it: the notices of the run before
 // do not show until then, and one that was put right meanwhile is resolved.
+// The system may end the process once the application was asked to quit: a mark that was just made is written then, not
+// once its delay has passed.
+func TestQuittingKeepsWhatWasJustMarked(t *testing.T) {
+	store := &notice.FileStore{Path: filepath.Join(t.TempDir(), "notices.json")}
+	runner := systemRunner().On("doctor --json", testsupport.FixtureOutput("doctor-json-system-not-activated", 1))
+	options := state.WorkspaceOptions{NoticesStore: store, Clock: newNoticeClock().Now, Runner: runner,
+		SettingsStore: settings.NewMemorySettingsStore(settings.DefaultSettings())}
+	model := modelInOwn(t, runner, options)
+	model.Workspace().Start()
+	model.Vfox.Check()
+	waitFor(t, "the installed SDKs", func() bool { return model.Installed.HasValue() && !model.Installed.IsLoading() })
+	<-model.RefreshDoctor()
+	model.Notices.Refresh()
+	read := model.Notices.Snapshot().Notices[0].ID
+	model.Notices.Read(read)
+	model.Workspace().Quit()
+	entries := store.Load("local")
+	if !slices.ContainsFunc(entries, func(entry notice.Entry) bool { return entry.ID == read && !entry.Read.IsZero() }) {
+		t.Errorf("the mark was not written: %+v", entries)
+	}
+}
+
 func TestTheNoticesAreKeptBetweenRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "notices.json")
 	run := func(t *testing.T, runner *testsupport.FakeProcessRunner, work func(m *state.EnvModel)) {
@@ -380,5 +402,31 @@ func TestTheTimesOfTheNoticesAreInUTC(t *testing.T) {
 		if n.First.Location() != time.UTC || n.Read.Location() != time.UTC {
 			t.Errorf("%s: first %s, read %s", n.ID, n.First, n.Read)
 		}
+	}
+}
+
+// A finding that the person ignores leaves the notices, whatever their state, and comes back as a new one once it is not
+// ignored any more.
+func TestAnIgnoredFindingLeavesTheNotices(t *testing.T) {
+	m, _ := healthModel(t, systemRunner())
+	<-m.RefreshDoctor()
+	m.Notices.Refresh()
+	report, _ := m.Doctor.Value()
+	finding := report.Attention()[0]
+	id := notice.FindingItem(finding).ID
+	has := func() bool {
+		return slices.ContainsFunc(m.Notices.Snapshot().Notices, func(n notice.Notice) bool { return n.ID == id })
+	}
+	m.Notices.Read(id)
+	rule := m.IgnoreFinding(finding)
+	m.Notices.Refresh()
+	if has() {
+		t.Errorf("the notice of an ignored finding is listed: %+v", m.Notices.Snapshot())
+	}
+	m.RestoreFinding(rule)
+	m.Notices.Refresh()
+	snapshot := m.Notices.Snapshot()
+	if i := slices.IndexFunc(snapshot.Notices, func(n notice.Notice) bool { return n.ID == id }); i < 0 || snapshot.Notices[i].State != notice.StateNew {
+		t.Errorf("the finding did not come back as new: %+v", snapshot)
 	}
 }

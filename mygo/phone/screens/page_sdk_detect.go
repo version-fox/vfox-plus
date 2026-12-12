@@ -285,8 +285,9 @@ func outsidePath(install remote.OutsideInstall) string { return install.Path }
 // folder and what the plugin says about it, with the button that links it.
 func (r *Root) detectedRow(k kit.Ctx, name string, install remote.Detected, done func()) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID:   install.Version + " " + install.Path,
-		Name: install.Version,
+		ID: install.Version + " " + install.Path,
+		// A screen reader names the row by the version and the folder, as two installs may have one version.
+		Name: install.Version + ", " + install.Path,
 		TitleWidget: func(foreground func() kit.Color) {
 			kit.Label(k, install.Version, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 		},

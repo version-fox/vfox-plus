@@ -46,9 +46,9 @@ func TestParseCurrent(t *testing.T) {
 	if len(got) != 2 || got[0] != (vfox.CurrentVersion{Name: "java", Version: "21", HasVersion: true}) || got[1].Name != "maven" || got[1].HasVersion {
 		t.Errorf("got %#v", got)
 	}
-	// A vfox after 1.1.0 says why where the version that a file asks for is not installed.
+	// Since 1.1.1 vfox says why where the version that a file asks for is not installed.
 	got = vfox.ParseCurrent("ninja -> N/A (1.11.1 in project scope, not installed)\n")
-	if len(got) != 1 || got[0] != (vfox.CurrentVersion{Name: "ninja"}) {
+	if len(got) != 1 || got[0] != (vfox.CurrentVersion{Name: "ninja", Missing: "1.11.1", MissingScope: "project"}) {
 		t.Errorf("got %#v", got)
 	}
 }
@@ -105,12 +105,12 @@ func TestParseInstalledTreeStripsCurrentMarker(t *testing.T) {
 	}
 }
 
-// vfox before 1.1.0 lacks what the application relies on; a later one, or a pre-release of 1.1.0, has it (the order
+// vfox before 1.1.1 lacks what the application relies on; a later one, or a pre-release of 1.1.1, has it (the order
 // itself is core.CompareVersions').
 func TestIsSupportedVersionNeedsTheMinimum(t *testing.T) {
 	for version, want := range map[string]bool{
-		"1.1.0": true, "1.2.0": true, "1.10.0": true, "1.1.0-beta.1": true, "vfox version 1.1.0": true,
-		"1.0.13": false, "": false, "garbage": false,
+		"1.1.1": true, "1.2.0": true, "1.10.0": true, "1.1.1-beta.1": true, "vfox version 1.1.1": true,
+		"1.1.0": false, "1.0.13": false, "": false, "garbage": false,
 	} {
 		if got := vfox.IsSupportedVersion(version); got != want {
 			t.Errorf("IsSupportedVersion(%q) = %v, want %v", version, got, want)

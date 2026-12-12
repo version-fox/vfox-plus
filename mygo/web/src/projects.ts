@@ -20,11 +20,13 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import type { InstalledSdk, Project, ProjectTool } from "./api";
+import { copyText, type InstalledSdk, type Project, type ProjectTool } from "./api";
 import { loadProjects, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { twoPanes } from "./layout";
 import { openMenu, openSheet } from "./overlay";
+import { adjacent, quoted } from "./dom";
+import { returnTo } from "./page-focus";
 import { notSending, sendRequest } from "./dialog-send";
 import { addProject, installing, installMissing, installTool, isRetrying, openProject, removeProject, removeTool, requestProject, retryProject, useInProject, useRequest } from "./project-actions";
 import {
@@ -37,12 +39,15 @@ import {
   toolDetail,
   toolTask,
 } from "./project-model";
-import { update } from "./render";
+import { renderNow, update } from "./render";
 import { goUp, navigate } from "./router";
-import { state } from "./state";
-import { queueTask } from "./tasks";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
+import { readOnly, state } from "./state";
+import { cancelTask, queueTask } from "./tasks";
+import { progressText, taskTitle } from "./task-text";
 import { growFrom } from "./transition";
-import { avatar, groupHeader, icon, pageHeader, projectTile, spinner, stateBlock, tag } from "./ui";
+import { avatar, groupHeader, icon, named, pageHeader, projectTile, spinner, stateBlock, tag, wavy } from "./ui";
 
 /**
  * The folder of the project that the details show: the open one, or beside the list the one that they showed, else a
@@ -64,6 +69,10 @@ export function reconcileProjects(): void {
   if (!findProject(state.projects, state.route.project)) navigate({ page: "projects", project: null }, { replace: true });
 }
 
+// The rows of the list of the projects and of the tools of one, as they were drawn last: those that go fold away.
+const projectRows = new RowMemory<Project>(rowClock);
+const toolRows = new RowMemory<ProjectTool>(rowClock);
+
 const containerTag = (project: Project) => (project.source === "container" ? tag(t("devContainer")) : nothing);
 
 function listRow(project: Project, selected: boolean) {
@@ -82,13 +91,28 @@ function listRow(project: Project, selected: boolean) {
   </div>`;
 }
 
+// Whether the projects are read anew, which the refresh button of one says.
+let reloading = false;
+
+async function refreshProjects(): Promise<void> {
+  if (reloading) return;
+  reloading = true;
+  update();
+  try {
+    await reloadProjects();
+  } finally {
+    reloading = false;
+    update();
+  }
+}
+
 // The folders that the computer suggests: the projects of development containers.
 function suggestionRow(path: string, add: () => void, busy = false) {
   const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
   return html`<div class="item suggestion">
     ${projectTile(name)}
     <span class="grow"><b>${name}</b><code class="path">${path}</code></span>
-    <button type="button" class="btn tonal" data-suggestion=${path} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
+    <button type="button" class="btn tonal" data-suggestion=${path} aria-label=${named(t("addSuggested"), name)} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
   </div>`;
 }
 
@@ -100,7 +124,7 @@ function suggestions(list: string[]) {
   </section>`;
 }
 
-function openAddProject(): void {
+export function openAddProject(): void {
   const sending = notSending();
   openSheet({
     title: () => t("addProject"),
@@ -140,7 +164,7 @@ function list(shown: string | null) {
     return html`${stateBlock({ icon: "folder-code", title: t("noProjects"), body: t("noProjectsBody"), actions: addButton("addFirstProject", "primary") })}
       ${suggestions(projects.suggestions)}`;
   }
-  return html`<div class="list" id="projectList">${repeat(projects.projects, (p) => p.path, (p) => listRow(p, p.path === shown))}</div>
+  return html`<div class="list nlist" id="projectList">${foldingList(projectRows, projects.projects, (p) => p.path, (p) => listRow(p, p.path === shown))}</div>
     ${suggestions(projects.suggestions)}`;
 }
 
@@ -154,14 +178,22 @@ function openTool(tool: ProjectTool, event: Event): void {
 function trailing(project: Project, tool: ProjectTool) {
   const task = toolTask(state.tasks, state.environment, tool, project.path);
   if (task) {
-    const percent = task.progress != null ? Math.round(task.progress * 100) + "%" : "";
-    return html`<span class="busy">${percent ? html`<span class="t-label muted">${percent}</span>` : nothing}${spinner(tool.sdk + " " + tool.required, true)}</span>`;
+    const name = tool.sdk + " " + tool.required;
+    return html`<span class="busy">
+      <span class="progressline">
+        ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
+        <span class="t-label muted">${progressText(task)}</span>
+      </span>
+      <button type="button" class="iconbtn sm" data-cancel-tool=${task.id} aria-label=${named(t("cancel"), name)} title=${t("cancel")}
+        @click=${() => void cancelTask(task.id)}>${icon("close", "sm")}</button>
+    </span>`;
   }
   if (!isMissing(tool)) {
     return html`<span class="fine" role="img" aria-label=${t("toolInEffect")}>${icon("check-circle")}</span>`;
   }
+  if (readOnly()) return nothing;
   if (isInstallable(tool)) {
-    return html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} @click=${() => void installTool(tool)}>${t("install")}</button>`;
+    return html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} aria-label=${named(t("install"), tool.sdk + " " + tool.required)} @click=${() => void installTool(tool)}>${t("install")}</button>`;
   }
   // Without a candidate, vfox may not be asked for the tool, and the line under its name says why.
   return tool.candidates?.length ? useCandidate(project, tool.sdk, tool.candidates) : nothing;
@@ -171,7 +203,7 @@ function trailing(project: Project, tool: ProjectTool) {
 // a split button.
 function useCandidate(project: Project, sdk: string, candidates: string[]) {
   const use = (version: string) => void useInProject(project.path, sdk, version);
-  const newest = html`<button type="button" class="btn tonal" data-use-tool=${sdk} @click=${() => use(candidates[0])}>${tf("useVersion", { version: candidates[0] })}</button>`;
+  const newest = html`<button type="button" class="btn tonal" data-use-tool=${sdk} aria-label=${named(tf("useVersion", { version: candidates[0] }), sdk)} @click=${() => use(candidates[0])}>${tf("useVersion", { version: candidates[0] })}</button>`;
   if (candidates.length === 1) return newest;
   const open = (event: Event) =>
     openMenu(
@@ -181,12 +213,13 @@ function useCandidate(project: Project, sdk: string, candidates: string[]) {
   return html`<span class="split">${newest}<button type="button" class="btn tonal" data-use-more=${sdk} aria-haspopup="menu" aria-expanded="false" aria-label=${t("moreVersions") + ": " + sdk} title=${t("moreVersions")} @click=${open}>${icon("keyboard-arrow-down", "sm")}</button></span>`;
 }
 
-// The menu of a tool that vfox can take out of the project: one whose plugin is added, while no task works on it.
+// The menu of a tool that vfox can take out of the project: one of the .vfox.toml whose plugin is added, while no task works on it.
+// A version file such as .nvmrc is not vfox's to change.
 function toolMenu(project: Project, tool: ProjectTool) {
-  if (!tool.plugin || toolTask(state.tasks, state.environment, tool, project.path)) return nothing;
+  if (!tool.plugin || tool.legacy || readOnly() || toolTask(state.tasks, state.environment, tool, project.path)) return nothing;
   const open = (event: Event) =>
     openMenu(event.currentTarget as Element, [
-      { id: "remove-tool", icon: "close", label: t("removeTool"), onclick: () => void removeTool(project.path, tool.sdk) },
+      { id: "remove-tool", icon: "close", label: t("removeTool"), onclick: () => void removeTool(project, tool) },
     ]);
   const name = t("actions") + ": " + tool.sdk;
   return html`<button type="button" class="iconbtn" data-tool-menu=${tool.sdk} aria-haspopup="menu" aria-label=${name} title=${t("actions")} @click=${open}>${icon("more-vert")}</button>`;
@@ -200,7 +233,7 @@ function toolRow(project: Project, tool: ProjectTool) {
     ${avatar(tool.sdk)}
     <span class="grow">
       <b><code>${tool.sdk}</code> ${tool.required}</b>
-      <span class=${isMissing(tool) ? "t-body bad" : "t-body muted"}>${toolDetail(tool)}</span>
+      <span class=${isMissing(tool) ? "t-body bad" : "t-body muted"}>${tool.legacy ? icon("description", "sm") : nothing}${toolDetail(tool)}</span>
     </span>
     <span class="trail">${trailing(project, tool)}${toolMenu(project, tool)}</span>
   </div>`;
@@ -223,6 +256,8 @@ function openAddTool(project: Project): void {
     icon: "add",
     onClose: () => (sending.closed = true),
     body: (close) => {
+      // The installed versions may still be read, as on a page that is opened by its address.
+      if (!state.inventory) return spinner();
       const sdks = choices();
       if (!sdks.some((s) => s.Name === plugin)) {
         const fresh = sdks.find((s) => !project.tools.some((tool) => tool.sdk === s.Name)) ?? sdks[0];
@@ -266,7 +301,9 @@ function openAddTool(project: Project): void {
 }
 
 const addToolButton = (project: Project) =>
-  html`<button type="button" class="btn tonal" id="addTool" @click=${() => openAddTool(project)}>${icon("add", "sm")}<span>${t("addTool")}</span></button>`;
+  readOnly()
+    ? nothing
+    : html`<button type="button" class="btn tonal" id="addTool" @click=${() => openAddTool(project)}>${icon("add", "sm")}<span>${t("addTool")}</span></button>`;
 
 function body(project: Project) {
   if (project.error) {
@@ -284,8 +321,9 @@ function body(project: Project) {
     });
   }
   if (project.loading && !project.file && !project.tools.length) return spinner();
-  if (!project.file) return stateBlock({ icon: "folder-code", title: t("noProjectFileYet"), actions: addToolButton(project) });
-  const installable = installableTools(project);
+  // What version files ask for is listed where there is no .vfox.toml, which "Add tool" writes.
+  if (!project.file && !project.tools.length) return stateBlock({ icon: "folder-code", title: t("noProjectFileYet"), actions: addToolButton(project) });
+  const installable = readOnly() ? [] : installableTools(project);
   return html`${installable.length
       ? installing(project)
         ? html`<div class="installing">${spinner(project.name, true)}<span class="t-body muted">${t("running")}</span></div>`
@@ -293,9 +331,34 @@ function body(project: Project) {
             ${icon("download", "sm")}<span>${tf("installMissing", { n: installable.length })}</span></button>`
       : nothing}
     ${project.tools.length
-      ? html`<div class="list" id="toolList">${repeat(project.tools, (tool) => tool.sdk, (tool) => toolRow(project, tool))}</div>`
+      ? html`<div class="list nlist" id="toolList">${foldingList(toolRows, project.tools, (tool) => project.path + "\n" + tool.sdk, (tool) => toolRow(project, tool))}</div>`
       : nothing}
     <div class="row">${addToolButton(project)}</div>`;
+}
+
+// Removes a project from the list, and gives the focus to the row beside it, which the change to the list does too.
+async function removeFromList(project: Project): Promise<void> {
+  const beside = adjacent(state.projects?.projects ?? [], project);
+  const selector = beside ? `#projectList [data-project="${quoted(beside.path)}"] .rowopen` : "#addFirstProject, #addProject";
+  const row = () => globalThis.document?.querySelector<HTMLElement>(selector) ?? null;
+  const next = row();
+  if (next) returnTo({ page: "projects", project: null }, next);
+  await removeProject(project.path);
+  renderNow();
+  // Only where the focus fell to the body with the row: not from what the person went to meanwhile.
+  const active = globalThis.document?.activeElement;
+  if (!active || active === document.body) row()?.focus({ preventScroll: true });
+}
+
+// A path in one line, whose middle gives way to an ellipsis, so that its start and its folder stay, with the button that
+// copies it.
+function pathLine(path: string) {
+  const at = path.replace(/[\\/]+$/, "").search(/[^\\/]*$/);
+  const [head, tail] = at > 0 ? [path.slice(0, at), path.slice(at)] : ["", path];
+  return html`<div class="midpathline">
+    <code class="path midpath" title=${path}><span class="pathhead">${head}</span><span class="pathtail">${tail}</span></code>
+    <button type="button" class="iconbtn sm" id="copyProjectPath" aria-label=${t("copyPath")} title=${t("copyPath")} @click=${() => void copyText(path)}>${icon("content-copy", "sm")}</button>
+  </div>`;
 }
 
 function detail(path: string | null) {
@@ -303,9 +366,7 @@ function detail(path: string | null) {
   const project = findProject(state.projects, path);
   if (!project) return state.projects ? nothing : spinner();
   const menu = (event: Event) =>
-    openMenu(event.currentTarget as Element, [
-      { id: "remove", icon: "close", label: t("removeFromList"), danger: true, onclick: () => void removeProject(project.path) },
-    ]);
+    openMenu(event.currentTarget as Element, [{ id: "remove", icon: "close", label: t("removeFromList"), danger: true, onclick: () => void removeFromList(project) }]);
   return html`<div class="detail" id="projectDetail" data-path=${project.path}>
     <div class="detailhead">
       <button type="button" class="iconbtn back" id="projectBack" aria-label=${t("back")} title=${t("back")}
@@ -314,10 +375,12 @@ function detail(path: string | null) {
       <div class="headtext">
         <h2 class="t-title-l">${project.name}</h2>
         ${project.source === "container" ? html`<div class="headtags">${containerTag(project)}</div>` : nothing}
-        <code class="path">${project.path}</code>
+        ${pathLine(project.path)}
       </div>
       <div class="headactions">
-        <button type="button" class="iconbtn" id="projectRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${() => void reloadProjects()}>${icon("refresh")}</button>
+        ${reloading
+          ? spinner(t("refresh"), true)
+          : html`<button type="button" class="iconbtn" id="projectRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${() => void refreshProjects()}>${icon("refresh")}</button>`}
         ${project.source === "added"
           ? html`<button type="button" class="iconbtn" id="projectMenu" aria-haspopup="menu" aria-label=${t("actions")} title=${t("actions")} @click=${menu}>${icon("more-vert")}</button>`
           : nothing}

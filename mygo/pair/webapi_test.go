@@ -22,6 +22,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -183,6 +184,12 @@ func TestWebInventoryReadsASectionAnewOnARefresh(t *testing.T) {
 	if l, a := runs("?refresh=installed"); l != listed+1 || a != available {
 		t.Errorf("installed: %d list, %d available", l, a)
 	}
+	// The configuration is read anew too, as a terminal may have changed it.
+	configured := len(runner.Calls("config --list"))
+	runs("?refresh=config")
+	if got := len(runner.Calls("config --list")); got != configured+1 {
+		t.Errorf("config --list ran %d times, from %d", got, configured)
+	}
 	if l, a := runs("?refresh=registry"); l != listed+1 || a != available+1 {
 		t.Errorf("registry: %d list, %d available", l, a)
 	}
@@ -331,6 +338,130 @@ func TestWebTasks(t *testing.T) {
 
 // The tasks that vfox 1.1.0 brought: install and use, a fresh install, the links, the aliases and the adoption of
 // what was installed before vfox kept receipts.
+// A task tells every client the value that it actually took, on the route of the computer and of another environment
+// alike, so that an Undo writes back that value and not what a client showed before a terminal changed it.
+func TestWebTasksCarryWhatTheCommandTook(t *testing.T) {
+	localRunner := testsupport.FixtureRunner().On("unuse --global maven", core.ProcessOutput{})
+	insideRunner := testsupport.FixtureRunner().On("unuse --global maven", core.ProcessOutput{})
+	other := testsupport.NewFakeEnvironment(env.Info{ID: "other", Kind: env.KindWSL, Name: "Other"}, insideRunner, t.TempDir())
+	model := testModel(t, localRunner, other)
+	otherModel, ok := model.Workspace().Model("other")
+	if !ok {
+		t.Fatal("the environment has no model")
+	}
+	for _, place := range []struct {
+		name  string
+		view  *state.TaskView
+		route string
+	}{
+		{"the computer", model.Tasks, "/api/tasks"},
+		{"another environment", otherModel.Tasks, "/api/environments/other/tasks"},
+	} {
+		t.Run(place.name, func(t *testing.T) {
+			place.view.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+				if command.Operation == vfox.OperationUnuse {
+					return state.TakenValue{Version: "30"}, nil
+				}
+				return state.TakenValue{}, nil
+			})
+			server := webServer(t, model)
+			session := webSession(t, server)
+			if place.view == otherModel.Tasks {
+				if status, body := webPost(t, server, session, "/api/environments/other/start", "", ""); status != http.StatusOK {
+					t.Fatalf("start: %d %s", status, body)
+				}
+			}
+			status, body := webPost(t, server, session, place.route, `{"operation":"unuse","sdk":"maven","scope":"global"}`, "")
+			if status != http.StatusCreated {
+				t.Fatalf("got %d: %s", status, body)
+			}
+			var created pair.TaskDTO
+			decodeJSON(t, body, &created)
+			// The command has not run when the answer is made: the value is read under the locks as it starts.
+			waitTaskStatus(t, server, session, body, `"status":"succeeded"`)
+			status, body = webGet(t, server.BaseURL()+place.route, session)
+			if status != http.StatusOK {
+				t.Fatalf("got %d: %s", status, body)
+			}
+			var listed []pair.TaskDTO
+			decodeJSON(t, body, &listed)
+			if len(listed) != 1 || listed[0].Taken != "30" {
+				t.Errorf("the list says %+v, want the value that was taken", listed)
+			}
+		})
+	}
+}
+
+// The task answer can precede its read of what it takes away; Undo waits for the read rather than using a blank value from
+// the POST answer.
+func TestWebTaskCanWaitUntilItsTakenValueIsRead(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("unuse --global maven", core.ProcessOutput{})
+	model := testModel(t, runner)
+	started, release := make(chan struct{}), make(chan struct{})
+	model.Tasks.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+		close(started)
+		<-release
+		return state.TakenValue{Version: "30"}, nil
+	})
+	server := webServer(t, model)
+	session := webSession(t, server)
+	status, body := webPost(t, server, session, "/api/tasks", `{"operation":"unuse","sdk":"maven","scope":"global"}`, "")
+	if status != http.StatusCreated {
+		t.Fatalf("start task: %d %s", status, body)
+	}
+	var created pair.TaskDTO
+	decodeJSON(t, body, &created)
+	if created.TakenReady == nil || *created.TakenReady {
+		t.Fatalf("the initial answer says the value was already read: %+v", created)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the task did not start reading the value")
+	}
+	type answer struct {
+		status int
+		body   string
+		err    error
+	}
+	got := make(chan answer, 1)
+	go func() {
+		request, err := http.NewRequest(http.MethodGet, server.BaseURL()+"/api/tasks/"+strconv.Itoa(created.ID)+"?wait=taken", nil)
+		if err != nil {
+			got <- answer{err: err}
+			return
+		}
+		request.AddCookie(&http.Cookie{Name: "vfox-plus-session", Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			got <- answer{err: err}
+			return
+		}
+		defer func() { _ = response.Body.Close() }()
+		content, err := io.ReadAll(response.Body)
+		got <- answer{status: response.StatusCode, body: string(content), err: err}
+	}()
+	select {
+	case response := <-got:
+		t.Fatalf("wait answered before the read was released: %+v", response)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case response := <-got:
+		if response.err != nil || response.status != http.StatusOK {
+			t.Fatalf("wait: %+v", response)
+		}
+		var task pair.TaskDTO
+		decodeJSON(t, response.body, &task)
+		if task.TakenReady == nil || !*task.TakenReady || task.TakenKnown == nil || !*task.TakenKnown || task.Taken != "30" {
+			t.Errorf("the waited answer is %+v, want the value that was taken", task)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the taken value")
+	}
+}
+
 func TestWebTasksOfVfox110(t *testing.T) {
 	model := testModel(t, testsupport.FixtureRunner())
 	server := webServer(t, model)
@@ -699,5 +830,19 @@ func TestWebEvents(t *testing.T) {
 		if strings.HasPrefix(line, "event: hello") {
 			return
 		}
+	}
+}
+
+// A client learns from the inventory what the server does that it cannot tell by trying it.
+func TestTheInventoryNamesTheFeaturesOfTheServer(t *testing.T) {
+	server := webServer(t, testModel(t, testsupport.FixtureRunner()))
+	session := webSession(t, server)
+	status, body := webGet(t, server.BaseURL()+"/api/inventory", session)
+	var inventory struct {
+		Features []string `json:"features"`
+	}
+	decodeJSON(t, body, &inventory)
+	if want := []string{pair.FeatureInstallCopy, pair.FeatureRestoreClearTasks, pair.FeatureIgnoreFindings, pair.FeatureMoveStorage, pair.FeatureTaskTaken}; status != http.StatusOK || !slices.Equal(inventory.Features, want) {
+		t.Errorf("%d %v", status, inventory.Features)
 	}
 }

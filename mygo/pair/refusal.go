@@ -70,8 +70,8 @@ const (
 	// CodeSettingsNotSaved: the change of the settings is used until the application ends, but the settings could not
 	// be saved: {reason}.
 	CodeSettingsNotSaved = "settingsNotSaved"
-	// CodeChangeOnComputer: the vfox executable and the environment variables are changed on the computer only, and
-	// nothing of the request was changed.
+	// CodeChangeOnComputer: the vfox executable, the environment variables and the storage.sdkPath of vfox alone are
+	// changed on the computer only, and nothing of the request was changed.
 	CodeChangeOnComputer = "changeOnComputer"
 
 	// CodeVfoxOutdated: vfox is too old for the change: {version}, {minimum}.
@@ -109,6 +109,12 @@ const (
 	CodeLinkNameLinked = "linkNameLinked"
 	// CodeLinkNameAlias: an alias has the name: {sdk}, {name}, {target}.
 	CodeLinkNameAlias = "linkNameAlias"
+	// CodeLinkNameNumber: the name of a copy is only digits and dots: {name}.
+	CodeLinkNameNumber = "linkNameNumber"
+	// CodeVfoxTimedOut: vfox did not answer in time, and was stopped.
+	CodeVfoxTimedOut = "vfoxTimedOut"
+	// CodeNotAbsolute: the folder is not named by an absolute path: {path}.
+	CodeNotAbsolute = "notAbsolute"
 	// CodeNoSuchTask: no task has the ID.
 	CodeNoSuchTask = "noSuchTask"
 	// CodeNoTaskLog: no full log was kept for the task.
@@ -237,8 +243,11 @@ func writeVfoxError(writer http.ResponseWriter, err error) {
 	var unreachable *env.UnreachableError
 	var notFound *vfox.VfoxNotFoundError
 	var outdated *vfox.OutdatedError
+	var timedOut *vfox.TimeoutError
 	refusal := Refusal{Error: err.Error()}
 	switch {
+	case errors.As(err, &timedOut):
+		refusal = NewRefusal(CodeVfoxTimedOut, err.Error())
 	case errors.Is(err, env.ErrNotRunning):
 		refusal = NewRefusal(CodeEnvironmentNotRunning, err.Error())
 	case errors.As(err, &unreachable):

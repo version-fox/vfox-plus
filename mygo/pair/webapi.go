@@ -52,6 +52,21 @@ type VfoxDTO struct {
 	Activations  []vfox.Activation `json:"activations"`
 }
 
+// The features of the server that a client cannot tell by trying them: an older
+// one would ignore the `as` of an install, and install the version under its own
+// name, would not take back a clearing of the tasks, and has no route to ignore a
+// finding or to move the installed versions, which a client therefore does not
+// offer. The inventory names them.
+const (
+	FeatureInstallCopy       = "installCopy"
+	FeatureRestoreClearTasks = "restoreClearedTasks"
+	FeatureIgnoreFindings    = "ignoreFindings"
+	FeatureMoveStorage       = "moveStorage"
+	FeatureTaskTaken         = "taskTaken"
+)
+
+var features = []string{FeatureInstallCopy, FeatureRestoreClearTasks, FeatureIgnoreFindings, FeatureMoveStorage, FeatureTaskTaken}
+
 // TaskDTO is one state-changing task for the web interface.
 type TaskDTO struct {
 	ID int `json:"id"`
@@ -60,7 +75,23 @@ type TaskDTO struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
-	Alias       string `json:"alias,omitempty"`
+	// Unlink says a project use asks vfox not to make a symlink.
+	Unlink bool `json:"unlink,omitempty"`
+	// CopyOf is the version that an install copies under the name in Version
+	// (`vfox install --as`).
+	CopyOf string `json:"copyOf,omitempty"`
+	Alias  string `json:"alias,omitempty"`
+	// Taken is the value that the command actually took away, as read under the
+	// locks just before vfox started: the global version of an unuse, the target
+	// of an alias that was unset, or the version that a project file asked for.
+	// It is empty where the command took nothing or the value could not be read;
+	// TakenKnown distinguishes those cases for clients that can safely undo.
+	Taken       string `json:"taken,omitempty"`
+	TakenUnlink bool   `json:"takenUnlink,omitempty"`
+	// TakenReady says the task has read what it takes before running vfox;
+	// TakenKnown says that read succeeded. They are absent on older servers.
+	TakenReady *bool `json:"takenReady,omitempty"`
+	TakenKnown *bool `json:"takenKnown,omitempty"`
 	// Path is the folder of the project that the task works in, left out for the
 	// others.
 	Path        string   `json:"path,omitempty"`
@@ -90,6 +121,8 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Operation:   string(task.Command.Operation),
 		Sdk:         task.Command.Sdk,
 		Version:     task.Command.Version,
+		Unlink:      task.Command.Unlink,
+		CopyOf:      task.Command.CopyOf(),
 		Alias:       task.Command.Alias(),
 		Path:        task.Command.WorkingDirectory,
 		CommandLine: task.Command.CommandLine(),
@@ -97,6 +130,11 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Stage:       string(task.Stage()),
 		CreatedAt:   task.CreatedAt.Format(time.RFC3339),
 		Dropped:     task.DroppedLines(),
+	}
+	if task.Command.TakesAway() {
+		taken, ready, known := task.Taken()
+		dto.Taken, dto.TakenUnlink = taken.Version, taken.Unlink
+		dto.TakenReady, dto.TakenKnown = &ready, &known
 	}
 	if progress, ok := task.Progress(); ok {
 		dto.Progress = &progress
@@ -167,6 +205,7 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 				"registry":  map[string]interface{}{"loading": !checked, "value": []core.AvailablePlugin{}},
 				"config":    map[string]interface{}{"loading": !checked, "value": []core.ConfigEntry{}},
 				"complete":  checked,
+				"features":  features,
 			})
 			return
 		}
@@ -182,7 +221,7 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 	}
 	installedDone := load(slices.Contains(anew, "installed"), model.Installed.Load, model.Installed.EnsureLoadedUnlessFailed)
 	registryDone := load(slices.Contains(anew, "registry"), model.Registry.Load, model.Registry.EnsureLoadedUnlessFailed)
-	configDone := model.VfoxConfig.EnsureLoadedUnlessFailed(retryAfter)
+	configDone := load(slices.Contains(anew, "config"), model.VfoxConfig.Load, model.VfoxConfig.EnsureLoadedUnlessFailed)
 	// The model starts without probing vfox; the first inventory fetch
 	// triggers the probe. It takes about as long as a read-only query.
 	within(ctx, model.Vfox.EnsureChecked)
@@ -204,6 +243,7 @@ func (s *Server) serveInventory(writer http.ResponseWriter, request *http.Reques
 		"registry":  section[[]core.AvailablePlugin]{Loading: model.Registry.IsLoading(), Error: errText(registryErr), Value: orEmpty(registry)},
 		"config":    section[[]core.ConfigEntry]{Loading: model.VfoxConfig.IsLoading(), Error: errText(configErr), Value: orEmpty(config)},
 		"complete":  ok,
+		"features":  features,
 	})
 }
 
@@ -346,6 +386,24 @@ func (s *Server) serveSdks(writer http.ResponseWriter, request *http.Request) {
 		default:
 			writeJSON(writer, map[string]string{"path": directory})
 		}
+	case "directories":
+		// The include and lib directories of a version, of a plugin with the
+		// Paths hook (see capabilities.paths of the profile).
+		version := request.URL.Query().Get("version")
+		var directories state.VersionDirectories
+		var err error
+		if !within(ctx, func() {
+			model.Vfox.EnsureChecked()
+			directories, err = model.SdkDirectories(ctx, name, version)
+		}) {
+			refuseTimeout(writer, "Asking vfox for the directories timed out.")
+			return
+		}
+		if err != nil {
+			refuseVersionError(writer, version, err)
+			return
+		}
+		writeJSON(writer, directories)
 	case "aliases":
 		if !await(ctx, detail.Aliases.EnsureLoaded()) {
 			refuseTimeout(writer, "Loading aliases timed out.")
@@ -371,7 +429,7 @@ func refuseNoSuchPlugin(writer http.ResponseWriter, name, message string) {
 }
 
 // writeSdkError answers a failure of vfox about the plugin of the name: a 404 where vfox knows no plugin of it, which
-// vfox 1.1.0 says as "<name> not supported, error: …", and else a 502.
+// vfox says as "<name> not supported, error: …", and else a 502.
 func writeSdkError(writer http.ResponseWriter, name string, err error) {
 	var failure *vfox.VfoxError
 	if errors.As(err, &failure) {
@@ -422,6 +480,10 @@ type taskRequest struct {
 	Yes       bool   `json:"yes"`
 	Use       bool   `json:"use"`
 	Reinstall bool   `json:"reinstall"`
+	// As installs a second copy of the version under this name.
+	As string `json:"as"`
+	// Unlink keeps a project use from making a symlink in the project folder.
+	Unlink bool `json:"unlink"`
 	// Links are the installs that addAndLink links once the plugin is added.
 	Links []linkRequest `json:"links"`
 }
@@ -567,6 +629,8 @@ func linkNameRefusal(problem *state.LinkNameError) error {
 		return rejected(CodeLinkNameLinked, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
 	case state.LinkNameAlias:
 		return rejected(CodeLinkNameAlias, message, "sdk", problem.Sdk, "name", problem.Name, "target", problem.Target)
+	case state.LinkNameNumber:
+		return rejected(CodeLinkNameNumber, message, "name", problem.Name)
 	}
 	return rejected(CodeLinkNameInvalid, message, "name", problem.Name)
 }
@@ -590,6 +654,21 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 		if req.Sdk == "" || req.Version == "" {
 			return nil, missingFields("An SDK and a version are required.")
 		}
+		if req.As != "" {
+			if req.Reinstall {
+				return nil, &userError{"A copy cannot be made while a version is reinstalled."}
+			}
+			// A command that vfox does not take is refused before the name of the copy is checked, which asks vfox.
+			if _, err := cli.InstallWithOptions(req.Sdk, req.Version, vfox.InstallOptions{As: req.As, Use: req.Use}); err != nil && vfox.IsValidCopyName(req.As) {
+				return nil, invalidInput(err, req.Sdk, "", req.Version)
+			}
+			task, err := model.InstallCopy(req.Sdk, req.Version, req.As, req.Use)
+			var name *state.LinkNameError
+			if errors.As(err, &name) {
+				return nil, linkNameRefusal(name)
+			}
+			return task, err
+		}
 		if req.Use || req.Reinstall {
 			return must(cli.InstallWithOptions(req.Sdk, req.Version, vfox.InstallOptions{Use: req.Use, Reinstall: req.Reinstall}))
 		}
@@ -605,10 +684,13 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 		}
 		switch req.Scope {
 		case "", "global":
+			if req.Unlink {
+				return nil, missingFields("unlink is valid only for a project use.")
+			}
 			return must(cli.Use(req.Sdk, req.Version, core.UseScopeGlobal, ""))
 		case "project":
 			if folder, ok := listed(model, req.Path); ok {
-				return must(cli.Use(req.Sdk, req.Version, core.UseScopeProject, folder))
+				return must(cli.UseWithOptions(req.Sdk, req.Version, core.UseScopeProject, folder, req.Unlink))
 			}
 		}
 		return nil, rejected(CodeScopeNotOffered, scopes)
@@ -694,13 +776,22 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 		if _, err := cli.Link(req.Sdk, req.Version, req.Path, req.Force); err != nil && vfox.IsValidLinkName(req.Version) {
 			return nil, invalidInput(err, req.Sdk, "", req.Version)
 		}
-		// The name is checked first: vfox 1.1.0 would break an alias of that name.
+		// The name is checked first, to say why in the language of the person: vfox refuses a name that an alias has.
 		task, err := model.Link(req.Sdk, req.Version, req.Path, req.Force)
 		var name *state.LinkNameError
 		if errors.As(err, &name) {
 			return nil, linkNameRefusal(name)
 		}
 		return task, err
+	case "migrate":
+		if strings.TrimSpace(req.Path) == "" {
+			return nil, missingFields("A folder is required.")
+		}
+		task, err := model.Migrate(req.Path)
+		if err != nil {
+			return nil, rejected(CodeNotAbsolute, err.Error(), "path", req.Path)
+		}
+		return task, nil
 	case "linkDetect":
 		if req.Sdk == "" {
 			return nil, missingFields("An SDK is required.")
@@ -753,7 +844,8 @@ func outdated(model *state.EnvModel) error {
 }
 
 // serveTask answers one task and its actions: GET, POST cancel, POST retry
-// and DELETE finished. Under the route of an environment, only its tasks.
+// DELETE finished and POST finished/restore, which takes that back. Under the
+// route of an environment, only its tasks.
 func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -763,7 +855,9 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	idText, action, _ := strings.Cut(rest, "/")
 	id, err := strconv.Atoi(idText)
 	if err != nil || strings.Contains(idText, "/") {
-		if rest == "finished" {
+		every := !scoped(request) && request.URL.Query().Get("environment") == "all"
+		switch rest {
+		case "finished":
 			if request.Method != http.MethodDelete {
 				refuseMethod(writer)
 				return
@@ -771,26 +865,41 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 			if !s.requireSameOrigin(writer, request) {
 				return
 			}
-			if !scoped(request) && request.URL.Query().Get("environment") == "all" {
-				s.workspace.Tasks.ClearFinished()
+			clearing := 0
+			if every {
+				clearing = s.workspace.Tasks.ClearFinished()
 			} else {
-				model.Tasks.ClearFinished()
+				clearing = model.Tasks.ClearFinished()
 			}
-			writeJSON(writer, map[string]bool{"cleared": true})
+			writeJSON(writer, map[string]any{"cleared": true, "clearing": clearing})
+			return
+		case "finished/restore":
+			// The undo of the clearing before.
+			if request.Method != http.MethodPost {
+				refuseMethod(writer)
+				return
+			}
+			if !s.requireSameOrigin(writer, request) {
+				return
+			}
+			// An undo takes back its own clearing alone, which it names.
+			clearing, _ := strconv.Atoi(request.URL.Query().Get("clearing"))
+			restored := 0
+			if every {
+				restored = s.workspace.Tasks.RestoreClearing(clearing)
+			} else {
+				restored = model.Tasks.RestoreClearing(clearing)
+			}
+			writeJSON(writer, map[string]int{"restored": restored})
 			return
 		}
 		refuseNoSuchTask(writer)
 		return
 	}
-	var task *state.VfoxTask
-	known := s.workspace.Tasks.Tasks()
+	waitTaken := request.Method == http.MethodGet && action == "" && request.URL.Query().Get("wait") == "taken"
+	task := s.workspace.Tasks.FindTask(id, waitTaken)
 	if scoped(request) {
-		known = model.Tasks.Tasks()
-	}
-	for _, known := range known {
-		if known.ID == id {
-			task = known
-		}
+		task = model.Tasks.FindTask(id, waitTaken)
 	}
 	if task == nil {
 		refuseNoSuchTask(writer)
@@ -798,6 +907,17 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	}
 	switch {
 	case request.Method == http.MethodGet && action == "":
+		// A task is answered as soon as it is queued, while it may wait for earlier
+		// tasks before it can read what it takes away. Undo asks to wait for that
+		// read, so it never writes back a value that the page only thought was there.
+		if waitTaken && task.Command.TakesAway() {
+			ctx, cancel := patience(request)
+			defer cancel()
+			if !task.WaitTaken(ctx) {
+				refuseTimeout(writer, "Waiting for the task to read what it takes timed out.")
+				return
+			}
+		}
 		writeJSON(writer, taskDTO(task, 500))
 	case request.Method == http.MethodGet && action == "log":
 		s.serveTaskLog(writer, task)
@@ -810,6 +930,14 @@ func (s *Server) serveTask(writer http.ResponseWriter, request *http.Request) {
 	case request.Method == http.MethodPost && action == "retry":
 		if !s.requireSameOrigin(writer, request) {
 			return
+		}
+		// A vfox that is only read takes no task again, as it takes no new one: that of the environment of the task, which
+		// that of the route need not be.
+		if of, ok := s.workspace.Model(task.Environment); ok {
+			if err := outdated(of); err != nil {
+				writeTaskError(writer, err)
+				return
+			}
 		}
 		writeJSON(writer, taskDTO(model.Tasks.Retry(task), 50))
 	default:
@@ -837,7 +965,7 @@ func (s *Server) serveTaskLog(writer http.ResponseWriter, task *state.VfoxTask) 
 		return
 	}
 	writer.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	_, _ = writer.Write(content)
+	_, _ = writer.Write(content) //nolint:gosec // The response is explicitly plain text, never HTML.
 }
 
 // servePlugins adds a plugin from a URL or an uploaded file.
@@ -969,6 +1097,9 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
+		if refuseStoragePath(writer, req.Key) {
+			return
+		}
 		changeConfig(writer, request, func() error { return model.VfoxConfig.Set(req.Key, req.Value) }, "saved")
 	case http.MethodDelete:
 		key := strings.TrimSpace(request.URL.Query().Get("key"))
@@ -976,10 +1107,56 @@ func (s *Server) serveConfig(writer http.ResponseWriter, request *http.Request) 
 			refuse(writer, http.StatusBadRequest, CodeMissingFields, noKey)
 			return
 		}
+		if refuseStoragePath(writer, key) {
+			return
+		}
 		changeConfig(writer, request, func() error { return model.VfoxConfig.Reset(key) }, "reset")
 	default:
 		refuseMethod(writer)
 	}
+}
+
+// refuseStoragePath refuses a change of storage.sdkPath alone, and of the section
+// storage that holds it, which would leave the installed versions behind where
+// vfox looks no more: another device moves them with the migrate operation
+// instead, and the computer may set the path without moving anything.
+func refuseStoragePath(writer http.ResponseWriter, key string) bool {
+	key = strings.ToLower(strings.TrimSpace(key))
+	if key != "storage" && !strings.HasPrefix(key, "storage.") {
+		return false
+	}
+	refuse(writer, http.StatusForbidden, CodeChangeOnComputer,
+		"The folder of the installed versions is changed by moving them, which the migrate operation does; the path alone is set on the computer.")
+	return true
+}
+
+// serveStorage answers where the versions of the environment are installed, and
+// where an interrupted migration was moving them: GET /api/storage.
+func (s *Server) serveStorage(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	if request.Method != http.MethodGet {
+		refuseMethod(writer)
+		return
+	}
+	model := s.modelOf(request)
+	ctx, cancel := patience(request)
+	defer cancel()
+	var storage state.Storage
+	var err error
+	if !within(ctx, func() {
+		model.Vfox.EnsureChecked()
+		storage, err = model.Storage(ctx)
+	}) {
+		refuseTimeout(writer, "Asking vfox for the folder of the versions timed out.")
+		return
+	}
+	if err != nil {
+		writeVfoxError(writer, err)
+		return
+	}
+	writeJSON(writer, storage)
 }
 
 // changeConfig changes the configuration of vfox, which runs vfox and reads the configuration again, and answers done

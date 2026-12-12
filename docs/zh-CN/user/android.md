@@ -62,7 +62,7 @@
 | --- | --- | --- | --- |
 | ![手机端 App 的总览](https://basepic.com/V7BAzcWd/android-overview.png) | ![手机端 App 的项目页](https://basepic.com/sfvvYZYT/android-projects.png) | ![手机端 App 的工具链](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![手机端 App 的设置](https://basepic.com/PxeXfE9B/android-settings.png) |
 
-电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.0 时，App 提供**安装 vfox**（Install vfox）或
+电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.1 时，App 提供**安装 vfox**（Install vfox）或
 **更新 vfox**（Update vfox），由电脑像[桌面应用那样](using.md#找不到-vfox-时)完成（电脑上的 vfox+ 足够新时）。
 
 **总览**显示 vfox 的版本与刷新按钮；**进行中**（Activity）画出正在安装的版本及 vfox 所在阶段（解析、下载、校验、解压），

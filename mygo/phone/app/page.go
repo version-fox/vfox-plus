@@ -59,16 +59,17 @@ type Page struct {
 	// Name is the SDK of PageSDK and PageDownload, the folder of PageProject, and
 	// the ID of the task of PageTask and PageLog. It is empty for the other kinds.
 	Name string
-	// Search is what the list of PageDownload is searched for when it opens, such as
-	// the version of an install that vfox is to install instead of linking it. It is
-	// empty for the other kinds, and for a list that opens with every version.
+	// Search is what the list of PageDownload or PagePlugins is searched for when it
+	// opens, such as the version of an install that vfox is to install instead of
+	// linking it, or a plugin that no installed one matches. It is empty for the other
+	// kinds, and for a list that opens with everything.
 	Search string
 }
 
 // valid reports whether p has a kind, the name that the kind needs, and a search
 // only where the kind has one.
 func (p Page) valid() bool {
-	if p.Search != "" && p.Kind != PageDownload {
+	if p.Search != "" && p.Kind != PageDownload && p.Kind != PagePlugins {
 		return false
 	}
 	switch p.Kind {
@@ -88,7 +89,7 @@ var segmentEncoding = base64.RawURLEncoding
 
 // Path returns the path of the page, which the history of the window shows:
 // /sdk/<name>, /sdk/<name>/download, /sdk/<name>/download/search/<search>,
-// /plugins, /project/<folder>, /tasks, /tasks/<id>, /tasks/<id>/log, /pair,
+// /plugins, /plugins/search/<search>, /project/<folder>, /tasks, /tasks/<id>, /tasks/<id>/log, /pair,
 // /system or /notices. A name is escaped as one segment of the path, and the folder of a project
 // and the search are encoded (see segmentEncoding).
 func (p Page) Path() string {
@@ -102,6 +103,9 @@ func (p Page) Path() string {
 		}
 		return path
 	case PagePlugins:
+		if p.Search != "" {
+			return "/plugins/search/" + segmentEncoding.EncodeToString([]byte(p.Search))
+		}
 		return "/plugins"
 	case PageProject:
 		return "/project/" + segmentEncoding.EncodeToString([]byte(p.Name))
@@ -131,6 +135,12 @@ func ParsePage(path string) (Page, bool) {
 	switch {
 	case len(segments) == 1 && segments[0] == "plugins":
 		return Page{Kind: PagePlugins}, true
+	case len(segments) == 3 && segments[0] == "plugins" && segments[1] == "search":
+		search, ok := decoded(segments[2])
+		if !ok {
+			return Page{}, false
+		}
+		return Page{Kind: PagePlugins, Search: search}, true
 	case len(segments) == 1 && segments[0] == "tasks":
 		return Page{Kind: PageTasks}, true
 	case len(segments) == 1 && segments[0] == "pair":

@@ -36,6 +36,7 @@ import (
 // installed plugins of the inventory; the registry is the page of the plugins.
 func (r *Root) toolchainTab(k kit.Ctx) {
 	inventory := r.src.inventory.use(k, one{})
+	readOnly := r.readOnly(k)
 	none := func() bool {
 		inv, _ := inventory.Get().Value()
 		return len(inv.Installed.Value) == 0
@@ -53,14 +54,19 @@ func (r *Root) toolchainTab(k kit.Ctx) {
 				})
 			},
 			func() {
-				kit.IconButton(k, func() kit.IconButtonSpec {
-					return kit.IconButtonSpec{
-						ID:       "updateAll",
-						Icon:     "update",
-						Tooltip:  tr("phoneUpdateAll"),
-						Disabled: none(),
-						OnClick:  func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) },
-					}
+				updating := func() (remote.Task, bool) { return r.activeTaskOf("", remote.OperationUpdateAllPlugins) }
+				ui.Show(func() bool { return !readOnly() }, func() {
+					whileTask(k, "updatingAll", updating, func() {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID:       "updateAll",
+								Icon:     "update",
+								Tooltip:  tr("phoneUpdateAll"),
+								Disabled: none(),
+								OnClick:  func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) },
+							}
+						})
+					})
 				})
 			},
 			func() {
@@ -113,7 +119,19 @@ func (r *Root) sdkListBody(k kit.Ctx, inventory func() app.Resource[remote.Inven
 					matches := ui.NewMemoFunc(func() []remote.InstalledSdk { return sdkMatching(installed(), query.Get()) },
 						func(a, b []remote.InstalledSdk) bool { return reflect.DeepEqual(a, b) })
 					ui.Show(func() bool { return len(matches.Get()) == 0 }, func() {
-						kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "search", Title: tr("phoneNoSdkMatch")} })
+						// What no installed plugin matches may be in the registry.
+						kit.StatusMessage(k, func() kit.StatusSpec {
+							searched := strings.TrimSpace(query.Get())
+							return kit.StatusSpec{Icon: "search", Title: tr("phoneNoSdkMatch"), Actions: []func(){func() {
+								kit.Button(k, func() kit.ButtonSpec {
+									return kit.ButtonSpec{
+										ID: "findInRegistry", Kind: kit.TonalButton, Icon: "plugins",
+										Label:   tr("phoneFindInRegistry", "query", searched),
+										OnClick: func() { r.app.Push(app.Page{Kind: app.PagePlugins, Search: strings.TrimSpace(query.Peek())}) },
+									}
+								})
+							}}}
+						})
 					}, func() {
 						r.sdkRows(k, matches.Get, limit)
 					})
@@ -190,7 +208,15 @@ func (r *Root) sdkRow(k kit.Ctx, name string, plugins func() []remote.InstalledS
 			sdkAvatar(k, name, 40)
 		},
 		TitleWidget: func(foreground func() kit.Color) {
-			kit.Label(k, name, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
+			ui.Row().Style(s.Wrap(true), s.Gap(8), s.GapY(4), s.Align(s.Center)).Children(func() {
+				kit.Label(k, name, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
+				// The version that the global settings ask for is not installed.
+				ui.Show(func() bool { return sdk().Missing != "" }, func() {
+					kit.Tag(k, func() kit.TagSpec {
+						return kit.TagSpec{Label: tr("sdkMissingTag", "version", sdk().Missing), Icon: "missingVersion"}
+					})
+				})
+			})
 		},
 		Subtitle: versionCount(len(sdk().Versions)),
 		Trailing: func() {

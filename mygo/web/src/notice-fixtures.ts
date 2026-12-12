@@ -40,6 +40,11 @@ export function project(name: string, missing: [string, string][] = [["nodejs", 
   };
 }
 
+/** A notice about the versions that the global settings ask for and that are not installed, new. */
+export function absent(missing: [string, string][] = [["nodejs", "22"]], over: Partial<Notice> = {}): Notice {
+  return { id: "missing", kind: "missing", severity: "warn", missing: missing.map(([sdk, required]) => ({ sdk, required })), state: "new", first: ago(60), ...over };
+}
+
 /** A notice about the SDKs of the system that vfox could link, new. */
 export function system(found = 3, over: Partial<Notice> = {}): Notice {
   return { id: "system", kind: "system", severity: "info", found, state: "new", first: ago(60), ...over };

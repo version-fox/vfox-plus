@@ -16,6 +16,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ func (a *App) checkUpdate(silent bool) {
 			state.Update(func(u updateState) updateState {
 				u.checking, u.checked = false, true
 				if err != nil {
-					u.err = describeError(err)
+					u.err = a.describeError(err)
 					return u
 				}
 				u.release, u.hasRelease, u.err = release, true, ""
@@ -73,7 +74,7 @@ func (a *App) checkUpdate(silent bool) {
 			switch {
 			case silent:
 			case err != nil:
-				a.notify(describeError(err))
+				a.notify(a.describeError(err))
 			case release.NewerThan(Version):
 				a.notify(a.T("updateAvailable", "version", release.Version()))
 			default:
@@ -116,13 +117,13 @@ func (a *App) downloadUpdate() {
 		a.notify(a.T("updateNoAsset"))
 		return
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	state.Update(func(u updateState) updateState {
-		u.downloading, u.progress, u.path = true, -1, ""
+		u.downloading, u.progress, u.path, u.cancel = true, -1, "", cancel
 		return u
 	})
 	mirror := a.workspace.Settings.Settings().UpdateMirror
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
 		path, err := downloadRelease(ctx, asset, mirror, func(fraction float64) {
 			a.post(func() {
@@ -132,17 +133,26 @@ func (a *App) downloadUpdate() {
 				})
 			})
 		})
+		// A download that the person cancelled is no failure.
+		cancelled := errors.Is(ctx.Err(), context.Canceled)
 		a.post(func() {
 			state.Update(func(u updateState) updateState {
-				u.downloading, u.progress = false, -1
-				if err == nil {
+				u.downloading, u.progress, u.cancel = false, -1, nil
+				if err == nil && !cancelled {
 					u.path = path
 				}
 				return u
 			})
-			if err != nil {
-				a.notify(describeError(err))
+			if err != nil && !cancelled {
+				a.notify(a.describeError(err))
 			}
 		})
 	}()
+}
+
+// cancelUpdate ends the download of the update that runs.
+func (a *App) cancelUpdate() {
+	if cancel := a.pages.update.Peek().cancel; cancel != nil {
+		cancel()
+	}
 }

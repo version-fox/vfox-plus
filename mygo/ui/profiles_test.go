@@ -209,11 +209,11 @@ func TestThePythonVersionsFilterOnTheGraalPyBuilds(t *testing.T) {
 	if node, _ := ta.find(kit.RoleButton, "GraalPy Community"); !node.Selected {
 		t.Error("the chip is on")
 	}
-	ta.mustText("18 versions")
+	ta.mustText("19 versions")
 	ta.snapshot("python-graalpy-community")
-	// The chips of one row are alternatives: the two builds together are 49 versions.
+	// The chips of one row are alternatives: the two builds together are 52 versions.
 	ta.button("GraalPy")
-	ta.mustText("49 versions")
+	ta.mustText("52 versions")
 	ta.button("Clear filters")
 	ta.mustText("999 versions")
 }
@@ -234,7 +234,7 @@ func TestAnotherDistributionOfJavaIsChosenFromAListThatAFieldFilters(t *testing.
 	ta := javaApp(t)
 	ta.openAvailable("java")
 	// The plugin lists OpenJDK, as it does without an argument, and the button says so.
-	ta.mustText("75 versions")
+	ta.mustText("76 versions")
 	if calls := ta.runner.Calls("search java"); len(calls) != 1 || len(calls[0].Arguments) != 2 {
 		t.Fatalf("OpenJDK is searched with no argument: %v", calls)
 	}
@@ -259,7 +259,7 @@ func TestAnotherDistributionOfJavaIsChosenFromAListThatAFieldFilters(t *testing.
 		return len(ta.runner.Calls("search java tem")) == 1 && ta.app.detailFor("java").controller.Versions.HasValue()
 	})
 	ta.settle()
-	ta.mustText("123 versions")
+	ta.mustText("129 versions")
 	if _, ok := ta.find(kit.RoleButton, "Distribution: Temurin"); !ok {
 		t.Errorf("the button names the choice: %q", ta.texts())
 	}
@@ -284,7 +284,7 @@ func TestAnotherDistributionOfJavaIsChosenFromAListThatAFieldFilters(t *testing.
 		t.Fatalf("no Install button: %q", ta.texts())
 	}
 	ta.pressNode(node)
-	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes java@27.0.1-tem")) == 1 })
+	ta.until("the installation", func() bool { return len(ta.runner.Calls("install --yes java@27.0.1.1+4-tem")) == 1 })
 }
 
 func TestTheFilterChipsNarrowTheVersionsThatAreListed(t *testing.T) {
@@ -308,13 +308,13 @@ func TestTheFilterChipsNarrowTheVersionsThatAreListed(t *testing.T) {
 		t.Errorf("a button takes the choices back: %q", ta.texts())
 	}
 	for _, text := range ta.texts() {
-		if text == "123 versions" {
+		if text == "129 versions" {
 			t.Fatal("LTS narrows the list")
 		}
 	}
 	ta.snapshot("java-chips-on")
 	ta.button("Clear filters")
-	ta.mustText("123 versions")
+	ta.mustText("129 versions")
 	// A search of every distribution says which one a version is of.
 	ta.button("Distribution: Temurin")
 	field, _ := ta.find(kit.RoleTextField, "Search by name or short name")
@@ -324,7 +324,7 @@ func TestTheFilterChipsNarrowTheVersionsThatAreListed(t *testing.T) {
 		return len(ta.runner.Calls("search java all")) == 1 && ta.app.detailFor("java").controller.Versions.HasValue()
 	})
 	ta.settle()
-	ta.mustText("2,683 versions")
+	ta.mustText("2,767 versions")
 	ta.mustText("OpenJDK") // the tag of the first versions, which are OpenJDK's
 	ta.mustText("Flavor")
 	ta.snapshot("java-all")
@@ -468,7 +468,7 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 	ta.app.model().Installed.Load()
 	ta.until("flutter", func() bool { _, ok := ta.app.model().InstalledSdk("flutter"); return ok })
 	ta.openAvailable("flutter")
-	ta.mustText("484 versions")
+	ta.mustText("485 versions")
 	for _, chip := range []string{"stable", "beta", "dev", "OpenHarmony", "x64"} {
 		if _, ok := ta.find(kit.RoleButton, chip); !ok {
 			t.Errorf("no chip %q: %q", chip, ta.texts())
@@ -481,7 +481,7 @@ func TestTheChannelsAndTheArchitecturesOfFlutterAreFilterChips(t *testing.T) {
 	ta.mustText("30 versions")
 	ta.button("OpenHarmony")
 	ta.button("x64")
-	ta.mustText("320 versions")
+	ta.mustText("321 versions")
 	ta.snapshot("flutter-chips")
 }
 
@@ -771,7 +771,7 @@ func TestManualLinkNeedsAVersionAndADirectory(t *testing.T) {
 	ta.mustText("Repoint an already linked version")
 	// Submit empty: stays open with errors.
 	ta.button("Link")
-	ta.mustText("Type a version name.")
+	ta.mustText("Type the directory of the SDK.")
 	ta.mustText("Link nodejs at a directory")
 }
 
@@ -830,4 +830,51 @@ func TestAvailableRowOffersInstallAndUse(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A version that is no version, such as a path, is refused under the field of the version, not under that of the alias.
+func TestTheAliasDialogSaysAWrongVersionUnderItsField(t *testing.T) {
+	ta := defaultApp(t)
+	ta.openPlugin("maven")
+	ta.until("the versions", func() bool { return ta.text("3.9.16") })
+	ta.button("More actions for 3.9.16")
+	ta.click(kit.RoleMenuItem, "Name alias…")
+	field := func(name string) *kit.Node {
+		for _, n := range ta.nodes() {
+			if n.Role == kit.RoleTextField && n.Modal && n.Name == name {
+				return n
+			}
+		}
+		t.Fatalf("no field %q: %q", name, ta.texts())
+		return nil
+	}
+	ta.fill(field("Alias"), "lts", false)
+	ta.fill(field("Version name"), "../3.9.16", false)
+	ta.button("Name alias")
+	version := field("Version name")
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleText && strings.HasPrefix(n.Text, "A version name has no spaces") {
+			if n.Rect.Y < version.Rect.Y {
+				t.Errorf("the problem with the version is said at %v, above its field at %v", n.Rect.Y, version.Rect.Y)
+			}
+			return
+		}
+	}
+	t.Errorf("nothing says what is wrong: %q", ta.texts())
+}
+
+// A copy whose name is asked for and left empty is not installed as the version itself: the name is asked for, as the phone
+// does.
+func TestInstallingByNameAsACopyWithoutANameAsksForIt(t *testing.T) {
+	ta := defaultApp(t)
+	ta.openPlugin("maven")
+	ta.addMore("Install by name…")
+	ta.button("Install as a copy…")
+	ta.fill(ta.dialogField("Version name"), "3.9.9", true)
+	ta.mustText("Type a name for the copy.")
+	if calls := ta.runner.Calls("install"); len(calls) != 0 {
+		t.Fatalf("installed without the name of the copy: %v", calls)
+	}
+	ta.fill(ta.dialogField("Name of the copy"), "3.9.9-db", true)
+	ta.until("the copy", func() bool { return len(ta.runner.Calls("install --yes --as 3.9.9-db maven@3.9.9")) == 1 })
 }

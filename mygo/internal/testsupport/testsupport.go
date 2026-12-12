@@ -16,6 +16,7 @@
 package testsupport
 
 import (
+	"encoding/json"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -59,7 +60,7 @@ func FreePort(t testing.TB) int {
 
 // FixturesVersion is the captured vfox outputs in shared/fixtures that the
 // tests use by default.
-const FixturesVersion = "1.1.0"
+const FixturesVersion = "1.1.1"
 
 // ReadCapture reads a capture of shared/fixtures, in which control characters
 // are written as `\xHH` and backslashes as `\\`.
@@ -240,7 +241,9 @@ func (p *FakeRunningProcess) IsKilled() bool {
 // several goroutines.
 //
 // Responses are matched by the joined argument list, so tests read like the
-// command lines they expect. Unmatched invocations fail with exit code 127.
+// command lines they expect. Unmatched invocations fail with exit code 127, but
+// for `current --json`, which answers what the response of `current` says, as
+// vfox does, unless a response of its own is given.
 type FakeProcessRunner struct {
 	mu          sync.Mutex
 	invocations []ProcessCall
@@ -391,6 +394,9 @@ func (r *FakeProcessRunner) Run(executable string, args []string, options core.P
 		respond = func() core.ProcessOutput { return inDirectory(options.WorkingDirectory) }
 	}
 	run := r.runs[joined]
+	if respond == nil && run == nil && joined == "current --json" {
+		respond = r.currentJSON(options.WorkingDirectory)
+	}
 	var delay time.Duration
 	for prefix, d := range r.slow {
 		if strings.HasPrefix(joined, prefix) {
@@ -408,6 +414,67 @@ func (r *FakeProcessRunner) Run(executable string, args []string, options core.P
 		return respond(), nil
 	}
 	return core.ProcessOutput{ExitCode: 127, Stderr: "unexpected command"}, nil
+}
+
+// currentJSON answers `current --json` in directory with what the response of
+// `current` says there, and nil without one. The caller holds the lock.
+func (r *FakeProcessRunner) currentJSON(directory string) func() core.ProcessOutput {
+	lines := r.responses["current"]
+	if inDirectory := r.inDirectory["current"]; inDirectory != nil {
+		lines = func() core.ProcessOutput { return inDirectory(directory) }
+	}
+	if lines == nil {
+		return nil
+	}
+	return func() core.ProcessOutput {
+		output := lines()
+		if output.ExitCode != 0 {
+			return output
+		}
+		return core.ProcessOutput{Stdout: currentDetails(output.Stdout, directory), Stderr: output.Stderr}
+	}
+}
+
+// currentDetails is what `vfox current --json` prints in directory for what
+// `vfox current` prints there: the versions that the project file of the directory
+// asks for in the project scope, and the others in the global one.
+func currentDetails(output, directory string) string {
+	asked := map[string]string{}
+	for _, name := range vfox.ProjectFiles {
+		content, err := os.ReadFile(filepath.Join(directory, name)) //nolint:gosec // A folder of a test.
+		if err != nil {
+			continue
+		}
+		if requirements, err := vfox.ParseProjectFile(name, content); err == nil {
+			for _, requirement := range requirements {
+				asked[strings.ToLower(requirement.Sdk)] = requirement.Version
+			}
+		}
+		break
+	}
+	details := []map[string]any{}
+	for _, one := range vfox.ParseCurrent(output) {
+		detail := map[string]any{"sdk": one.Name, "required": nil, "scope": nil, "installed": false, "active": nil}
+		required, project := asked[strings.ToLower(one.Name)]
+		scope := vfox.ScopeGlobal
+		if project {
+			scope = vfox.ScopeProject
+		}
+		switch {
+		case one.HasVersion:
+			detail["required"], detail["scope"], detail["installed"], detail["active"] = one.Version, scope, true, one.Version
+		case one.Missing != "":
+			detail["required"], detail["scope"] = one.Missing, one.MissingScope
+		case project:
+			detail["required"], detail["scope"] = required, scope
+		}
+		details = append(details, detail)
+	}
+	encoded, err := json.Marshal(map[string]any{"sdks": details})
+	if err != nil {
+		panic(err)
+	}
+	return string(encoded) + "\n"
 }
 
 // Start implements core.ProcessRunner.
@@ -443,7 +510,7 @@ var errMissing = missingExecutable{}
 // without versions and nodejs 24.11.1 (current) and 22.21.0. It also answers
 // the searches of java (`open` without an argument, `tem` and `all`) and of
 // flutter, which the fixtures hold, and the doctor, alias and JSON info
-// fixtures of vfox 1.1.0.
+// fixtures of vfox 1.1.1.
 func FixtureRunner() *FakeProcessRunner {
 	return NewFakeProcessRunner().
 		On("--version", FixtureOutput("version", 0)).
@@ -451,6 +518,8 @@ func FixtureRunner() *FakeProcessRunner {
 		On("current", FixtureOutput("current", 0)).
 		On("available", FixtureOutput("available", 0)).
 		On("config --list", FixtureOutput("config-list", 0)).
+		// As vfox answers for a key that is not set.
+		On("config storage.sdkPath", core.ProcessOutput{Stdout: "\n"}).
 		On("search maven", FixtureOutput("search-maven-installed", 0)).
 		On("search nodejs", FixtureOutput("search-nodejs", 0)).
 		On("search java", FixtureOutput("search-java", 0)).
@@ -529,7 +598,7 @@ func OfficialRunner() *FakeProcessRunner {
 			if err != nil {
 				return current
 			}
-			requirements, err := vfox.ParseProjectFile(content)
+			requirements, err := vfox.ParseProjectFile(vfox.ProjectFile, content)
 			if err != nil {
 				return core.ProcessOutput{ExitCode: 1, Stderr: err.Error()}
 			}

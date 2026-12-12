@@ -22,8 +22,12 @@ import { html, nothing, render } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { dismissConfirm } from "./api";
-import { focusInto, syncModality } from "./modal";
+import { composing } from "./keys";
+import { closeOnScrim, focusInto, syncModality } from "./modal";
+import { giveBack } from "./page-focus";
 import { update } from "./render";
+import { state } from "./state";
+import { leaveCopy } from "./transition";
 import { icon } from "./ui";
 
 export interface MenuItem {
@@ -109,7 +113,7 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
 
 function menuKeys(event: KeyboardEvent): void {
   const menu = menuElement();
-  if (!menu?.classList.contains("open")) return;
+  if (!menu?.classList.contains("open") || composing(event)) return;
   if (event.key === "Escape" || event.key === "Tab") {
     const to = opener;
     closeMenu();
@@ -129,7 +133,10 @@ export function closeMenu(): void {
   document.removeEventListener("click", closeMenu);
   document.removeEventListener("keydown", menuKeys);
   opener?.setAttribute("aria-expanded", "false");
-  menuElement()?.classList.remove("open");
+  const menu = menuElement();
+  if (!menu?.classList.contains("open")) return;
+  leaveCopy(menu);
+  menu.classList.remove("open");
 }
 
 /** A dialog with a form, over the pages. */
@@ -149,7 +156,7 @@ let before: HTMLElement | null = null;
 const scrim = () => document.getElementById("sheet");
 
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === "Escape" && !document.getElementById("scrim")?.classList.contains("open")) closeSheet();
+  if (event.key === "Escape" && !composing(event) && !document.getElementById("scrim")?.classList.contains("open")) closeSheet();
 }
 
 /** Opens a sheet, in the place of one that is open; the result closes it. */
@@ -161,9 +168,7 @@ export function openSheet(sheet: Sheet): () => void {
   const key = ++opened;
   current = { sheet, key };
   element.classList.add("open");
-  element.onclick = (event) => {
-    if (event.target === element) closeSheet();
-  };
+  closeOnScrim(element, closeSheet);
   document.addEventListener("keydown", onEscape);
   renderSheet();
   syncModality();
@@ -184,14 +189,15 @@ export function closeSheet(): void {
   if (!current || !element) return;
   const sheet = current.sheet;
   current = null;
+  leaveCopy(element);
   element.classList.remove("open");
-  element.onclick = null;
+  closeOnScrim(element, null);
   document.removeEventListener("keydown", onEscape);
   renderSheet();
   // What is behind the sheet takes the focus again before the element that had it gets it back.
   syncModality();
   sheet.onClose?.();
-  if (before?.isConnected) before.focus({ preventScroll: true });
+  if (before) giveBack(before, state.route);
   before = null;
 }
 

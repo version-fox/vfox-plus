@@ -21,6 +21,7 @@ package screens
 import (
 	"reflect"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -84,13 +85,16 @@ func (r *Root) sdkOptions(k kit.Ctx, data sdkData) {
 	}, func(a, b remote.Profile) bool { return reflect.DeepEqual(a, b) })
 	variableLimit := ui.NewSignal(sdkPageSize)
 	aliasLimit := ui.NewSignal(sdkPageSize)
+	// A vfox that is too old shows the options and changes none of its configuration. The
+	// variables are those of vfox+, which runs vfox with them.
+	readOnly := func() bool { return data.view().outdated() }
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
 			ui.Show(func() bool { return len(profile.Get().Variables) > 0 }, func() {
 				r.sdkVariables(k, data.name, func() []remote.Variable { return profile.Get().Variables }, variableLimit)
 			})
 			ui.Show(func() bool { return len(profile.Get().LegacyFiles) > 0 }, func() {
-				r.sdkLegacy(k, profile.Get, data.inventory)
+				r.sdkLegacy(k, profile.Get, data.inventory, readOnly)
 			})
 			r.sdkAliases(k, data, aliasLimit)
 			ui.Show(func() bool { return len(profile.Get().Tips) > 0 }, func() {
@@ -221,7 +225,9 @@ func sdkVariableValue(variable remote.Variable, chinese bool) string {
 // sdkLegacy is the switch that lets vfox read the version files of other tools, and,
 // when the plugin says which version a file names, the choice of that version. The
 // two settings are keys of the vfox configuration.
-func (r *Root) sdkLegacy(k kit.Ctx, profile func() remote.Profile, inventory func() app.Resource[remote.Inventory]) {
+func (r *Root) sdkLegacy(
+	k kit.Ctx, profile func() remote.Profile, inventory func() app.Resource[remote.Inventory], readOnly func() bool,
+) {
 	config := func(key string) string {
 		inv, _ := inventory().Value()
 		return sdkConfigValue(inv, key)
@@ -236,9 +242,10 @@ func (r *Root) sdkLegacy(k kit.Ctx, profile func() remote.Profile, inventory fun
 			Trailing: func() {
 				kit.Switch(k, func() kit.SwitchSpec {
 					return kit.SwitchSpec{
-						ID:    "sdkLegacySwitch",
-						On:    config(sdkLegacyEnableKey) == "true",
-						Label: tr("configLegacyEnable"),
+						ID:       "sdkLegacySwitch",
+						On:       config(sdkLegacyEnableKey) == "true",
+						Label:    tr("configLegacyEnable"),
+						Disabled: readOnly(),
 						OnChange: func(on bool) {
 							r.sdkPutConfig(sdkLegacyEnableKey, strconv.FormatBool(on))
 						},
@@ -252,19 +259,12 @@ func (r *Root) sdkLegacy(k kit.Ctx, profile func() remote.Profile, inventory fun
 				Name:  tr("configLegacyStrategy"),
 				Title: tr("configLegacyStrategy"),
 				Trailing: func() {
-					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
-						return kit.ButtonGroupSpec{
-							ID: "sdkStrategy",
-							Segments: []kit.Segment{
-								{Value: "specified", Label: tr("strategySpecified")},
-								{Value: "installed", Label: tr("strategyLatestInstalled")},
-								{Value: "available", Label: tr("strategyLatestAvailable")},
-							},
-							Selected: config(sdkLegacyStrategyKey),
-							OnSelect: func(value string) {
-								r.sdkPutConfig(sdkLegacyStrategyKey, value)
-							},
-						}
+					// A choice cannot be disabled: where it is not made, it is said.
+					ui.Show(readOnly, func() {
+						name := func() string { return configChoiceName(sdkLegacyStrategyKey, config(sdkLegacyStrategyKey)) }
+						kit.Label(k, name, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
+					}, func() {
+						r.sdkLegacyChoice(k, config)
 					})
 				},
 			})
@@ -273,13 +273,33 @@ func (r *Root) sdkLegacy(k kit.Ctx, profile func() remote.Profile, inventory fun
 	})
 }
 
+// sdkLegacyChoice is the choice of which version a file of another tool names.
+func (r *Root) sdkLegacyChoice(k kit.Ctx, config func(string) string) {
+	kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+		// The values that vfox takes, as the settings offer them.
+		segments := make([]kit.Segment, len(configChoices[sdkLegacyStrategyKey]))
+		for i, choice := range configChoices[sdkLegacyStrategyKey] {
+			segments[i] = kit.Segment{Value: choice.value, Label: tr(choice.label)}
+		}
+		return kit.ButtonGroupSpec{
+			ID:       "sdkStrategy",
+			Segments: segments,
+			Selected: config(sdkLegacyStrategyKey),
+			OnSelect: func(value string) {
+				r.sdkPutConfig(sdkLegacyStrategyKey, value)
+			},
+		}
+	})
+}
+
 // sdkAliases is the list of the aliases of the plugin, each with the button that
 // removes it, and the row that names a new one. The aliases come from the computer
 // when they are read; the list says so while they are not there yet. There is none
-// while vfox does not run, which is not asked then (see environmentView.ready).
+// while vfox does not run, which is not asked then, nor where it is too old, which
+// cannot say them (see environmentView.ready).
 func (r *Root) sdkAliases(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 	name := data.name
-	ui.Show(func() bool { return data.view().runs() }, func() {
+	ui.Show(func() bool { return data.view().ready() }, func() {
 		res := r.src.aliases.use(k, name)
 		aliases := func() []remote.VersionAlias {
 			aliases, _ := res.Get().Value()
@@ -328,7 +348,7 @@ func (r *Root) sdkAliases(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 }
 
 // sdkAliasRow is the row of an alias: the alias, the version it names, and the button
-// that removes the alias.
+// that removes the alias, which Undo names again.
 func (r *Root) sdkAliasRow(k kit.Ctx, name string, alias remote.VersionAlias) kit.ListItemSpec {
 	return kit.ListItemSpec{
 		ID:   alias.Alias,
@@ -340,16 +360,27 @@ func (r *Root) sdkAliasRow(k kit.Ctx, name string, alias remote.VersionAlias) ki
 		Trailing: func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
-					ID:    "sdkAliasUnset",
-					Kind:  kit.TextButton,
-					Label: tr("aliasUnset"),
-					OnClick: func() {
-						r.runTask(remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias})
-					},
+					ID:      "sdkAliasUnset",
+					Kind:    kit.TextButton,
+					Label:   tr("aliasUnset"),
+					OnClick: func() { r.sdkUnsetAlias(name, alias) },
 				}
 			})
 		},
 	}
+}
+
+// sdkUnsetAlias removes an alias of the plugin name, and offers it back.
+func (r *Root) sdkUnsetAlias(name string, alias remote.VersionAlias) {
+	// The target is written with the plugin, as go@1.22.0.
+	version := alias.Target
+	if _, after, ok := strings.Cut(version, "@"); ok {
+		version = after
+	}
+	r.queueUndoable(
+		remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias},
+		remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: name, Alias: alias.Alias, Version: version},
+		r.noAlias(name, alias.Alias), once("aliasRemoved", "alias", alias.Alias), "alias", name, alias.Alias)
 }
 
 // sdkTips is the list of the notes that the plugin gives.
@@ -373,11 +404,12 @@ func (r *Root) sdkDocs(k kit.Ctx, docs func() []remote.Link) {
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		all := docs()
 		rows := make([]kit.ListItemSpec, 0, len(all))
-		for i, doc := range all {
+		for _, doc := range all {
 			title := sdkText(doc.Title)
 			address := sdkText(doc.URL)
 			rows = append(rows, kit.ListItemSpec{
-				ID:    i,
+				// The row is that of the document, not of its place, which an updated plugin may change.
+				ID:    doc,
 				Name:  title,
 				Title: title,
 				Trailing: func() {

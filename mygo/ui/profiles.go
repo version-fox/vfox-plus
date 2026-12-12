@@ -77,6 +77,7 @@ func (a *App) availableActions(k kit.Ctx, d *detailState) {
 		kit.Button(k, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
 				ID: "install-by-name", Kind: kit.TextButton, Icon: "terminal", Label: a.T("availableInstallByName"),
+				Disabled: a.readOnly(d.model),
 				OnClick: func() {
 					known, hasKnown := d.controller.Profile()
 					a.askInstallName(d.name, known, hasKnown, "")
@@ -220,7 +221,8 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "detect-folder", Kind: kit.TextButton, Icon: "folder", Label: a.T("detectChooseFolder"),
-							OnClick: func() { a.askLinkPath(d.name) },
+							Disabled: a.readOnly(d.model),
+							OnClick:  func() { a.askLinkPath(d.name) },
 						}
 					})
 				}
@@ -242,6 +244,7 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
+									Disabled: a.readOnly(d.model),
 									OnClick: func() {
 										if chosen != nil {
 											chosen()
@@ -488,7 +491,7 @@ func (a *App) chooseSearch(d *detailState) {
 // is kept in the settings, so it is the search of the plugin from now on.
 func (a *App) applySearch(d *detailState, value string) {
 	if err := d.controller.ChooseSearch(value); err != nil {
-		a.notify(describeError(err))
+		a.notify(a.describeError(err))
 		return
 	}
 	a.settingsSaved()
@@ -507,13 +510,45 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 		cs := k.Colors()
 		text, problem := mui.NewSignal(initial), mui.NewSignal("")
 		useAfter := mui.NewSignal(false)
+		// The name of a copy, which is asked for once its field is opened.
+		asCopy, copyName, copyProblem := mui.NewSignal(false), mui.NewSignal(""), mui.NewSignal("")
+		checking := mui.NewSignal(false)
+		closed := false
+		checkCopy := func() string { return a.copyNameProblem(model, name, strings.TrimSpace(copyName.Peek()), nil) }
+		// queued closes the dialog once the installation is queued, and shows the tasks.
+		queued := func() {
+			closeDialog()
+			a.navigate(destTasks)
+		}
 		submit := func() {
 			spec := strings.TrimSpace(text.Peek())
+			chosen := strings.TrimSpace(copyName.Peek())
 			switch {
+			case checking.Peek():
+				return
 			case spec == "":
 				problem.Set(a.T("installNameRequired"))
 			case strings.HasPrefix(spec, "-") || strings.ContainsAny(spec, " \t\r\n@"):
 				problem.Set(a.T("installNameInvalid"))
+			// A copy that is asked for is installed under its name or not at all, as on the phone.
+			case asCopy.Peek() && chosen == "":
+				copyProblem.Set(a.T("copyNameRequired"))
+			case asCopy.Peek():
+				if found := checkCopy(); found != "" {
+					copyProblem.Set(found)
+					return
+				}
+				checking.Set(true)
+				a.installCopy(model, name, spec, chosen, useAfter.Peek(), func(found string) {
+					switch {
+					case closed:
+					case found != "":
+						checking.Set(false)
+						copyProblem.Set(found)
+					default:
+						queued()
+					}
+				})
 			default:
 				var command vfox.VfoxCommand
 				var err error
@@ -527,8 +562,9 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 					return
 				}
 				closeDialog()
-				a.runIn(model, command, nil)
-				a.navigate(destTasks)
+				if a.runIn(model, command, nil) {
+					a.navigate(destTasks)
+				}
 			}
 		}
 		meaning := func() string {
@@ -540,7 +576,8 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 			return ""
 		}
 		return kit.DialogSpec{
-			Icon: "terminal", TitleFunc: func() string { return a.T("installNameTitle", "name", name) }, MaxWidth: 560,
+			OnClose: func() { closed = true },
+			Icon:    "terminal", TitleFunc: func() string { return a.T("installNameTitle", "name", name) }, MaxWidth: 560,
 			Content: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					guide := ""
@@ -574,6 +611,31 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 					})
 				}
 				a.switchRow(k, "use-after", func() string { return a.T("installUseAfter") }, useAfter.Get, func(on bool) { useAfter.Set(on) })
+				mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+					disclosure := kit.Button(k, func() kit.ButtonSpec {
+						icon := "expandMore"
+						if asCopy.Get() {
+							icon = "expandLess"
+						}
+						return kit.ButtonSpec{ID: "as-copy", Kind: kit.TextButton, Icon: icon, Label: a.T("installNameAsCopy"), OnClick: func() {
+							open := !asCopy.Peek()
+							if spec := strings.TrimSpace(text.Peek()); open && copyName.Peek() == "" && spec != "" {
+								copyName.Set(model.CopyName(name, spec))
+							}
+							asCopy.Set(open)
+						}}
+					})
+					kit.Discloses(disclosure, asCopy.Get, nil)
+				})
+				mui.Show(asCopy.Get, func() {
+					kit.TextField(k, func() kit.TextFieldSpec {
+						return kit.TextFieldSpec{
+							ID: "copy-name", Label: a.T("copyNameLabel"), Helper: a.T("copyNameHelp"), Error: copyProblem.Get(),
+							Text: copyName, Monospace: true, OnSubmit: func(string) { submit() },
+							OnChange: func(string) { copyProblem.Set(checkCopy()) },
+						}
+					})
+				})
 			},
 			Actions: []func(){
 				func() {
@@ -583,7 +645,9 @@ func (a *App) askInstallName(name string, p profile.Profile, hasProfile bool, in
 				},
 				func() {
 					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "confirm", Kind: kit.FilledButton, Icon: "install", Label: a.T("versionInstall"), OnClick: submit}
+						return kit.ButtonSpec{
+							ID: "confirm", Kind: kit.FilledButton, Icon: "install", Label: a.T("versionInstall"), Disabled: checking.Get(), OnClick: submit,
+						}
 					})
 				},
 			},
@@ -627,7 +691,7 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 				versionProblem.Set(a.T("installNameInvalid"))
 			}
 			if trimmedPath == "" {
-				pathProblem.Set(a.T("installNameRequired"))
+				pathProblem.Set(a.T("linkPathRequired"))
 			}
 			if versionProblem.Peek() != "" || pathProblem.Peek() != "" {
 				return
@@ -651,7 +715,7 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 					case errors.As(err, &linkProblem):
 						versionProblem.Set(a.linkProblem(linkProblem))
 					case err != nil:
-						versionProblem.Set(describeError(err))
+						versionProblem.Set(a.describeError(err))
 					default:
 						closeDialog()
 						a.navigate(destTasks)
@@ -726,7 +790,10 @@ func (a *App) optionsBody(k kit.Ctx, d *detailState) {
 			p := mui.Untrack(func() profile.Profile { return d.view.Get().Effective })
 			a.variablesSection(k, d.model, p)
 			a.legacySection(k, d.model, p)
-			a.aliasSection(k, d)
+			// A vfox that is too old lists no aliases: they show where they were listed.
+			mui.Show(func() bool { return !a.readOnly(d.model) || d.view.Get().Aliases.Has }, func() {
+				mui.Column().Children(func() { a.aliasSection(k, d) })
+			})
 			a.tipsSection(k, p)
 			a.docsSection(k, p)
 		})
@@ -827,7 +894,7 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 func (a *App) setVariable(model *state.EnvModel, p profile.Profile, variable profile.Variable, value string) {
 	apply := func() {
 		if err := model.SetPluginVariable(p, variable.Key, value); err != nil {
-			a.notify(describeError(err))
+			a.notify(a.describeError(err))
 			return
 		}
 		// The variable is set either way; whether its file holds it is the other half.
@@ -985,13 +1052,14 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "unset:" + alias.Alias, Kind: kit.TextButton, Label: a.T("aliasUnset"), Danger: true,
+								Disabled: a.readOnly(d.model),
 								OnClick: func() {
-									command, err := d.model.Cli.AliasUnset(d.name, alias.Alias)
-									if err != nil {
-										a.notify(describeError(err))
-										return
+									model, name, was, target := d.model, d.name, alias.Alias, alias.Target
+									if _, version, ok := strings.Cut(target, "@"); ok {
+										target = version
 									}
-									a.runIn(d.model, command, nil)
+									command, err := model.Cli.AliasUnset(name, was)
+									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, aliasTarget(model, name, was))
 								},
 							}
 						})
@@ -1006,7 +1074,7 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 			// refreshes is not pushed out of the window.
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
-					ID: "alias-set", Kind: kit.TonalButton, Icon: "add", Label: a.T("aliasSet"),
+					ID: "alias-set", Kind: kit.TonalButton, Icon: "add", Label: a.T("aliasSet"), Disabled: a.readOnly(d.model),
 					OnClick: func() { a.askAliasSet(d) },
 				}
 			}).Style(s.Shrink(1))
@@ -1045,7 +1113,8 @@ func (a *App) askAliasSetFor(d *detailState, initialVersion string) {
 			if trimmedAlias == "" || strings.HasPrefix(trimmedAlias, "-") || strings.ContainsAny(trimmedAlias, " \t\r\n@") {
 				aliasProblem.Set(a.T("installNameInvalid"))
 			}
-			if trimmedVersion == "" || strings.HasPrefix(trimmedVersion, "-") || strings.ContainsAny(trimmedVersion, " \t\r\n@") {
+			// A version that is a path is refused here, under its field, rather than by the command under that of the alias.
+			if !vfox.IsValidVersion(trimmedVersion) {
 				versionProblem.Set(a.T("installNameInvalid"))
 			}
 			if aliasProblem.Peek() != "" || versionProblem.Peek() != "" {

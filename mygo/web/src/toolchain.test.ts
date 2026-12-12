@@ -16,7 +16,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadDoctor } from "./data";
-import { reconcileToolchain } from "./toolchain";
+import { reconcileToolchain, toolchainPage } from "./toolchain";
+import { drawn } from "./fake-page";
 import { emptyDoctor, state } from "./state";
 import type { Route } from "./route";
 
@@ -51,6 +52,28 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+// The list showed nothing of a plugin whose global version is not installed, whose terminals have none.
+describe("a plugin whose global version is not installed", () => {
+  it("is tagged with the version that is missing", () => {
+    state.route = { page: "toolchain", sdk: null, download: false };
+    state.inventory!.installed.value = [{ Name: "nodejs", Versions: [], HasCurrent: false, Current: "", Missing: "22.12.0" }];
+    expect(drawn(toolchainPage())).toContain("Missing 22.12.0");
+  });
+});
+
+// "Update all" stayed as it was while the update ran, and a second press queued another.
+describe("the button that updates every plugin", () => {
+  it("shows that the update runs in its place, while it waits or runs", () => {
+    state.route = { page: "toolchain", sdk: null, download: false };
+    state.tasks = [];
+    expect(drawn(toolchainPage())).toContain('id="updateAllBtn"');
+    state.tasks = [{ id: 1, status: "running", operation: "updateAllPlugins", sdk: "", version: "", environment: "local" }] as typeof state.tasks;
+    expect(drawn(toolchainPage())).not.toContain('id="updateAllBtn"');
+    expect(drawn(toolchainPage())).toContain('aria-label=Update all');
+    state.tasks = [];
+  });
+});
 
 // Only the overview asked the doctor for its report, so the tags of the versions that it finds wrong showed in the toolchain
 // once the overview had been visited, and not in a page that was opened by its address.

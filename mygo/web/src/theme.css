@@ -222,6 +222,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .iconbtn:active{border-radius:12px}
 .iconbtn.sm{width:40px;height:40px}
 .iconbtn.toggled{color:var(--m3-primary)}
+/* the button of the command palette, at the end of the top bar of a phone */
+#paletteTop{margin-left:auto}
+body[data-sub] #paletteTop{display:none}
 /* the top bar names the page on phones; on wider screens the page names itself */
 .topbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;background:var(--m3-surface)}
 .topbar h1{font-size:1.75rem;line-height:1.2857;font-weight:500;margin:0}
@@ -351,6 +354,50 @@ a.btn{text-decoration:none}
 #scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
 #scrim .dialog>h2,#scrim .dialog>.actions{flex:none}
 #dlgBody{min-height:0;overflow-y:auto}
+/* what is closed leaves on the springs: the element is gone at once, and a copy of it fades and shrinks, or on a phone, as a
+   dialog or a sheet at the bottom of the screen, slides down (transition.ts, leaveCopy) */
+.leaving{pointer-events:none!important}
+.scrim.open.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards}
+.scrim.open.leaving .dialog,.scrim.open.leaving .palette{animation:shrinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
+.menu.open.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards,shrinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
+.snack.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards,sinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
+@keyframes fadeOut{to{opacity:0}}
+@keyframes shrinkOut{to{transform:scale(.9)}}
+@keyframes sinkOut{to{transform:translateY(16px)}}
+@keyframes slideDown{to{transform:translateY(100%)}}
+@media (max-width:599.98px){
+  #scrim.open.leaving .dialog,#sheet.open.leaving .dialog{animation:slideDown var(--sp-default-effects-t) var(--sp-default-effects) forwards}
+}
+/* the command palette: near the top of the window, so that what a phone's keyboard covers is the end of it. It comes in on the
+   slow spatial spring, the emphasized motion of Material 3 Expressive */
+.scrim.palettescrim{align-items:flex-start;padding:10vh 16px 16px}
+.palette{display:flex;flex-direction:column;width:100%;max-width:min(40rem,100%);max-height:min(72vh,40rem);margin:0 auto;overflow:hidden;border-radius:28px;background:var(--m3-surface-container-high);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.palette:focus{outline:none}
+.scrim.open .palette{animation:paletteIn var(--sp-slow-spatial-t) var(--sp-slow-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes paletteIn{from{transform:translateY(-24px) scale(.96)}to{transform:none}}
+#paletteBody{display:flex;flex-direction:column;min-height:0}
+.palettesearch{display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--m3-outline-variant)}
+.palettesearch input{flex:1;min-width:0;background:none;border:0;outline:none;padding:14px 0;font-size:1rem}
+.palettesearch input:focus-visible{outline:none}
+.palettesearch:focus-within{box-shadow:inset 0 -2px 0 var(--m3-primary)}
+.paletteresults{overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:4px 8px 8px}
+.paletteresults .sectionlabel{margin:12px 12px 4px}
+.paletteitem{display:flex;align-items:center;gap:16px;min-height:48px;padding:6px 12px;border-radius:12px;cursor:pointer;scroll-margin:8px}
+.paletteitem>.ic{flex:none;color:var(--m3-on-surface-variant)}
+.paletteitem .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}
+.paletteitem[aria-selected="true"]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.paletteitem[aria-selected="true"]>.ic,.paletteitem[aria-selected="true"] .muted{color:var(--m3-on-secondary-container)}
+.palettenothing{margin:16px 12px}
+.palettekeys{padding:8px 20px;border-top:1px solid var(--m3-outline-variant)}
+@media (max-width:599.98px){
+  .scrim.palettescrim{align-items:flex-start;padding:calc(8px + var(--sai-top)) 8px 8px}
+  .scrim.palettescrim .palette{max-height:min(80vh,40rem);border-radius:28px}
+  .palettekeys{display:none}
+}
+@media (forced-colors:active){
+  .paletteitem[aria-selected="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+  .paletteitem[aria-selected="true"]>.ic,.paletteitem[aria-selected="true"] .muted{color:HighlightText}
+}
 /* menus */
 /* a menu is as tall as the room beside its button at most, and scrolls (overlay.ts) */
 .menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;max-width:calc(100% - 16px);overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 4px 16px rgba(0,0,0,.3);display:none}
@@ -376,6 +423,7 @@ a.btn{text-decoration:none}
 .switch{position:relative;box-sizing:border-box;width:52px;height:32px;flex:none;border:2px solid var(--m3-outline);border-radius:16px;background:var(--m3-surface-container-highest);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .switch::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:var(--m3-outline);transform:scale(.6667);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .switch::before{content:"";position:absolute;z-index:1;top:6px;left:26px;width:16px;height:16px;background:var(--m3-on-primary-container);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;opacity:0;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.switch:disabled{opacity:.38;cursor:default}
 .switch:hover::after{background:var(--m3-on-surface-variant)}
 .switch:active::after{transform:scale(1.1667)}
 .switch[aria-checked="true"]{border-color:var(--m3-primary);background:var(--m3-primary)}
@@ -404,6 +452,7 @@ pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height
 .split{display:inline-flex;gap:2px;flex:none}
 .split>.btn{border-radius:4px 999px 999px 4px;padding:0 10px;min-width:40px}
 .split>.btn:first-child{border-radius:999px 4px 4px 999px;padding:0 16px}
+.split>.btn:only-child{border-radius:999px}
 .split.primary{display:flex;margin:4px 0 12px}
 .split.primary>.btn{min-height:48px;justify-content:center}
 .split.primary>.btn:first-child{padding:0 24px}
@@ -463,7 +512,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
   /* the messages above the navigation bar, and above what is at the foot of the page */
   #snacks{bottom:calc(84px + var(--sai-bottom) + max(20px,var(--foot-room,0px) + 8px))}
   /* a dialog or a sheet is at the bottom of the screen: the messages go to its top then, over the scrim */
-  body:has(.scrim.open) #snacks{top:calc(12px + var(--sai-top));bottom:auto}
+  body:has(.scrim.open:not(.leaving)) #snacks{top:calc(12px + var(--sai-top));bottom:auto}
   .scrim{align-items:flex-end;padding:0}
   .scrim .dialog{max-width:none;border-radius:28px 28px 0 0;padding:24px 24px calc(24px + var(--sai-bottom))}
 }
@@ -559,7 +608,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .tag .ic.sm{width:14px;height:14px}
 .list .item:active{background:var(--m3-surface-container-high)}
 .list .item.offer:active{background:var(--m3-surface-container)}
-.spin{animation:spin var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.spin{animation:spin 1s linear infinite}
 /* the versions to download: a row of chips for each facet with its label in front, the count of the versions, and a row that installs */
 .facets{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin:0 4px 8px}
 .facet{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -567,6 +616,7 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .filterline{display:flex;align-items:center;gap:12px;margin:8px 4px 8px;min-height:32px}
 .filterline #vCount{white-space:nowrap}
 .installing{display:flex;flex-direction:column;gap:4px;width:min(14rem,100%)}
+.progressline{display:flex;flex-direction:column;gap:4px;width:min(10rem,36vw)}
 .searchrow{align-items:center;gap:12px;margin-bottom:12px}
 .searchrow .search{margin:0}
 .pcard{justify-content:space-between}
@@ -592,6 +642,11 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .fieldline{display:flex;flex-wrap:wrap;align-items:center;gap:8px;align-self:stretch;margin-top:4px}
 .fieldline input{flex:1 1 12rem;min-width:0}
 .list .item.setting textarea{align-self:stretch;margin:4px 0;resize:vertical}
+/* the configuration of vfox: the key under the name of each setting, and what a move leaves behind in its dialog */
+.configgroup .list+.list,.configgroup .grouphead+.fold .list{margin-top:8px}
+.btn.choice{flex:none}
+.consequences{margin:0 0 12px;padding:0 0 0 20px;display:flex;flex-direction:column;gap:6px}
+.consequences .tags{margin-top:4px}
 /* ---------- rows ---------- */
 .centered{text-align:center}
 /* a name without a place to break, as of a folder, a host or a version that was linked, goes on to the next line in its row */
@@ -618,12 +673,20 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .chevron{flex:none}
 /* a path in a line of its own, which an ellipsis ends in a list, and which breaks where it is read whole */
 .pathline{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* the start of what vfox says, which is read whole where it opens */
+.excerpt{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
 /* a path or a key in a line of a row is code in the size of code, beside the body medium of the other lines; the path under
    the name of a project, in its header, is small, as the desktop draws it (body small) */
 code.path{overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
 code.key{overflow-wrap:anywhere}
 .detailhead code.path{font-size:.75rem}
+/* the path of a project in one line, whose middle gives way, beside the button that copies it */
+.midpathline{display:flex;align-items:center;gap:4px;max-width:100%;min-width:0}
+.midpath{display:flex;min-width:0}
+.midpath>.pathhead{flex:0 1000 auto;min-width:3ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.midpath>.pathtail{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.midpathline .iconbtn{flex:none}
 .toolsline{overflow-wrap:anywhere}
 .missingtool{color:var(--m3-error)}
 /* A row that opens a page and has a button of its own: the whole row opens it, by the area of an empty button that
@@ -709,15 +772,19 @@ code.key{overflow-wrap:anywhere}
 }
 /* ---------- the task list ---------- */
 /* the output of a row that is open is below it, as a row of its own that joins it */
-.tasklist>.taskrow,.tasklist>.tasklog{background:var(--m3-surface-container);border-radius:4px}
-.tasklist>:first-child{border-top-left-radius:20px;border-top-right-radius:20px}
-.tasklist>:last-child{border-bottom-left-radius:20px;border-bottom-right-radius:20px}
-.tasklist>.taskrow[aria-expanded="true"]{border-radius:20px 20px 0 0}
-.tasklist>.tasklog{margin-top:-2px;border-top-left-radius:0;border-top-right-radius:0}
-.tasklist>.tasklog:not(:last-child){border-radius:0 0 20px 20px}
+/* each row of a task is in its own wrapper, which folds (rows.ts), with its output; the rows of more that wait are not */
+.tasklist .taskline,.tasklist>.taskrow,.tasklist .tasklog{background:var(--m3-surface-container);border-radius:4px}
+.tasklist>.nrow:first-child .taskline,.tasklist>.taskrow:first-child{border-top-left-radius:20px;border-top-right-radius:20px}
+.tasklist>.nrow:last-child .nclip>:last-child,.tasklist>.taskrow:last-child{border-bottom-left-radius:20px;border-bottom-right-radius:20px}
+.tasklist .taskline:has(>.taskrow[aria-expanded="true"]){border-radius:20px 20px 0 0}
+.tasklist .tasklog{border-top-left-radius:0;border-top-right-radius:0}
+.tasklist>.nrow:not(:last-child) .tasklog{border-radius:0 0 20px 20px}
 .taskrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px}
-.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
-.tasklist>.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
+/* a row of a task has its button beside what opens its output */
+.taskline{display:flex;align-items:center}
+.taskline>.taskrow{flex:1;min-width:0}
+.taskline>.taskact{flex:none;margin-right:8px}
+.taskline:hover,.tasklist>.taskrow:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,var(--m3-surface-container))}
 .taskrow .grow{display:flex;flex-direction:column;gap:2px}
 .taskrow b{overflow-wrap:anywhere}
 .taskrow .muted{overflow-wrap:anywhere}
@@ -1002,10 +1069,24 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 .nlist>.nrow .item:hover{border-radius:12px}
 /* the row of a notice: what it says goes on as many lines as it needs, and the button that marks it keeps its size and is the last of its line */
 .notice .grow>*{overflow-wrap:anywhere}
+/* the buttons of a notice go under its text before the text gets narrow, as a title would break into a column on a phone */
+.list .item.linkrow.notice .grow{flex-basis:12rem}
 /* The titles of rows, in the roles of the desktop: Body Large, emphasized for a new notice of a fault, a task and a version in
    use, and Title Medium emphasized for the card of a plugin. A name in code is in the size of its title. */
 .item b,.rowopen b{font-size:1rem;line-height:1.5;font-weight:400}
 .item.notice[data-strong]>.grow>b{font-weight:500}
+/* a new notice of an error is in the colours of errors, and what leads a row has the badge of its severity, or of a notice that was
+   put right the check mark, on its corner and in a ring of the colour of the row (noticeLookOf of the desktop) */
+.badged{position:relative;display:inline-flex;flex:none}
+.sevbadge{position:absolute;right:-6px;bottom:-4px;display:flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--ground,var(--m3-surface-container))}
+.sevbadge .ic{width:18px;height:18px}
+.sevbadge.error{color:var(--m3-error)}
+.sevbadge.warn{color:var(--m3-tertiary)}
+.sevbadge.info{color:var(--m3-on-surface-variant)}
+.sevbadge.resolved{color:var(--m3-primary)}
+.list .item.notice[data-wrong],.list .item.notice[data-wrong]:active{--ground:var(--m3-error-container);background:var(--m3-error-container);color:var(--m3-on-error-container)}
+.item.notice[data-wrong] .muted,.item.notice[data-wrong] .iconbtn,.item.notice[data-wrong] .ic.muted{color:var(--m3-on-error-container)}
+.item.notice[data-wrong] .btn.tonal{background:var(--m3-surface);color:var(--m3-on-surface)}
 .item b code,.rowopen b code,.pcard b code{font-size:inherit}
 .taskrow b{font-size:1rem;line-height:1.5;font-weight:500}
 .taskrow[data-more-queued] b{font-weight:400}
@@ -1013,6 +1094,14 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 .version .titleline code,.vrow .titleline code{font-size:1rem}
 .item>.grow>code:first-child{font-size:1rem}
 .version.inuse .titleline code{font-weight:500}
+/* what the person ignores, folded under what needs attention */
+.ignored{margin-top:8px}
+.ignored>.foldbtn{margin:0 0 4px -8px}
+/* a global version that is not installed, over the versions, in the tertiary container, as the desktop has it */
+.missingbanner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;padding:8px 8px 8px 16px;border-radius:16px;background:var(--m3-tertiary-container);color:var(--m3-on-tertiary-container)}
+.missingbanner>.grow{flex:1 1 12rem;overflow-wrap:anywhere}
+/* the version in use has the filled mark, which no other row has; the tag Global says it to assistive technology */
+.currentmark{display:inline-flex;flex:none;color:var(--m3-primary)}
 .trail>.btn,.trail>.iconbtn{flex:none}
 .trail>.btn{white-space:nowrap}
 /* the page of the notices: its groups are 8 px apart, the first not apart from the header; the title of the resolved ones, which are

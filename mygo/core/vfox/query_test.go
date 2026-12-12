@@ -72,7 +72,7 @@ func TestEveryQueryHasADeadline(t *testing.T) {
 	vfox.SetDefaultQueryTimeout(t, 100*time.Millisecond)
 	runner := &silent{timeout: "0s"}
 	cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
-	cli.SetVersion("1.1.0")
+	cli.SetVersion("1.1.1")
 	queries := map[string]func() error{
 		"version":   func() error { _, err := cli.Version(); return err },
 		"installed": func() error { _, err := cli.InstalledSdks(); return err },
@@ -212,7 +212,7 @@ func (r *starts) Start(executable string, args []string, options core.ProcessOpt
 func TestATaskHasNoDeadline(t *testing.T) {
 	runner := &starts{FakeProcessRunner: testsupport.FixtureRunner()}
 	cli := vfox.NewClient(runner, vfox.DefaultLaunchConfig())
-	cli.SetVersion("1.1.0")
+	cli.SetVersion("1.1.1")
 	install, err := cli.Install("nodejs", "24.11.1")
 	if err != nil {
 		t.Fatal(err)

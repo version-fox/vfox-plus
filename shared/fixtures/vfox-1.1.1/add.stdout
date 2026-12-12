@@ -1,0 +1,10 @@
+Fetching nodejs manifest... 
+Downloading vfox-nodejs-0.5.6.zip... 
+Validating /tmp/vfox-sb/home/.vfox/tmp/vfox-dl-2683615968/vfox-nodejs-0.5.6.zip ...
+Plugin info:
+Name     -> nodejs
+Version  -> 0.5.6
+Homepage -> https://github.com/version-fox/vfox-nodejs
+Desc     -> Node.js runtime environment.
+Add nodejs plugin successfully! 
+Please use `vfox install nodejs@<version>` to install the version you need.

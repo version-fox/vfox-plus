@@ -57,8 +57,16 @@ export function t(k: Key): string {
  * is not given stays.
  */
 export function tf(k: Key, values: Record<string, string | number>): string {
-  return t(k).replace(/\{(\w+)\}/g, (all, name: string) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : all));
+  return filled(t(k), values);
 }
+
+/** The English message for the key, with its {names} replaced: the words by which the palette finds a command in either language. */
+export function english(k: Key, values: Record<string, string | number> = {}): string {
+  return filled(en[k], values);
+}
+
+const filled = (message: string, values: Record<string, string | number>) =>
+  message.replace(/\{(\w+)\}/g, (all, name: string) => (Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : all));
 
 /** The message that counts: the one for one, or the one for any other number, which has it as {n}. */
 export function tn(one: Key, many: Key, n: number, values: Record<string, string | number> = {}): string {

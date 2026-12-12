@@ -16,6 +16,7 @@ package ui
 
 import (
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -31,6 +32,12 @@ import (
 // seedColors are the accent colours to choose from.
 var seedColors = []uint32{
 	settings.DefaultSeedColor, 0xFFD9473B, 0xFFC2407A, 0xFF7E57C2, 0xFF3F6FD8, 0xFF0B8A9A, 0xFF3E8E41, 0xFF8D7B1E,
+}
+
+// seedColorNames are the messages that name the accent colours, in their order, which say what a swatch is without
+// its colour being seen.
+var seedColorNames = []string{
+	"colorOrange", "colorRed", "colorPink", "colorPurple", "colorBlue", "colorTeal", "colorGreen", "colorOlive",
 }
 
 // The keys of the vfox configuration that the settings page edits.
@@ -50,18 +57,21 @@ const (
 	keyPathMode          = "path.mode"
 	keyPathPreserve      = "path.preserve"
 	keyAliases           = "aliases"
+	keyGithubBaseURL     = "github.baseUrl"
 )
 
 var knownConfigKeys = map[string]bool{
 	keyProxyEnable: true, keyProxyURL: true, keyRegistry: true, keyStorage: true, keyLegacyEnable: true,
 	keyLegacyStrategy: true, keyCache: true, keyHTTPTimeout: true, keyDownloadTimeout: true, keyGitignore: true,
 	keyDiagnosticsOnUse: true, keyDiagnosticsIgnore: true, keyPathMode: true, keyPathPreserve: true, keyAliases: true,
+	keyGithubBaseURL: true,
 }
 
 // configKeys are the keys of the configuration that the settings page edits.
 var configKeys = []string{
 	keyProxyEnable, keyProxyURL, keyRegistry, keyStorage, keyLegacyEnable, keyLegacyStrategy, keyCache, keyHTTPTimeout,
 	keyDownloadTimeout, keyGitignore, keyDiagnosticsOnUse, keyDiagnosticsIgnore, keyPathMode, keyPathPreserve, keyAliases,
+	keyGithubBaseURL,
 }
 
 // settingsPage holds the preferences of the application and the configuration of
@@ -70,13 +80,19 @@ func (a *App) settingsPage(k kit.Ctx) {
 	model := a.model()
 	em := a.mirror.env(model)
 	// The version and the vfox configuration below need vfox; probing starts
-	// here when the user opens Settings, off the main thread, and the configuration is read once vfox can be used.
+	// here when the user opens Settings, off the main thread.
 	mui.Watch(func() state.VfoxAvailability { return em.vfox.Get().Availability }, func(availability, _ state.VfoxAvailability) {
-		switch {
-		case availability == state.VfoxUnknown:
+		if availability == state.VfoxUnknown {
 			go model.Vfox.EnsureChecked()
-		case !a.pages.configRequested && availability.Usable():
-			a.pages.configRequested = true
+		}
+	})
+	// The configuration is read once vfox can be used, and again as what was read goes, as when the environment is made
+	// again. A failed read is not tried again by itself: the page offers to.
+	mui.Watch(func() bool {
+		c := em.config.Get()
+		return em.vfox.Get().Availability.Usable() && !c.Has && !c.Loading && c.Err == nil
+	}, func(load, _ bool) {
+		if load {
 			model.VfoxConfig.Load()
 		}
 	})
@@ -121,7 +137,7 @@ func (a *App) updatePreference(model *state.EnvModel, change func(settings.Envir
 func (a *App) settingsSaved() bool {
 	err := a.workspace.Settings.SaveError()
 	if err != nil {
-		a.notify(a.T("settingsNotSaved", "reason", describeError(err)))
+		a.mustSee(a.T("settingsNotSaved", "reason", a.describeError(err)))
 	}
 	return err == nil
 }
@@ -192,7 +208,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 							kit.ColorSwatch(k, func() kit.SwatchSpec {
 								now := current.Get()
 								return kit.SwatchSpec{
-									ID: "swatch" + itoa(i), Seed: seed, Label: a.T("settingsColorOption", "index", i+1),
+									ID: "swatch" + itoa(i), Seed: seed, Label: a.T(seedColorNames[i]),
 									Selected: !now.UseSystemColor && now.SeedColor == seed,
 									OnClick: func() {
 										a.updateSettings(func(s *settings.AppSettings) { s.SeedColor, s.UseSystemColor = seed, false })
@@ -434,12 +450,20 @@ func (a *App) updateSection(k kit.Ctx) {
 	kit.GroupHeader(k, func() string { return a.T("updateTitle") }, nil)
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		wrap := a.wideSettingsWrap()
-		items := []kit.ListItemSpec{
-			{
-				ID: "update-status", Title: a.T("updateCurrent", "version", Version), Subtitle: a.updateStatus(),
-				Leading: icon(k, "update"), Wrap: wrap, Trailing: func() { a.updateAction(k) },
-			},
+		status := kit.ListItemSpec{
+			ID: "update-status", Title: a.T("updateCurrent", "version", Version), Subtitle: a.updateStatus(),
+			Leading: icon(k, "update"), Wrap: wrap, Trailing: func() { a.updateAction(k) },
 		}
+		if update.Get().downloading {
+			// How far the download has come, across the row.
+			status.Below = func() {
+				kit.WavyProgress(k, func() kit.WavySpec {
+					u := update.Get()
+					return kit.WavySpec{ID: "update-progress", Value: max(u.progress, 0), Indeterminate: u.progress < 0, Label: a.updateStatus()}
+				}).Style(s.Margin(0, 0, 0, 40))
+			}
+		}
+		items := []kit.ListItemSpec{status}
 		if path := update.Get().path; path != "" {
 			items = append(items, kit.ListItemSpec{
 				ID: "update-path", Title: a.T("updateDownloaded", "path", path),
@@ -509,6 +533,9 @@ func (a *App) updateStatus() string {
 	case u.checking:
 		return a.T("updateChecking")
 	case u.downloading:
+		if u.progress >= 0 {
+			return a.T("updateDownloading") + " " + itoa(int(math.Floor(u.progress*100))) + "%"
+		}
 		return a.T("updateDownloading")
 	case u.err != "":
 		return u.err
@@ -562,8 +589,8 @@ func (a *App) updateAction(k kit.Ctx) {
 				return kit.LoadingSpec{ID: "update-checking", Size: 36, Label: a.T("updateChecking")}
 			})
 		case updateBusyDownloading:
-			kit.LoadingIndicator(k, func() kit.LoadingSpec {
-				return kit.LoadingSpec{ID: "update-downloading", Size: 36, Label: a.T("updateDownloading")}
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{ID: "update-cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: a.cancelUpdate}
 			})
 		case updateNewer:
 			release := mui.Untrack(update.Get).release
@@ -650,23 +677,25 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 					func() { model.VfoxConfig.Load() })
 			})
 		case loaded:
+			a.followStorage(model)
+			// Where vfox downloads and installs. The address of the proxy shows while downloads go through it.
+			proxied := mui.NewMemo(func() bool { return a.chosenValue(em.config, keyProxyEnable) == "true" })
 			kit.ListGroup(k, func() []kit.ListItemSpec {
-				return []kit.ListItemSpec{
-					a.configSwitch(k, model, keyProxyEnable, "proxy", a.says("configProxyEnable"), ""),
-					a.configText(k, model, keyProxyURL, a.says("configProxyUrl"), "", "", literal("http://127.0.0.1:7890"), false),
-					a.configText(k, model, keyRegistry, a.says("configRegistry"), "registry", "", a.says("configRegistryHint"), false),
-					a.configText(k, model, keyStorage, a.says("configStorage"), "storage", "", a.says("configStorageHint"), true),
+				items := []kit.ListItemSpec{a.configSwitch(k, model, keyProxyEnable, "proxy", a.says("configProxyEnable"), "")}
+				if proxied.Get() {
+					items = append(items, a.configText(k, model, keyProxyURL, a.says("configProxyUrl"), "", "", literal("http://127.0.0.1:7890")))
 				}
+				return append(items,
+					a.configText(k, model, keyRegistry, a.says("configRegistry"), "registry", "", a.says("configRegistryHint")),
+					a.githubItem(k, model),
+					a.storageItem(k, model),
+				)
 			}).Style(s.Margin(0, 0, gapL, 0))
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
 					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.says("configLegacyEnable"), ""),
 					a.configChoice(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices),
 					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore"), a.T("configGitignoreHelp")),
-				}
-			}).Style(s.Margin(0, 0, gapL, 0))
-			kit.ListGroup(k, func() []kit.ListItemSpec {
-				return []kit.ListItemSpec{
 					a.configChoice(k, model, keyPathMode, a.T("configPathMode"), func() []kit.Choice {
 						return []kit.Choice{
 							{Value: "legacy", Label: a.T("pathModeLegacy")},
@@ -674,33 +703,89 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 							{Value: "aggressive", Label: a.T("pathModeAggressive")},
 						}
 					}),
-					a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "", a.T("configPathPreserveHelp"), literal(`["/opt/corp/bin"]`), false),
-					a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), a.T("configDiagnosticsOnUseHelp")),
-					a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "", "", literal(`["sdk.drift:flutter@3.47.0"]`), false),
-				}
-			}).Style(s.Margin(0, 0, gapL, 0))
-			kit.ListGroup(k, func() []kit.ListItemSpec {
-				return []kit.ListItemSpec{
-					a.configText(k, model, keyCache, a.says("configCache"), "cache", a.T("configCacheHelp"), literal("12h"), false),
-					a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", a.T("configTimeoutHelp"), literal("30s"), false),
-					a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "", a.T("configTimeoutHelp"), literal("30m"), false),
 				}
 			})
-			other := func() []kit.ListItemSpec {
-				var other []kit.ListItemSpec
-				for _, entry := range em.config.Get().Value {
-					if !knownConfigKeys[entry.Key] {
-						other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "", "", literal(""), false))
-					}
-				}
-				return other
-			}
-			mui.Show(func() bool { return len(other()) > 0 }, func() {
-				kit.GroupHeader(k, func() string { return a.T("configOther") }, nil)
-				kit.ListGroup(k, other)
-			})
+			a.advancedConfig(k, model)
 		}
 	})
+}
+
+// advancedConfig folds away the settings of vfox that are rarely changed, with those that the page has no control of its
+// own for.
+func (a *App) advancedConfig(k kit.Ctx, model *state.EnvModel) {
+	em := a.mirror.env(model)
+	open := a.pages.advancedOpen
+	mui.Row().Style(s.Margin(gapM, 0, gapS, 0)).Children(func() {
+		button := kit.Button(k, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if open.Get() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "advanced-config", Kind: kit.TextButton, Icon: icon, Label: a.T("settingsAdvanced"),
+				OnClick: func() { open.Set(!open.Peek()) },
+			}
+		})
+		kit.Discloses(button, open.Get, nil)
+	})
+	mui.Show(open.Get, func() {
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			return []kit.ListItemSpec{
+				a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "", a.T("configPathPreserveHelp"), literal(`["/opt/corp/bin"]`)),
+				a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), a.T("configDiagnosticsOnUseHelp")),
+				a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "", "", literal(`["sdk.drift:flutter@3.47.0"]`)),
+			}
+		}).Style(s.Margin(0, 0, gapL, 0))
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			return []kit.ListItemSpec{
+				a.configText(k, model, keyCache, a.says("configCache"), "cache", a.T("configCacheHelp"), literal("12h")),
+				a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", a.T("configTimeoutHelp"), literal("30s")),
+				a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "", a.T("configTimeoutHelp"), literal("30m")),
+			}
+		})
+		other := func() []kit.ListItemSpec {
+			var other []kit.ListItemSpec
+			for _, entry := range em.config.Get().Value {
+				if !knownConfigKeys[entry.Key] {
+					other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "", "", literal("")))
+				}
+			}
+			return other
+		}
+		mui.Show(func() bool { return len(other()) > 0 }, func() {
+			kit.GroupHeader(k, func() string { return a.T("configOther") }, nil)
+			kit.ListGroup(k, other)
+		})
+	})
+}
+
+// resetConfig takes the value of key back to its default in the background, and says so with the button that sets
+// previous, the value that it had, again; failed runs where vfox kept it.
+func (a *App) resetConfig(model *state.EnvModel, key, previous string, failed func()) {
+	config := model.VfoxConfig
+	go func() {
+		err := config.Reset(key)
+		a.post(func() {
+			if err != nil {
+				a.notify(a.describeError(err))
+				if failed != nil {
+					failed()
+				}
+				return
+			}
+			if previous == "" {
+				a.notify(a.T("settingsSaved"))
+				return
+			}
+			a.env.ShowSnackbar(kit.Snack{
+				Text: a.T("configWasReset", "key", key), Action: a.T("actionUndo"), Group: "config:" + key,
+				// A value that is being saved is not read yet, and counts as a change.
+				OnAction: a.unlessChanged(configValue(model, key), func() bool { return config.IsSaving(key) }, func() {
+					a.saveConfig(func() error { return config.Set(key, previous) }, nil)
+				}),
+			})
+		})
+	}()
 }
 
 // saveConfig stores a vfox configuration value in the background, says whether that worked,
@@ -710,7 +795,7 @@ func (a *App) saveConfig(save func() error, failed func()) {
 		err := save()
 		a.post(func() {
 			if err != nil {
-				a.notify(describeError(err))
+				a.notify(a.describeError(err))
 				if failed != nil {
 					failed()
 				}
@@ -719,6 +804,37 @@ func (a *App) saveConfig(save func() error, failed func()) {
 			a.notify(a.T("settingsSaved"))
 		})
 	}()
+}
+
+// chooseConfig saves the value of a switch or a list of the configuration, which shows it at once: vfox takes a moment, and
+// where it keeps what it had, the control goes back to it, with why.
+func (a *App) chooseConfig(config *state.VfoxConfigController, key, value string) {
+	a.pages.chosen.Update(func(chosen *map[string]string) { (*chosen)[key] = value })
+	forget := func() {
+		a.pages.chosen.Update(func(chosen *map[string]string) {
+			if (*chosen)[key] == value {
+				delete(*chosen, key)
+			}
+		})
+	}
+	go func() {
+		err := config.Set(key, value)
+		a.post(func() {
+			forget()
+			if err != nil {
+				a.notify(a.describeError(err))
+			}
+		})
+	}()
+}
+
+// chosenValue is what the switch or the list of key shows: what was just chosen, while vfox saves it, or what the
+// configuration holds. A binding follows it.
+func (a *App) chosenValue(store *mui.Store[configView], key string) string {
+	if value, ok := a.pages.chosen.Get()[key]; ok {
+		return value
+	}
+	return store.Get().valueFor(key)
 }
 
 // configLeading is the leading icon of an item of the configuration, or the room of one.
@@ -737,19 +853,23 @@ func literal(text string) func() string { return func() string { return text } }
 func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName string, title func() string, subtitle string) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
-	on := func() bool { return store.Get().valueFor(key) == "true" }
+	on := func() bool { return a.chosenValue(store, key) == "true" }
 	saving := func() bool { return store.Get().Saving[key] }
+	// The switch takes the new place at once; a press that comes while it is saved does nothing.
 	toggle := func() {
-		next := boolText(!mui.Untrack(on))
-		a.saveConfig(func() error { return config.Set(key, next) }, nil)
+		if saving() {
+			return
+		}
+		a.chooseConfig(config, key, boolText(!mui.Untrack(on)))
 	}
 	return kit.ListItemSpec{
 		ID: key, Title: title(), Subtitle: subtitle, Leading: configLeading(k, iconName),
-		// The row stays as it is while the value is saved, and with it the switch, which slides to its new place.
-		OnClick: toggle, Unavailable: saving(),
+		OnClick: toggle, Unavailable: a.readOnly(model),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
-				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: title(), Disabled: saving(), OnChange: func(bool) { toggle() }}
+				return kit.SwitchSpec{
+					ID: key + ".switch", On: on(), Label: title(), Disabled: a.readOnly(model), OnChange: func(bool) { toggle() },
+				}
 			})
 		},
 	}
@@ -771,11 +891,12 @@ func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, 
 		Leading: blank(k),
 		Trailing: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
-				value := store.Get().valueFor(key)
 				return kit.DropdownSpec{
-					ID: key + ".dropdown", Value: value, Choices: choices(), Disabled: store.Get().Saving[key],
+					ID: key + ".dropdown", Value: a.chosenValue(store, key), Choices: choices(), Disabled: a.readOnly(model),
 					OnSelect: func(selection string) {
-						a.saveConfig(func() error { return config.Set(key, selection) }, nil)
+						if !store.Peek().Saving[key] {
+							a.chooseConfig(config, key, selection)
+						}
 					},
 				}
 			})
@@ -810,7 +931,7 @@ func (a *App) configFor(key string) *configField {
 // user presses Enter or leaves the field; an empty field resets the key. A binding makes it; title names it and hint is
 // what the field says while it is empty, which the field and its buttons, made once, follow.
 func (a *App) configText(
-	k kit.Ctx, model *state.EnvModel, key string, title func() string, iconName, help string, hint func() string, pickDirectory bool,
+	k kit.Ctx, model *state.EnvModel, key string, title func() string, iconName, help string, hint func() string,
 ) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
@@ -825,13 +946,9 @@ func (a *App) configText(
 		if value == memory.saved {
 			return
 		}
+		previous := memory.stored
 		memory.saved = value
-		a.saveConfig(func() error {
-			if value == "" {
-				return config.Reset(key)
-			}
-			return config.Set(key, value)
-		}, func() {
+		failed := func() {
 			// vfox kept what it had, which the field says again, unless the person has typed on,
 			// and the value that it refused can be submitted again.
 			if memory.saved == value {
@@ -840,7 +957,12 @@ func (a *App) configText(
 			if strings.TrimSpace(memory.text.Peek()) == value {
 				memory.text.Set(memory.stored)
 			}
-		})
+		}
+		if value == "" {
+			a.resetConfig(model, key, previous, failed)
+			return
+		}
+		a.saveConfig(func() error { return config.Set(key, value) }, failed)
 	}
 	// The field waits for vfox while it saves, and takes no typing, though it keeps the focus it has (kit.TextField). What
 	// the person typed before stays in the field for them, and is not saved over the value that vfox is asked about, also
@@ -868,40 +990,20 @@ func (a *App) configText(
 			})
 			kit.TextField(k, func() kit.TextFieldSpec {
 				return kit.TextFieldSpec{
-					ID: key + ".field", Hint: hint(), Text: memory.text, Dense: true, Disabled: store.Get().Saving[key],
+					ID: key + ".field", Hint: hint(), Text: memory.text, Dense: true, Disabled: store.Get().Saving[key] || a.readOnly(model),
 					OnSubmit: save, OnBlur: leave, Ready: func(el mui.Element) { input = el },
 					Trailing: func() {
-						mui.DynamicOn(func() int {
-							switch {
-							case pickDirectory && canBrowse(model):
-								return 1
-							case stored() != "":
-								return 2
-							}
-							return 0
-						}, func(button int) {
-							switch button {
-							case 1:
-								kit.IconButton(k, func() kit.IconButtonSpec {
-									return kit.IconButtonSpec{ID: key + ".browse", Icon: "folder", Tooltip: a.T("actionBrowse"), Size: 32, OnClick: func() {
-										a.choosePath(model, chooseOptions{Title: title(), Initial: memory.stored, Directory: true}, func(path string) {
-											memory.text.Set(path)
-											save(path)
-										}, func() { a.notify(a.T("environmentPathHidden", "name", a.modelName(model))) })
-									}}
-								})
-							case 2:
-								var reset mui.Element
-								reset = kit.IconButton(k, func() kit.IconButtonSpec {
-									return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: a.T("actionReset"), Size: 32, OnClick: func() {
-										if reset.Focused() {
-											input.Focus()
-										}
-										memory.text.Set("")
-										save("")
-									}}
-								})
-							}
+						mui.Show(func() bool { return stored() != "" && !a.readOnly(model) }, func() {
+							var reset mui.Element
+							reset = kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: a.T("actionReset"), Size: 32, OnClick: func() {
+									if reset.Focused() {
+										input.Focus()
+									}
+									memory.text.Set("")
+									save("")
+								}}
+							})
 						})
 					},
 				}
@@ -938,10 +1040,18 @@ func (a *App) configList(k kit.Ctx, model *state.EnvModel, key, title, iconName 
 		item.Trailing = func() {
 			button := kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
-					ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"), Disabled: empty() || store.Get().Saving[key],
+					ID: key + ".reset", Kind: kit.TextButton, Label: a.T("actionReset"),
+					Disabled: empty() || store.Get().Saving[key] || a.readOnly(model),
 					OnClick: func() {
-						memory.resetting.Set(true)
-						a.saveConfig(func() error { return config.Reset(key) }, nil)
+						a.confirm("reset-list", confirmation{
+							Title: a.says("configResetListTitle", "key", key), Icon: "advanced",
+							Body:         a.says("configResetListBody", "value", store.Peek().valueFor(key)),
+							ConfirmLabel: a.says("actionReset"), Destructive: true,
+							OnConfirm: func() {
+								memory.resetting.Set(true)
+								a.saveConfig(func() error { return config.Reset(key) }, nil)
+							},
+						})
 					},
 				}
 			})

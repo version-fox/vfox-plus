@@ -32,6 +32,9 @@ type InstalledSdk struct {
 	Current string
 	// Whether a version is currently in effect.
 	HasCurrent bool
+	// The version that the settings ask for and that is not installed, as vfox
+	// says it (`N/A (1.11.1 in global scope, not installed)`), empty otherwise.
+	Missing string `json:",omitempty"`
 	// What vfox says about the versions besides their names, by name; a version
 	// that vfox downloaded and that has no alias has no entry.
 	Marks map[string]VersionMarks `json:",omitempty"`
@@ -43,7 +46,7 @@ type VersionMarks struct {
 	// The directory that a linked version points to (`vfox link`).
 	LinkedTo string `json:",omitempty"`
 	// The version that a copy made under another name holds (`vfox install --as`,
-	// of vfox after 1.1.0).
+	// of vfox 1.1.1).
 	CopyOf string `json:",omitempty"`
 	// The aliases that stand for the version (`vfox alias`).
 	Aliases []string `json:",omitempty"`

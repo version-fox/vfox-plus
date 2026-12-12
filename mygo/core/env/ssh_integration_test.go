@@ -192,7 +192,7 @@ func TestSSHHosts(t *testing.T) {
 				for range 12 {
 					wait.Go(func() {
 						output, err := connection.Runner.Run(connection.Executable, []string{"--version"}, core.ProcessOptions{Environment: connection.Environment})
-						if err != nil || output.ExitCode != 0 || !strings.Contains(output.Stdout, "vfox version 1.1.0") {
+						if err != nil || output.ExitCode != 0 || !strings.HasPrefix(output.Stdout, "vfox version ") {
 							t.Errorf("authenticated vfox: %+v %v", output, err)
 						}
 					})

@@ -36,7 +36,7 @@ func TestWebProjects(t *testing.T) {
 	if err := os.Mkdir(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte("[tools]\nnodejs = \"20\"\ngolang = \"1.27.0\"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte("[tools]\nnodejs = { version = \"20\", unlink = true }\ngolang = \"1.27.0\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// A container of the computer made the project.
@@ -80,7 +80,7 @@ func TestWebProjects(t *testing.T) {
 	}
 	project := projects.Projects[0]
 	if project.Name != "app" || project.Source != "added" || !project.File || project.Missing != 2 || len(project.Tools) != 2 ||
-		project.Tools[1].Sdk != "nodejs" || !project.Tools[1].Plugin || len(project.Tools[1].Candidates) != 1 || project.Tools[0].Plugin {
+		project.Tools[1].Sdk != "nodejs" || !project.Tools[1].Plugin || !project.Tools[1].Unlink || len(project.Tools[1].Candidates) != 1 || project.Tools[0].Plugin {
 		t.Fatalf("%+v", project)
 	}
 	// Only what installing puts right is installed.
@@ -99,6 +99,16 @@ func TestWebProjects(t *testing.T) {
 	if status, text = webPost(t, server, session, "/api/tasks", string(use), ""); status != http.StatusCreated || !strings.Contains(text, "--project") ||
 		!strings.Contains(text, `"path":`+string(quoted)) {
 		t.Errorf("use in the project: %d %s", status, text)
+	}
+	useUnlink, err := json.Marshal(map[string]any{
+		"operation": "use", "sdk": "nodejs", "version": "20.19.0", "scope": "project", "path": folder, "unlink": true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, text = webPost(t, server, session, "/api/tasks", string(useUnlink), ""); status != http.StatusCreated ||
+		!strings.Contains(text, `"commandLine":"vfox use --project --unlink nodejs@20.19.0"`) {
+		t.Errorf("unlink use in the project: %d %s", status, text)
 	}
 	if status, text = webPost(t, server, session, "/api/tasks", `{"operation":"use","sdk":"nodejs","version":"20.19.0","scope":"project","path":"/etc"}`, ""); status != http.StatusBadRequest {
 		t.Errorf("use elsewhere: %d %s", status, text)

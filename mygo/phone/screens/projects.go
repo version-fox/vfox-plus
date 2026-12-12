@@ -202,13 +202,17 @@ func projectState(project remote.Project) (text string, bad bool) {
 		return project.Error, true
 	case project.Loading:
 		return tr("loading"), false
-	case !project.File:
+	case !asksForTools(project):
 		return tr("projectsNoFile"), false
 	case project.Missing > 0:
 		return tr("projectsMissing", "count", project.Missing), true
 	}
 	return tr("projectsTools", "count", len(project.Tools)), false
 }
+
+// asksForTools reports whether the project names versions to use: in its .vfox.toml, or in the version files such as
+// .tool-versions that vfox reads, which a project may have without it.
+func asksForTools(project remote.Project) bool { return project.File || len(project.Tools) > 0 }
 
 // projectBadge is the tile of a project, as on the desktop: the first letters of
 // its name (core.ProjectMonogram) on a rounded square of size, in one of the colour
@@ -249,6 +253,52 @@ func installingTask(tasks []remote.Task, environment, sdk, version string) (remo
 	return remote.Task{}, false
 }
 
+// projectsUsing are the names of the projects of list that use version of the plugin sdk, or any version of it where
+// version is "".
+func projectsUsing(list remote.Projects, sdk, version string) []string {
+	var names []string
+	for _, project := range list.Projects {
+		if slices.ContainsFunc(project.Tools, func(t remote.ProjectTool) bool {
+			return strings.EqualFold(t.Sdk, sdk) && t.Current != "" && (version == "" || t.Current == version)
+		}) {
+			names = append(names, project.Name)
+		}
+	}
+	return names
+}
+
+// projectsMissing are the names of the projects of list that ask for a version of the plugin sdk and miss it, by version.
+func projectsMissing(list remote.Projects, sdk string) map[string][]string {
+	missing := map[string][]string{}
+	for _, project := range list.Projects {
+		for _, t := range project.Tools {
+			if strings.EqualFold(t.Sdk, sdk) && t.Current == "" && !slices.Contains(missing[t.Required], project.Name) {
+				missing[t.Required] = append(missing[t.Required], project.Name)
+			}
+		}
+	}
+	return missing
+}
+
+// usedBy is body with the projects of names under it, where there are any: what is to go is used by them.
+func usedBy(body string, names []string) string {
+	if len(names) == 0 {
+		return body
+	}
+	return body + "\n" + tr("versionUsedByProjects", "projects", strings.Join(names, tr("listSeparator")))
+}
+
+// installingVersions are the versions of sdk that a task installs in the environment (see installingTask).
+func installingVersions(tasks []remote.Task, environment, sdk string) map[string]bool {
+	versions := map[string]bool{}
+	for _, task := range tasks {
+		if _, installing := installingTask([]remote.Task{task}, environment, sdk, task.Version); installing {
+			versions[task.Version] = true
+		}
+	}
+	return versions
+}
+
 // taskEnvironment is the environment of a task, which a computer from before the
 // environments leaves out for its own.
 func taskEnvironment(task remote.Task) string {
@@ -281,7 +331,7 @@ func (r *Root) installState(project remote.Project) pages.InstallState {
 func pageTool(tool remote.ProjectTool) pages.Tool {
 	return pages.Tool{
 		Sdk: tool.Sdk, Required: tool.Required, Current: tool.Current, Plugin: tool.Plugin,
-		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refused),
+		Candidates: tool.Candidates, Refused: pages.Refusal(tool.Refused), Fallback: tool.Fallback, Legacy: tool.Legacy,
 	}
 }
 

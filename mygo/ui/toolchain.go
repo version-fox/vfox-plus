@@ -119,7 +119,7 @@ func (a *App) updateAllButton(k kit.Ctx) {
 	}, func() {
 		kit.IconButton(k, func() kit.IconButtonSpec {
 			return kit.IconButtonSpec{
-				ID: "update-all", Icon: "update", Tooltip: a.T("pluginsUpdateAll"),
+				ID: "update-all", Icon: "update", Tooltip: a.T("pluginsUpdateAll"), Disabled: a.readOnly(model),
 				OnClick: func() { a.run(model.Cli.UpdateAllPlugins(), nil) },
 			}
 		})
@@ -230,7 +230,10 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 					)
 				case "search":
 					kit.SearchBar(k, func() kit.SearchBarSpec {
-						return kit.SearchBarSpec{ID: "search", Hint: a.T("sdksSearchHint"), Text: query, ClearTooltip: a.T("actionClose")}
+						return kit.SearchBarSpec{
+							ID: "search", Hint: a.T("sdksSearchHint"), Text: query, ClearTooltip: a.T("actionClose"),
+							Ready: func(input mui.Element) { a.keepSearch(&a.pages.listSearch, input) },
+						}
 					}).Style(s.Margin(0, gapL, gapM, gapL))
 				case "empty":
 					kit.StatusMessage(k, func() kit.StatusSpec {
@@ -258,10 +261,27 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 							ID: "sdk:" + name, Title: name, Subtitle: subtitle, SubtitleLines: 2,
 							Position: position(), Selected: name == a.selectedSdk(),
 							Leading: func(func() kit.Color) { avatar(k, name, 40) },
-							OnClick: func() { a.showSdk(name) },
+							// What is chosen in the list is not what was opened from elsewhere.
+							OnClick: func() {
+								a.shell.origin.Set(destNone)
+								a.showSdk(name)
+							},
 						}
 						if chevrons {
 							item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
+						}
+						// A version set globally that is not installed is marked on the row.
+						if now.Missing != "" {
+							item.Name = name + ", " + a.T("sdkMissingTag", "version", now.Missing)
+							item.TitleWidget = func(foreground func() kit.Color) {
+								titleWithTags(k, func() string { return name }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
+									missing := sdk(name).Missing
+									if missing == "" {
+										return nil
+									}
+									return []kit.TagSpec{{Label: a.T("sdkMissingTag", "version", missing), Icon: "missingVersion", Emphasized: true}}
+								})
+							}
 						}
 						return item
 					}).Style(s.Margin(0, gapL, hairline, gapL))

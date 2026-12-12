@@ -216,6 +216,21 @@ describe("the SDKs that the plugins find, selected", () => {
   });
 });
 
+// A column of buttons that all read "Link" told assistive technology nothing of which SDK each was for.
+describe("the buttons of the rows of the SDKs of the system", () => {
+  it("are named for what they act on", () => {
+    state.system = {
+      ...emptyRead<SystemSDKs>(),
+      value: { vfox: { version: "1.1.1", availability: "ready" }, scanning: false, plugins: [], suggestions: [], outside: [{ plugin: "nodejs", added: true, installs: [nvm], commands: [] }] },
+    };
+    try {
+      expect(drawn(systemPage())).toMatch(/aria-label=Link: nodejs /);
+    } finally {
+      state.system = emptyRead();
+    }
+  });
+});
+
 // What a row says under its title, the path, what installed it and the note of the plugin, is body medium, 14 in a line of 20, as
 // the desktop draws the supporting text of an item (docs/en/dev/design-system.md#typography). It was 12, the size of a label: the
 // census of the page in a browser counted 15 small lines of four words or more there, where 3 may be.

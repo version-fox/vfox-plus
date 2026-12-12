@@ -108,6 +108,10 @@ func TestTheLineUnderAToolSaysHowVfoxAnswersIt(t *testing.T) {
 		"projectsNotInstalled":                            {Sdk: "nodejs", Required: "24", Plugin: true},
 		"projectsRefusedPath (what the computer says)":    {Sdk: "nodejs", Required: "22", Plugin: true, Refused: RefusedPath},
 		"projectsUses[version x] (in effect, so allowed)": {Sdk: "nodejs", Required: "x/..", Current: "x"},
+		// Terminals use another version while the one that is written is missing, which a line of its own says.
+		"projectsNotInstalled\nprojectToolFallback[version 20.19.0]": {Sdk: "nodejs", Required: "24", Plugin: true, Fallback: "20.19.0"},
+		// A version file asks for the tool: said under the answer of vfox.
+		"projectsUses[version 22.21.0]\nprojectToolLegacy": {Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Plugin: true, Legacy: true},
 	} {
 		want, _, _ = strings.Cut(want, " (")
 		if got := tool.State(keys); got != want {

@@ -95,6 +95,12 @@ export function navigate(route: Route, options: { replace?: boolean; back?: bool
   apply(route, !!options.back);
 }
 
+/** The page that the one on show was opened from, null where it was the first. */
+export function openedFrom(): Route | null {
+  const from = entryOf(history.state)?.from;
+  return from ? parseRoute(from) : null;
+}
+
 /** Goes back to the page that this one was opened from, or opens `fallback` in its place when there is none. */
 export function goBack(fallback: Route): void {
   if ((entryOf(history.state)?.depth ?? 0) > 0) history.back();

@@ -84,7 +84,9 @@ const (
 // for the commands of the SDKs without an install, and what cannot be looked for or
 // linked; the toolbar that links the selected installs is docked at the bottom.
 func (r *Root) systemOutside(k kit.Ctx, value func() remote.System) {
-	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins) }
+	// A vfox that is too old shows what is found and links none of it.
+	readOnly := r.readOnly(k)
+	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins, readOnly()) }
 	nothing := func() bool {
 		v := value()
 		return len(v.Outside) == 0 && !v.Scanning && len(problems().failed) == 0
@@ -96,13 +98,15 @@ func (r *Root) systemOutside(k kit.Ctx, value func() remote.System) {
 	ui.Show(empty, func() {
 		statusView(k, func() kit.StatusSpec { return r.systemNothing(k, value()) })
 	}, func() {
-		r.systemListed(k, value, problems, nothing)
+		r.systemListed(k, value, problems, nothing, readOnly)
 	})
 }
 
 // systemListed is the page of the SDKs of the system that lists something (see
 // systemOutside).
-func (r *Root) systemListed(k kit.Ctx, value func() remote.System, problems func() systemProblems, nothing func() bool) {
+func (r *Root) systemListed(
+	k kit.Ctx, value func() remote.System, problems func() systemProblems, nothing, readOnly func() bool,
+) {
 	choice := newSystemChoice()
 	cs := k.Colors()
 	sources := func() []systemSource { return systemSources(value().Outside) }
@@ -150,7 +154,7 @@ func (r *Root) systemListed(k kit.Ctx, value func() remote.System, problems func
 				}, func() {
 					systemSharedNote(k)
 				})
-				systemReady(k, groups, choice)
+				systemReady(k, groups, choice, readOnly)
 				ui.For(func() []string {
 					var plugins []string
 					for _, group := range groups() {
@@ -159,17 +163,29 @@ func (r *Root) systemListed(k kit.Ctx, value func() remote.System, problems func
 					return plugins
 				}, func(plugin string) string { return plugin }, func(plugin string) {
 					group := itemOf(groups, func(g systemGroup) string { return g.sdk.Plugin }, plugin)
-					r.systemGroupView(k, group, choice, busy)
+					r.systemGroupView(k, group, choice, busy, readOnly)
 				})
 				rest := func() int { return shown.Get().rest }
 				ui.Show(func() bool { return rest() > 0 }, func() {
 					sdkShowMore(k, "systemInstalls", rest, choice.limit)
 				})
-				r.systemToAdd(k, func() []remote.OutsideSDK { return value().Outside }, busy)
+				r.systemToAdd(k, func() []remote.OutsideSDK { return value().Outside }, busy, readOnly)
 				systemGroups(k, problems)
 			})
 		})
-		r.systemToolbar(k, choice, func() []systemPick { return systemSelected(value().Outside, choice.selected) })
+		picks := func() []systemPick {
+			if readOnly() {
+				return nil
+			}
+			return systemSelected(value().Outside, choice.selected)
+		}
+		// The system's back gives up the selection first, and leaves the page once nothing
+		// is selected. The shortcut is made while installs are selected, which has it take
+		// the key before the page's way back does.
+		ui.Show(func() bool { return len(picks()) > 0 }, func() {
+			ui.Shortcut(0, ui.KeyBack, func() { choice.selected.Clear() })
+		})
+		r.systemToolbar(k, choice, picks)
 	})
 }
 
@@ -278,8 +294,9 @@ func hasShared(installs []remote.OutsideInstall) bool {
 }
 
 // systemReady is the title above the installs that can be linked, with the button
-// that selects all of those shown, or clears them once all are selected.
-func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice) {
+// that selects all of those shown, or clears them once all are selected, where vfox
+// is not too old to link them.
+func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice, readOnly func() bool) {
 	linkable := func() []systemPick {
 		var linkable []systemPick
 		for _, group := range shown() {
@@ -292,34 +309,38 @@ func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice) {
 	}
 	ui.Show(func() bool { return len(linkable()) > 0 }, func() {
 		kit.GroupHeader(k, msg("systemFound"), func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				label := tr("systemSelectAll")
-				if all() {
-					label = tr("systemSelectNone")
-				}
-				return kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
-					every := all()
-					for _, pick := range linkable() {
-						choice.selected.Set(pick.key(), !every)
+			ui.Show(func() bool { return !readOnly() }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					label := tr("systemSelectAll")
+					if all() {
+						label = tr("systemSelectNone")
 					}
-				}}
+					return kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
+						every := all()
+						for _, pick := range linkable() {
+							choice.selected.Set(pick.key(), !every)
+						}
+					}}
+				})
 			})
 		})
 	})
 }
 
 // systemGroupView is the installs of an SDK under its title, which group gives.
-func (r *Root) systemGroupView(k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy) {
+func (r *Root) systemGroupView(
+	k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy, readOnly func() bool,
+) {
 	ui.Column().Key("sdk/" + ui.Untrack(group).sdk.Plugin).Children(func() {
-		r.systemGroupHeader(k, group, choice, busy)
+		r.systemGroupHeader(k, group, choice, busy, readOnly)
 		kit.ListGroup(k, func() []kit.ListItemSpec {
-			g := group()
+			g, only := group(), readOnly()
 			items := make([]kit.ListItemSpec, len(g.installs))
 			for i, install := range g.installs {
 				at := func() remote.OutsideInstall {
 					return itemOf(func() []remote.OutsideInstall { return group().installs }, outsidePath, install.Path)()
 				}
-				items[i] = r.systemInstall(k, g.sdk, install, at, func() bool { return group().sdk.Added }, choice, busy)
+				items[i] = r.systemInstall(k, g.sdk, install, at, func() bool { return group().sdk.Added }, choice, busy, only)
 			}
 			return items
 		})
@@ -330,7 +351,9 @@ func (r *Root) systemGroupView(k kit.Ctx, group func() systemGroup, choice *syst
 // that the plugin is not added where it is not, and the button of what can be done
 // with all of them at its end, which goes under the title where there is no room
 // beside it.
-func (r *Root) systemGroupHeader(k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy) {
+func (r *Root) systemGroupHeader(
+	k kit.Ctx, group func() systemGroup, choice *systemChoice, busy func() systemBusy, readOnly func() bool,
+) {
 	cs := k.Colors()
 	sdk := func() remote.OutsideSDK { return group().sdk }
 	// The title asks for the width of its line, so that the button goes under it
@@ -355,7 +378,7 @@ func (r *Root) systemGroupHeader(k kit.Ctx, group func() systemGroup, choice *sy
 				kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("systemNotAdded")} })
 			})
 		})
-		ui.Show(func() bool { _, ok := action(); return ok }, func() {
+		ui.Show(func() bool { _, ok := action(); return ok && !readOnly() }, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				spec, _ := action()
 				return spec
@@ -403,9 +426,10 @@ func (r *Root) systemHeaderAction(env *kit.Env, sdk remote.OutsideSDK, linkable 
 // of a plugin that is not added has no button: the title of its SDK adds the plugin.
 // install is the install as a binding makes the item, and now gives it as it is, which
 // the parts of the item follow; added says whether the plugin is added now, which it
-// may come to be while the item stays, as by the button of another of its installs.
+// may come to be while the item stays, as by the button of another of its installs. Where
+// vfox is too old (readOnly), the item says what is there only.
 func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.OutsideInstall, now func() remote.OutsideInstall,
-	added func() bool, choice *systemChoice, busy func() systemBusy,
+	added func() bool, choice *systemChoice, busy func() systemBusy, readOnly bool,
 ) kit.ListItemSpec {
 	pick := systemPick{plugin: sdk.Plugin, added: sdk.Added, install: install}
 	key := pick.key()
@@ -415,6 +439,9 @@ func (r *Root) systemInstall(k kit.Ctx, sdk remote.OutsideSDK, install remote.Ou
 	item.Name = sdk.Plugin + " " + item.Name
 	item.Leading = func(func() kit.Color) { systemMark(k, sdk.Plugin, chosen) }
 	item.Wrap = true
+	if readOnly {
+		return item
+	}
 	if sdk.Added || !install.Shared {
 		item.Trailing = func() {
 			current := func() systemPick { return systemPick{plugin: sdk.Plugin, added: added(), install: now()} }
@@ -531,13 +558,13 @@ func (r *Root) outsideAction(k kit.Ctx, pick func() systemPick, busy func() syst
 
 // systemToAdd lists the plugins to add for the commands that are on the computer, of
 // the SDKs of which it has no install.
-func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy func() systemBusy) {
+func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy func() systemBusy, readOnly func() bool) {
 	items := func() []kit.ListItemSpec {
 		var items []kit.ListItemSpec
 		for _, sdk := range outside() {
 			if !sdk.Added && len(sdk.Installs) == 0 {
 				plugin := sdk.Plugin
-				items = append(items, r.suggestionItem(k, plugin, sdk.Commands, func() bool { return busy().adds[plugin] }))
+				items = append(items, r.suggestionItem(k, plugin, sdk.Commands, func() bool { return busy().adds[plugin] }, readOnly()))
 			}
 		}
 		return items

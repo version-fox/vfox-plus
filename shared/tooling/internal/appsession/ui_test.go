@@ -83,10 +83,13 @@ func expectPressed(t *testing.T, app *fakeApp, want ...string) {
 func TestNavigatePressesTheButtonOfTheNavigation(t *testing.T) {
 	s, app := newSession(t,
 		node("20", "", "list", ""),
-		// The same key deeper in the page is no page of the navigation.
+		// The same key elsewhere is no page of the navigation.
 		keyed(node("21", "20", "button", "Toolchain", press...), float64(2)),
-		keyed(node("10", "", "button", "Toolchain", press...), float64(2)),
-		keyed(node("11", "", "button", "Projects", press...), float64(1)),
+		keyed(node("22", "", "button", "Toolchain", press...), float64(2)),
+		node("9", "", "navigation", ""),
+		node("8", "9", "group", ""),
+		keyed(node("10", "8", "button", "Toolchain", press...), float64(2)),
+		keyed(node("11", "9", "button", "Projects", press...), float64(1)),
 	)
 	s.Navigate(Toolchain)
 	s.Navigate(Projects)

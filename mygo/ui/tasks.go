@@ -35,17 +35,17 @@ func (a *App) tasksPage(k kit.Ctx) {
 		back := func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
-					ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.navigate(a.shell.back.Peek()) },
+					ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: a.leaveTasks,
 				}
 			})
 		}
 		header := func() {
 			kit.PageHeader(k, func() string { return a.T("navTasks") }, "", back, func() {
 				kit.Button(k, func() kit.ButtonSpec {
-					finished := slices.ContainsFunc(tasks.Get(), func(task taskView) bool { return !task.Status.IsActive() })
+					finished := slices.ContainsFunc(tasks.Get(), func(task taskView) bool { return task.Ended })
 					return kit.ButtonSpec{
 						ID: "clear", Kind: kit.TextButton, Icon: "succeeded", Label: a.T("tasksClearFinished"),
-						Disabled: !finished, OnClick: a.workspace.Tasks.ClearFinished,
+						Disabled: !finished, OnClick: a.clearTasks,
 					}
 				})
 			})
@@ -176,10 +176,59 @@ func (a *App) taskStatusText(task taskView) string {
 	return about.StatusLine(a.T)
 }
 
+// retry runs task again. A vfox that is only read takes no task, which is said instead.
+func (a *App) retry(task *state.VfoxTask) {
+	if model, ok := a.workspace.Model(task.Environment); ok && model.Vfox.Availability() == state.VfoxOutdated {
+		a.notify(a.T("environmentReadOnly"))
+		return
+	}
+	// Off the main thread: a task that copied a file into another environment copies it again, which waits.
+	go a.workspace.Tasks.Retry(task)
+}
+
+// clearTasks takes the finished tasks out of the list, which Undo puts back with their output.
+func (a *App) clearTasks() {
+	finished := 0
+	for _, task := range a.mirror.tasks.Peek() {
+		if task.Ended {
+			finished++
+		}
+	}
+	if finished == 0 {
+		return
+	}
+	clearing := a.workspace.Tasks.ClearFinished()
+	// Another device may have cleared them first: there is then nothing to say, nor to take back, where Undo would give
+	// back what that device cleared.
+	if clearing == 0 {
+		return
+	}
+	a.env.ShowSnackbar(kit.Snack{
+		Text: a.T("tasksCleared", "count", finished), Action: a.T("actionUndo"), Group: "tasks-cleared",
+		OnAction: func() {
+			// Undo takes back its own clearing alone: tasks that were cleared again since, as from another device, stay so.
+			if a.workspace.Tasks.RestoreClearing(clearing) == 0 {
+				a.mustSee(a.T("tasksNotRestored"))
+			}
+		},
+	})
+}
+
+// taskOpen says whether the output of the task of id shows, which the rows of the task, made anew as the list scrolls,
+// share.
+func (a *App) taskOpen(id int) *mui.Signal[bool] {
+	open, ok := a.pages.openTasks[id]
+	if !ok {
+		open = mui.NewSignal(false)
+		a.pages.openTasks[id] = open
+	}
+	return open
+}
+
 // taskRow is a task: what it does, how far it is, and its output. position is where it sits in its list.
 func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Element {
 	cs := k.Colors()
-	expanded := mui.NewSignal(false)
+	expanded := a.taskOpen(id)
 	task := func() taskView { return a.taskNow(id) }
 	statusText := func() string { return a.taskStatusText(task()) }
 	toggle := func() { expanded.Set(!expanded.Peek()) }
@@ -211,11 +260,10 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 				case 2:
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{
-							// Off the main thread: a task that copied a file into another environment copies it again, which waits.
 							ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"),
 							OnClick: func() {
 								if t := task().Task; t != nil {
-									go a.workspace.Tasks.Retry(t)
+									a.retry(t)
 								}
 							},
 						}

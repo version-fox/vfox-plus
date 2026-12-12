@@ -14,11 +14,17 @@
  * limitations under the License.
  */
 
-import { afterEach, describe, expect, it } from "vitest";
-import type { Finding } from "./api";
-import { changesOf, findingAction, findingRequest, findingSubject, findingTitle, severityText, versionFindings } from "./findings";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, snack, type Finding } from "./api";
+import { changesOf, findingAction, findingRequest, findingSubject, findingTitle, fixing, ignoreFinding, openFinding, severityText, stopIgnoring, versionFindings } from "./findings";
+import { drawn } from "./fake-page";
+import { openSheet, type Sheet } from "./overlay";
 import { setLang } from "./i18n";
 import { emptyDoctor, state } from "./state";
+
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadDoctor: vi.fn(), loadNotices: vi.fn() }));
+vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
 
 const finding = (over: Partial<Finding>): Finding => ({ id: "sdk.drift", severity: "warn", sdk: "flutter", version: "3.47.7-x64", message: "changed", action: "none", ...over });
 
@@ -79,5 +85,79 @@ describe("versionFindings", () => {
   it("are those of the report about the version that vfox is not told to ignore", () => {
     state.doctor.report = { ok: false, findings: [finding({}), finding({ version: "other" }), finding({ ignored: true })] };
     expect(versionFindings("flutter", "3.47.7-x64")).toEqual([finding({})]);
+  });
+});
+
+// An older vfox+ has no route to ignore a finding: its details offered to, and it failed.
+describe("the details of a finding", () => {
+  const details = (features?: string[]) => {
+    state.inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, features };
+    openFinding(finding({}));
+    const body = (vi.mocked(openSheet).mock.lastCall![0] as Sheet).body(() => {});
+    state.inventory = null;
+    return drawn(body);
+  };
+
+  it("offer to ignore it where the computer can, and say nothing of ignoring where it cannot", () => {
+    const able = details(["ignoreFindings"]);
+    expect(able).toContain('id="findingIgnore"');
+    expect(able).toContain("vfox+ stops showing it");
+    const without = details();
+    expect(without).not.toContain('id="findingIgnore"');
+    expect(without).not.toContain("vfox+ stops showing it");
+  });
+});
+
+// An install that makes its version global runs: the finding offered to install the version again beside it.
+describe("a finding that an install puts right", () => {
+  it("is being fixed while an install of its version waits or runs, such as one that makes it global", () => {
+    state.tasks = [{ id: 1, status: "running", operation: "installUse", sdk: "flutter", version: "3.47.7-x64", environment: "local" }] as typeof state.tasks;
+    expect(fixing(finding({ action: "install" }))).toBe(true);
+    state.tasks = [];
+  });
+});
+
+// vfox+ hides a finding until the person takes that back; vfox is not asked to ignore anything.
+describe("ignoring a finding", () => {
+  const rule = "sdk.drift:flutter@3.47.7-x64";
+  const report = () => ({ ok: false, findings: [finding({}), finding({ version: "other" })] });
+
+  it("hides it at once, says so with Undo, which takes it back", async () => {
+    vi.mocked(api).mockReset().mockResolvedValue({ rule });
+    vi.mocked(snack).mockReset();
+    state.doctor.report = report();
+    await ignoreFinding(finding({}));
+    expect(api).toHaveBeenCalledWith("/api/doctor/ignore", { method: "POST", body: JSON.stringify({ id: "sdk.drift", sdk: "flutter", version: "3.47.7-x64" }) });
+    expect(state.doctor.report!.findings.map((one) => [one.ignored, one.rule])).toEqual([
+      [true, rule],
+      [undefined, undefined],
+    ]);
+    const [message, action, undo] = vi.mocked(snack).mock.lastCall!;
+    expect([message, action]).toEqual(["Ignored: flutter@3.47.7-x64 changed", "Undo"]);
+    vi.mocked(api).mockResolvedValue({ restored: true });
+    await undo!();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" }));
+    expect(state.doctor.report!.findings[0].ignored).toBeFalsy();
+  });
+
+  // The Undo of the snack bar stayed after the rule was taken back from the list of the ignored findings, and then took
+  // back a rule that was not there.
+  it("takes the snack bar with its Undo away once it is taken back by another way", async () => {
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ rule }).mockResolvedValue({ restored: true });
+    const dismiss = vi.fn();
+    vi.mocked(snack).mockReset().mockReturnValue(dismiss);
+    state.doctor.report = report();
+    await ignoreFinding(finding({}));
+    expect(dismiss).not.toHaveBeenCalled();
+    await stopIgnoring(state.doctor.report!.findings[0]);
+    expect(dismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("is taken back for one that the person ignored, by its rule", async () => {
+    vi.mocked(api).mockReset().mockResolvedValue({ restored: true });
+    state.doctor.report = { ok: true, findings: [finding({ ignored: true, rule })] };
+    await stopIgnoring(state.doctor.report.findings[0]);
+    expect(api).toHaveBeenCalledWith("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" });
+    expect(state.doctor.report!.findings[0].ignored).toBeFalsy();
   });
 });

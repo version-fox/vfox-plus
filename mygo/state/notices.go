@@ -81,7 +81,7 @@ func newNotices(model *EnvModel) *Notices {
 // follow has the notices read their sources again as these tell of a change.
 func (n *Notices) follow() {
 	m := n.model
-	for _, source := range []Listenable{m.Projects, m.System, m.Doctor, m.Vfox} {
+	for _, source := range []Listenable{m.Projects, m.System, m.Doctor, m.Vfox, m.Installed} {
 		n.stops = append(n.stops, source.AddListener(n.request))
 	}
 }
@@ -120,13 +120,16 @@ func (n *Notices) Refresh() {
 func (n *Notices) observe() notice.Changes {
 	n.refreshing.Lock()
 	defer n.refreshing.Unlock()
-	items, unknown := n.sources()
+	items, unknown, ignored := n.sources()
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if n.disposed {
 		return notice.Changes{}
 	}
 	changes := n.journal.Observe(n.now(), items, unknown)
+	if n.journal.Forget(ignored) {
+		changes.Shown, changes.Stored = true, true
+	}
 	n.keepLocked(changes.Stored)
 	return changes
 }
@@ -135,13 +138,13 @@ func (n *Notices) observe() notice.Changes {
 func (n *Notices) now() time.Time { return n.clock().UTC() }
 
 // sources reads what the models of the environment say now: the notices that they list, and which of those that were kept
-// belong to a source that has not said yet.
-func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) bool) {
+// belong to a source that has not said yet, and the IDs of the findings that are ignored.
+func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) bool, ignored map[string]bool) {
 	m := n.model
 	availability := m.Vfox.Availability()
 	if !availability.Usable() {
 		// What vfox cannot be asked is not known: the notices that were kept are not resolved, nor shown.
-		return nil, func(notice.Entry) bool { return true }
+		return nil, func(notice.Entry) bool { return true }, nil
 	}
 	unsettledProjects := map[string]bool{}
 	for _, ref := range m.Projects.List() {
@@ -161,8 +164,19 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 			items = append(items, notice.ProjectItem(ref.Path, ref.Name(), missing))
 		}
 	}
+	installed, listed := m.Installed.Value()
+	installedSettled := listed && !m.Installed.IsLoading() && m.Installed.Error() == nil
+	var missing []notice.Missing
+	for _, sdk := range installed {
+		if sdk.Missing != "" {
+			missing = append(missing, notice.Missing{Sdk: sdk.Name, Required: sdk.Missing})
+		}
+	}
+	if installedSettled && len(missing) > 0 {
+		items = append(items, notice.MissingItem(missing))
+	}
 	system := m.System.Snapshot()
-	report, has := m.Doctor.Value()
+	report, has := m.Health()
 	// What is asked of the vfox that is ready alone: the SDKs of the system and the health are not looked at otherwise.
 	// vfox may have stopped being ready since it was asked, which empties what is answered: that is no answer.
 	ready := availability == VfoxReady && m.Vfox.Availability() == VfoxReady
@@ -175,6 +189,12 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 		for _, finding := range report.Attention() {
 			items = append(items, notice.FindingItem(finding))
 		}
+		ignored = map[string]bool{}
+		for _, finding := range report.Findings {
+			if finding.Ignored {
+				ignored[notice.FindingItem(finding).ID] = true
+			}
+		}
 	}
 	return items, func(e notice.Entry) bool {
 		switch e.Kind {
@@ -186,9 +206,11 @@ func (n *Notices) sources() (items []notice.Item, unknown func(notice.Entry) boo
 			return !systemSettled || system.Unsure && !n.journal.Listed(e.ID)
 		case notice.KindFinding:
 			return !doctorSettled
+		case notice.KindMissing:
+			return !installedSettled
 		}
 		return false
-	}
+	}, ignored
 }
 
 // Read marks the notices of ids that are new as read, and returns the IDs of those that it marked: what Unread takes to put
@@ -234,6 +256,18 @@ func (n *Notices) keepLocked(stored bool) {
 		return
 	}
 	n.save.Reset(noticeSave)
+}
+
+// flush writes at once what waits to be written.
+func (n *Notices) flush() {
+	n.mu.Lock()
+	if n.save != nil {
+		n.save.Stop()
+	}
+	n.mu.Unlock()
+	if n.store != nil {
+		n.write()
+	}
 }
 
 // write has the store keep what the journal holds.

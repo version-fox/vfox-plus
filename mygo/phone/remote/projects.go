@@ -75,9 +75,15 @@ type ProjectTool struct {
 	// Sdk is the name of the plugin, Required the version as the file writes it.
 	Sdk      string `json:"sdk"`
 	Required string `json:"required"`
+	Unlink   bool   `json:"unlink,omitempty"`
 	// Current is the version that vfox puts in effect in the project, empty when it
 	// cannot.
 	Current string `json:"current,omitempty"`
+	// Fallback is the version in effect instead of Required where that is not
+	// installed, and Legacy that a version file such as .nvmrc asks for the
+	// version.
+	Fallback string `json:"fallback,omitempty"`
+	Legacy   bool   `json:"legacy,omitempty"`
 	// Plugin reports whether the plugin is added.
 	Plugin bool `json:"plugin"`
 	// Candidates are installed versions that the project could use instead of a

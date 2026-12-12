@@ -22,6 +22,7 @@ import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { el } from "./dom";
 import { getLang, t, type Key } from "./i18n";
+import { pageKey, shortcutLabel } from "./keys";
 import { badgeCount, badgeName, noticesOf, unreadOf } from "./notices-model";
 import { findProject } from "./project-model";
 import { destinationRoute, isSubPage, type Destination, type Route } from "./route";
@@ -51,7 +52,7 @@ export function destinationButton(d: (typeof DESTINATIONS)[number], current: boo
   const count = counted(d.page);
   const described = place + "-badge-name";
   return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
-    aria-describedby=${count ? described : nothing} @click=${() => navigate(destinationRoute(d.page))}>
+    title=${t(d.label) + " (" + shortcutLabel(String(pageKey(d.page))) + ")"} aria-describedby=${count ? described : nothing} @click=${() => navigate(destinationRoute(d.page))}>
     <span class="pill">${d.line()}${d.fill()}${count ? html`<span class="badge" aria-hidden="true">${count}</span>` : nothing}</span><span class="lbl">${t(d.label)}</span>
     ${count ? html`<span id=${described} hidden>${badgeName(count)}</span>` : nothing}
   </button>`;
@@ -109,6 +110,12 @@ export function renderChrome(): void {
   toggle.title = t("menu");
   el("rail").setAttribute("aria-label", t("navigation"));
   el("barNav").setAttribute("aria-label", t("navigation"));
+  for (const id of ["paletteRail", "paletteTop"]) {
+    const button = document.getElementById(id);
+    if (!button) continue;
+    button.setAttribute("aria-label", t("paletteOpen"));
+    button.title = t("paletteOpen") + " (" + shortcutLabel("K") + ")";
+  }
 }
 
 // Where the browser keeps whether the rail is expanded (railExpanded of the desktop).

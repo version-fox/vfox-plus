@@ -65,8 +65,9 @@ func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string)
 	// The notice leaves its list at once, and the badge counts one less: the state would tell the mirror a frame later.
 	em.keepNotices()
 	read := mark != markUnread
+	// A newer mark takes the place of the one before it: the last is the one that can be undone.
 	a.env.ShowSnackbar(kit.Snack{
-		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"),
+		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"), Group: "notice-marks",
 		OnAction: func() {
 			if read {
 				model.Notices.Unread(changed...)
@@ -146,6 +147,22 @@ func (a *App) markButton(k kit.Ctx, model *state.EnvModel, id string, read bool,
 			delete(a.pages.markButtons, id)
 		}
 	})
+}
+
+// noticeButtons are the buttons at the end of the row of a notice on the page of the notices: the one that marks it, and
+// the one that ignores the finding that it is about.
+func (a *App) noticeButtons(k kit.Ctx, model *state.EnvModel, n notice.Notice, read bool, order func() []string) {
+	mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+		a.markButton(k, model, n.ID, read, order)
+		a.ignoreNoticeButton(k, model, n, order)
+	})
+}
+
+// ignoreNoticeButton ignores the finding of the notice, where it is about one; the keyboard focus goes to the next row.
+func (a *App) ignoreNoticeButton(k kit.Ctx, model *state.EnvModel, n notice.Notice, order func() []string) {
+	if n.Kind == notice.KindFinding && n.Finding != nil {
+		a.ignoreButton(k, model, n.Finding.DoctorFinding, func() { a.focusBeside(order(), n.ID) })
+	}
 }
 
 // noticeGot is the notice of id as it is, which a binding follows.
@@ -268,11 +285,9 @@ func (a *App) noticeLeading(k kit.Ctx, n notice.Notice, look noticeLook) func(fu
 	case notice.KindProject:
 		return func(func() kit.Color) { projectTileMarked(k, n.Name, 40, look.badge, ground) }
 	case notice.KindSystem:
-		return func(foreground func() kit.Color) {
-			box := mui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
-			kit.Badge(k, box, look.badge, 40, ground)
-			box.Children(func() { kit.Icon(k, "detect", 24, foreground, 0) })
-		}
+		return noticeGlyph(k, "detect", look, ground)
+	case notice.KindMissing:
+		return noticeGlyph(k, "missingVersion", look, ground)
 	}
 	avatar := kit.AvatarSpec{Name: n.ID, Icon: "health", Size: 40, Status: look.badge, Ground: ground}
 	if n.Finding != nil && n.Finding.Sdk != "" {
@@ -281,6 +296,15 @@ func (a *App) noticeLeading(k kit.Ctx, n notice.Notice, look noticeLook) func(fu
 		avatar.Name = n.Finding.ID
 	}
 	return func(func() kit.Color) { kit.Avatar(k, avatar) }
+}
+
+// noticeGlyph is what the row of a notice that is about no one thing starts with: its icon, with the badge of the look.
+func noticeGlyph(k kit.Ctx, name string, look noticeLook, ground kit.Color) func(func() kit.Color) {
+	return func(foreground func() kit.Color) {
+		box := mui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+		kit.Badge(k, box, look.badge, 40, ground)
+		box.Children(func() { kit.Icon(k, name, 24, foreground, 0) })
+	}
 }
 
 // noticeItem is the row of a notice, as the overview and the page of the notices have it: what it is about and how bad it is
@@ -294,7 +318,7 @@ func (a *App) noticeItem(k kit.Ctx, n notice.Notice) kit.ListItemSpec {
 		ID: n.ID, Title: title, TitleStyle: &style, Subtitle: pages.Detail(a.T, n), Tone: look.tone,
 		Leading: a.noticeLeading(k, n, look),
 	}
-	if n.Kind == notice.KindProject {
+	if n.Kind == notice.KindProject || n.Kind == notice.KindMissing {
 		// The line under the title names the first of the versions, and counts the rest: assistive technology reads them all.
 		missing := make([]string, len(n.Missing))
 		for i, version := range n.Missing {
@@ -338,13 +362,29 @@ func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, or
 		// The button installs what the button of the page of the project does, is there while there is something that
 		// installing puts right, and waits as that one does while the tasks that do it run.
 		project := func() pages.Project { return pageProject(a.projectGot(model, path)) }
-		offered = func() bool { return len(project().Installable()) > 0 }
+		offered = func() bool { return !a.readOnly(model) && len(project().Installable()) > 0 }
 		puts = func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				state := project().InstallStateOf(func(tool pages.Tool) bool { return a.installs(model, tool) })
 				return kit.ButtonSpec{
 					ID: "install:" + path, Kind: action("install:" + path), Icon: "install", Label: a.T("overviewInstall"),
 					Disabled: state.Idle(), OnClick: func() { a.installMissing(pageProject(a.projectNow(model, path))) },
+				}
+			})
+		}
+	case notice.KindMissing:
+		id := n.ID
+		missing := func() []notice.Missing {
+			now, _ := a.noticeGot(model, id)
+			return now.Missing
+		}
+		item.OnClick = func() { a.showMissing(missing()) }
+		offered = func() bool { return !a.readOnly(model) }
+		puts = func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "install-missing", Kind: action("install-missing"), Icon: "install", Label: a.T("overviewInstall"),
+					Disabled: a.installingAll(model, missing()), OnClick: func() { a.installVersions(model, missing()) },
 				}
 			})
 		}
@@ -361,6 +401,22 @@ func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, or
 		}
 		finding := n.Finding.DoctorFinding
 		item.OnClick = func() { a.showFinding(model, finding) }
+		// On the overview, the line under the title is what vfox suggests first, where it suggests anything, whose start it
+		// shows: the details of the finding have it in full. How bad the finding is, which the badge of the row shows, is said to
+		// assistive technology with it.
+		if len(finding.Hints) > 0 {
+			id, shown := n.ID, finding.Hints[0]
+			item.Name = strings.Join([]string{item.Title, item.Subtitle, shown}, ", ")
+			item.Subtitle = ""
+			item.SubtitleWidget = func(foreground func() kit.Color) {
+				kit.Label(k, func() string {
+					if now, ok := a.noticeGot(model, id); ok && now.Finding != nil && len(now.Finding.Hints) > 0 {
+						shown = now.Finding.Hints[0]
+					}
+					return shown
+				}, kit.Type(kit.BodyMedium), foreground, kit.Lines(1), kit.Excerpt())
+			}
+		}
 		if _, run := a.findingAction(model, finding); run != nil {
 			id := "fix:" + findingID(finding)
 			puts = func() {
@@ -382,6 +438,7 @@ func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, or
 				puts()
 			}
 			a.markButton(k, model, n.ID, true, order)
+			a.ignoreNoticeButton(k, model, n, order)
 		})
 	}
 	return item
@@ -408,6 +465,8 @@ const (
 	entryGroup
 	entryNote
 	entryNotice
+	// entryIgnored is the findings that the person ignores, folded, at the end of the list.
+	entryIgnored
 )
 
 // noticeEntry is a row of the list of the page of the notices, which the list knows it by: a notice that was read is another
@@ -499,7 +558,7 @@ func (a *App) noticesPage(k kit.Ctx) {
 			kit.PageHeader(k, func() string { return a.T("noticesTitle") }, func() string { return a.T("noticesSubtitle") }, func() {
 				back := kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
-						ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: func() { a.navigate(destOverview) },
+						ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: a.leaveNotices,
 					}
 				})
 				// The focus goes back to it where no row is left to give it to.
@@ -517,7 +576,12 @@ func (a *App) noticesPage(k kit.Ctx) {
 		}
 		listed := func() {
 			rows := mui.NewMemoFunc(func() []noticeEntry {
-				return a.noticeEntries(em.notices.Get().Snapshot, a.pages.resolvedOpen.Get())
+				entries := a.noticeEntries(em.notices.Get().Snapshot, a.pages.resolvedOpen.Get())
+				// What the person ignores is listed after the notices, folded.
+				if len(a.ignoredFindings(model)) > 0 {
+					entries = append(entries, noticeEntry{kind: entryIgnored})
+				}
+				return entries
 			}, func(x, y []noticeEntry) bool { return slices.Equal(x, y) })
 			// Where each notice sits in its group, which the corners of its row follow.
 			positions := mui.NewMemoFunc(func() map[noticeEntry]kit.Position {
@@ -555,6 +619,8 @@ func (a *App) noticesPage(k kit.Ctx) {
 						header()
 					case entryGroup:
 						a.noticeGroupHeader(k, model, e.state)
+					case entryIgnored:
+						mui.Column().Style(s.Margin(0, gapXL, 0, gapXL)).Children(func() { a.ignoredSection(k, model) })
 					case entryNote:
 						kit.Label(k, func() string { return a.noticeGroup(model, e.state).Note }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant,
 							kit.Breakable()).Style(s.Margin(0, gapXL+gapL, gapS, gapXL+gapL))
@@ -583,6 +649,7 @@ func (a *App) noticesPage(k kit.Ctx) {
 							Icon: "notices", Shape: shapes.ShapeSunny, Title: a.T("noticesEmptyTitle"), Body: a.T("noticesEmptyBody"),
 						}
 					})
+					mui.Column().Style(s.Margin(0, gapXL, gapL, gapXL)).Children(func() { a.ignoredSection(k, model) })
 				})
 			}
 		})
@@ -665,9 +732,9 @@ func (a *App) noticeRow(k kit.Ctx, model *state.EnvModel, e noticeEntry, positio
 		}
 		switch n.State {
 		case notice.StateNew:
-			item.Trailing = func() { a.markButton(k, model, n.ID, true, order) }
+			item.Trailing = func() { a.noticeButtons(k, model, n, true, order) }
 		case notice.StateRead:
-			item.Trailing = func() { a.markButton(k, model, n.ID, false, order) }
+			item.Trailing = func() { a.noticeButtons(k, model, n, false, order) }
 		}
 		last = item
 		return item
@@ -712,6 +779,19 @@ func (a *App) noticeTarget(model *state.EnvModel, n notice.Notice) func() {
 		}
 	case notice.KindSystem:
 		return a.showSystem
+	case notice.KindMissing:
+		if n.State != notice.StateResolved {
+			return func() { a.showMissing(n.Missing) }
+		}
+		// What was installed meanwhile is on the page of its plugin.
+		if len(n.Missing) == 1 {
+			for _, sdk := range em.installed.Get().Value {
+				if sdk.Name == n.Missing[0].Sdk {
+					return func() { a.showMissing(n.Missing) }
+				}
+			}
+		}
+		return nil
 	default:
 		if n.Finding == nil {
 			return nil

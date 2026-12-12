@@ -29,8 +29,8 @@
       "zh": "1.9.0-RC 之前的版本没有校验和，vfox 无法校验，安装仍会成功。"
     },
     {
-      "en": "Detect and link adopts compilers from SDKMAN, asdf, mise, Homebrew, IDE bundles, system directories and KOTLIN_HOME, and needs vfox 1.1.0 or later.",
-      "zh": "探测并链接可纳入 SDKMAN、asdf、mise、Homebrew、IDE 自带、系统目录以及 KOTLIN_HOME 中的编译器，需要 vfox 1.1.0 或更高版本。"
+      "en": "Detect and link adopts compilers from SDKMAN, asdf, mise, Homebrew, IDE bundles, system directories and KOTLIN_HOME.",
+      "zh": "探测并链接可纳入 SDKMAN、asdf、mise、Homebrew、IDE 自带、系统目录以及 KOTLIN_HOME 中的编译器。"
     }
   ],
   "docs": [

@@ -66,9 +66,8 @@ func ParseVfoxVersion(output string) string {
 // effect.
 //
 // Each line has the form `<name> -> <version>`, or `<name> -> N/A` when no
-// version is in effect. A vfox after 1.1.0 adds why where a version is asked for
-// and not installed: `N/A (1.11.1 in project scope, not installed)`
-// (https://github.com/version-fox/vfox/pull/850). vfox 1.1.0 prints the stored
+// version is in effect. Since 1.1.1 vfox adds why where a version is asked for
+// and not installed: `N/A (1.11.1 in project scope, not installed)`. vfox since 1.1.0 prints the stored
 // name verbatim, so that a version that is called `v9.9.9` is printed as it is
 // (see ParseCurrentOf for the vfox before it). The result preserves the order of
 // the output.
@@ -82,7 +81,7 @@ func ParseCurrent(output string) []CurrentVersion {
 // and the `v` belongs to it. A version that is not known (empty) is that of a
 // supported vfox.
 func ParseCurrentOf(vfoxVersion, output string) []CurrentVersion {
-	return parseCurrent(output, vfoxVersion != "" && !IsSupportedVersion(vfoxVersion))
+	return parseCurrent(output, vfoxVersion != "" && core.CompareVersions(vfoxVersion, namesVerbatimSince) < 0)
 }
 
 // parseCurrent is ParseCurrent, and removes the `v` that vfox 1.0.x puts before
@@ -100,7 +99,9 @@ func parseCurrent(output string, prefixed bool) []CurrentVersion {
 			continue
 		}
 		current := CurrentVersion{Name: name}
-		if value != "" && value != "N/A" && !strings.HasPrefix(value, "N/A (") {
+		if version, scope, ok := parseNotInstalled(value); ok {
+			current.Missing, current.MissingScope = version, scope
+		} else if value != "" && value != "N/A" && !strings.HasPrefix(value, "N/A (") {
 			current.Version = value
 			if prefixed {
 				current.Version = stripVPrefix(value)
@@ -118,6 +119,10 @@ type CurrentVersion struct {
 	Name       string
 	Version    string
 	HasVersion bool
+	// Missing is the version that is asked for and not installed, and
+	// MissingScope where it is asked for, where vfox says it.
+	Missing      string
+	MissingScope string
 }
 
 // SdkVersions are the installed versions of one plugin, in output order, with
@@ -270,9 +275,12 @@ func MergeInstalledSdks(tree []SdkVersions, current []CurrentVersion) []core.Ins
 	result := make([]core.InstalledSdk, 0, len(order))
 	for _, name := range order {
 		sdk := core.InstalledSdk{Name: name, Versions: versionsByName[name], Marks: marksByName[name]}
-		if item, ok := currentByName[name]; ok && item.HasVersion {
-			sdk.Current = item.Version
-			sdk.HasCurrent = true
+		if item, ok := currentByName[name]; ok {
+			if item.HasVersion {
+				sdk.Current = item.Version
+				sdk.HasCurrent = true
+			}
+			sdk.Missing = item.Missing
 		}
 		result = append(result, sdk)
 	}
@@ -405,7 +413,7 @@ func ParseInstallPath(output string) (string, bool) {
 	return path, true
 }
 
-// listKeys are the keys of the configuration of vfox 1.1.0 that hold lists and
+// listKeys are the keys of the configuration of vfox 1.1.1 that hold lists and
 // tables, whatever their value looks like.
 var listKeys = []string{"aliases", "diagnostics.ignore", "path.preserve"}
 
@@ -579,10 +587,18 @@ func lines(output string) []string {
 }
 
 // MinimumVfoxVersion is the oldest vfox release the application works with.
-// Command errors go to standard error since 1.0.13, and 1.1.0 adds the link,
-// doctor, alias, path.mode, install --use and plugin Detect/Fingerprint APIs
-// the application relies on.
-const MinimumVfoxVersion = "1.1.0"
+// Command errors go to standard error since 1.0.13; 1.1.0 adds the link, doctor,
+// alias, path.mode, install --use and plugin Detect/Fingerprint APIs; and 1.1.1
+// adds `current --json`, `doctor --ignore`, `install --as`, `migrate`,
+// `include-path`, `lib-path` and `github.baseUrl`, switches versions on
+// uninstall without a shell hook, and fixes what the application had to work
+// around.
+const MinimumVfoxVersion = "1.1.1"
+
+// namesVerbatimSince is the first vfox whose `current` prints the stored name of
+// a version, where one of 1.0.x puts a `v` before it. The versions between this
+// one and MinimumVfoxVersion are read but nothing is changed with them.
+const namesVerbatimSince = "1.1.0"
 
 // IsSupportedVersion reports whether version is at least MinimumVfoxVersion.
 // It compares the leading numeric release (for example `1.1.0` in

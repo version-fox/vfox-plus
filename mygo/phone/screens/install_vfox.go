@@ -482,7 +482,7 @@ func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.Packag
 				kit.Label(c, msg("installVfoxNoteMirrorLeftOut"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}
 		}
-		r.copyCommand(c, "command", command.Script, d.copied)
+		r.copyCommand(c, "command", name, 0, command.Script, d.copied)
 	})
 }
 

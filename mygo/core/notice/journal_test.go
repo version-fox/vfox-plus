@@ -406,3 +406,15 @@ func TestTheIDOfASecondFindingThatIsAlikeKeepsItsVersion(t *testing.T) {
 		t.Errorf("%q, want %q", ids, want)
 	}
 }
+
+// What the person ignores leaves the journal, and is not resolved: nothing was put right.
+func TestForgottenNoticesAreDroppedNotResolved(t *testing.T) {
+	j := notice.NewJournal(nil)
+	j.Observe(at(0), []notice.Item{project("/p/api", "nodejs 22"), project("/p/web", "go 1.27")}, nobody)
+	if !j.Forget(map[string]bool{"project:/p/web": true}) || j.Forget(map[string]bool{"project:/p/web": true}) {
+		t.Error("it does not report what it dropped")
+	}
+	if got, want := states(j), []string{"project:/p/api=new"}; !slices.Equal(got, want) {
+		t.Errorf("states %q, want %q", got, want)
+	}
+}

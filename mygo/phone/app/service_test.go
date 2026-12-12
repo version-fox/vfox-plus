@@ -571,7 +571,7 @@ func TestMutationsChangeTheComputerAndMarkWhatTheyChange(t *testing.T) {
 		t.Errorf("the task after the retry is %q, want queued", got.Status)
 	}
 
-	if err := svc.ClearFinished(ctx); err != nil {
+	if _, err := svc.ClearFinished(ctx); err != nil {
 		t.Fatalf("ClearFinished: %v", err)
 	}
 	for _, x := range loaded(t, svc.Tasks) {
@@ -894,6 +894,7 @@ func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 		{remote.EventVfox, []string{"detection:nodejs", "doctor:|", "inventory", "pictures", "projects"}},
 		{remote.EventProjects, []string{"pictures", "projects"}},
 		{remote.EventWeb, []string{"web"}},
+		{remote.EventSettings, []string{"doctor:|", "settings"}},
 		{remote.EventHello, all},
 	} {
 		reloadAll()

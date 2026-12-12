@@ -55,11 +55,51 @@ type installShape struct {
 // askInstallVfox looks for the latest release of vfox and shows what installing
 // it in the environment of model does.
 func (a *App) askInstallVfox(model *state.EnvModel) {
-	update := model.Vfox.Availability() == state.VfoxOutdated
 	// Looking again, since what was planned before may have changed.
 	if phase := model.Installer.State().Phase; !phase.Busy() {
 		model.Installer.Plan(phase != state.InstallIdle)
 	}
+	a.showInstallVfox(model)
+}
+
+// installVfox installs version of vfox in the environment of model, and says how that ended where the dialog that shows
+// it has been closed meanwhile.
+func (a *App) installVfox(model *state.EnvModel, version string) error {
+	done, err := model.Installer.Install(version)
+	if err != nil {
+		return err
+	}
+	go func() {
+		<-done
+		a.post(func() { a.installEnded(model) })
+	}()
+	return nil
+}
+
+// installEnded says how the installation of vfox in the environment of model ended, unless its dialog says it: a failure
+// stays until it is dismissed, with the button that shows it.
+func (a *App) installEnded(model *state.EnvModel) {
+	if a.pages.installShown == model.ID() {
+		return
+	}
+	now := model.Installer.State()
+	switch now.Phase {
+	case state.InstallDone:
+		if now.Plan != nil {
+			a.notify(a.T("installVfoxDone", "version", now.Plan.Version, "path", now.Plan.Path))
+		}
+	case state.InstallFailed:
+		a.env.ShowSnackbar(kit.Snack{
+			Text:    a.T("installVfoxFailed") + "\n" + a.errorText(now.Err),
+			Persist: true, Closable: true, CloseLabel: a.T("actionClose"), Action: a.T("taskView"),
+			OnAction: func() { a.showInstallVfox(model) },
+		})
+	}
+}
+
+// showInstallVfox shows the dialog that installs vfox in the environment of model, as it is.
+func (a *App) showInstallVfox(model *state.EnvModel) {
+	update := model.Vfox.Availability() == state.VfoxOutdated
 	installer := a.mirror.env(model).installer
 	a.env.ShowDialog("install-vfox", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		// Whether the ways that need an administrator are shown, which a person opens.
@@ -71,8 +111,10 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 		button := func(id string, kind kit.ButtonKind, label func() string, click func()) {
 			kit.Button(k, func() kit.ButtonSpec { return kit.ButtonSpec{ID: id, Kind: kind, Label: label(), OnClick: click} })
 		}
+		a.pages.installShown = model.ID()
 		return kit.DialogSpec{
-			Icon: "install", MaxWidth: 560,
+			OnClose: func() { a.pages.installShown = "" },
+			Icon:    "install", MaxWidth: 560,
 			TitleFunc: func() string {
 				if update {
 					return a.T("installVfoxUpdateTitle")
@@ -98,15 +140,15 @@ func (a *App) askInstallVfox(model *state.EnvModel) {
 						case phase == state.InstallPlanned:
 							button("confirm", kit.FilledButton, func() string { return a.T("installVfoxConfirm") }, func() {
 								if current := installer.Peek(); current.Plan != nil {
-									if _, err := model.Installer.Install(current.Plan.Version); err != nil {
-										a.notify(describeError(err))
+									if err := a.installVfox(model, current.Plan.Version); err != nil {
+										a.notify(a.describeError(err))
 									}
 								}
 							})
 						case phase == state.InstallFailed:
 							button("confirm", kit.FilledButton, func() string { return a.T("actionRetry") }, func() {
 								if current := installer.Peek(); current.Plan != nil {
-									if _, err := model.Installer.Install(current.Plan.Version); err == nil {
+									if err := a.installVfox(model, current.Plan.Version); err == nil {
 										return
 									}
 								}
@@ -182,9 +224,9 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more *mui.Signal[
 			if errors.As(current.Err, &unsaved) && current.Plan != nil {
 				// vfox is installed and runs: what failed is keeping the choice of it.
 				body(func() string { return a.T("installVfoxDone", "version", plan().Version, "path", plan().Path) }, cs.OnSurface)
-				body(func() string { return a.T("settingsNotSaved", "reason", describeError(unsaved.Err)) }, cs.Error)
+				body(func() string { return a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)) }, cs.Error)
 			} else {
-				body(func() string { return errorText(installer.Get().Err) }, cs.Error)
+				body(func() string { return a.errorText(installer.Get().Err) }, cs.Error)
 			}
 		}
 		if current.Plan == nil {

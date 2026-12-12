@@ -25,6 +25,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // availGoProfile is the profile of a plugin that has a search, filters, names to try and
@@ -76,6 +77,7 @@ func availGoVersions() []remote.AvailableVersion {
 // availGoInventory is an inventory in which the plugin go has 1.23.0 installed.
 func availGoInventory() remote.Inventory {
 	return remote.Inventory{
+		Features: []string{remote.FeatureInstallCopy},
 		Installed: remote.Section[[]remote.InstalledSdk]{
 			Value: []remote.InstalledSdk{{Name: "go", Versions: []string{"1.23.0"}, Current: "1.23.0", HasCurrent: true}},
 		},
@@ -579,4 +581,176 @@ func TestAPluginWithoutAProfileHasNoChoiceAndNoFilters(t *testing.T) {
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), "Distribution") {
 		t.Error("a plugin with no profile shows a search choice")
 	}
+}
+
+// The download page has what the specification names: a row of chips for each facet with its label, a button that clears the
+// filters while one is on, the kinds of version (all, tagged, installed), and the install of a version by its name.
+func TestTheDownloadPageHasWhatTheSpecNames(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.versions["go"] = availGoVersions()
+	f.inventory = availGoInventory()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	availOpenVersions(t, root, tt, "3 versions")
+	for _, want := range []string{"Architecture", "All", "Tagged", "Installed", "Install by name…"} {
+		if !hasText(tt, want) {
+			t.Errorf("the page has no %q; the frame shows %q", want, tt.Texts())
+		}
+	}
+	if hasText(tt, "Clear filters") {
+		t.Errorf("the page offers to clear filters that are off; the frame shows %q", tt.Texts())
+	}
+	click := func(name string) {
+		t.Helper()
+		if err := tt.Click(name); err != nil {
+			t.Fatalf("Click(%s): %v; the frame shows %q", name, err, tt.Texts())
+		}
+		settle(tt)
+	}
+	shown := func(count string, versions ...string) {
+		t.Helper()
+		availWaitText(t, tt, count)
+		for _, version := range []string{"1.22.0", "1.23.0", "1.24.0-rc"} {
+			if want := slices.Contains(versions, version); hasText(tt, version) != want {
+				t.Errorf("%s is shown = %v, want %v; the frame shows %q", version, !want, want, tt.Texts())
+			}
+		}
+	}
+	click("Tagged")
+	shown("1 version", "1.23.0")
+	click("Installed")
+	shown("1 version", "1.23.0")
+	click("All")
+	shown("3 versions", "1.22.0", "1.23.0", "1.24.0-rc")
+	click("arm64")
+	shown("2 versions", "1.23.0", "1.24.0-rc")
+	click("Clear filters")
+	shown("3 versions", "1.22.0", "1.23.0", "1.24.0-rc")
+	availShot(t, tt, "download-page-filters")
+	click("Install by name…")
+	availWaitText(t, tt, "Install go by name")
+}
+
+// A version can be installed by name while the list of versions cannot be read, which is when it is needed most.
+func TestInstallingByNameIsOfferedWhileTheListFails(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.inventory = availGoInventory()
+	f.versionsStatus = 500
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	availOpenAvailable(t, root, tt)
+	availWaitText(t, tt, "Request failed.")
+	if err := tt.Click("Install by name…"); err != nil {
+		t.Fatalf("Click(Install by name…): %v; the frame shows %q", err, tt.Texts())
+	}
+	settle(tt)
+	availWaitText(t, tt, "Install go by name")
+}
+
+// A name can be installed as a copy under a name of its own, in a part that is folded away until it is wanted.
+func TestInstallingByNameCanMakeACopy(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.versions["go"] = availGoVersions()
+	f.inventory = availGoInventory()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	availOpenWay(t, root, tt, "Install by name…")
+	availWaitText(t, tt, "Install go by name")
+	if hasText(tt, "Name of the copy") {
+		t.Errorf("the dialog shows the name of a copy before it is asked for; the frame shows %q", tt.Texts())
+	}
+	tt.Type("1.22.0")
+	if err := tt.Click("Install as a copy…"); err != nil {
+		t.Fatalf("Click(Install as a copy…): %v", err)
+	}
+	settle(tt)
+	availWaitText(t, tt, "Name of the copy")
+	install := func() {
+		t.Helper()
+		if err := tt.Click("Install"); err != nil {
+			t.Fatalf("Click(Install): %v", err)
+		}
+		settle(tt)
+	}
+	install()
+	availWaitText(t, tt, "Type a name for the copy.")
+	press(t, root, tt, "", "Install as a copy…")
+	settle(tt)
+	press(t, root, tt, "", "Install as a copy…")
+	settle(tt)
+	fill := func(text string) {
+		t.Helper()
+		for _, n := range nodes(root, tt) {
+			if n.Role == kit.RoleTextField && n.Name == "Name of the copy" {
+				fillNode(t, tt, n, text, false)
+				settle(tt)
+				return
+			}
+		}
+		t.Fatalf("no field of the name; the frame shows %q", tt.Texts())
+	}
+	fill("12")
+	availWaitText(t, tt, "12 is only a version number: add letters, such as 12-copy.")
+	install()
+	if calls := f.recorded(); len(calls) != 0 {
+		t.Fatalf("a name that cannot be was sent: %+v", calls)
+	}
+	fill("tools")
+	install()
+	calls := availWaitCalls(t, tt, f)
+	if got, want := calls[0].Body, `{"operation":"install","sdk":"go","version":"1.22.0","as":"tools"}`; got != want {
+		t.Errorf("the dialog sent %s, want %s", got, want)
+	}
+}
+
+// The versions of the choice before go as soon as another one is picked, before the computer answers.
+func TestTheListOfTheChoiceBeforeGoesAtOnce(t *testing.T) {
+	f := availNewComputer(t)
+	f.profiles["go"] = availGoProfile()
+	f.versions["go"] = availGoVersions()
+	f.inventory = availGoInventory()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	availOpenVersions(t, root, tt, "3 versions")
+	if err := tt.Click("All distributions"); err != nil {
+		t.Fatalf("Click(the choice in use): %v", err)
+	}
+	availWaitText(t, tt, "Distribution")
+	release := f.holdReads(t)
+	if err := tt.Click("LTS only"); err != nil {
+		t.Fatalf("Click(LTS only): %v", err)
+	}
+	settle(tt)
+	if hasText(tt, "3 versions") || hasText(tt, "1.22.0") {
+		t.Errorf("the list of the choice before is still shown; the frame shows %q", tt.Texts())
+	}
+	if !hasText(tt, "LTS only") {
+		t.Errorf("the button does not name the choice made; the frame shows %q", tt.Texts())
+	}
+	release()
+	availWaitText(t, tt, "3 versions")
+}
+
+// A version that projects miss says which needs it among the versions to download.
+func TestAVersionThatAProjectMissesSaysWhichNeedsIt(t *testing.T) {
+	fake := sdkDetailFake(t)
+	fake.Versions["go"] = []remote.AvailableVersion{{Version: "1.23.0"}, {Version: "1.22.0"}, {Version: "1.20.0"}}
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/work/app", Name: "app", File: true, Missing: 1, Tools: []remote.ProjectTool{{Sdk: "go", Required: "1.23.0", Plugin: true}}},
+		// One that has what it asks for needs nothing.
+		{Path: "/work/web", Name: "web", File: true, Tools: []remote.ProjectTool{{Sdk: "go", Required: "1.22.0", Current: "1.22.0", Plugin: true}}},
+	}}
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(t, root)
+	root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "1.20.0")
+	sdkWaitText(t, tt, "app needs it")
+	if sdkHasText(tt, "web needs it") {
+		t.Errorf("a project that misses nothing needs a version; the frame shows %q", tt.Texts())
+	}
+	sdkShot(t, tt, "download-needed")
 }

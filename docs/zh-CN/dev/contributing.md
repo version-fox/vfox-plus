@@ -87,9 +87,7 @@ Dependabot 负责更新 Go 模块、npm 包、GitHub Actions、各 Dockerfile �
 
 代码扫描用的是 CodeQL 的默认设置，仓库里没有它的工作流文件：每次推送到 `main`、每个 Pull Request 和每周一次，它分析 `actions`、`go` 与
 `javascript-typescript`。发现一门它还没有分析的语言时，它会先开一次只做验证的运行（那次运行的工作流里写着 `VALIDATION RUN ONLY`），
-验证成功就把这门语言收进来，失败就丢掉。手机端应用的 Kotlin 插件（`mygo/phone/internal/androidrecreate/android/`）只有 `mygo build`
-能编译，所以 Kotlin 的验证失败过一次（`de974d7` 那次运行的 `Analyze (java-kotlin)`："Could not detect a suitable build command for the source checkout"）；
-[`.gitattributes`](../../../.gitattributes) 让这个文件不算进 GitHub 为仓库统计的语言，这样推送不会再开那次验证。
+验证成功就把这门语言收进来，失败就丢掉。
 
 工作流用
 [`install-linux-packages`](../../../.github/actions/install-linux-packages/action.yml) 安装
@@ -381,7 +379,7 @@ shoot() {
   echo '{"webRemote":true,"vfoxExecutable":"'$demo'/bin/vfox"'"$projects" > $home/.config/vfox-plus/settings.json
   (
     export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_RUNTIME_DIR=$home/run PATH=$demo/bin:$PATH NO_COLOR=1 \
-      VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.0 VFOX_PLUS_E2E_LINK=$home/link.txt \
+      VFOX_PLUS_FIXTURES=$PWD/shared/fixtures/vfox-1.1.1 VFOX_PLUS_E2E_LINK=$home/link.txt \
       VFOX_PLUS_E2E_ADDRESSES=192.168.1.20
     [ -n "${INVENTORY:-}" ] && export VFOX_PLUS_FAKE_INVENTORY=$INVENTORY
     [ "${INVENTORY:-}" = official ] && export VFOX_PLUS_E2E_MACHINE=1

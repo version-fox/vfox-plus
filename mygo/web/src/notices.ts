@@ -22,8 +22,9 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { Notice } from "./api";
+import { adjacent } from "./dom";
 import { loadNotices } from "./data";
-import { fixFinding, findingAction, openFinding, reconcileDoctor } from "./findings";
+import { fixing, fixFinding, findingAction, foldIgnored, ignoreFinding, ignoredSection, openFinding, reconcileDoctor } from "./findings";
 import { t } from "./i18n";
 import { markAllRead, markNotices, onUndone } from "./notices-actions";
 import { groupsOf, markName, noticeDetail, noticesOf, noticeTitle, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
@@ -31,34 +32,17 @@ import { installing, installMissing, openProject } from "./project-actions";
 import { findProject, installableTools } from "./project-model";
 import { renderNow, update } from "./render";
 import { goBack, navigate } from "./router";
-import { RowMemory, type Clock, type Drawn } from "./row-memory";
-import { state } from "./state";
+import { RowMemory, type Drawn } from "./row-memory";
+import { folding, rowClock } from "./rows";
+import { readOnly, serverHas, state } from "./state";
 import { reconcileSystem } from "./system";
-import { growFrom, lessMotion, springTime } from "./transition";
-import { avatar, groupHeader, icon, pageHeader, projectTile, spinner, stateBlock } from "./ui";
+import { installingAll, installVersions } from "./tasks";
+import { growFrom } from "./transition";
+import { avatar, groupHeader, icon, named, pageHeader, projectTile, spinner, stateBlock } from "./ui";
 
-/** What the lists of rows need of the page: motion that follows the person's choice, and the time that the style sheet gives a fold. */
-export const rowClock: Clock = {
-  still: () => lessMotion(),
-  fold: () => springTime("default-spatial"),
-  after: (run, milliseconds) => void window.setTimeout(run, milliseconds),
-  changed: update,
-};
+export { folding, rowClock };
 
-/**
- * A row of a list that folds its height away as it leaves and grows it as it arrives (.nrow of the style sheet): the rows below
- * follow. What leaves is kept for the time of its fold, and cannot be pressed meanwhile.
- */
-export function folding(drawn: Pick<Drawn<unknown>, "leaving" | "arriving">, content: unknown, extra = "") {
-  const classes = "nrow" + (extra ? " " + extra : "") + (drawn.leaving ? " leaving" : "") + (drawn.arriving ? " arriving" : "");
-  return html`<div class=${classes} ?inert=${drawn.leaving} aria-hidden=${drawn.leaving ? "true" : nothing}><div class="nclip">${content}</div></div>`;
-}
-
-/** The item of the list after `current`, else the one before it; none where it is the only one, or is not among them. */
-export function adjacent<T>(items: T[], current: T): T | null {
-  const at = items.indexOf(current);
-  return at < 0 ? null : (items[at + 1] ?? items[at - 1] ?? null);
-}
+export { adjacent };
 
 // The heading of the section that a button is in, which takes the focus where no row is left to take it: a heading is no stop of
 // the Tab key, and takes it all the same (page-focus.ts).
@@ -106,6 +90,20 @@ function pressMark(event: Event, notice: Notice, read: boolean): void {
   land(next);
 }
 
+// The button of the row of a finding that ignores it. The row goes, and the focus goes where it goes for a mark.
+function ignoreButton(notice: Notice) {
+  const finding = notice.finding;
+  if (notice.kind !== "finding" || notice.state === "resolved" || !finding || !serverHas("ignoreFindings")) return nothing;
+  const press = (event: Event) => {
+    const button = event.currentTarget as HTMLElement;
+    const next = landing(button.closest(".nrow")?.querySelector<HTMLElement>("[data-mark]") ?? button);
+    void ignoreFinding(finding);
+    land(next);
+  };
+  return html`<button type="button" class="iconbtn sm" data-ignore=${notice.id} aria-label=${named(t("findingIgnore"), noticeTitle(notice))} title=${t("findingIgnore")}
+    @click=${press}>${icon("visibility-off")}</button>`;
+}
+
 /** The button of the row of a notice that marks it as read, or as new again: an icon with its tooltip and a name that says which notice. */
 export function markButton(notice: Notice, read: boolean) {
   return html`<button type="button" class="iconbtn sm" data-mark=${notice.id} aria-label=${markName(read, notice)}
@@ -136,6 +134,14 @@ function opener(notice: Notice): ((from: EventTarget | null) => void) | null {
       return (from) => openProject(notice.path!, from);
     case "system":
       return () => navigate({ page: "system" });
+    case "missing": {
+      // The page of the only plugin that misses a version, and the toolchain where several do.
+      const sdk = notice.missing?.length === 1 ? notice.missing[0].sdk : null;
+      return (from) => {
+        growFrom(from);
+        navigate({ page: "toolchain", sdk, download: false });
+      };
+    }
     default:
       if (notice.state !== "resolved") return () => openFinding(notice.finding!);
       return (from) => {
@@ -145,36 +151,86 @@ function opener(notice: Notice): ((from: EventTarget | null) => void) | null {
   }
 }
 
-// What leads the row of a notice: the tile of a project, the avatar of the plugin of a finding, or an icon.
+// How bad what a notice is about is, as the badge of what leads its row says it: the severity of a project or of a finding, or
+// that it was put right. The SDKs of the system are no fault, and have none (noticeLookOf of the desktop).
+function badgeOf(notice: Notice): { tone: string; icon: string } | null {
+  if (notice.state === "resolved") return { tone: "resolved", icon: "task-alt" };
+  if (notice.kind === "system") return null;
+  switch (notice.severity) {
+    case "error":
+      return { tone: "error", icon: "error-fill" };
+    case "warn":
+      return { tone: "warn", icon: "warning-fill" };
+    case "info":
+      return { tone: "info", icon: "info-fill" };
+    default:
+      return null;
+  }
+}
+
+// What leads the row of a notice, with its badge.
 function leading(notice: Notice) {
+  const mark = markOf(notice);
+  const badge = badgeOf(notice);
+  return badge ? html`<span class="badged">${mark}<span class="sevbadge ${badge.tone}" aria-hidden="true">${icon(badge.icon)}</span></span>` : mark;
+}
+
+// The tile of a project, the avatar of the plugin of a finding, or an icon.
+function markOf(notice: Notice) {
   switch (notice.kind) {
     case "project":
       return projectTile(notice.name || notice.path || "");
     case "system":
       return html`<span class="lead">${icon("travel-explore")}</span>`;
+    case "missing":
+      return html`<span class="lead">${icon("deployed-code-alert")}</span>`;
     default:
       return notice.finding?.sdk ? avatar(notice.finding.sdk) : html`<span class="lead">${icon("health-and-safety")}</span>`;
   }
 }
 
-// What the row of a notice on the overview offers besides marking it: to install what a project misses, to see the SDKs of the system,
-// and what the application can do about a finding.
-function action(notice: Notice) {
+/** Whether the row of a notice on the overview has a button that does something about it. */
+export function offersButton(notice: Notice): boolean {
   switch (notice.kind) {
     case "project": {
       const project = findProject(state.projects, notice.path ?? null);
-      if (!project || installableTools(project).length === 0) return opensNotice(notice, state.projects) ? icon("chevron-right", "sm muted") : nothing;
-      if (installing(project)) return spinner(noticeTitle(notice), true);
-      return html`<button type="button" class="btn tonal" data-fill @click=${() => installMissing(project.path)}>${t("fillMissing")}</button>`;
+      return !readOnly() && !!project && installableTools(project).length > 0 && !installing(project);
     }
     case "system":
-      return html`<button type="button" class="btn tonal" id="systemView" @click=${() => navigate({ page: "system" })}>${t("systemView")}</button>`;
+      return true;
+    case "missing":
+      return !readOnly() && !installingAll(notice.missing ?? []);
+    default:
+      return !!notice.finding && !!findingAction(notice.finding) && !fixing(notice.finding);
+  }
+}
+
+// What the row of a notice on the overview offers besides marking it: to install what a project misses, to see the SDKs of the system,
+// and what the application can do about a finding. The first of them is the filled button of the page, the others are tonal.
+function action(notice: Notice, filled: boolean) {
+  const look = filled ? "primary" : "tonal";
+  switch (notice.kind) {
+    case "project": {
+      const project = findProject(state.projects, notice.path ?? null);
+      if (!project || readOnly() || installableTools(project).length === 0) return opensNotice(notice, state.projects) ? icon("chevron-right", "sm muted") : nothing;
+      if (installing(project)) return spinner(noticeTitle(notice), true);
+      return html`<button type="button" class="btn ${look}" data-fill @click=${() => installMissing(project.path)}>${t("fillMissing")}</button>`;
+    }
+    case "system":
+      return html`<button type="button" class="btn ${look}" id="systemView" @click=${() => navigate({ page: "system" })}>${t("systemView")}</button>`;
+    case "missing": {
+      const missing = notice.missing ?? [];
+      if (readOnly()) return icon("chevron-right", "sm muted");
+      if (installingAll(missing)) return spinner(noticeTitle(notice), true);
+      return html`<button type="button" class="btn ${look}" data-install-missing @click=${() => void installVersions(missing)}>${t("fillMissing")}</button>`;
+    }
     default: {
       const finding = notice.finding;
       const what = finding ? findingAction(finding) : null;
-      return finding && what
-        ? html`<button type="button" class="btn tonal" data-fix=${finding.sdk} @click=${() => void fixFinding(finding)}>${what.label}</button>`
-        : nothing;
+      if (!finding || !what) return nothing;
+      // While the task that puts it right waits or runs, the row says that it is being done.
+      if (fixing(finding)) return spinner(noticeTitle(notice), true);
+      return html`<button type="button" class="btn ${look}" data-fix=${finding.sdk} @click=${() => void fixFinding(finding)}>${what.label}</button>`;
     }
   }
 }
@@ -183,46 +239,54 @@ function action(notice: Notice) {
 export type Place = "overview" | "page";
 
 // What ends the row: on the overview, what the notice offers and the button that marks it as read; on the page, the button that
-// marks a new one as read and a read one as new again, and the mark of one that is resolved, which has no button.
-function trailing(notice: Notice, place: Place) {
+// marks a new one as read and a read one as new again. One that is resolved has no button: the badge of what leads it says that it
+// was put right.
+function trailing(notice: Notice, place: Place, filled: boolean) {
   // They are one trail, which goes under the text as a whole where there is no room beside it, at the end of its line.
-  if (place === "overview") return html`<span class="trail">${action(notice)}${markButton(notice, true)}</span>`;
+  if (place === "overview") return html`<span class="trail">${action(notice, filled)}${ignoreButton(notice)}${markButton(notice, true)}</span>`;
   switch (notice.state) {
     case "new":
-      return html`<span class="trail">${markButton(notice, true)}</span>`;
+      return html`<span class="trail">${ignoreButton(notice)}${markButton(notice, true)}</span>`;
     case "read":
-      return html`<span class="trail">${markButton(notice, false)}</span>`;
+      return html`<span class="trail">${ignoreButton(notice)}${markButton(notice, false)}</span>`;
     default:
-      return html`<span class="trail"><span class="fine">${icon("task-alt")}</span></span>`;
+      return nothing;
   }
 }
 
 /**
  * The row of a notice, as the overview and the page draw it: what it is about, its title and under it what it says (on the page, how
  * long ago it appeared, was read or was resolved), and at its end what can be done. A press opens what it is about, where that is
- * still there. A notice that was read or is resolved is quieter than one that is new.
+ * still there. A new notice of an error is in the colours of errors, and one that was read or is resolved is quieter than one that
+ * is new. `filled` says that its button is the first action of the section.
  */
-export function noticeRow(notice: Notice, place: Place, now: number) {
+export function noticeRow(notice: Notice, place: Place, now: number, filled = false) {
   const title = noticeTitle(notice);
   const detail = noticeDetail(notice);
   // What it says, and on the page since when: one line, in two texts, as a line of times is no sentence for the census to count.
-  const line = [detail, place === "page" ? when(now, notice) : ""].filter(Boolean);
+  // The versions that are missing say what that means in a text of their own.
+  const meaning = notice.kind === "missing" ? t("noticeMissingBody") : "";
+  // What vfox suggests first about a finding is its words, of which a row shows the start on one line, as the desktop does: the
+  // details of the finding have it in full, and how bad it is stands on the badge of the row and is said with its name.
+  const advice = notice.kind === "finding" ? (notice.finding?.hints?.[0] ?? "") : "";
+  const line = [advice ? "" : detail, meaning, place === "page" ? when(now, notice) : ""].filter(Boolean);
   const open = opener(notice);
   // The title of a row is emphasized while it is new, as on the desktop (noticeLookOf), but not where it says no fault: a finding
   // that is a notice, and the SDKs of the system.
   const strong = notice.state === "new" && notice.severity !== "info" && notice.kind !== "system";
+  const wrong = notice.state === "new" && notice.severity === "error" && notice.kind !== "system";
   const kind = "item linkrow notice" + (notice.kind === "finding" ? " finding" : "") + (notice.state === "new" ? "" : " quiet");
   return html`<div class=${kind} data-notice=${notice.id} data-project=${ifDefined(notice.kind === "project" ? notice.path : undefined)}
     data-finding=${ifDefined(notice.kind === "finding" ? notice.finding?.id : undefined)} ?data-system=${notice.kind === "system"}
-    ?data-container=${notice.kind === "project"} ?data-strong=${strong}>
+    ?data-container=${notice.kind === "project"} ?data-strong=${strong} ?data-wrong=${wrong}>
     ${open
-      ? html`<button type="button" class="rowopen" aria-label=${[title, detail].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
+      ? html`<button type="button" class="rowopen" aria-label=${[title, detail, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
       : nothing}
     ${leading(notice)}
-    <span class="grow"><b>${title}</b>${line.length
+    <span class="grow"><b>${title}</b>${advice ? html`<span class="muted t-body excerpt" data-vfox>${advice}</span>` : nothing}${line.length
       ? html`<span class="muted t-body">${line.map((part, at) => html`${at ? " · " : nothing}<span>${part}</span>`)}</span>`
       : nothing}</span>
-    ${trailing(notice, place)}
+    ${trailing(notice, place, filled)}
   </div>`;
 }
 
@@ -240,9 +304,10 @@ const groups = new RowMemory<{ group: NoticeGroup; rows: Drawn<Notice>[] }>(rowC
 // page is left, as on the desktop: who goes to what one is about comes back to it. Another environment folds them again.
 let resolvedOpen = false;
 
-/** Folds the resolved notices again, as the page comes to show another environment, whose notices are others. */
+/** Folds the resolved notices and the ignored findings again, as the page comes to show another environment, whose notices are others. */
 export function foldResolved(): void {
   resolvedOpen = false;
+  foldIgnored();
 }
 
 function toggleResolved(): void {
@@ -328,7 +393,7 @@ export function noticesPage() {
     backId: "noticesBack",
     actions: unread > 0 ? markAllButton("noticesPageMarkAll") : undefined,
   })}
-  <div id="noticesPage">${pageBody()}</div>`;
+  <div id="noticesPage">${pageBody()}${ignoredSection()}</div>`;
 }
 
 // ---------- the clock of the page ----------

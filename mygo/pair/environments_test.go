@@ -256,3 +256,48 @@ func TestWebEventsNameTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// A task is not run again where vfox is only read, whichever route asks: it is refused as a new one is, by the environment
+// that the task is of.
+func TestWebARetryIsRefusedWhereVfoxIsReadOnly(t *testing.T) {
+	var version atomic.Value
+	version.Store(testsupport.FixtureOutput("version", 0))
+	inside := testsupport.FixtureRunner().
+		OnDynamic("--version", func() core.ProcessOutput { return version.Load().(core.ProcessOutput) }).
+		On("install --yes maven@3.7.0", core.ProcessOutput{ExitCode: 1, Stderr: "no such version"})
+	const id = "container:0123456789ab"
+	box := testsupport.NewFakeEnvironment(env.Info{ID: id, Kind: env.KindContainer, Name: "box", Running: true}, inside, t.TempDir())
+	model := testModel(t, testsupport.FixtureRunner(), box)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	route := "/api/environments/" + url.PathEscape(id)
+
+	status, body := webPost(t, server, session, route+"/tasks", `{"operation":"install","sdk":"maven","version":"3.7.0"}`, "")
+	if status != http.StatusCreated {
+		t.Fatalf("got %d: %s", status, body)
+	}
+	waitTaskStatus(t, server, session, body, `"status":"failed"`)
+	var created struct {
+		ID int `json:"id"`
+	}
+	decodeJSON(t, body, &created)
+	of, ok := model.Workspace().Model(id)
+	if !ok {
+		t.Fatal("no environment")
+	}
+	version.Store(core.ProcessOutput{Stdout: "vfox version 1.0.13\n"})
+	of.Vfox.Check()
+	if got := of.Vfox.Availability(); got != state.VfoxOutdated {
+		t.Fatalf("vfox is %v", got)
+	}
+	task := "/tasks/" + strconv.Itoa(created.ID) + "/retry"
+	for _, path := range []string{"/api" + task, route + task} {
+		status, body := webPost(t, server, session, path, "", "")
+		if status != http.StatusBadRequest || !strings.Contains(body, `"code":"`+pair.CodeVfoxOutdated+`"`) {
+			t.Errorf("%s: got %d: %s", path, status, body)
+		}
+	}
+	if tasks := model.Workspace().Tasks.Tasks(); len(tasks) != 1 {
+		t.Errorf("%d tasks: the retry became a task", len(tasks))
+	}
+}

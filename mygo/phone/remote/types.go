@@ -117,7 +117,30 @@ type Inventory struct {
 	Registry  Section[[]AvailablePlugin] `json:"registry"`
 	Config    Section[[]ConfigEntry]     `json:"config"`
 	Complete  bool                       `json:"complete"`
+	// Features are what the computer does that the app cannot tell by trying (see
+	// Supports); a computer with an older vfox+ names none.
+	Features []string `json:"features,omitempty"`
 }
+
+// The features that a computer names.
+const (
+	// FeatureInstallCopy: an install makes a copy under the name in
+	// TaskRequest.As; an older computer would install the version under its own.
+	FeatureInstallCopy = "installCopy"
+	// FeatureRestoreClearedTasks: a clearing of the finished tasks can be taken
+	// back.
+	FeatureRestoreClearedTasks = "restoreClearedTasks"
+	// FeatureIgnoreFindings: findings of the health check can be ignored.
+	FeatureIgnoreFindings = "ignoreFindings"
+	// FeatureMoveStorage: the installed versions can be moved on the computer.
+	FeatureMoveStorage = "moveStorage"
+	// FeatureTaskTaken: GET /api/tasks/<id>?wait=taken answers after it has read
+	// what the command takes away, and task details carry that value.
+	FeatureTaskTaken = "taskTaken"
+)
+
+// Supports reports whether the computer has the feature.
+func (i Inventory) Supports(feature string) bool { return slices.Contains(i.Features, feature) }
 
 // Section is one part of the inventory.
 type Section[T any] struct {
@@ -170,6 +193,9 @@ type InstalledSdk struct {
 	Versions   []string `json:"Versions"`
 	Current    string   `json:"Current"`
 	HasCurrent bool     `json:"HasCurrent"`
+	// Missing is the version that the settings ask for and that is not
+	// installed, empty otherwise and with a computer with an older vfox+.
+	Missing string `json:"Missing,omitempty"`
 	// Marks is what vfox says of the versions besides their names, by name; a
 	// version that vfox downloaded and that has no alias has none, and so has every
 	// version of a computer with an older vfox+.
@@ -272,6 +298,14 @@ type Profile struct {
 // Capabilities is what a plugin can do, as its files tell.
 type Capabilities struct {
 	Detect bool `json:"detect"`
+	// Paths: the plugin reports the include and lib directories of a version.
+	Paths bool `json:"paths"`
+}
+
+// ReportsDirectories reports whether the plugin says where the headers and the
+// libraries of a version are (see Client.Directories).
+func (p *Profile) ReportsDirectories() bool {
+	return p != nil && p.Capabilities != nil && p.Capabilities.Paths
 }
 
 // CanDetect reports whether the plugin may find installs that are on the
@@ -382,6 +416,9 @@ type DoctorFinding struct {
 	Action string `json:"action,omitempty"`
 	// Alias is the alias that ActionUnsetAlias removes.
 	Alias string `json:"alias,omitempty"`
+	// Rule is what ignores the finding where a person ignored it, which
+	// RestoreFinding takes back; empty for the others.
+	Rule string `json:"rule,omitempty"`
 }
 
 // Actions of DoctorFinding.Action.
@@ -433,7 +470,22 @@ type Task struct {
 	Operation   string `json:"operation"`
 	Sdk         string `json:"sdk,omitempty"`
 	Version     string `json:"version,omitempty"`
-	Alias       string `json:"alias,omitempty"`
+	// Unlink says a project use asks vfox not to make a symlink.
+	Unlink bool `json:"unlink,omitempty"`
+	// CopyOf is the version that an install copies under the name in Version.
+	CopyOf string `json:"copyOf,omitempty"`
+	// Taken is the value that the command actually took away, read under the
+	// computer's locks as it started: an Undo writes this back rather than what
+	// the phone showed before a terminal changed it. A computer with an older
+	// vfox+ says none.
+	Taken       string `json:"taken,omitempty"`
+	TakenUnlink bool   `json:"takenUnlink,omitempty"`
+	// TakenReady and TakenKnown distinguish a task that has not started reading
+	// yet from a value the computer could not read. They are absent on older
+	// servers.
+	TakenReady *bool  `json:"takenReady,omitempty"`
+	TakenKnown *bool  `json:"takenKnown,omitempty"`
+	Alias      string `json:"alias,omitempty"`
 	// Path is the folder of the project that the task works in, empty for the
 	// others; a computer with an older vfox+ says none.
 	Path        string `json:"path,omitempty"`
@@ -478,6 +530,7 @@ const (
 	RequestAliasSet    = "aliasSet"
 	RequestAliasUnset  = "aliasUnset"
 	RequestDoctorAdopt = "doctorAdopt"
+	RequestMigrate     = "migrate"
 )
 
 // Operations of a Task, in Task.Operation, named as vfox names them. An install
@@ -498,6 +551,7 @@ const (
 	OperationAliasSet         = "aliasSet"
 	OperationAliasUnset       = "aliasUnset"
 	OperationDoctorAdopt      = "doctorAdopt"
+	OperationMigrate          = "migrate"
 )
 
 // Scopes of a use, in TaskRequest.Scope. A use in the project scope names the
@@ -521,6 +575,10 @@ type TaskRequest struct {
 	Yes       bool   `json:"yes,omitempty"`
 	Use       bool   `json:"use,omitempty"`
 	Reinstall bool   `json:"reinstall,omitempty"`
+	// As installs a second copy of the version under this name.
+	As string `json:"as,omitempty"`
+	// Unlink keeps a project use from making a symlink.
+	Unlink bool `json:"unlink,omitempty"`
 }
 
 // Language values of AppSettings.Language and SettingsPatch.Language.

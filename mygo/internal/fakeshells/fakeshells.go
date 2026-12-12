@@ -141,7 +141,6 @@ func Of(goos string) []shells.Shell {
 		gitBash.File = `C:\Users\u\.bashrc`
 		gitBash.Notes = []shells.Note{
 			{Kind: shells.NoteLoginFile, File: `C:\Users\u\.bash_profile`, Command: `test -f ~/.bashrc && . ~/.bashrc`},
-			{Kind: shells.NoteMintty, Value: "1.1.0"},
 		}
 		ubuntu := shells.Shell{ID: "wsl:Ubuntu", Family: shells.FamilyWSL, Name: "Ubuntu", State: shells.StateUnknown, Environment: "wsl:Ubuntu"}
 		return []shells.Shell{pwsh, windows, cmd, gitBash, ubuntu}

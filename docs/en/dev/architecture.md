@@ -283,7 +283,8 @@ again saves it.
 | `vfoxExecutable`   | string          | absent       | Path of vfox on the computer; absent means "detect".       |
 | `extraEnvironment` | object          | `{}`         | Extra environment variables for vfox on the computer, e.g. mirrors. |
 | `projects`         | array           | absent       | The folders of the [projects](ui-spec.md#projects) on the computer that the person added, in that order: `["/srv/payments-api"]`. An entry that is not text, is empty or is there already is left out. |
-| `environments`     | object          | absent       | The `vfoxExecutable`, `extraEnvironment` and `projects` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`. |
+| `ignoredFindings`  | array           | absent       | The findings of [the health](ui-spec.md#findings) that the person ignores on the computer, as `vfox doctor --ignore` names them: `["sdk.drift:flutter@3.47.7-x64"]`. The application applies them to the report itself. |
+| `environments`     | object          | absent       | The `vfoxExecutable`, `extraEnvironment`, `projects` and `ignoredFindings` of the other [environments](environments.md), by their ID: `{"wsl:Ubuntu": {"extraEnvironment": {}, "projects": ["/srv/payments-api"]}}`. |
 | `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |

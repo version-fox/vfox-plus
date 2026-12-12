@@ -26,7 +26,6 @@ package screens
 import (
 	"context"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -163,19 +162,20 @@ func (r *Root) systemPage(k kit.Ctx) {
 func (r *Root) systemOlder(k kit.Ctx, value func() remote.System) {
 	cs := k.Colors()
 	links := func() []remote.TaskRequest { return foundOf(value()) }
-	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins) }
+	readOnly := r.readOnly(k)
+	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins, readOnly()) }
 	ui.ScrollView().Style(style.Grow(1), style.Shrink(1)).Children(func() {
 		ui.Column().Style(style.Padding(0, 16, 24, 16), style.Gap(8)).Children(func() {
 			kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
 			systemLookingLine(k, func() []string { return problems().looking })
 			ui.Show(func() bool { return len(links()) > 0 }, func() {
-				r.systemFound(k, value, links)
+				r.systemFound(k, value, links, readOnly)
 			}, func() {
 				ui.Show(func() bool { return !value().Scanning && len(value().Plugins) > 0 }, func() {
 					kit.Label(k, msg("phoneSystemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(8, 16))
 				})
 			})
-			r.systemSuggestions(k, func() []remote.Suggestion { return value().Suggestions })
+			r.systemSuggestions(k, func() []remote.Suggestion { return value().Suggestions }, readOnly)
 			systemGroups(k, problems)
 		})
 	})
@@ -190,12 +190,16 @@ type systemProblems struct {
 }
 
 // systemProblemsOf reads what the plugins say besides what they find. A plugin
-// that cannot look, or whose look failed, has its folder linked by hand.
-func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) systemProblems {
+// that cannot look, or whose look failed, has its folder linked by hand, unless vfox
+// is too old to change anything (readOnly).
+func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection, readOnly bool) systemProblems {
 	var problems systemProblems
 	for _, plugin := range plugins {
 		name := plugin.Plugin
 		manual := func() {
+			if readOnly {
+				return
+			}
 			env := k.Env
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
@@ -213,25 +217,22 @@ func (r *Root) systemProblemsOf(k kit.Ctx, plugins []remote.PluginDetection) sys
 				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: manual,
 			})
 		case remote.DetectionFailed:
-			why, trailing := plugin.Error, manual
-			if plugin.Reason == remote.ReasonBrokenOnWindows {
-				// Looking again would fail again.
-				why = tr("detectBrokenOnWindows")
-			} else {
-				trailing = func() {
-					// The buttons go one under the other where both do not fit a line.
-					ui.Row().Style(style.Wrap(true), style.Gap(4), style.GapY(4), style.Align(style.Center), style.MaxWidth(style.Percent(100)), style.MinWidth(0)).Children(func() {
-						kit.IconButton(k, func() kit.IconButtonSpec {
-							return kit.IconButtonSpec{
-								ID: "retry/" + name, Icon: "refresh", Tooltip: tr("actionRetry"), OnClick: func() { r.detectAgain(name) },
-							}
-						})
-						manual()
-					})
+			trailing := func() {
+				// The buttons go one under the other where both do not fit a line.
+				if readOnly {
+					return
 				}
+				ui.Row().Style(style.Wrap(true), style.Gap(4), style.GapY(4), style.Align(style.Center), style.MaxWidth(style.Percent(100)), style.MinWidth(0)).Children(func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "retry/" + name, Icon: "refresh", Tooltip: tr("actionRetry"), OnClick: func() { r.detectAgain(name) },
+						}
+					})
+					manual()
+				})
 			}
 			problems.failed = append(problems.failed, kit.ListItemSpec{
-				ID: "failed/" + name, Title: name, Subtitle: why, SubtitleLines: 3, Wrap: true,
+				ID: "failed/" + name, Title: name, Subtitle: plugin.Error, SubtitleLines: 3, Wrap: true,
 				Leading: func(func() kit.Color) { sdkAvatar(k, name, 40) }, Trailing: trailing,
 			})
 		}
@@ -275,10 +276,12 @@ func systemLookingLine(k kit.Ctx, looking func() []string) {
 }
 
 // systemFound lists what can be linked, each with its button, and one for them all.
-func (r *Root) systemFound(k kit.Ctx, value func() remote.System, links func() []remote.TaskRequest) {
+func (r *Root) systemFound(
+	k kit.Ctx, value func() remote.System, links func() []remote.TaskRequest, readOnly func() bool,
+) {
 	env := k.Env
 	kit.GroupHeader(k, msg("systemFound"), func() {
-		ui.Show(func() bool { return len(links()) >= 2 }, func() {
+		ui.Show(func() bool { return !readOnly() && len(links()) >= 2 }, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
 					ID: "linkAll", Kind: kit.TextButton, Label: tr("phoneSystemLinkAllCounted", "count", len(links())),
@@ -294,33 +297,36 @@ func (r *Root) systemFound(k kit.Ctx, value func() remote.System, links func() [
 				notes[plugin.Plugin+"\x00"+install.Path] = install.Note
 			}
 		}
+		only := readOnly()
 		all := links()
 		items := make([]kit.ListItemSpec, len(all))
 		for i, link := range all {
-			at := func() remote.TaskRequest {
-				if links := links(); i < len(links) {
-					return links[i]
-				}
-				return link
-			}
+			// The row and its button are those of the install, not of its place in the
+			// list, which a later look changes.
+			at := itemOf(links, foundKey, foundKey(link))
 			items[i] = kit.ListItemSpec{
-				ID:       "found/" + link.Sdk + "/" + strconv.Itoa(i),
+				ID:       "found/" + foundKey(link),
 				Title:    link.Sdk + " " + link.Version,
 				Subtitle: sdkJoin(" · ", link.Path, notes[link.Sdk+"\x00"+link.Path]), SubtitleLines: 3, Wrap: true,
 				Leading: func(func() kit.Color) { sdkAvatar(k, link.Sdk, 40) },
-				Trailing: func() {
+			}
+			if !only {
+				items[i].Trailing = func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
-							ID: "link/" + strconv.Itoa(i), Kind: kit.TonalButton, Icon: "link", Label: tr("detectLink"),
+							ID: "link/" + foundKey(link), Kind: kit.TonalButton, Icon: "link", Label: tr("detectLink"),
 							OnClick: func() { r.queueTask(at()) },
 						}
 					})
-				},
+				}
 			}
 		}
 		return items
 	})
 }
+
+// foundKey tells apart the installs that the plugins of an older vfox+ find: the plugin and the folder.
+func foundKey(link remote.TaskRequest) string { return link.Sdk + "/" + link.Path }
 
 // confirmLinkAll asks whether everything found is to be linked, and queues the
 // links.
@@ -341,14 +347,14 @@ func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
 
 // systemSuggestions lists the plugins that could be added for the commands that
 // are on the computer.
-func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggestion) {
+func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggestion, readOnly func() bool) {
 	ui.Show(func() bool { return len(suggestions()) > 0 }, func() {
 		kit.GroupHeader(k, msg("systemSuggestions"), nil)
 		kit.ListGroup(k, func() []kit.ListItemSpec {
 			all := suggestions()
 			items := make([]kit.ListItemSpec, len(all))
 			for i, s := range all {
-				items[i] = r.suggestionItem(k, s.Plugin, s.Commands, func() bool { return false })
+				items[i] = r.suggestionItem(k, s.Plugin, s.Commands, func() bool { return false }, readOnly())
 			}
 			return items
 		})
@@ -357,25 +363,32 @@ func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggesti
 
 // suggestionItem is the item of a plugin that could be added for the commands that
 // are on the computer, with the button that adds it, which waits while adding
-// reports that the plugin is being added.
-func (r *Root) suggestionItem(k kit.Ctx, plugin string, commands []remote.Command, adding func() bool) kit.ListItemSpec {
+// reports that the plugin is being added. Where vfox is too old (readOnly), it has
+// none.
+func (r *Root) suggestionItem(
+	k kit.Ctx, plugin string, commands []remote.Command, adding func() bool, readOnly bool,
+) kit.ListItemSpec {
 	found := make([]string, len(commands))
 	for i, c := range commands {
 		found[i] = c.Name + " (" + c.Path + ")"
 	}
-	return kit.ListItemSpec{
+	item := kit.ListItemSpec{
 		ID: "suggestion/" + plugin, Title: plugin, Wrap: true,
 		Subtitle: tr("systemSuggestion", "commands", strings.Join(found, ", ")), SubtitleLines: 3,
 		Leading: func(func() kit.Color) { sdkAvatar(k, plugin, 40) },
-		Trailing: func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{
-					ID: "add/" + plugin, Kind: kit.TonalButton, Icon: "add", Label: tr("systemAddPlugin"), Disabled: adding(),
-					OnClick: func() { r.addPlugin(plugin) },
-				}
-			})
-		},
 	}
+	if readOnly {
+		return item
+	}
+	item.Trailing = func() {
+		kit.Button(k, func() kit.ButtonSpec {
+			return kit.ButtonSpec{
+				ID: "add/" + plugin, Kind: kit.TonalButton, Icon: "add", Label: tr("systemAddPlugin"), Disabled: adding(),
+				OnClick: func() { r.addPlugin(plugin) },
+			}
+		})
+	}
+	return item
 }
 
 // addPlugin queues adding the plugin of the registry.

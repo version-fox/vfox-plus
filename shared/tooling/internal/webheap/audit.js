@@ -120,8 +120,9 @@
   }
   failures.sort((a, b) => a.ratio - b.ratio);
 
-  // ---- copy: the sentences, and the small lines under a title that say what the title says
-  const prose = texts.filter((t) => t.words >= 8).sort((a, b) => b.words - a.words);
+  // ---- copy: the sentences, and the small lines under a title that say what the title says. What vfox wrote, such as the
+  // message and the advice of a finding, is data and no sentence of the page (data-vfox), as for the census of the desktop.
+  const prose = texts.filter((t) => t.words >= 8 && !t.element.closest("[data-vfox]")).sort((a, b) => b.words - a.words);
   const helpers = texts.filter(
     (t) => t.size <= 13 && t.words >= 4 && !t.mono && !t.element.closest("button,nav,.navbar,.rail,.tag,.chip,code"),
   );

@@ -132,6 +132,8 @@ type taskView struct {
 	Command     vfox.VfoxCommand
 	Environment string
 	Status      state.TaskStatus
+	// Ended reports that the task is over: the process of one that was cancelled goes on until it has ended.
+	Ended bool
 	// Progress is how far its download has come, where HasProgress says that it said.
 	Progress    float64
 	HasProgress bool
@@ -149,6 +151,7 @@ func taskViewOf(task *state.VfoxTask) taskView {
 	view := taskView{
 		ID: task.ID, Task: task, Command: task.Command, Environment: task.Environment, Status: task.Status(), Stage: task.Stage(),
 	}
+	_, view.Ended = task.FinishedAt()
 	view.Progress, view.HasProgress = task.Progress()
 	view.Error, _ = task.ErrorMessage()
 	// The lines and the count of those dropped before them are read apart. One that was dropped between the two reads moves the
@@ -181,6 +184,8 @@ type envMirror struct {
 	installer *mui.Store[state.InstallState]
 	projects  *mui.Store[projectsView]
 	notices   *mui.Store[noticesView]
+	// movesEnded counts the moves of the installed versions that have ended, which the list of the tasks does not keep.
+	movesEnded *mui.Store[int]
 }
 
 // vfoxView is what the window shows of vfox in an environment, and of the environment itself.
@@ -382,12 +387,13 @@ func (m *mirror) add(model *state.EnvModel) *envMirror {
 	e.installed = mui.NewStore(resourceOf(model.Installed))
 	e.registry = mui.NewStore(resourceOf(model.Registry))
 	e.config = mui.NewStore(configViewOf(model.VfoxConfig))
-	e.doctor = mui.NewStore(resourceOf(model.Doctor))
+	e.doctor = mui.NewStore(healthOf(model))
 	e.shells = mui.NewStore(resourceOf(model.Shells))
 	e.system = mui.NewStore(model.System.Snapshot())
 	e.installer = mui.NewStore(model.Installer.State())
 	e.projects = mui.NewStore(projectsViewOf(model.Projects))
 	e.notices = mui.NewStore(noticesViewOf(model))
+	e.movesEnded = mui.NewStore(model.Tasks.MovesEnded())
 	return e
 }
 
@@ -398,10 +404,11 @@ func (e *envMirror) read() {
 	keepList(e.installed, model.Installed, sdkName)
 	keepList(e.registry, model.Registry, pluginName)
 	e.config.Set(configViewOf(model.VfoxConfig))
-	keepResource(e.doctor, model.Doctor)
+	keepHealth(e, model)
 	keepResource(e.shells, model.Shells)
 	e.system.Set(model.System.Snapshot())
 	e.installer.Set(model.Installer.State())
+	e.movesEnded.Set(model.Tasks.MovesEnded())
 	fresh := projectsViewOf(model.Projects)
 	e.projects.Update(func(v *projectsView) {
 		mui.Reconcile(&v.Projects, fresh.Projects, projectPath)

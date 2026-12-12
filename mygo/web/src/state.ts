@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Device, DoctorReport, Environments, Installer, Inventory, Notices, Pairing, Projects, Shells, SystemSDKs, Task, TaskStatus, WebState } from "./api";
+import type { Device, DoctorReport, Environments, Installer, Inventory, Notices, Pairing, Projects, Shells, StorageFolder, SystemSDKs, Task, TaskStatus, WebState } from "./api";
 import type { Route } from "./route";
 import type { Pipeline, Scene } from "./scene";
 import { LOCAL } from "./scope";
@@ -89,6 +89,8 @@ export const state = {
   environment: LOCAL as string,
   environments: null as Environments | null,
   inventory: null as Inventory | null,
+  /** Why the inventory could not be read, where none was read; empty where it was. */
+  inventoryError: "",
   tasks: [] as Task[],
   tasksLoaded: false,
   prevTasks: {} as Record<number, TaskStatus>,
@@ -109,6 +111,8 @@ export const state = {
   /** The shells of the environment, and the SDKs of its system that vfox does not manage yet. */
   shells: emptyRead<Shells>(),
   system: emptyRead<SystemSDKs>(),
+  /** The folder of the installed versions, which the settings read. */
+  storage: emptyRead<StorageFolder>(),
   /** Installing vfox in the environment, which the dialog of the installer reads. */
   installer: emptyRead<Installer>(),
   /** Whether the computer installs vfox, which an older vfox+ does not; null until it says. */
@@ -137,6 +141,7 @@ export const state = {
 /** What the pages showed of an environment, which another one starts anew. */
 export function forgetEnvironmentData(): void {
   state.inventory = null;
+  state.inventoryError = "";
   state.projects = null;
   state.projectsError = "";
   state.shownProject = null;
@@ -147,8 +152,31 @@ export function forgetEnvironmentData(): void {
   state.notices = emptyNotices();
   state.shells = emptyRead();
   state.system = emptyRead();
+  state.storage = emptyRead();
   state.installer = emptyRead();
   state.detail = null;
+}
+
+/**
+ * Whether the vfox of the environment is older than vfox+ changes anything with: the pages show what it lists and offer no
+ * change (docs/en/dev/ui-spec.md#environments).
+ */
+export function readOnly(): boolean {
+  return state.inventory?.vfox.availability === "outdated";
+}
+
+/** Whether the vfox of the environment with this ID is only read, as far as the page knows: of one that is not shown, as the environments say. */
+export function readOnlyIn(environment: string): boolean {
+  if (environment === state.environment) return readOnly();
+  return state.environments?.environments.find((one) => one.id === environment)?.vfox?.availability === "outdated";
+}
+
+/**
+ * Whether the computer does what the page cannot tell by trying it (docs/en/dev/remote-protocol.md#inventory): an older vfox+
+ * takes the request as if it had understood, so that nothing of it is offered unless the inventory names it.
+ */
+export function serverHas(feature: "installCopy" | "restoreClearedTasks" | "ignoreFindings" | "moveStorage"): boolean {
+  return !!state.inventory?.features?.includes(feature);
 }
 
 // setLive notes whether the events of the application arrive; while they do not,

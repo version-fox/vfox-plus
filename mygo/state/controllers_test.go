@@ -17,6 +17,7 @@ package state_test
 import (
 	"errors"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,9 +113,9 @@ func TestAsyncResourceLetsTheLatestOfOverlappingLoadsWin(t *testing.T) {
 			<-older
 		} else {
 			loader.gates[0] <- "old"
-			<-older
 			loader.gates[1] <- "new"
 			<-newer
+			<-older
 		}
 		if value, _ := resource.Value(); value != "new" || resource.IsLoading() {
 			t.Errorf("newerFirst=%v: got %q", newerFirst, value)
@@ -348,7 +349,7 @@ func TestVfoxUsesTheDetectedExecutableAndReadsTheVersion(t *testing.T) {
 	if controller.Availability() != state.VfoxReady {
 		t.Fatalf("got %v", controller.Availability())
 	}
-	if version, ok := controller.Version(); !ok || version != "1.1.0" {
+	if version, ok := controller.Version(); !ok || version != "1.1.1" {
 		t.Errorf("got %q %v", version, ok)
 	}
 	if executable, ok := controller.Executable(); !ok || executable != "/usr/local/bin/vfox" || controller.IsCustomExecutable() {
@@ -446,7 +447,7 @@ func TestVfoxStaysUsableWhileItIsProbedAgain(t *testing.T) {
 	if controller.Availability() != state.VfoxBroken {
 		t.Fatalf("got %v", controller.Availability())
 	}
-	runner.On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.0"})
+	runner.On("--version", core.ProcessOutput{Stdout: "vfox version 1.1.1"})
 	probe(state.VfoxChecking)
 	if controller.Availability() != state.VfoxReady {
 		t.Fatalf("got %v", controller.Availability())
@@ -516,7 +517,7 @@ func TestSdkDetailFiltersTheAvailableVersionsByTextNoteAndInstallation(t *testin
 		t.Error("loading the versions is announced by the controller")
 	}
 	installed := map[string]bool{"24.11.1": true}
-	if got := controller.VisibleVersions(installed); len(got) != 877 {
+	if got := controller.VisibleVersions(installed); len(got) != 885 {
 		t.Fatalf("got %d", len(got))
 	}
 	controller.SetFilter(state.VersionFilterWithNote)
@@ -563,7 +564,7 @@ func TestSdkDetailLoadsThePluginInformation(t *testing.T) {
 	controller := state.NewSdkDetailController(testClient(testsupport.FixtureRunner()), "nodejs", nil, nil)
 	defer controller.Dispose()
 	<-controller.Info.Load()
-	if info, ok := controller.Info.Value(); !ok || info.Version != "0.5.4" {
+	if info, ok := controller.Info.Value(); !ok || info.Version != "0.5.6" {
 		t.Errorf("got %#v %v", info, ok)
 	}
 }
@@ -720,7 +721,7 @@ func TestAProbeMadeBeforeTheSettingsWereLoadedIsMadeAgainWithTheirVfox(t *testin
 	if executable, _ := model.Vfox.Executable(); executable != runner.path || !model.Vfox.IsCustomExecutable() {
 		t.Errorf("executable %q", executable)
 	}
-	if version, _ := model.Vfox.Version(); version != "1.1.0" {
+	if version, _ := model.Vfox.Version(); version != "1.1.1" {
 		t.Errorf("version %q", version)
 	}
 }
@@ -881,7 +882,9 @@ func TestModelLeavesTheRegistryAloneUntilItWasLoaded(t *testing.T) {
 	}
 }
 
-func TestModelHandsVfoxACopyOfALocalLuaPluginAndDeletesItAfterwards(t *testing.T) {
+// vfox reads a local plugin file where it is: no copy is made on the machine of
+// the application.
+func TestModelHandsVfoxALocalPluginFileAsItIs(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	home := t.TempDir()
 	model := startedModel(t, runner, home)
@@ -893,24 +896,10 @@ func TestModelHandsVfoxACopyOfALocalLuaPluginAndDeletesItAfterwards(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	args := task.Command.Arguments
-	source := ""
-	for i, arg := range args {
-		if arg == "--source" && i+1 < len(args) {
-			source = args[i+1]
-		}
-	}
-	if !strings.HasPrefix(source, home+"/.vfox/tmp/vfox-plus-plugin-") || !strings.HasSuffix(source, "/mine.lua") {
-		t.Fatalf("got %q", args)
-	}
-	if args[len(args)-2] != "--alias" || args[len(args)-1] != "mine" {
-		t.Fatalf("got %q", args)
+	if got := task.Command.Arguments; !slices.Equal(got, []string{"add", "--source", original, "--alias", "mine"}) {
+		t.Fatalf("got %q", got)
 	}
 	waitFor(t, "success", func() bool { return task.Status() == state.TaskSucceeded })
-	waitFor(t, "the copy to be deleted", func() bool {
-		_, err := os.Stat(source)
-		return os.IsNotExist(err)
-	})
 	if _, err := os.Stat(original); err != nil {
 		t.Error("the original must survive")
 	}
@@ -1001,12 +990,8 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	workspace := newTestWorkspace(runner, home)
 	workspace.Start()
 	model := workspace.Local
-	original := home + "/mine.lua"
-	if err := os.WriteFile(original, []byte("PLUGIN = {}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	busy := model.Run(model.Cli.UpdateAllPlugins())
-	task, err := model.AddPluginFromSource(original, "")
+	task, err := model.AddPluginUpload("mine.lua", []byte("PLUGIN = {}"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1017,8 +1002,5 @@ func TestModelDeletesPendingPluginCopiesWhenDisposed(t *testing.T) {
 	workspace.Dispose()
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
 		t.Error("the copy must be deleted")
-	}
-	if _, err := os.Stat(original); err != nil {
-		t.Error("the original must survive")
 	}
 }

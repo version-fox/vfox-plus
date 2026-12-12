@@ -17,6 +17,7 @@ package screens
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // systemTapUntil taps the element that shows text, and draws frames until the frame shows wanted, which the tap is for. A
@@ -107,7 +109,7 @@ func systemDesktop(t *testing.T) *pairDesktop {
 			},
 			{Plugin: "golang", State: remote.DetectionDone, Found: []remote.Detected{{Version: "1.26.4", Path: "/opt/go"}}},
 			{Plugin: "mvn2", State: remote.DetectionUnsupported},
-			{Plugin: "ruby", State: remote.DetectionFailed, Reason: remote.ReasonBrokenOnWindows, Error: "attempt to call a non-function object"},
+			{Plugin: "ruby", State: remote.DetectionFailed, Error: "attempt to call a non-function object"},
 		},
 		Suggestions: []remote.Suggestion{{Plugin: "cmake", Commands: []remote.Command{{Name: "cmake", Path: "/usr/bin/cmake"}}}},
 	})
@@ -147,13 +149,13 @@ func TestTheOverviewListsTheShellsOfTheComputer(t *testing.T) {
 			t.Errorf("Command Prompt has no %q; the frame shows %q", text, tt.Texts())
 		}
 	}
-	systemTap(t, tt, "Copy")
+	systemTap(t, tt, copyOf("Command Prompt"))
 	if got := tt.Clipboard(); got != clink {
 		t.Errorf("the clipboard holds %q", got)
 	}
 	pairSavePicture(t, tt, "overview-terminals")
 	// A distribution of WSL has shells of its own: a press shows its environment.
-	systemTapUntil(t, tt, "Ubuntu (WSL)", "vfox 1.0.13 is older than 1.1.0: read only")
+	systemTapUntil(t, tt, "Ubuntu (WSL)", "vfox 1.0.13 is older than 1.1.1: read only")
 }
 
 // A line that calls vfox by a name that no new terminal finds does not activate it: the shell is not active, says which line to
@@ -177,7 +179,7 @@ func TestAShellWhoseLineCallsVfoxByAnUnknownNameSaysSo(t *testing.T) {
 	if !hasText(tt, line) || !hasText(tt, "Not activated · Default · Needs a step") {
 		t.Errorf("the frame shows %q", tt.Texts())
 	}
-	systemTap(t, tt, "Copy")
+	systemTap(t, tt, copyOf("Bash"))
 	if got := tt.Clipboard(); got != line {
 		t.Errorf("the clipboard holds %q", got)
 	}
@@ -215,7 +217,7 @@ func TestTheOverviewOffersTheShellsThatTheComputerLacks(t *testing.T) {
 	if got := tt.OpenedURLs(); !slices.Equal(got, []string{"https://www.nushell.sh/book/installation.html"}) {
 		t.Errorf("the official page is opened, got %q", got)
 	}
-	systemTap(t, tt, "Copy")
+	systemTap(t, tt, copyOf("Nushell"))
 	if got := tt.Clipboard(); got != nushell {
 		t.Errorf("the clipboard holds %q", got)
 	}
@@ -236,7 +238,7 @@ func TestTheShellsThatAreNotThereStayInANarrowWindowWithLargeText(t *testing.T) 
 	systemTapUntil(t, tt, "More shells", "winget install --id chrisant996.Clink -e")
 	pairSavePicture(t, tt, "overview-more-shells-narrow-200")
 	for _, name := range []string{
-		"More shells", "Download", "Copy", "For Command Prompt · Version 1.3.10 or newer",
+		"More shells", "Download", copyOf("Nushell"), "For Command Prompt · Version 1.3.10 or newer",
 		"winget install Nushell.Nushell", "winget install --id chrisant996.Clink -e",
 	} {
 		r, ok := tt.Find(name)
@@ -286,7 +288,7 @@ func TestThePageOfTheSDKsOfTheComputerLinksThem(t *testing.T) {
 	settle(tt)
 	for _, text := range []string{
 		"flutter 3.38.5", "/home/u/flutter · FLUTTER_ROOT", "golang 1.26.4", "Plugins to add", "Found cmake (/usr/bin/cmake)",
-		"Looking failed", "vfox 1.1.0 cannot look with this plugin on Windows: link its folder.",
+		"Looking failed", "attempt to call a non-function object",
 		"Plugins that cannot look", "This plugin cannot look for installs.",
 		"Left out", "3.47.7-x64 is installed already",
 	} {
@@ -343,5 +345,33 @@ func TestAnOlderComputerHasNoPageOfItsSDKs(t *testing.T) {
 	settle(tt)
 	if hasText(tt, "View") || hasText(tt, "Terminals") {
 		t.Errorf("the overview offers what the computer cannot say: %q", tt.Texts())
+	}
+}
+
+// copyOf is how a screen reader names the button that copies the command of what of names.
+func copyOf(of string) string { return i18n.TextIn(i18n.English, "phoneCopyCommandFor", "name", of) }
+
+// The buttons that copy a command are named for what the command is of, which tells those of a page apart.
+func TestTheCopyButtonsOfThePageAreNamedApart(t *testing.T) {
+	fd := systemDesktop(t)
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 4000)
+	pairWaitUntil(t, tt, "the connection", func() bool { return root.Service().Status().Session == app.Paired })
+	pairWaitFor(t, tt, "More shells")
+	systemTapUntil(t, tt, "More shells", "winget install --id chrisant996.Clink -e")
+	named := map[string]int{}
+	for _, n := range nodes(root, tt) {
+		if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, "Copy") {
+			named[n.Name]++
+		}
+	}
+	if len(named) < 2 {
+		t.Fatalf("the page has these buttons that copy: %v", named)
+	}
+	for name, count := range named {
+		if count > 1 {
+			t.Errorf("%d buttons that copy are named %q: %v", count, name, named)
+		}
 	}
 }

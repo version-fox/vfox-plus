@@ -36,10 +36,6 @@
       "zh": "列表中没有的名称会被拒绝。"
     },
     {
-      "en": "vfox 1.1.0 exec takes version names only.",
-      "zh": "vfox 1.1.0 的 exec 只接受版本名。"
-    },
-    {
       "en": "Mach builds may come from pkg.hexops.org.",
       "zh": "Mach 构建可能来自 pkg.hexops.org。"
     },

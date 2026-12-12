@@ -27,6 +27,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"runtime/debug"
 	"sync"
@@ -71,8 +72,10 @@ type Root struct {
 	// screenLanguage is the preference of the language of the screens, which the phone
 	// keeps (see setLanguage).
 	screenLanguage *ui.Signal[i18n.Preference]
-	// linkText is the text of the field of the pairing link, which a deep link fills.
-	linkText *ui.Signal[string]
+	// linkText is the text of the field of the pairing link, which a deep link fills, and pairAsked how many times the dialog
+	// that asks to trust a computer was asked for, which a dialog that is open asks about the link anew by.
+	linkText  *ui.Signal[string]
+	pairAsked *ui.Signal[int]
 	// starting holds the environments that the phone asked the computer to start, and
 	// that it has not answered about yet.
 	starting *ui.Set[string]
@@ -210,6 +213,7 @@ func New() (*Root, error) {
 	root.src = newSources(service, root.shows, root.notify)
 	root.screenLanguage = ui.NewSignal(loadUILanguage())
 	root.linkText = ui.NewSignal("")
+	root.pairAsked = ui.NewSignal(0)
 	root.starting = ui.NewSet[string]()
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
@@ -467,7 +471,7 @@ func (r *Root) syncOnce() {
 	r.syncTasks()
 	r.src.sync()
 	for _, notice := range r.service.TakeNotices() {
-		if text := noticeTextBy(once, notice.Kind); text != "" {
+		if text := failureText(notice); text != "" {
 			r.env.ShowSnackbar(kit.Snack{Text: text})
 		}
 	}
@@ -482,6 +486,26 @@ func (r *Root) syncOnce() {
 	// The tasks that ended are announced on every screen, as the web announces them on
 	// every page, so the watch is read here and not on the list of tasks only.
 	r.announceTasks()
+}
+
+// failureText is what the snack bar of a call that failed in the background says: why the computer refused it or failed, in
+// the words of the phone where it gives a code and in its own otherwise, and else what the kind of the failure says; "" for
+// nothing to say. A computer that has no such route, as one with an older vfox+, says no more than the kind does, and a
+// connection that ended says that it did.
+func failureText(notice app.Notice) string {
+	var api *remote.APIError
+	if errors.As(notice.Err, &api) {
+		if key, args, said := i18n.RefusalMessage(api.Code, api.Params); said {
+			return once(key, args...)
+		}
+		switch notice.Kind {
+		case app.KindUnavailable, app.KindRejected, app.KindServer, app.KindOther:
+			if api.Message != "" {
+				return api.Message
+			}
+		}
+	}
+	return noticeTextBy(once, notice.Kind)
 }
 
 // noticeText is the message of a notice of the service, which a binding follows, or ""

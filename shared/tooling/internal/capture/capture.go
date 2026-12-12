@@ -545,6 +545,10 @@ func run(vfox, mavenVersion string, print, errOut io.Writer, only captureSet) er
 		return err
 	}
 
+	if err := r.captureSince111(mavenVersion); err != nil {
+		return err
+	}
+
 	if err := r.capture("update", nil, "update", "maven"); err != nil {
 		return err
 	}
@@ -680,9 +684,74 @@ func run(vfox, mavenVersion string, print, errOut io.Writer, only captureSet) er
 	if err := r.captureOfficial(); err != nil {
 		return err
 	}
+	// Last, since it moves where the versions are.
+	if err := r.captureMigrate(); err != nil {
+		return err
+	}
 
 	fmt.Fprintf(print, "Fixtures written to %s\n", out)
 	return nil
+}
+
+// captureSince111 captures what vfox 1.1.1 added: a copy of a version (`install
+// --as`), `current --json`, a version that is asked for and not installed,
+// `doctor --ignore` and a plugin that reports no include directory. It leaves
+// the machine as it found it.
+func (r *runner) captureSince111(mavenVersion string) error {
+	maven := "maven@" + mavenVersion
+	const copyName = "3.9-copy"
+	for attempt := 1; attempt <= 5; attempt++ {
+		if err := r.capture("install-as", nil, "install", "--yes", "--as", copyName, maven); err != nil {
+			return err
+		}
+		if existsDir(filepath.Join(r.home, ".vfox", "cache", "maven", "v-"+copyName)) {
+			break
+		}
+		time.Sleep(3 * time.Second)
+	}
+	for _, step := range []struct {
+		name string
+		args []string
+	}{
+		{"install-as-version-number", []string{"install", "--yes", "--as", "3.9", maven}},
+		{"list-copy", []string{"list"}},
+		{"list-sdk-copy", []string{"list", "maven"}},
+		{"info-json-copy", []string{"info", "--json", "maven@" + copyName}},
+		{"current-json", []string{"current", "--json"}},
+		{"doctor-json-ignored", []string{"doctor", "--json", "--ignore", "path.not-activated"}},
+		{"include-path-unreported", []string{"include-path", maven}},
+		{"uninstall-copy", []string{"uninstall", "maven@" + copyName}},
+	} {
+		if err := r.capture(step.name, nil, step.args...); err != nil {
+			return err
+		}
+	}
+	// The global versions ask for one that is not installed, and then as before.
+	global := filepath.Join(r.home, ".vfox", ".vfox.toml")
+	before, err := os.ReadFile(global)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(global, []byte("[tools]\nmaven = \"9.9.9\"\nnodejs = \"24.11.1\"\n"), 0o644); err != nil {
+		return err
+	}
+	if err := r.capture("current-missing", nil, "current"); err != nil {
+		return err
+	}
+	if err := r.capture("current-json-missing", nil, "current", "--json"); err != nil {
+		return err
+	}
+	return os.WriteFile(global, before, 0o644)
+}
+
+// captureMigrate captures `vfox migrate`: it moves the versions to a new folder,
+// and again to the same one, which vfox refuses.
+func (r *runner) captureMigrate() error {
+	moved := filepath.Join(filepath.Dir(r.home), "sdks")
+	if err := r.capture("migrate", nil, "migrate", moved); err != nil {
+		return err
+	}
+	return r.capture("migrate-same", nil, "migrate", moved)
 }
 
 // profilePlugins are the plugins of the profiles that the captures above do not cover. Their searches

@@ -22,6 +22,7 @@
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, dismissEnvironmentSnacks, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
+import { loadInventory } from "./data";
 import { el } from "./dom";
 import {
   environmentAbout,
@@ -234,9 +235,29 @@ export function renderEnvironments(): void {
   const blocked = e.id !== LOCAL && ["stopped", "notFound", "broken", "checking"].includes(availability);
   // The computer says that it lacks vfox, or has one that does not work, in place of its pages, where it installs it.
   const computer = e.id === LOCAL && availability !== "outdated" && installOffered(vfox, e);
-  document.body.classList.toggle("env-blocked", blocked || computer);
-  block.hidden = !blocked && !computer;
-  render(blocked ? blockContent(e, vfox, availability) : computer ? computerBlock(vfox!, () => void discover()) : nothing, block);
+  // An inventory that could not be read at all is said the same way, with the button that reads it again.
+  const unread = !state.inventory && !!state.inventoryError;
+  document.body.classList.toggle("env-blocked", blocked || computer || unread);
+  block.hidden = !blocked && !computer && !unread;
+  render(blocked ? blockContent(e, vfox, availability) : computer ? computerBlock(vfox!, () => void discover()) : unread ? unreadBlock() : nothing, block);
+}
+
+// In place of the pages about vfox, why the inventory could not be read.
+function unreadBlock() {
+  return stateBlock({
+    error: true,
+    icon: "error",
+    title: t("failed"),
+    body: state.inventoryError,
+    actions: html`<button type="button" class="btn primary" data-act @click=${readAgain}>${t("retry")}</button>`,
+  });
+}
+
+// Reads the inventory again, after it could not be read, which shows that it is being read.
+function readAgain(): void {
+  state.inventoryError = "";
+  update();
+  void loadInventory();
 }
 
 /** Has the computer look for the environments again, which checks vfox again where it did not work. */

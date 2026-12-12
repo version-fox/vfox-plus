@@ -106,6 +106,8 @@ type capabilitiesDTO struct {
 	// Detect: the plugin may find installs that are on the machine already, which
 	// the page offers to link.
 	Detect bool `json:"detect"`
+	// Paths: the plugin reports the include and lib directories of a version.
+	Paths bool `json:"paths"`
 }
 
 type profileDTO struct {
@@ -199,7 +201,7 @@ func newProfileDTO(model *state.EnvModel, detail *state.SdkDetailController, p p
 	dto := profileDTO{
 		Plugin: p.Plugin, LegacyFiles: orEmpty(p.LegacyFiles), LegacyStrategy: p.LegacyStrategy,
 		Guide: textOf(p.Guide), Shorthands: []shorthandDTO{}, Variables: []variableDTO{}, Facets: []facetDTO{},
-		Tips: []textDTO{}, Docs: []linkDTO{}, Capabilities: capabilitiesDTO{Detect: detail.CanDetect()},
+		Tips: []textDTO{}, Docs: []linkDTO{}, Capabilities: capabilitiesDTO{Detect: detail.CanDetect(), Paths: detail.ReportsDirectories()},
 	}
 	if p.Search != nil {
 		search := &searchDTO{

@@ -127,7 +127,10 @@ func startServer(t *testing.T, environments ...env.Environment) *testServer {
 			Stderr: "Use the -y flag to link what was found in non-interactive environments\n"}).
 		On("link --detect java", core.ProcessOutput{ExitCode: 1, Stderr: "java: the plugin cannot detect SDKs installed elsewhere\n"}).
 		On("link --detect maven", core.ProcessOutput{ExitCode: 1, Stderr: "plugin [Detect] method error: cannot look\n"}).
-		On("link --detect mvn2", core.ProcessOutput{Stdout: "No new mvn2 installations found.\n"})
+		On("link --detect mvn2", core.ProcessOutput{Stdout: "No new mvn2 installations found.\n"}).
+		On("info nodejs@24.11.1", testsupport.FixtureOutput("info-version-path", 0)).
+		On("info nodejs@1.0.0", testsupport.FixtureOutput("info-version-not-installed", 0)).
+		On("config storage.sdkPath", core.ProcessOutput{Stdout: "/srv/sdks\n"})
 	model := newModel(t, runner, t.TempDir(), environments...)
 	control := &fakeControl{}
 	server, err := pair.NewServer(pair.Options{

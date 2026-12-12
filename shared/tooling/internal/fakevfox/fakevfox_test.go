@@ -482,7 +482,7 @@ func TestRunCommandAnswersForTheMachineOfEveryOfficialPlugin(t *testing.T) {
 // stand-ins agree.
 func TestRunCommandReplaysTheCapturesOfEveryOfficialPlugin(t *testing.T) {
 	_, source, _, _ := runtime.Caller(0)
-	dir := filepath.Join(filepath.Dir(source), "..", "..", "..", "fixtures", "vfox-1.1.0")
+	dir := filepath.Join(filepath.Dir(source), "..", "..", "..", "fixtures", "vfox-1.1.1")
 	fixtureEnv(t, dir)
 	t.Setenv("VFOX_PLUS_FAKE_INVENTORY", "official")
 	replay := func(name string) string {

@@ -107,7 +107,7 @@ func TestQueriesRunInTheNeutralDirectory(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	cli := vfox.NewClient(runner, testConfig())
 	version, err := cli.Version()
-	if err != nil || version != "1.1.0" {
+	if err != nil || version != "1.1.1" {
 		t.Fatalf("got %q %v", version, err)
 	}
 	if len(runner.Invocations()) != 1 {
@@ -177,7 +177,7 @@ func TestPluginInfo(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	cli := vfox.NewClient(runner, testConfig())
 	info, err := cli.PluginInfo("nodejs")
-	if err != nil || info.Version != "0.5.4" {
+	if err != nil || info.Version != "0.5.6" {
 		t.Fatalf("got %#v %v", info, err)
 	}
 	call := runner.Invocations()[0]
@@ -206,7 +206,7 @@ func TestSearchAndAvailable(t *testing.T) {
 		t.Errorf("got %#v", versions)
 	}
 	plugins, err := cli.AvailablePlugins()
-	if err != nil || len(plugins) != 44 {
+	if err != nil || len(plugins) != 45 {
 		t.Errorf("got %d %v", len(plugins), err)
 	}
 }
@@ -254,7 +254,7 @@ func TestConfiguration(t *testing.T) {
 		On("config --unset proxy.url", core.ProcessOutput{})
 	cli := vfox.NewClient(runner, testConfig())
 	entries, err := cli.ConfigEntries()
-	if err != nil || len(entries) != 15 {
+	if err != nil || len(entries) != 16 {
 		t.Fatalf("got %d %v", len(entries), err)
 	}
 	if err := cli.SetConfig("proxy.url", "http://proxy:8080"); err != nil {
@@ -361,6 +361,13 @@ func TestUseCommands(t *testing.T) {
 	if err != nil || command.WorkingDirectory != "/work/app" {
 		t.Errorf("got %#v %v", command, err)
 	}
+	command, err = cli.UseWithOptions("java", "21", core.UseScopeProject, "/work/app", true)
+	if err != nil || !reflect.DeepEqual(command.Arguments, []string{"use", "--project", "--unlink", "java@21"}) {
+		t.Errorf("unlink project use: got %#v %v", command.Arguments, err)
+	}
+	if _, err := cli.UseWithOptions("java", "21", core.UseScopeGlobal, "", true); err == nil {
+		t.Error("unlink is valid only for the project scope")
+	}
 	if _, err := cli.Use("java", "21", core.UseScopeProject, ""); err == nil {
 		t.Error("project scope requires a directory")
 	}
@@ -379,10 +386,10 @@ func TestOtherCommands(t *testing.T) {
 	if !reflect.DeepEqual(uninstall.Arguments, []string{"uninstall", "java@21"}) {
 		t.Errorf("got %q", uninstall.Arguments)
 	}
-	// Uninstalling the current version switches to another one, which vfox
-	// only does from an activated shell.
-	if !uninstall.RequiresHookEnvironment || vfox.VfoxEnvironment(testConfig(), uninstall.RequiresHookEnvironment)["__VFOX_SHELL"] != "bash" {
-		t.Error("uninstall runs with the shell hook, so that vfox switches to another version")
+	// Since 1.1.1 vfox switches to another version on uninstall without the shell
+	// hook, which the application therefore does not fake.
+	if uninstall.RequiresHookEnvironment {
+		t.Error("uninstall runs with the shell hook")
 	}
 	remove, _ := cli.RemovePlugin("java")
 	if !reflect.DeepEqual(remove.Arguments, []string{"remove", "--yes", "java"}) {
@@ -450,7 +457,7 @@ func TestDoctorAliasInfoQueries(t *testing.T) {
 		t.Errorf("got %#v %v", aliases, err)
 	}
 	detail, err := cli.VersionDetail("nodejs", "")
-	if err != nil || detail.Name != "nodejs" || detail.Version != "0.5.4" {
+	if err != nil || detail.Name != "nodejs" || detail.Version != "0.5.6" {
 		t.Errorf("got %#v %v", detail, err)
 	}
 }
@@ -712,6 +719,10 @@ func TestAnOutdatedVfoxIsOnlyRead(t *testing.T) {
 		t.Errorf("a query: %v", err)
 	}
 	cli.SetVersion("1.1.0")
+	if err := cli.SetConfig("proxy.enable", "true"); !errors.As(err, &outdated) {
+		t.Errorf("below the minimum: %v", err)
+	}
+	cli.SetVersion("1.1.1")
 	if err := cli.SetConfig("proxy.enable", "true"); errors.As(err, &outdated) {
 		t.Errorf("the minimum: %v", err)
 	}

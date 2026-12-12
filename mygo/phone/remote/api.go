@@ -139,6 +139,69 @@ func (c *Client) Doctor(ctx context.Context, sdk, version string) (DoctorReport,
 	return result[DoctorReport](ctx, c, http.MethodGet, "/api/doctor", query, nil)
 }
 
+// IgnoreFinding hides finding from the health of the environment, and returns
+// the rule that takes it back (POST /api/doctor/ignore).
+func (c *Client) IgnoreFinding(ctx context.Context, finding DoctorFinding) (string, error) {
+	answer, err := result[struct {
+		Rule string `json:"rule"`
+	}](ctx, c, http.MethodPost, "/api/doctor/ignore", nil, struct {
+		ID      string `json:"id"`
+		Sdk     string `json:"sdk,omitempty"`
+		Version string `json:"version,omitempty"`
+	}{finding.ID, finding.Sdk, finding.Version})
+	return answer.Rule, err
+}
+
+// RestoreFinding takes back what rule ignores (DELETE /api/doctor/ignore).
+func (c *Client) RestoreFinding(ctx context.Context, rule string) error {
+	return c.exchange(ctx, http.MethodDelete, "/api/doctor/ignore", url.Values{"rule": {rule}}, nil, nil)
+}
+
+// Storage is where vfox installs the versions of an environment: Path the folder, and
+// Pending the one that an interrupted move was moving them to, empty where none is,
+// which a move to it again finishes (GET /api/storage).
+type Storage struct {
+	Path    string `json:"path"`
+	Pending string `json:"pending,omitempty"`
+}
+
+// Storage returns where vfox installs the versions.
+func (c *Client) Storage(ctx context.Context) (Storage, error) {
+	return result[Storage](ctx, c, http.MethodGet, "/api/storage", nil, nil)
+}
+
+// InstallPath returns the directory that version of the plugin name is installed in;
+// a version that is not installed is refused with the code noSuchVersion (GET
+// /api/sdks/<name>/path).
+func (c *Client) InstallPath(ctx context.Context, name, version string) (string, error) {
+	path, err := sdkPath(name, "/path")
+	if err != nil {
+		return "", err
+	}
+	answer, err := result[struct {
+		Path string `json:"path"`
+	}](ctx, c, http.MethodGet, path, url.Values{"version": {version}}, nil)
+	return answer.Path, err
+}
+
+// Directories are the include and lib directories of an installed version, each
+// empty where the plugin reports none.
+type Directories struct {
+	Include string `json:"include"`
+	Lib     string `json:"lib"`
+}
+
+// Directories returns the directories of version of the plugin name, which only
+// a plugin with the Paths hook has (see Profile.ReportsDirectories; GET
+// /api/sdks/<name>/directories).
+func (c *Client) Directories(ctx context.Context, name, version string) (Directories, error) {
+	path, err := sdkPath(name, "/directories")
+	if err != nil {
+		return Directories{}, err
+	}
+	return result[Directories](ctx, c, http.MethodGet, path, url.Values{"version": {version}}, nil)
+}
+
 // SetSearch chooses what the plugin name lists, by a value of its profile; an
 // empty value is the default of the plugin (PUT /api/sdks/<name>/search).
 func (c *Client) SetSearch(ctx context.Context, name, value string) error {
@@ -182,6 +245,13 @@ func (c *Client) Task(ctx context.Context, id int) (Task, error) {
 	return result[Task](ctx, c, http.MethodGet, taskPath(id), nil, nil)
 }
 
+// TaskAfterTaken returns one task after the computer has read the value that an
+// Undo would restore (GET /api/tasks/<id>?wait=taken). Older servers ignore the
+// query and answer without the taken fields.
+func (c *Client) TaskAfterTaken(ctx context.Context, id int) (Task, error) {
+	return result[Task](ctx, c, http.MethodGet, taskPath(id), url.Values{"wait": {"taken"}}, nil)
+}
+
 // TaskLog returns the complete output of a failed task as plain text
 // (GET /api/tasks/<id>/log). The server answers 404 when it kept no complete
 // output for the task, which is then ErrNotFound.
@@ -208,10 +278,28 @@ func (c *Client) RetryTask(ctx context.Context, id int) error {
 	return c.exchange(ctx, http.MethodPost, taskPath(id)+"/retry", nil, nil, nil)
 }
 
-// ClearFinished forgets the finished tasks of every environment
-// (DELETE /api/tasks/finished?environment=all).
-func (c *Client) ClearFinished(ctx context.Context) error {
-	return c.In(LocalEnvironment).exchange(ctx, http.MethodDelete, "/api/tasks/finished", allEnvironments(), nil, nil)
+// ClearFinished forgets the finished tasks of every environment, and returns the
+// number of the clearing, which RestoreCleared takes back, 0 with a computer that
+// numbers none (DELETE /api/tasks/finished?environment=all).
+func (c *Client) ClearFinished(ctx context.Context) (int, error) {
+	answer, err := result[struct {
+		Clearing int `json:"clearing"`
+	}](ctx, c.In(LocalEnvironment), http.MethodDelete, "/api/tasks/finished", allEnvironments(), nil)
+	return answer.Clearing, err
+}
+
+// RestoreCleared puts back the finished tasks that the clearing of the number
+// forgot, and returns how many they are: none where tasks were cleared again since.
+// 0 is the last clearing (POST /api/tasks/finished/restore?environment=all).
+func (c *Client) RestoreCleared(ctx context.Context, clearing int) (int, error) {
+	query := allEnvironments()
+	if clearing != 0 {
+		query.Set("clearing", strconv.Itoa(clearing))
+	}
+	answer, err := result[struct {
+		Restored int `json:"restored"`
+	}](ctx, c.In(LocalEnvironment), http.MethodPost, "/api/tasks/finished/restore", query, nil)
+	return answer.Restored, err
 }
 
 // allEnvironments asks the computer's own task routes for the tasks of every

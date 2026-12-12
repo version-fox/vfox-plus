@@ -3,11 +3,13 @@
 > [English](../../en/dev/vfox-cli-contract.md)
 
 本文规定 vfox-plus 如何驱动 vfox 命令行工具：跑哪些命令、什么环境、如何读取输出、
-如何报告错误。描述 **vfox 1.1.0**；捕获输出在
+如何报告错误。描述 **vfox 1.1.1**；捕获输出在
 [`shared/fixtures`](../../../shared/fixtures)，期望解析结果在 `cases.json`。
 
-最低支持 vfox **1.1.0**：1.1.0 新增 link、doctor、alias、path.mode、install --use
-命令与插件 Detect、Fingerprint 钩子，应用依赖它们。更早版本的 vfox
+最低支持 vfox **1.1.1**：1.1.0 新增 link、doctor、alias、path.mode、install --use
+命令与插件 Detect、Fingerprint 钩子；1.1.1 新增 `current --json`、`doctor --ignore`、
+`install --as`、`migrate`、`include-path`、`lib-path` 与 `github.baseUrl`，拒绝会损坏文件的
+名称和版本，卸载时切换版本也不再需要 shell 钩子。更早版本的 vfox
 [只读](environments.md#运行环境中的-vfox)：应用列出它已有的内容，不用它做任何改动。
 
 ## 运行 vfox
@@ -23,16 +25,17 @@
   插件配置档案、它的 schema 以及读取插件文件夹时用的也是它）；版本不得以 `-`
   开头，不得含任何文字的空白（也包括不换行空格与垂直制表符）、控制字符（NUL、转义符）或 `@`，也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
   防止 `--all` 之类插件名的选项注入。
-- vfox 1.1.0 接受它无法保存的插件名：它把名称作为裸键写进 `.vfox.toml`，`+` 会让文件从此每次 `vfox use` 都读不了，
-  `.` 会变成一张单独的表；它还按小写名称查找插件，带大写字母的插件从此找不到
-  （[version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)）。之后的 vfox 拒绝不是「字母开头、后跟字母、数字、`_` 与 `-`」的名称。
-  应用对凡是指名插件的名称都这样要求，并且要求小写：用户输入的名称、配置档案、项目文件或另一台设备给的名称。版本的名称，
-  包括链接版本和版本别名，vfox 存在别处，仍按 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`。
-- 版本若是路径，会连带删掉用户的文件夹。vfox 1.1.0 把版本原样拼进自己的路径，安装前还会先删除该版本的文件夹
-  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)），因此 `.vfox.toml`（可能来自任何人）里的
-  `testsdk = "x/../../../../Documents"` 会删掉用户的 `Documents`。所以无论版本来自项目、插件配置文件（其简写同样不得是路径）、
-  另一台设备还是用户填写的输入框，应用都不把这样的版本交给 vfox。插件自己的 `PreInstall` 钩子把名称解析成什么版本，由 vfox
-  自己检查。
+- vfox 按小写名称查找插件，带大写字母名称添加的插件从此找不到
+  （[version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)）。vfox 拒绝不是「字母开头、后跟字母、
+  数字、`_` 与 `-`」的名称；应用对用户输入、配置档案或另一台设备给的名称都这样要求，并且要求小写。项目文件里
+  带大写写法的工具就是同名小写插件，与 vfox 的读法一致。版本的名称，包括链接版本和版本别名，vfox 存在别处，
+  仍按 `^[A-Za-z0-9][A-Za-z0-9._+-]*$`。
+- 版本的第二个副本（`install --as`）的名称是一个版本名称，且不能只由数字和点组成，否则会被当成版本号。
+- 版本不得是路径。vfox 从 1.1.1 起拒绝这样的版本
+  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)：此前，来自任何人的 `.vfox.toml` 里写
+  `testsdk = "x/../../../../Documents"` 会删掉用户的 `Documents`），应用也不把这样的版本交给 vfox，无论它来自项目、
+  插件配置文件（其简写同样不得是路径）、另一台设备还是用户填写的输入框。插件自己的 `PreInstall` 钩子把名称解析成
+  什么版本，由 vfox 检查。
 
 ### 环境
 
@@ -43,7 +46,7 @@
 | `__VFOX_SHELL`、`__VFOX_PID`、`__VFOX_CURTMPPATH`、`__VFOX_INITIALIZED` | 删除 | 激活 shell 设置。GUI 若从此类终端启动，否则会作用于该终端会话域。 |
 | 用户变量（`extraEnvironment` 设置） | 添加 | `VFOX_NODEJS_MIRROR` 等下载镜像在 shell profile，桌面启动器不读。 |
 | `NO_COLOR` | 置 `1` | 关掉多数输出颜色（<https://no-color.org>）。 |
-| `__VFOX_SHELL` | 仅 `vfox use` 与 `vfox uninstall` 置 `bash` | 见[选择版本](#选择版本)。 |
+| `__VFOX_SHELL` | 仅 `vfox use` 置 `bash` | 见[选择版本](#选择版本)。 |
 
 其余透传，含 `VFOX_HOME`：设置时 vfox 把插件、缓存与配置放在该共享目录而非
 `~/.vfox`。
@@ -116,7 +119,7 @@ stack traceback:
 只读查询并发跑。
 
 查询两分钟后结束，连同 vfox 启动的进程一起，和取消命令一样（见[取消](#取消)），界面随后说明 vfox 没有回答
-（`vfox.TimeoutError`）。两分钟是四个网络回答的时间，每个按 vfox 1.1.0 默认等一个回答的时长 30 秒计（`plugin.http.timeout`，
+（`vfox.TimeoutError`）。两分钟是四个网络回答的时间，每个按 vfox 默认等一个回答的时长 30 秒计（`plugin.http.timeout`，
 涵盖插件发出的每个请求的连接、响应头与整个回答）：足够让一次搜索经过慢速网络取回好几份列表，也足够在有许多 SDK 的机器上跑 doctor 或探测。
 这项设置没有上限，所以查询到了两分钟时会向 vfox 询问它（`vfox config plugin.http.timeout`），若用户把它调长了，就继续等到这项设置的四倍：
 设为 `2m` 时，一次搜索最多可以用八分钟。按时回答的查询什么也不问；启动配置自己设了时限（`QueryTimeout`）的查询保持那个时限。
@@ -131,7 +134,7 @@ vfox 读取插件仓库（`vfox available`）时自己不设任何时限，所�
 
 ```console
 $ vfox --version
-vfox version 1.1.0
+vfox version 1.1.1
 ```
 
 版本为首个 `\d+.\d+.\d+…` 词。夹具：`version`。
@@ -154,7 +157,8 @@ All installed sdk versions
 
 匹配 `^([│ ]*)[├└]─[─┬](.+)$` 的行为项；首组长度除以 2 为深度。深度 0 为插件
 （叶 `├──name` 为无版本插件），深度 1 为上个插件的版本。vfox 1.1.0 起版本带链接与别名的注记，
-解析时去掉：`17-system (linked → /usr/lib/jvm/java-17) [alias: j17]` 解析为 `17-system`。顺序保留。
+解析时去掉：`17-system (linked → /usr/lib/jvm/java-17) [alias: j17]` 解析为 `17-system`；版本的第二个副本带着
+它所装的版本，如 `3.12-db (3.12.7)`，解析为 `3.12-db`。顺序保留。
 未装插件时 `vfox list` 失败 `you don't have any sdk installed yet` 而 `vfox current` 无输出；
 这是空结果而非错误。夹具：`list`、`list-empty`。
 
@@ -165,12 +169,30 @@ mvn2 -> N/A
 nodejs -> 24.11.1
 ```
 
-每行 `<名称> -> <版本>` 或 `<名称> -> N/A`。1.1.0 之后的 vfox 在要求的版本没有安装时说明原因，如
-`ninja -> N/A (1.11.1 in project scope, not installed)`（[version-fox/vfox#850](https://github.com/version-fox/vfox/pull/850)），
-这样的行同样没有版本。vfox 1.0.x 在版本前加 `v`，应用只对低于 1.1.0 的 vfox 把它去掉（版本来自检查）；
-vfox 1.1.0 原样打印存储的名称，所以名为 `v9.9.9` 的链接版本在 `vfox current` 里和在 `vfox list` 里一样是 `v9.9.9`，
-也是当前版本。`vfox current <sdk>` 对单个插件打印 `-> <版本>`。`vfox current` 反映 global < session < project 作用域链，
-故必须在 `/` 跑。夹具：`current`、`current-unset`、`current-empty`。
+每行 `<名称> -> <版本>` 或 `<名称> -> N/A`。要求的版本没有安装时 vfox 说明原因，如
+`ninja -> N/A (1.11.1 in project scope, not installed)`；应用从中读出版本和作用域。在文件系统根目录里只有全局设置
+会要求版本，所以这样一行说的是一个没有安装的全局版本，应用会指出并提供安装。vfox 1.0.x 在版本前加 `v`，应用只对
+低于 1.1.0 的 vfox 把它去掉（版本来自检查）；1.1.0 起 vfox 原样打印存储的名称，所以名为 `v9.9.9` 的链接版本在
+`vfox current` 里和在 `vfox list` 里一样是 `v9.9.9`，也是当前版本。`vfox current <sdk>` 对单个插件打印
+`-> <版本>`。`vfox current` 反映 global < session < project 作用域链，故必须在 `/` 跑。夹具：`current`、
+`current-unset`、`current-empty`、`current-missing`。
+
+### 项目要求什么：`vfox current --json`
+
+```console
+$ vfox current --json
+{
+  "sdks": [
+    {"sdk": "maven", "required": "9.9.9", "scope": "global", "installed": false, "active": null},
+    {"sdk": "nodejs", "required": "24.11.1", "scope": "global", "installed": true, "active": "24.11.1"}
+  ]
+}
+```
+
+每个已添加插件都列出：`required` 是设置里首先要求的版本（项目、会话、全局依次），`scope` 是写在哪里，
+`installed` 是否已安装，`active` 是 vfox 放进 `PATH` 的版本——要求的版本没装时它和 `required` 不同。对确认是
+1.1.1 或更新的 vfox，应用在项目文件夹里运行它（见[项目](#项目)），否则读 `vfox current` 的行。夹具：
+`current-json`、`current-json-missing`。
 
 ### 插件信息
 
@@ -249,7 +271,7 @@ proxy.enable = false
 ```
 
 每行 `<键> = <值>`；值可空。未知键按文本展示编辑，GUI 跨 vfox 版本可用。
-vfox 1.1.0 的键：
+vfox 1.1.1 的键：
 
 | 键 | 类型 | 说明 |
 | --- | --- | --- |
@@ -265,6 +287,7 @@ vfox 1.1.0 的键：
 | `gitignore.enable` | `true` / `false` | 项目域加 `.vfox/` 到 `.gitignore`。 |
 | `diagnostics.onUse` | `true` / `false` | `vfox use` 时警告被盖住与漂移的 SDK。 |
 | `diagnostics.ignore` | 列表，如 `[]` | 不报告的检查 ID。 |
+| `github.baseUrl` | URL | `vfox upgrade` 与插件下载访问 GitHub 的镜像，下载不做校验；空为 GitHub 本身。 |
 | `path.mode` | `legacy` / `baseline` / `aggressive` | 1.1.0 起默认 `baseline`。 |
 | `path.preserve` | 目录列表 | `baseline` 与 `aggressive` 下保留在前的目录。 |
 | `aliases` | 映射，如 `map[]` | 版本别名；经 `vfox alias` 编辑，勿手改。 |
@@ -292,7 +315,7 @@ java@j17 -> java@17.0.9-tem
 标准输出。所以应用在退出码为 0 或 1 时都读取报告；其他退出码，或退出码 1 却没有报告，才算失败。`--adopt` 只补写
 缺失的收据（收据出现前安装的版本），以后能查漂移。
 
-vfox 1.1.0 的检查项、`detail` 里的事实，以及应用对每一项能做什么（`vfox.DoctorFinding.Action`，各界面一致）：
+vfox 1.1.1 的检查项、`detail` 里的事实，以及应用对每一项能做什么（`vfox.DoctorFinding.Action`，各界面一致）：
 
 | ID | 级别 | `detail` | `fix` | 操作 |
 | --- | --- | --- | --- | --- |
@@ -307,11 +330,13 @@ vfox 1.1.0 的检查项、`detail` 里的事实，以及应用对每一项能做
 | `plugin.incompatible` | `warn` | | `vfox upgrade` | 无：vfox 按其安装方式升级 |
 | `alias.dangling` | `warn` | | `vfox alias unset <sdk> <别名>` | 删除别名 |
 | `path.shadowed` | `warn`，有意保留在前时为 `info` | `directory`、`commands`、`winner`、`source` | | 无 |
-| `path.unusable`（1.1.0 之后） | `error` 或 `warn` | `path` | | 无 |
+| `path.unusable` | `error` 或 `warn` | `path` | | 无 |
 
 只有带 `Fingerprint` 钩子的插件会漂移：vfox-flutter 记录检出的提交（`head`），`flutter upgrade` 会移动它；
 vfox-gradle 记录启动器 jar（`launcher`）。vfox 重装前先删掉旧副本，所以下载失败的重装会让这个版本消失；界面在执行前
-说明这一点。`diagnostics.ignore` 屏蔽某项，之后它是 `ignored`。
+说明这一点。`diagnostics.ignore` 屏蔽某项，之后它是 `ignored`。`vfox doctor --ignore <id>[:<sdk>[@<版本>]]` 只对
+一次运行做同样的事；应用把用户忽略的发现按同样的写法、按运行环境存在自己的设置里，并自己应用到报告上，所以忽略和
+取消忽略立即生效。
 
 应用在总览展示时读取报告；读过之后，在任务结束、vfox 可执行文件或其配置变化、刷新时，以及窗口获得焦点或应用恢复时
 发现报告超过期望的时效时重读。它从不向过旧的 vfox 要报告。
@@ -327,7 +352,8 @@ vfox-gradle 记录启动器 jar（`launcher`）。vfox 重装前先删掉旧副�
 
 ### 项目
 
-项目是带 `.vfox.toml` 的文件夹，`[tools]` 写明每个插件的版本，值是字符串或带 `version` 的表：
+项目是带 `.vfox.toml` 的文件夹（没有 `.vfox.toml` 时 vfox 读 `vfox.toml`），`[tools]` 写明每个插件的版本，值是字符串或带
+`version` 的表。只差大小写的两个名称，vfox 和应用都取全小写的那个：
 
 ```toml
 [tools]
@@ -344,10 +370,16 @@ vfox，界面把这个项目显示为无法读取，并说明是哪一行。一�
 它允许一个文件花多少时间，由 `BenchmarkReadingTheDeepestProjectFile` 测量：一个 256 KiB 的文件，每一行都嵌套到上限允许的深度。
 最贵的是共用一个前缀、各有 31 段的键，读一次要 0.48 秒，而同样大小、不嵌套的文件要 0.06 秒（在一台繁忙的 Ryzen 7 7840HS 上
 跑五次的中位数）；耗时大致与上限同比增长，16 层 0.23 秒，64 层 0.73 秒，128 层 1.6 秒。所以更低的上限只能让有意做慢的文件少花
-四分之一秒，却会拒绝更多 vfox 能读的文件。应用问 vfox 的是在该文件夹里运行 `vfox current`，
-它会列出每个插件及其版本，文件里的版本无法使用时为 `N/A`：未安装，或只写了一部分（`21`）或写的是别名（vfox 1.1.0 在这里不解析它们）。
-这样的工具即缺失。对它，应用提供写法只写一部分或用别名指到的已安装版本（`21` 指 `21.0.8`）供项目使用；没有时提供
-`vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
+四分之一秒，却会拒绝更多 vfox 能读的文件。应用问 vfox 的是在该文件夹里运行 `vfox current --json`（旧版本的 vfox
+用 `vfox current`），它对每个插件说明要求的版本、是否已安装、实际生效的是哪个。未安装、只写了一部分（`21`）或写的是
+别名（vfox 在这里不解析它们）的版本即缺失，生效的可能是另一个版本，如全局版本。vfox 1.1.1 还会为项目文件没有提到的
+插件读取项目里的版本文件，如 `.nvmrc`：应用同样显示这些工具，但不提供从项目中移除，因为它们不在项目文件里。
+
+只有 `.tool-versions`、没有 vfox 项目文件的文件夹是例外：任何读取它的 vfox 命令都会在旁边写出一个 `.vfox.toml`，之后以
+它为准。所以应用像 vfox 那样自己读取这个文件（每行一个名称和一个版本，`#` 起是注释，写了多个版本的行忽略），用已安装
+版本和全局生效版本推断那里生效的版本，不在该文件夹里运行任何 vfox；旁边的其他版本文件（如 `.nvmrc`）在那里不读取。
+没有任何一行写着一个工具和一个版本的 `.tool-versions` 交给 vfox，这时 vfox 什么也不写。对缺失的工具，应用提供写法只写一部分或用别名指到的已安装版本（`21` 指 `21.0.8`）供项目使用；
+没有时提供 `vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
 缺失工具的插件名或版本若不可交给 vfox（见[进程](#进程)），应用不安装它：界面说明原因，而不提供安装。
 
 ### 机器上的 SDK
@@ -370,7 +402,7 @@ Use the -y flag to link what was found in non-interactive environments
 | --- | --- |
 | `Skipping <名称>: a version of that name is already installed` | 已安装 |
 | `Skipping <名称>: <路径> is already linked as <版本>` | 已链接 |
-| `Skipping <名称>: an alias of that name already points to <版本>`（1.1.0 之后） | 别名 |
+| `Skipping <名称>: an alias of that name already points to <版本>` | 别名 |
 
 提供的每个安装是 `<sdk>@<名称>`（vfox 用小写写 SDK 名）、两个空格、路径（可以含空格和括号），可选地再跟两个空格和
 括号里的说明。没有新发现时 vfox 说 `No new <sdk> installations found.` 并以 0 退出，之前可能有 `Skipping` 行。没有
@@ -381,14 +413,9 @@ vfox-clang、vfox-cmake、vfox-dart、vfox-deno、vfox-dotnet、vfox-elixir、vf
 vfox-golang、vfox-gradle、vfox-groovy、vfox-java、vfox-kotlin、vfox-maven、vfox-nodejs、vfox-php、vfox-python、
 vfox-scala 与 vfox-zig。夹具：`detect-system-*`。
 
-在 Windows 上，vfox 1.1.0 给插件的 `io.popen` 句柄没有 `lines`，所以按行读取的 vfox-java 与 vfox-golang 探测会
-失败：`plugin [Detect] method error: …: attempt to call a non-function object`，带回溯，写到标准错误，退出码 1
-（[version-fox/vfox#751](https://github.com/version-fox/vfox/pull/751) 在 1.1.0 之后修复）。应用识别这个错误
-（`vfox.ErrDetectBrokenOnWindows`），说明情况并让用户手动链接目录。
-
 单个发现用 `vfox link <sdk>@<名称> <路径>` 链接，名称由用户决定，可以与找到的名称不同。vfox 拒绝已安装版本的名称，
-链接版本的名称则要 `--force`；但 vfox 1.1.0 会链接插件别名占用的名称，别名随即失效（更新的 vfox 会拒绝）。所以应用先
-对照 `vfox alias list <sdk>` 检查名称。`--yes` 链接找到的全部，1.1.0 上没有这项检查。
+链接版本的名称则要 `--force`，插件别名占用的名称也会被拒绝。应用先对照 `vfox alias list <sdk>` 与已安装版本检查
+名称，以便用用户的语言说明原因。
 
 应用用每个可能带这个钩子的已添加插件查找（文件表明没有钩子的插件不运行），一次几个，结果保留到任务、vfox 或其配置
 改变它为止。它还在环境的 PATH 上查找[配置档案](profiles.md#格式)列出的命令（`commands`），推荐尚未添加的插件：在本机上
@@ -423,37 +450,56 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 
 ## 命令
 
-改变状态的命令走任务队列，每个[运行环境](environments.md)一次一个，输出流式展示给用户。
+改变状态的命令走任务队列，每个[运行环境](environments.md)一次一个，输出流式展示给用户。会拿走值的命令启动前，应用会在同一把锁内读取它：全局 `unuse` 的当前版本、`alias unset` 的别名目标、项目 `unuse` 的项目文件版本。撤销写回这个实值，而不是终端改动前客户端还显示的旧值（协议见 `taken`）。
 
 | 操作 | 命令行 | 工作目录 | 说明 |
 | --- | --- | --- | --- |
 | 安装 | `vfox install --yes <名称>@<版本>` | `/` | 进度在标准错误。无版本失败（`install-without-version`）。版本可以是插件能解析的任何名称，见[插件能解析的名称](#插件能解析的名称)。 |
 | 安装并使用 | `vfox install --yes --use <名称>@<版本>` | `/` | 同安装，然后像 `vfox use` 那样在会话域切换到它。切换需 `__VFOX_SHELL`；没有它则安装成功而切换失败。 |
 | 重装 | `vfox install --yes --reinstall <名称>@<版本>` | `/` | 用全新副本替换已安装版本，用于漂移的 SDK（`flutter upgrade` 原地改了它）。拒绝链接版本。 |
-| 卸载 | `vfox uninstall <名称>@<版本>` | `/` | 接受前导 `v`（`v24.11.1`）。卸载当前版本会让 vfox 切到另一已安装版本，并删除指向它的别名。切换需 `__VFOX_SHELL`，没有它则卸载后以状态 1 退出。 |
+| 卸载 | `vfox uninstall <名称>@<版本>` | `/` | 接受前导 `v`（`v24.11.1`）。卸载当前版本会让 vfox 切到另一已安装版本，并删除指向它的别名。全局 `.vfox.toml` 读不了时 vfox 拒绝卸载。 |
+| 安装副本 | `vfox install --yes --as <名称> <插件>@<版本>` | `/` | 以 `<名称>` 再装一份该版本，之后按这个名称使用、起别名和卸载；名称规则见[进程](#进程)。加 `--use` 时装完切换到它。 |
+| 移动版本 | `vfox migrate <路径>` | `/` | 移动已安装版本并设置 `storage.sdkPath`，见[版本放在哪里](#版本放在哪里)。 |
+| include 与 lib | `vfox include-path <插件>@<版本>`、`vfox lib-path <插件>@<版本>` | `/` | 打印一个目录，只对带 `Paths` 钩子的插件；否则以 `… has no include directory: the plugin does not report one` 失败。 |
 | 使用（全局） | `vfox use --global <名称>@<版本>` | `/` | 需 `__VFOX_SHELL`，见下。 |
-| 使用（项目） | `vfox use --project <名称>@<版本>` | 项目目录 | 写 `.vfox.toml`，链接 `.vfox/sdks`，可改 `.gitignore`。 |
+| 使用（项目） | `vfox use --project [--unlink] <名称>@<版本>` | 项目目录 | 写 `.vfox.toml`；`--unlink` 记录 `unlink = true` 且不创建符号链接。不带时链接 `.vfox/sdks`，可改 `.gitignore`。 |
 | 停止使用 | `vfox unuse --global <名称>` | `/` | |
 | 从项目中移除 | `vfox unuse --project <名称>` | 项目目录 | 从 `.vfox.toml` 删除这个工具，并删除它在 `.vfox/sdks` 里的链接。 |
-| 链接 | `vfox link <名称>@<版本> <路径>` | `/` | 把 `<路径>` 的 SDK（它的 `bin` 目录）作为 `<版本>` 使用；`--force` 让链接版本指向别处。卸载只删链接。vfox 1.1.0 不对照别名检查名称，见[机器上的 SDK](#机器上的-sdk)。 |
+| 链接 | `vfox link <名称>@<版本> <路径>` | `/` | 把 `<路径>` 的 SDK（它的 `bin` 目录）作为 `<版本>` 使用；`--force` 让链接版本指向别处。卸载只删链接。 |
 | 链接探测 | `vfox link --detect <名称> [--yes]` | `/` | 让插件的 `Detect` 钩子寻找[机器上的 SDK](#机器上的-sdk) 并链接；`-y` 不问就链接全部。 |
 | 设置别名 | `vfox alias set <sdk> <alias> <version>` | `/` | 命名已安装版本，如 `java@j17`。 |
 | 删除别名 | `vfox alias unset <sdk> <alias>` | `/` | 删除别名。 |
 | 收编旧安装 | `vfox doctor --adopt [<sdk>[@<版本>]]` | `/` | 给收据出现前安装的版本补写缺失的收据，以后能查漂移。 |
 | 添加插件 | `vfox add <名称>` | `/` | |
-| 从来源添加 | `vfox add --source <URL或路径> [--alias <别名>] [<名称>]` | `/` | 名称默认插件自带名。本地 `.lua` 传拷贝，见[已知问题](#已知问题)。 |
+| 从来源添加 | `vfox add --source <URL或路径> [--alias <别名>] [<名称>]` | `/` | 名称默认插件自带名。本地文件原地读取。 |
 | 移除插件 | `vfox remove --yes <名称>` | `/` | 连同全部已安装版本删除。无 `--yes` 失败（`remove-without-yes`）。 |
 | 更新插件 | `vfox update <名称>` | `/` | 仓库缺它时退回插件的 `manifestUrl`。 |
 | 更新全部 | `vfox update --all` | `/` | |
 
 选项永远在位置参数前。
 
+### 版本放在哪里
+
+vfox 装到 `storage.sdkPath`，没有设置时装到 `VFOX_HOME` 或家目录下 vfox 文件夹里的 `cache`。只改设置会把已装版本
+落在原处，所以应用用 `vfox migrate <路径>` 移动它们：
+
+```console
+$ vfox migrate /data/sdks
+Migrated SDK install root and updated storage.sdkPath.
+Retargeted global, current project, and session links. In other projects, rerun `vfox use` to relink.
+```
+
+旧目录里有 vfox 不管理的东西、有安装持有锁、目标就是当前目录（`… is already the install root`），或 `VFOX_HOME` 不是
+家目录下的文件夹且用户配置没有设置 `storage.sdkPath` 时，vfox 拒绝移动。新目录里可以有其他文件。移动期间 vfox 在旧目录
+里保留 `.vfox-migrating-to`（一个 JSON 对象，`dest` 是新目录）：中断的移动会留下它，之后 vfox 拒绝在那里安装和链接，
+用同一路径再次运行 `vfox migrate` 即可完成。应用读这个文件来说明情况并提供继续。夹具：`migrate`、`migrate-same`。
+
 ### 插件能解析的名称
 
 `<版本>` 不只是搜索列表里的名称。插件的 `PreInstall` 钩子把收到的内容变成安装包，而 version-fox 组织的
 插件能理解的不止列出的名称：vfox-nodejs 接受版本的开头（`24`、`24.21`）与 `latest`；vfox-flutter 接受通道
 `stable` 与 `beta`（可带架构后缀），并以通道指向的版本命名安装；vfox-java 接受版本加发行版（`21-tem`、
-`temurin-21`、`21.0.8-tem`、`21-zulu-fx`）或抢先体验版（`28.ea-open`）；vfox-gradle 接受 `latest`；vfox-golang 接受 `latest` 与 `1.27rc3` 这样的候选版；vfox-python 接受 `latest`、`3.13` 或 `3.13t` 这样的部分版本号，以及 `graalpy-24.2.0` 这样的完整 GraalPy 名称。vfox-maven 接受 `latest`；vfox-php 接受 `latest`（在 Windows 上是最新发行版的线程安全构建）、版本的开头（`8`、`8.4`），在 Linux 和 macOS 上还接受 `-zts` 名称，如 `8.5.12-zts`，在 Windows 上接受 `-nts` 名称。vfox-dart 接受 `stable`、`dev` 与 `beta` 通道，它们解析为该通道上最新的版本，而一个发布在多个通道上的版本会为每个通道各列一次；vfox-kotlin 接受 `latest`（它是最新的发行版）与完整的版本名；vfox-dotnet 接受通道或发行版（`8`、`8.0`、`8.0.34`），可带 `-runtime` 或 `-aspnetcore` 后缀，预览版要用完整版本如 `11.0.0-rc.3`；通道与 `latest` 选的是最新的稳定版，只有通道里没有稳定版时才选预览版；vfox-cmake 接受 `latest`（它是最新的正式版，候选版排在它所属的正式版之后）与完整的版本名，不接受 `3.31` 这样的版本线。vfox-erlang 接受列表中的名称：`29.1.2` 这样的发行版，设置了 `USE_PREBUILT_OTP` 时也接受 `OTP-29.1.2` 这样的名称；`latest` 是列表中最新的发行版。列表可以读取时，列表中没有的名称会在下载前被拒绝；读取失败时由下载决定。两类名称不做此检查：`master`、`maint` 与 `maint-<number>` 分支（它们通过分支地址获取，完整的源码安装未检查），以及 macOS 上设置了 `USE_PREBUILT_OTP` 时的 `master-latest`、`maint-latest` 与 `maint-<number>-latest`（见 #39）；其他以 `latest` 结尾的名称会被检查（见 #34）。预编译安装按 `29.1.2` 记录，`vfox exec` 不会把 `OTP-29.1.2` 映射到它。`USE_PREBUILT_OTP` 接受 14.04 至 26.04 共七个 Ubuntu 版本；选项页签提供 20.04、22.04 与 24.04。vfox-clang 接受 `latest`，即列表标为 latest 的版本。vfox-deno 接受 `latest` 与 `2`、`2.1` 这样的版本线，后者解析为该线上最新的发行版；插件在解压后为 Deno 设置可执行位，所以 0.36.0 可以运行，0.2.3 之前的插件安装的 0.36.0 需要重新安装。vfox-scala 接受 `latest`（列表中的第一个版本），LTS 版本 `3.9.0` 以其版本号安装。vfox-zig 接受 `latest`（最新的稳定版）、`nightly`（master 分支的开发版）以及 `mach-latest` 这样的 Mach 名称；vfox 1.1.0 的 exec 不接受这些名称，需要用版本名。vfox-groovy 接受 `latest`（最新的正式版）与完整的版本名，如 `4.0.33`，不接受 `4` 这样的部分版本号。vfox-etcd 接受完整的发行版名称，如 `3.7.3`，可以带 `v`，以及列表第一行的 `latest`，但不接受 `3.5` 这样的部分版本号。vfox-elixir 接受 `latest`（列表第一行，Linux 上是 `1.20-latest`；使用预编译构建时 `latest` 会在下载前停止）、`1.20.5` 这样的完整版本名，以及使用预编译构建时列表显示的 `1.20.5-otp-29` 这样的名称，它们带有所需的 Erlang/OTP 版本；没有 `-otp-N` 后缀的名称（如 `1.20.5`）不会列出，如果手动输入，安装会警告它可能无法用你的 Erlang/OTP 运行。所以应用会安装用户输入的任何名称，
+`temurin-21`、`21.0.8-tem`、`21-zulu-fx`）或抢先体验版（`28.ea-open`）；vfox-gradle 接受 `latest`；vfox-golang 接受 `latest` 与 `1.27rc3` 这样的候选版；vfox-python 接受 `latest`、`3.13` 或 `3.13t` 这样的部分版本号，以及 `graalpy-24.2.0` 这样的完整 GraalPy 名称。vfox-maven 接受 `latest`；vfox-php 接受 `latest`（在 Windows 上是最新发行版的线程安全构建）、版本的开头（`8`、`8.4`），在 Linux 和 macOS 上还接受 `-zts` 名称，如 `8.5.12-zts`，在 Windows 上接受 `-nts` 名称。vfox-dart 接受 `stable`、`dev` 与 `beta` 通道，它们解析为该通道上最新的版本，而一个发布在多个通道上的版本会为每个通道各列一次；vfox-kotlin 接受 `latest`（它是最新的发行版）与完整的版本名；vfox-dotnet 接受通道或发行版（`8`、`8.0`、`8.0.34`），可带 `-runtime` 或 `-aspnetcore` 后缀，预览版要用完整版本如 `11.0.0-rc.3`；通道与 `latest` 选的是最新的稳定版，只有通道里没有稳定版时才选预览版；vfox-cmake 接受 `latest`（它是最新的正式版，候选版排在它所属的正式版之后）与完整的版本名，不接受 `3.31` 这样的版本线。vfox-erlang 接受列表中的名称：`29.1.2` 这样的发行版，设置了 `USE_PREBUILT_OTP` 时也接受 `OTP-29.1.2` 这样的名称；`latest` 是列表中最新的发行版。列表可以读取时，列表中没有的名称会在下载前被拒绝；读取失败时由下载决定。两类名称不做此检查：`master`、`maint` 与 `maint-<number>` 分支（它们通过分支地址获取，完整的源码安装未检查），以及 macOS 上设置了 `USE_PREBUILT_OTP` 时的 `master-latest`、`maint-latest` 与 `maint-<number>-latest`（见 #39）；其他以 `latest` 结尾的名称会被检查（见 #34）。预编译安装按 `29.1.2` 记录，`vfox exec` 不会把 `OTP-29.1.2` 映射到它。`USE_PREBUILT_OTP` 接受 14.04 至 26.04 共七个 Ubuntu 版本；选项页签提供 20.04、22.04 与 24.04。vfox-clang 接受 `latest`，即列表标为 latest 的版本。vfox-deno 接受 `latest` 与 `2`、`2.1` 这样的版本线，后者解析为该线上最新的发行版；插件在解压后为 Deno 设置可执行位，所以 0.36.0 可以运行，0.2.3 之前的插件安装的 0.36.0 需要重新安装。vfox-scala 接受 `latest`（列表中的第一个版本），LTS 版本 `3.9.0` 以其版本号安装。vfox-zig 接受 `latest`（最新的稳定版）、`nightly`（master 分支的开发版）以及 `mach-latest` 这样的 Mach 名称。vfox-groovy 接受 `latest`（最新的正式版）与完整的版本名，如 `4.0.33`，不接受 `4` 这样的部分版本号。vfox-etcd 接受完整的发行版名称，如 `3.7.3`，可以带 `v`，以及列表第一行的 `latest`，但不接受 `3.5` 这样的部分版本号。vfox-elixir 接受 `latest`（列表第一行，Linux 上是 `1.20-latest`；使用预编译构建时 `latest` 会在下载前停止）、`1.20.5` 这样的完整版本名，以及使用预编译构建时列表显示的 `1.20.5-otp-29` 这样的名称，它们带有所需的 Erlang/OTP 版本；没有 `-otp-N` 后缀的名称（如 `1.20.5`）不会列出，如果手动输入，安装会警告它可能无法用你的 Erlang/OTP 运行。所以应用会安装用户输入的任何名称，
 按其他版本一样检查（不能为空、不能以 `-` 开头、不含空白、不含 `@`、不是路径），并在之后从 `vfox list` 取已安装的名称，
 因为通道不是已安装的名称。每个插件的[配置档案](architecture.md#插件配置档案)列出值得推荐的名称。
 
@@ -463,7 +509,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 `VFOX_JAVA_GITHUB_MIRROR` 与 `VFOX_FLUTTER_GITHUB_MIRROR`（加在 GitHub 地址前面的前缀，必须以 `http://` 或
 `https://` 开头；vfox 会把其他值当成磁盘上的文件）、`VFOX_NODEJS_MIRROR`、`FLUTTER_STORAGE_BASE_URL` 与
 `VFOX_NODEJS_LIBC`（`musl` 或 `glibc`）、`VFOX_GRADLE_MIRRORS`、`VFOX_GOLANG_MIRROR`（以 `/` 结尾）、`VFOX_PYTHON_MIRROR`、`VFOX_PYTHON_UV_BUILD_MIRROR`、`VFOX_PYTHON_USE_UV_BUILD`（`0` 或 `1`）、`VFOX_PYTHON_UV_LIBC`（`gnu` 或 `musl`）与 `VFOX_PYTHON_REGISTER_PY_LAUNCHER`（Windows 上设为 `0` 则关闭启动器注册）与 `VFOX_JAVA_JDKS_LINKS`（把 JDK 暴露给 Gradle 与 IDEA）。`VFOX_FLUTTER_OHOS_REPOSITORY`（网址或绝对路径）指定另一个仓库，vfox-flutter 从那里获取 OpenHarmony 构建；选项页签提供一个镜像 AtomGit。`PHP_WITH_PEAR`（PHP 7.4 及以后）、`PHP_WITH_MHASH`（PHP 8.4 及以后）与 `PHP_WITHOUT_PCRE_JIT`（取 `yes` 或 `no`）是 vfox-php 在 Linux 和 macOS 上的构建选项；PHP 7.4 之前默认构建 PEAR，用 `PHP_WITHOUT_PEAR` 关闭。插件的选项页签把这些开关写进同一个列表。`PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以选项页签不提供它们：在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置，应用会把这一列表传给每条 vfox 命令。vfox-dart、vfox-kotlin、vfox-dotnet、vfox-cmake、vfox-deno、vfox-scala 与 vfox-zig 不读取上述任何变量：它们的选项页签只有说明、可安装的名称与文档。vfox-groovy 读取 `VFOX_GROOVY_MIRROR`，选项页签提供 dlcdn.apache.org 这一个只保留当前发行版的 Apache 归档镜像。vfox-elixir 读取 `VFOX_ELIXIR_MIRROR`，Linux 上选项页签以 `hex` 值提供预编译构建。vfox-erlang 读取 `USE_PREBUILT_OTP`（Linux 上选项页签提供 `ubuntu-20.04`、`ubuntu-22.04` 与 `ubuntu-24.04`），`OTP_CONFIGURE_ARGS` 与 `MAKEFLAGS` 为自由文本，在*设置 → 环境变量*里设置。vfox-clang 读取 `Conda_Forge`（选项页签提供两个镜像），以及 `GITHUB_URL`（在*设置 → 环境变量*里设置，没有预设）。vfox-etcd 读取 `BUILD_WITH_FAILPOINT`，但选项页签不提供它，因为只有部分发行版能带 failpoint 构建；只有值 `yes` 会开启该构建，`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。vfox-cmake 的探测钩子读取 `CMAKE_HOME`，和 `PHP_CONFIGURE_OPTIONS` 一样在*设置 → 环境变量*里设置。vfox 按参数列表把搜索的答案缓存 `cache.availableHookDuration`，
-与环境无关，所以更换镜像后，列表要等缓存过期才会反映出来。
+无参数搜索的缓存按插件读取的环境变量区分，所以更换镜像后列表立即反映出来；带参数的搜索不缓存。
 
 ### GUI 不跑的命令
 
@@ -475,10 +521,10 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 
 ### 安装 vfox
 
-环境里没有 vfox、vfox 无法运行或低于 1.1.0 时，应用在用户要求时安装最新版本（`mygo/core/vfoxinstall`、
+环境里没有 vfox、vfox 无法运行或低于 1.1.1 时，应用在用户要求时安装最新版本（`mygo/core/vfoxinstall`、
 `mygo/state/installer.go`）：
 
-1. 读取 `https://api.github.com/repos/version-fox/vfox/releases/latest`，版本须不低于 1.1.0，并按环境选取压缩包：
+1. 读取 `https://api.github.com/repos/version-fox/vfox/releases/latest`，版本须不低于 1.1.1，并按环境选取压缩包：
    `vfox_<版本>_linux_<架构>.tar.gz`（`x86_64`、`aarch64`、`armv7`、`i386`、`loong64`）、
    `…_macos_<架构>.tar.gz`（`x86_64`、`aarch64`）或 `…_windows_<架构>.zip`（`x86_64`、`aarch64`、`i386`）。
 2. 说明将做什么：版本、放置 vfox 的用户程序目录（`~/.local/bin/vfox`、`%LOCALAPPDATA%\Programs\vfox\vfox.exe`，
@@ -496,9 +542,9 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
    | AUR，`yay -S vfox-bin` 或 `paru -S vfox-bin` | Linux | 需要管理员（助手会运行 `sudo`），且不能以 root 运行（它们拒绝），因此那时不提供 |
 
    安装脚本就是 vfox 文档里的那个（<https://vfox.dev/guides/quick-start.html>），这样运行：
-   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.0/install.sh | bash -s -- --user --version 1.1.0)`：
+   `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`：
    `--user` 像应用一样装进 `~/.local/bin`，不用 sudo；`--version` 是所显示的版本；脚本取自该版本的标签而不是 `main`，因为标签之后不会再变，
-   而 `main` 可能在用户把它管道给 `bash` 时变化（v1.1.0 的脚本有 `--user`、`--version` 与 `--vfox-installer-github-base-url`）；
+   而 `main` 可能在用户把它管道给 `bash` 时变化（v1.1.1 的脚本有 `--user`、`--version` 与 `--vfox-installer-github-base-url`）；
    它在新的临时文件夹里运行，因为脚本会下载并解压到运行它的文件夹；它不核对下载内容的摘要，应用自己的下载会核对，所以对话框会说明这一点。
    设置了更新镜像时，脚本和它下载的内容都经由镜像，如快速开始所说：脚本取自 `<镜像>https://raw.githubusercontent.com/…`，
    并带 `--vfox-installer-github-base-url=<镜像>https://github.com`；这时要信任镜像，因为脚本会原样运行，对话框同样会说明。不是
@@ -529,7 +575,7 @@ Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.
 CI 在 Linux、macOS 与 Windows 的 runner 上，像在没有 vfox 的电脑上那样，把 GitHub 上的最新版本装进测试的家目录，
 并核对安装方案列出了机器上有的方式，其中包括 Windows Server 2025 的 WinGet
 （见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。vfox 的脚本在没有 sudo 的容器里、
-以普通用户、用真实网络与 vfox 1.1.0 试过：它把 vfox 1.1.0 装进 `~/.local/bin`，不改动启动它的文件夹；经一个转发
+以普通用户、用真实网络与 vfox 1.1.0 试过：它把那个版本装进 `~/.local/bin`，不改动启动它的文件夹；经一个转发
 `<镜像>https://…` 的镜像（如 vfox 提到的那些镜像）也一样（它向镜像要脚本、该版本的 API 与压缩包）。
 Windows 上，发布的已安装包也会安装 vfox，CI 再从包外查看它，终端运行的就是那里的 vfox
 （[`installer_package_integration_test.go`](../../../mygo/state/installer_package_integration_test.go)、
@@ -546,8 +592,7 @@ vfox requires hook support. Please ensure vfox is properly initialized with 'vfo
 
 vfox 只检查 `__VFOX_SHELL` 非空。`--global` 或 `--project` 下 `use` 只改对应
 `.vfox.toml` 与 `~/.vfox/sdks` 或 `<项目>/.vfox/sdks` 符号链接——正是 GUI 所需——并打印
-`Now using maven@3.9.16.`。GUI 因此给 `vfox use` 与 `vfox uninstall` 设 `__VFOX_SHELL=bash`
-（只给它们）。卸载当前版本只有带它才会切换到另一已安装版本；没有它则 vfox 打印切换信息、以状态 1 退出，且没有当前版本。session 域无 shell 无意义，从不用。夹具：`use-global`、
+`Now using maven@3.9.16.`。GUI 因此只给 `vfox use` 设 `__VFOX_SHELL=bash`。session 域无 shell 无意义，从不用。夹具：`use-global`、
 `use-without-hook`。
 
 *之后*打开的 shell 在激活 vfox 后生效；GUI 按用户的 shell 告知做法。
@@ -585,7 +630,7 @@ vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是�
 | Nushell    | `^'/home/u/.local/bin/vfox' activate nushell $nu.default-config-dir \| save --append $nu.config-path` |
 
 `vfox activate` 打印的钩子都按 vfox 被启动时的路径调用 vfox，所以只需要由启动钩子的那一行说明 vfox 在哪里；Nushell 读取的脚本也是如此。
-只有 vfox 1.1.0 的 Bash 与 Zsh 钩子在 shell 结束时按名字调用 `vfox env --cleanup`：文件夹不在任何 `PATH` 里时，shell 结束时会说一次
+只有 vfox 的 Bash 与 Zsh 钩子在 shell 结束时按名字调用 `vfox env --cleanup`：文件夹不在任何 `PATH` 里时，shell 结束时会说一次
 `vfox: command not found`，会话的临时文件夹由别的 shell 下一次 `vfox env --cleanup` 清理；把文件夹加进 `PATH` 既能避免这一点，也省得
 输入路径。应用不会改用户的 `PATH`，Windows 上也一样（那里是注册表里用户的环境变量）。
 
@@ -644,7 +689,7 @@ Windows 上不提供 Zsh 和 fish，命令都用 WinGet：
 | -------- | -------- | ---- |
 | 没有 PowerShell 6 及以上时：PowerShell 7 | <https://learn.microsoft.com/powershell/scripting/install/install-powershell> | `winget install --id Microsoft.PowerShell --source winget` |
 | 没有 Git Bash 时：Git for Windows | <https://gitforwindows.org/> | `winget install --id Git.Git -e --source winget` |
-| 没有 Nushell 时：Nushell 0.106.0 或更高（vfox 1.1.0 的要求） | <https://www.nushell.sh/book/installation.html> | `winget install Nushell.Nushell` |
+| 没有 Nushell 时：Nushell 0.106.0 或更高（vfox 的要求） | <https://www.nushell.sh/book/installation.html> | `winget install Nushell.Nushell` |
 | 有命令提示符而没有 Clink 时：Clink 1.3.10 或更高（没有它，cmd 只能用全局版本） | <https://chrisant996.github.io/clink/> | `winget install --id chrisant996.Clink -e` |
 
 Linux 与 macOS 上，缺少下列任何一个就提供它：
@@ -697,8 +742,6 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
   `~/.bash_login`、`~/.profile` 中第一个存在的，只有该文件加载 `~/.bashrc` 时才会读它。三者都不存在时，Git for Windows
   会写一个加载它的 `~/.bash_profile`，macOS 不会。否则 `~/.bashrc` 里的命令到不了这些终端，要在登录文件里加
   `test -f ~/.bashrc && . ~/.bashrc`。WSL 与经 SSH 的 Linux 主机上没有登录文件时按会加载处理。
-- **Git Bash**：vfox 1.1.0 把 Git Bash 的原生终端（mintty）当作非交互环境，在那里什么都不问，所以要写明版本
-  （`vfox use nodejs@24.11.1`）；[1.1.0 之后已修复](https://github.com/version-fox/vfox/pull/763)。
 - **vfox 不在 `PATH` 里**：那一行按名字调用 vfox，而新开的 shell 找不到它（`notOnPath`，带有 vfox 所在的文件夹，以及
   按路径调用它、用来替换的那一行）：这个 shell 处于 inactive。应用的早先版本曾为刚装好的 vfox 写下这样的一行。应用只往启动文件里追加、
   不改其中已有的内容，所以要由用户自己改那一行。
@@ -758,22 +801,18 @@ code 就是 vfox 的。
 
 ## 已知问题
 
-这些对 vfox 1.1.0 成立。
+这些对 vfox 1.1.1 成立。
 
-- 版本不加检查地拼进 vfox 的路径：见[进程](#进程)
-  （[version-fox/vfox#899](https://github.com/version-fox/vfox/issues/899)）。
-- `vfox add a b` 按插件报告失败但 exit 0。GUI 一次只加一个插件。
 - 插件 pre-install hook 连不上网（如坏代理），`vfox install` 可能报
   `Install maven@ success!` 而版本为空。任务输出与 exit code 一起作为用户所见。
-- `vfox config` 未知键静默成功。1.1.0 起只写被设置的键，把节、列表、表格当键、错误的布尔值与时长都以上述消息拒绝。
+- `vfox config` 未知键静默成功。只写被设置的键，把节、列表、表格当键、错误的布尔值与时长都以上述消息拒绝。
 - 下载失败会写明 HTTP 状态（`unexpected HTTP status 403 Forbidden for <url>`），并隐去 URL 里的凭据
   （`user:xxxxx@host`、`?token=****`）。
 - `vfox current` 原样打印存储的名称（不像 1.0.x 那样在前面加 `v`，以 `v` 开头的名称保持原样）；`uninstall`、`info`、`doctor` 与 `use` 在不指代别的名称时
   接受习惯上的前导 `v`。
-- `vfox add --source <路径>.lua` *搬走*文件：重命名到临时目录（`~/.vfox/tmp`，旧
-  `~/.version-fox/tmp` 存在则彼处），用户文件消失；跨文件系统（如 tmpfs 的 `/tmp`）
-  重命名失败。本地 `.zip` 与 URL 只读。GUI 把本地 `.lua` 拷贝到 vfox 临时目录下新目录
-  再传拷贝；vfox 从不清理其名不以日期开头的目录。
+- `vfox search` 把插件名后的每个参数都交给插件，以 `-` 开头的也是，并且不缓存这样的搜索。应用只为
+  [配置档案的选择项](architecture.md#插件配置档案)传参数：vfox-java 把 `--no-cache` 当成发行版名称，所以不能给每个插件
+  传一个“重新读取列表”的开关。
 - 输出分两流：`vfox --version` 走标准输出，进度与用法错误走标准错误，命令返回的错误
   走标准错误（见[输出约定](#输出约定)）。
 

@@ -33,6 +33,7 @@ func TestPagePaths(t *testing.T) {
 		{Page{Kind: PageNotices}, "/notices"},
 		{Page{Kind: PageSDK, Name: "a b/c"}, "/sdk/a%20b%2Fc"},
 		{Page{Kind: PageDownload, Name: "java", Search: "21.0.5-tem"}, "/sdk/java/download/search/MjEuMC41LXRlbQ"},
+		{Page{Kind: PagePlugins, Search: "rust"}, "/plugins/search/cnVzdA"},
 	}
 	for _, tt := range tests {
 		if got := tt.page.Path(); got != tt.path {
@@ -59,6 +60,7 @@ func TestParsePageReadsWhatPathWrites(t *testing.T) {
 		{Kind: PageNotices},
 		{Kind: PageDownload, Name: "nodejs", Search: "18.19.1+dfsg-6ubuntu5/.."},
 		{Kind: PageDownload, Name: "go", Search: "版本 1%"},
+		{Kind: PagePlugins, Search: "a/b 版本"},
 	}
 	for _, page := range pages {
 		got, ok := ParsePage(page.Path())
@@ -68,8 +70,8 @@ func TestParsePageReadsWhatPathWrites(t *testing.T) {
 	}
 }
 
-// Only the list of the versions of a plugin has a search.
-func TestOnlyAListOfVersionsHasASearch(t *testing.T) {
+// Only the lists of the versions of a plugin and of the plugins of the registry have a search.
+func TestOnlyAListThatIsSearchedHasASearch(t *testing.T) {
 	for _, page := range []Page{
 		{Kind: PageSDK, Name: "go", Search: "1"}, {Kind: PageSystem, Search: "1"}, {Kind: PageProject, Name: "/work", Search: "1"},
 		{Kind: PageNotices, Search: "1"},

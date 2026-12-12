@@ -1,0 +1,61 @@
+{
+  "ok": true,
+  "findings": [
+    {
+      "id": "path.not-activated",
+      "severity": "error",
+      "message": "vfox is not activated in this shell, so version changes do not reach it.",
+      "hints": [
+        "Add the activation line for your shell to its startup file, for example: eval \\"$(vfox activate bash)\\"",
+        "See https://vfox.dev/guides/quick-start.html"
+      ],
+      "ignored": true
+    },
+    {
+      "id": "sdk.payload-empty",
+      "severity": "warn",
+      "sdk": "nodejs",
+      "version": "22.21.0",
+      "message": "nodejs@22.21.0 has no command in /tmp/vfox-sb/home/.vfox/cache/nodejs/v-22.21.0/nodejs-22.21.0/bin.",
+      "detail": {
+        "directories": "/tmp/vfox-sb/home/.vfox/cache/nodejs/v-22.21.0/nodejs-22.21.0/bin"
+      },
+      "fix": [
+        "vfox install --reinstall nodejs@22.21.0"
+      ]
+    },
+    {
+      "id": "sdk.no-receipt",
+      "severity": "info",
+      "sdk": "nodejs",
+      "version": "22.21.0",
+      "message": "nodejs@22.21.0 was installed before vfox kept receipts, so changes made to it cannot be detected.",
+      "fix": [
+        "vfox doctor --adopt nodejs@22.21.0"
+      ]
+    },
+    {
+      "id": "sdk.payload-empty",
+      "severity": "warn",
+      "sdk": "nodejs",
+      "version": "24.11.1",
+      "message": "nodejs@24.11.1 has no command in /tmp/vfox-sb/home/.vfox/cache/nodejs/v-24.11.1/nodejs-24.11.1/bin.",
+      "detail": {
+        "directories": "/tmp/vfox-sb/home/.vfox/cache/nodejs/v-24.11.1/nodejs-24.11.1/bin"
+      },
+      "fix": [
+        "vfox install --reinstall nodejs@24.11.1"
+      ]
+    },
+    {
+      "id": "sdk.no-receipt",
+      "severity": "info",
+      "sdk": "nodejs",
+      "version": "24.11.1",
+      "message": "nodejs@24.11.1 was installed before vfox kept receipts, so changes made to it cannot be detected.",
+      "fix": [
+        "vfox doctor --adopt nodejs@24.11.1"
+      ]
+    }
+  ]
+}

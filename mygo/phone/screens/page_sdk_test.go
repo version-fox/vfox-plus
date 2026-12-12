@@ -46,6 +46,10 @@ func sdkDetailFake(t *testing.T) *sdkFake {
 			{Key: "legacyVersionFile.strategy", Value: "specified"},
 		}},
 		Complete: true,
+		// A computer of this version, which names what it does.
+		Features: []string{
+			remote.FeatureInstallCopy, remote.FeatureRestoreClearedTasks, remote.FeatureIgnoreFindings, remote.FeatureMoveStorage,
+		},
 	}
 	fake.Infos["go"] = remote.PluginInfo{Name: "go", Version: "1.0.0", Homepage: "https://go.dev"}
 	fake.Infos["java"] = remote.PluginInfo{Name: "java", Homepage: "file:///etc/passwd"}
@@ -137,20 +141,43 @@ func TestSDKPageSetsAVersionAsGlobal(t *testing.T) {
 	sdkWaitText(t, tt, "Use globally go@1.21.0")
 }
 
-func TestSDKPageReinstallsAVersionFromItsMenu(t *testing.T) {
+// A version is installed again only once the person agrees: vfox removes the copy that is there first, so a download that fails
+// leaves no version at all.
+func TestSDKPageReinstallsAVersionFromItsMenuOnlyWhenConfirmed(t *testing.T) {
 	fake := sdkDetailFake(t)
 	root := sdkRoot(t, fake)
 	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Use globally")
-	sdkClickBeside(t, tt, "Use globally")
-	sdkSettle(tt)
-	sdkWaitText(t, tt, "Reinstall")
-	if err := tt.Click("Reinstall"); err != nil {
-		t.Fatalf("Click(Reinstall): %v", err)
+	openMenu := func() {
+		sdkClickBeside(t, tt, "Use globally")
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Reinstall")
+		if err := tt.Click("Reinstall"); err != nil {
+			t.Fatalf("Click(Reinstall) in the menu: %v", err)
+		}
+		sdkSettle(tt)
+		sdkWaitText(t, tt, "Cancel")
 	}
-	sdkWait(t, tt, "the task to reinstall the version is not started", func() bool {
+	openMenu()
+	for _, text := range []string{"Reinstall go@1.21.0?", "vfox removes the copy that is there first: if the download fails, no version is left."} {
+		if !sdkHasText(tt, text) {
+			t.Errorf("the confirmation does not say %q; the frame shows %q", text, tt.Texts())
+		}
+	}
+	sdkShot(t, tt, "page-reinstall-confirm")
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("Click(Cancel): %v", err)
+	}
+	sdkSettle(tt)
+	if got := sdkTaskRequests(t, fake); len(got) != 0 {
+		t.Fatalf("a task was started without the confirmation: %+v", got)
+	}
+
+	openMenu()
+	sdkClickBeside(t, tt, "Cancel")
+	sdkWait(t, tt, "the confirmed reinstall is not started", func() bool {
 		return len(sdkTaskRequests(t, fake)) == 1
 	})
 	want := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "go", Version: "1.21.0", Reinstall: true}
@@ -528,8 +555,11 @@ func TestSDKPageTurnsTheLegacyFilesOn(t *testing.T) {
 	}
 }
 
+// The strategy of the version files is shown as vfox has it and set to one of the values that vfox takes
+// (specified, latest_installed, latest_available).
 func TestSDKPageSwitchesTheLegacyFilesAndTheirStrategy(t *testing.T) {
 	fake := sdkDetailFake(t)
+	fake.Inventory.Config.Value[1].Value = "latest_installed"
 	root := sdkRoot(t, fake)
 	tt := sdkWindow(t, root)
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
@@ -542,8 +572,11 @@ func TestSDKPageSwitchesTheLegacyFilesAndTheirStrategy(t *testing.T) {
 	}
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "Latest installed")
-	if err := tt.Click("Latest installed"); err != nil {
-		t.Fatalf("Click(Latest installed): %v", err)
+	if info, ok := tt.AccessByRole(ui.RoleToggleButton, "Latest installed"); !ok || !info.Checked {
+		t.Errorf("the strategy in use is not chosen: %+v (%v); the frame shows %q", info, ok, tt.Texts())
+	}
+	if err := tt.Click("Latest available"); err != nil {
+		t.Fatalf("Click(Latest available): %v", err)
 	}
 	sdkWait(t, tt, "the strategy is not written", func() bool {
 		return len(fake.Requests("PUT", "/api/config")) == 1
@@ -552,8 +585,8 @@ func TestSDKPageSwitchesTheLegacyFilesAndTheirStrategy(t *testing.T) {
 	if err := json.Unmarshal([]byte(fake.Requests("PUT", "/api/config")[0].Body), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if sent.Key != "legacyVersionFile.strategy" || sent.Value != "installed" {
-		t.Errorf("the configuration is sent as %+v, want the strategy installed", sent)
+	if sent.Key != "legacyVersionFile.strategy" || sent.Value != "latest_available" {
+		t.Errorf("the configuration is sent as %+v, want the strategy latest_available", sent)
 	}
 }
 
@@ -580,6 +613,15 @@ func TestSDKPageRemovesAnAlias(t *testing.T) {
 	want := remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: "go", Alias: "latest"}
 	if got := sdkTaskRequests(t, fake)[0]; got != want {
 		t.Errorf("the task is %+v, want %+v", got, want)
+	}
+	sdkWaitText(t, tt, "Removed alias latest")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatalf("Click(Undo): %v", err)
+	}
+	sdkWait(t, tt, "the alias is not named again", func() bool { return len(sdkTaskRequests(t, fake)) == 2 })
+	want = remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: "go", Alias: "latest", Version: "1.22.0"}
+	if got := sdkTaskRequests(t, fake)[1]; got != want {
+		t.Errorf("the undo is %+v, want %+v", got, want)
 	}
 }
 
@@ -904,4 +946,37 @@ func TestTheConfirmationsToDeleteAreWithinTheBudgetsOfTheCensus(t *testing.T) {
 			censusScrolled(t, root, tt, window, "remove")
 		})
 	}
+}
+
+// The questions before a version is uninstalled and before the plugin is removed name the projects that use what goes.
+func TestTheQuestionsBeforeDeletingNameTheProjectsThatUseWhatGoes(t *testing.T) {
+	tool := func(version string) []remote.ProjectTool {
+		return []remote.ProjectTool{{Sdk: "go", Required: version, Current: version, Plugin: true}}
+	}
+	fake := sdkDetailFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/work/app", Name: "app", File: true, Tools: tool("1.21.0")},
+		{Path: "/work/web", Name: "web", File: true, Tools: tool("1.22.0")},
+		// A project that misses the version does not use it.
+		{Path: "/work/old", Name: "old", File: true, Tools: []remote.ProjectTool{{Sdk: "go", Required: "1.21.0", Plugin: true}}},
+	}}
+	root, tt := sdkActionsPage(t, fake)
+	versionMenu(t, root, tt, "1.21.0")
+	if err := tt.Click("Uninstall"); err != nil {
+		t.Fatalf("Click(Uninstall): %v", err)
+	}
+	sdkSettle(tt)
+	sdkWaitText(t, tt, "The files of this version will be deleted.\nProjects that use it: app")
+	sdkShot(t, tt, "page-uninstall-used")
+	tt.Key(0, ui.KeyEscape)
+	sdkSettle(tt)
+	if err := tt.Click("Actions"); err != nil {
+		t.Fatalf("the page has no menu: %v", err)
+	}
+	sdkSettle(tt)
+	if err := tt.Click("Remove"); err != nil {
+		t.Fatalf("Click(Remove) in the menu: %v", err)
+	}
+	sdkSettle(tt)
+	sdkWait(t, tt, "the removal does not name the projects", func() bool { return tt.HasText("Projects that use it: app, web") })
 }

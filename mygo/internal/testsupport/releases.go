@@ -28,20 +28,20 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
 )
 
-// VfoxReleases serves the release 1.1.0 of vfox for a machine of Linux of goarch,
+// VfoxReleases serves the release FixturesVersion of vfox for a machine of Linux of goarch,
 // whose program is program, at `/latest`; digested says what the release says the
 // archive is, the archive itself when nil. It skips the test for a machine that
 // vfox publishes nothing for.
 func VfoxReleases(t testing.TB, goarch string, program []byte, digested func([]byte) []byte) *httptest.Server {
 	t.Helper()
-	name, err := vfoxinstall.AssetName("1.1.0", "linux", goarch)
+	name, err := vfoxinstall.AssetName(FixturesVersion, "linux", goarch)
 	if err != nil {
 		t.Skip(err)
 	}
 	var packed bytes.Buffer
 	compressed := gzip.NewWriter(&packed)
 	archive := tar.NewWriter(compressed)
-	err = archive.WriteHeader(&tar.Header{Name: "vfox_1.1.0/vfox", Mode: 0o755, Size: int64(len(program)), Typeflag: tar.TypeReg})
+	err = archive.WriteHeader(&tar.Header{Name: "vfox_" + FixturesVersion + "/vfox", Mode: 0o755, Size: int64(len(program)), Typeflag: tar.TypeReg})
 	if err == nil {
 		_, err = archive.Write(program)
 	}
@@ -64,7 +64,7 @@ func VfoxReleases(t testing.TB, goarch string, program []byte, digested func([]b
 		switch request.URL.Path {
 		case "/latest":
 			_ = json.NewEncoder(writer).Encode(map[string]any{
-				"tag_name": "v1.1.0", "html_url": "https://github.com/version-fox/vfox/releases/tag/v1.1.0",
+				"tag_name": "v" + FixturesVersion, "html_url": "https://github.com/version-fox/vfox/releases/tag/v" + FixturesVersion,
 				"assets": []map[string]any{{
 					"name": name, "browser_download_url": server.URL + "/" + name, "digest": "sha256:" + hex.EncodeToString(digest[:]),
 				}},

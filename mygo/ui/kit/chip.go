@@ -110,5 +110,6 @@ func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
 			})
 		})
 		Label(k, func() string { return c().Label }, Type(LabelLarge), ink, Breakable()).Style(s.Shrink(1))
+		touchTarget(chipHeight)
 	})
 }

@@ -121,6 +121,8 @@ func Title(text Text, n notice.Notice) string {
 		return text("overviewMissing", "name", n.Name, "count", len(n.Missing))
 	case notice.KindSystem:
 		return text("systemOverview", "count", n.Found)
+	case notice.KindMissing:
+		return text("noticeMissingTitle", "count", len(n.Missing))
 	case notice.KindFinding:
 		if n.Finding != nil {
 			return FindingTitle(text, n.Finding.DoctorFinding)
@@ -130,11 +132,14 @@ func Title(text Text, n notice.Notice) string {
 }
 
 // Detail is the line under the title of a notice: the versions that a project misses, which it names the first of, how bad
-// a finding is, and none for the SDKs of the system.
+// a finding is, and none for the SDKs of the system. The global versions that are not installed have two lines: which they
+// are, and what that means.
 func Detail(text Text, n notice.Notice) string {
 	switch n.Kind {
 	case notice.KindProject:
 		return MissingSummary(text, n.Missing)
+	case notice.KindMissing:
+		return MissingSummary(text, n.Missing) + "\n" + text("noticeMissingBody")
 	case notice.KindFinding:
 		return SeverityLabel(text, n.Severity)
 	}

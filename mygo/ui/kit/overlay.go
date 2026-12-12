@@ -26,13 +26,11 @@ import (
 // own goes so, at the smaller scale at once, as a dialog did, and one that does not, as a menu, goes at once, as it did.
 //
 // The fade is a transition of the element's style, which keeps the element on the screen while it goes, and which
-// fades the backdrop of a dialog with it: mygo fades it while the desktop asks for less motion too, as it moves nothing.
-// The scale is an animated value, which the element takes as it paints (ui.LivePose): mygo takes the pose of a
-// transition of a style to its end at once while the desktop asks for less motion, whatever its animation says, and an
-// animated value moves then where its spring moves regardless (Theme.MoveRegardless, Spring.Anim). So the element grows
-// and shrinks while the desktop asks for less motion where the theme moves regardless, and is at its size at once and
-// at the smaller scale as it goes where the theme follows the desktop, as 0.11 had it. The value belongs to what
-// outlives the element, the row of a dialog or the owner of a menu, so that it moves while the element goes.
+// fades the backdrop of a dialog with it: mygo fades it while the window moves less too, as it moves nothing. The scale
+// is an animated value, which the element takes as it paints (ui.LivePose), and which goes to its end at once where the
+// window moves less (Theme.Setting): the element is then at its size at once, and at the smaller scale as it goes. The
+// value belongs to what outlives the element, the row of a dialog or the owner of a menu, so that it moves while the
+// element goes.
 type pop struct {
 	env  *Env
 	from float32
@@ -85,8 +83,8 @@ func (p *pop) out() {
 // processor draws it (Env.scaled).
 func (p *pop) start() float32 { return ui.Untrack(func() float32 { return p.env.scaled(p.from) }) }
 
-// to moves the scale to target on the spring of the theme, which moves it while the desktop asks for less motion only
-// where it moves regardless (Spring.Anim), and at once where the theme moves nothing.
+// to moves the scale to target on the spring of the theme, at once where the theme moves nothing or the window moves
+// less.
 func (p *pop) to(target float32) {
 	theme := p.env.theme.Peek()
 	if theme.ReducedMotion {

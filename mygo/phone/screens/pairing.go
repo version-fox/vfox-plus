@@ -78,6 +78,9 @@ func (r *Root) pairForm(k kit.Ctx) {
 // pairLinkField is the field of the pairing link. It says why the text is not a link,
 // or why a photo gave none, under itself.
 func (r *Root) pairLinkField(k kit.Ctx, reading *pairReading) {
+	// The note of a read is of the text that the field held then: it goes as that text changes, typed, pasted, or filled by a
+	// picture or a deep link.
+	ui.Watch(r.linkText.Get, func(string, string) { reading.note.Set("") })
 	kit.TextField(k, func() kit.TextFieldSpec {
 		message := pairLinkError(r.linkText.Get())
 		if note := reading.note.Get(); message == "" && note != "" {
@@ -92,6 +95,8 @@ func (r *Root) pairLinkField(k kit.Ctx, reading *pairReading) {
 			Error:       message,
 			Lines:       1,
 			Keyboard:    ui.KeyboardURL,
+			// The key of the keyboard connects, as the button does.
+			OnSubmit: func(string) { r.pairConnectText(r.linkText.Peek()) },
 		}
 	})
 }
@@ -171,11 +176,13 @@ type pairStatus struct {
 func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, c *ui.Context) {
 	cs := k.Colors()
 	// Pair again takes the link on the clipboard, which the computer shows on its
-	// pairing page: the link is then confirmed like any other.
+	// pairing page, and asks to confirm it as any other link.
 	pairAgain := func() {
 		if key := r.pairPasteClipboard(c); key != "" {
 			reading.note.Set(key)
+			return
 		}
+		r.pairConnectText(r.linkText.Peek())
 	}
 	status := func() pairStatus {
 		status := r.status.Get()

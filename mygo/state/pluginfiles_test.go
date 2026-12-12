@@ -113,7 +113,7 @@ func TestAPluginDescribesItself(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-detail.Versions.EnsureLoaded()
-	if versions, _ := detail.Versions.Value(); len(versions) != 123 {
+	if versions, _ := detail.Versions.Value(); len(versions) != 129 {
 		t.Errorf("%d versions of the search of the plugin", len(versions))
 	}
 }

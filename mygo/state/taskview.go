@@ -27,9 +27,29 @@ type TaskView struct {
 	lane  *lane
 }
 
+// SetTakenReader sets how the tasks of the environment read the value that
+// their commands take away, which the queue calls after it has taken the locks
+// and before vfox starts (see VfoxTask.Taken). A task that was cancelled or
+// whose queue was disposed of before the read ends writes nothing.
+func (v *TaskView) SetTakenReader(read func(vfox.VfoxCommand) (TakenValue, error)) {
+	v.queue.mu.Lock()
+	v.lane.taken = read
+	v.queue.mu.Unlock()
+}
+
 // Tasks returns the tasks of the environment, newest first.
 func (v *TaskView) Tasks() []*VfoxTask {
 	return slices.DeleteFunc(v.queue.Tasks(), func(task *VfoxTask) bool { return task.lane != v.lane })
+}
+
+// FindTask returns the task of this environment, including the latest clearing
+// only when includeCleared says so.
+func (v *TaskView) FindTask(id int, includeCleared bool) *VfoxTask {
+	task := v.queue.FindTask(id, includeCleared)
+	if task == nil || task.lane != v.lane {
+		return nil
+	}
+	return task
 }
 
 // ActiveCount returns the number of queued and running tasks of the
@@ -68,14 +88,31 @@ func (v *TaskView) ActiveTask(operation vfox.VfoxOperation, sdk, version string)
 	return v.queue.activeTask(v.lane, operation, sdk, version)
 }
 
+// MovesEnded is how many moves of the installed versions of the environment have
+// ended, which only grows, also as their tasks are cleared.
+func (v *TaskView) MovesEnded() int {
+	v.queue.mu.Lock()
+	defer v.queue.mu.Unlock()
+	return v.lane.movesEnded
+}
+
 // HasFinished reports whether any finished task of the environment can be
 // cleared.
 func (v *TaskView) HasFinished() bool {
-	return slices.ContainsFunc(v.Tasks(), func(task *VfoxTask) bool { return !task.Status().IsActive() })
+	return slices.ContainsFunc(v.Tasks(), (*VfoxTask).over)
 }
 
-// ClearFinished forgets every finished task of the environment.
-func (v *TaskView) ClearFinished() { v.queue.clearFinished(v.lane) }
+// ClearFinished clears every finished task of the environment (see
+// TaskQueue.ClearFinished).
+func (v *TaskView) ClearFinished() int { return v.queue.clearFinished(v.lane) }
+
+// RestoreCleared puts back the tasks of the environment that the latest
+// clearing took out, and returns how many.
+func (v *TaskView) RestoreCleared() int { return v.queue.restoreCleared(v.lane, 0) }
+
+// RestoreClearing puts back the tasks of the environment that the clearing of
+// number took out (see TaskQueue.RestoreClearing).
+func (v *TaskView) RestoreClearing(number int) int { return v.queue.restoreCleared(v.lane, number) }
 
 // Retry queues the command of task again, in its environment.
 func (v *TaskView) Retry(task *VfoxTask) *VfoxTask { return v.queue.Retry(task) }

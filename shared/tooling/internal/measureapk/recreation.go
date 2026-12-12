@@ -18,11 +18,10 @@ package measureapk
 // Android make the activity again, and fails unless the new activity shows the registry and the key back then leads to
 // the toolchain with the app still in front. Android makes an activity again where the configuration of the system
 // changes in a way that the activity does not take on itself, as the colours of a new wallpaper do, or the bold text of
-// the accessibility, which the check turns on. mygo (1.0.0-beta.10) then opens the link of the activity's intent once
-// more, the pairing link that the session paired with, whose dialog comes back over the page; and it tells Android that
-// the app takes the system's back only when that changes, while the windows of an activity that is made again are in none
-// yet, so that its callback takes nothing: the key leaves the app, from a page above the tabs and from a dialog alike.
-// The app keeps both as they were (mygo/phone/internal/androidrecreate). Only a device makes an activity again.
+// the accessibility, which the check turns on. mygo then must not open the link of the activity's intent once more, the
+// pairing link that the session paired with, whose dialog would come back over the page; and it must tell Android again
+// that the app takes the system's back, or the key leaves the app, from a page above the tabs and from a dialog alike.
+// Only a device makes an activity again.
 
 import (
 	"errors"

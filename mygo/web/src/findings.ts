@@ -19,14 +19,18 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { confirmDlg, copyText, type Finding, type RunRequest } from "./api";
-import { loadDoctor } from "./data";
+import { api, confirmDlg, copyText, messageOf, showError, snack, type Finding, type RunRequest } from "./api";
+import { loadDoctor, loadNotices } from "./data";
 import { findingSubject, findingTitle, severityText } from "./finding-text";
-import { t, tf } from "./i18n";
+import { t, tf, tn } from "./i18n";
+import { findingNoticeId } from "./notices-model";
 import { openSheet } from "./overlay";
-import { state } from "./state";
+import { update } from "./render";
+import { LOCAL } from "./scope";
+import { readOnly, serverHas, state } from "./state";
 import { runTask } from "./tasks";
-import { groupHeader, icon } from "./ui";
+import { groupHeader, icon, named } from "./ui";
+import { INSTALLS } from "./version-model";
 
 // What a finding is, in words, which the navigation and the notices say as well (finding-text.ts).
 export { findingSubject, findingTitle, severityText };
@@ -76,6 +80,24 @@ export function findingAction(finding: Finding): { label: string; confirm?: { ti
   }
 }
 
+/** Whether the task that puts a finding right waits or runs in the environment that is shown. */
+export function fixing(finding: Finding): boolean {
+  const request = findingRequest(finding);
+  if (!request) return false;
+  // The request that adds a plugin queues the task that the tasks name addPlugin.
+  const operation = request.operation === "add" ? "addPlugin" : String(request.operation);
+  // An install that makes its version global installs a missing one as well.
+  const operations: ReadonlySet<string> = finding.action === "install" ? INSTALLS : new Set([operation]);
+  return state.tasks.some(
+    (task) =>
+      (task.status === "queued" || task.status === "running") &&
+      (task.environment || LOCAL) === state.environment &&
+      operations.has(task.operation) &&
+      task.sdk === finding.sdk &&
+      (operation === "addPlugin" || (operation === "aliasUnset" ? task.alias === finding.alias : task.version === finding.version)),
+  );
+}
+
 /** Does what can be done about a finding, after asking where it removes something. */
 export async function fixFinding(finding: Finding): Promise<void> {
   const action = findingAction(finding);
@@ -95,6 +117,119 @@ export function changesOf(finding: Finding): { fact: string; was: string; now: s
     if (at >= 0) changes.push({ fact, was: text.slice(0, at), now: text.slice(at + 4) });
   }
   return changes;
+}
+
+// ---- ignoring ----
+
+// Whether the person opened the findings that they ignore.
+let ignoredOpen = false;
+
+/** Folds the ignored findings again, as the page comes to show another environment, whose findings are others. */
+export function foldIgnored(): void {
+  ignoredOpen = false;
+}
+
+/** The findings of the report that vfox+ or the configuration of vfox ignores. */
+export function ignoredFindings(): Finding[] {
+  return (state.doctor.report?.findings ?? []).filter((finding) => finding.ignored);
+}
+
+// Marks the findings that `matches` takes as ignored, or as not, in the report, so that the page shows at once what the
+// computer will say.
+function markIgnored(matches: (finding: Finding) => boolean, ignored: boolean, rule?: string): void {
+  const report = state.doctor.report;
+  if (!report) return;
+  const findings = report.findings.map((one) => (matches(one) ? { ...one, ignored, rule: ignored ? rule : undefined } : one));
+  state.doctor.report = { ...report, findings };
+  update();
+}
+
+// Has the report and the notices read again, which the computer makes of it.
+function rereadHealth(): void {
+  state.doctor.stale = true;
+  void loadDoctor();
+  void loadNotices();
+}
+
+const sameFinding = (a: Finding, b: Finding) => findingNoticeId(a) === findingNoticeId(b);
+
+// The snack bars whose Undo takes back a rule, by rule: they go once the rule is taken back by another way.
+const ignoreSnacks = new Map<string, () => void>();
+
+// Takes back the rule that hides the findings that `matches` takes.
+async function restore(rule: string, matches: (finding: Finding) => boolean): Promise<void> {
+  const environment = state.environment;
+  try {
+    await api("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" });
+  } catch (error) {
+    showError(messageOf(error));
+    return;
+  }
+  ignoreSnacks.get(rule)?.();
+  ignoreSnacks.delete(rule);
+  if (environment !== state.environment) return;
+  markIgnored(matches, false);
+  rereadHealth();
+}
+
+/**
+ * Hides a finding until the person takes that back: the application keeps it, and vfox is not asked to ignore anything. It is
+ * done at once, with a snack bar that undoes it.
+ */
+export async function ignoreFinding(finding: Finding): Promise<void> {
+  const environment = state.environment;
+  markIgnored((one) => sameFinding(one, finding), true);
+  let rule: string;
+  try {
+    const answer = (await api("/api/doctor/ignore", { method: "POST", body: JSON.stringify({ id: finding.id, sdk: finding.sdk, version: finding.version }) })) as { rule: string };
+    rule = answer.rule;
+  } catch (error) {
+    if (environment !== state.environment) return;
+    markIgnored((one) => sameFinding(one, finding), false);
+    showError(messageOf(error));
+    return;
+  }
+  if (environment !== state.environment) return;
+  markIgnored((one) => sameFinding(one, finding), true, rule);
+  rereadHealth();
+  const undo = () => void restore(rule, (one) => one.rule === rule || sameFinding(one, finding));
+  ignoreSnacks.get(rule)?.();
+  ignoreSnacks.set(rule, snack(tf("findingIgnored", { title: findingTitle(finding) }), t("actionUndo"), undo, false, true));
+}
+
+/** Takes back what the person ignores, which has the finding shown again. */
+export async function stopIgnoring(finding: Finding): Promise<void> {
+  const rule = finding.rule;
+  if (rule) await restore(rule, (one) => one.rule === rule);
+}
+
+function ignoredRow(finding: Finding) {
+  const title = findingTitle(finding);
+  return html`<div class="item linkrow">
+    <button type="button" class="rowopen" aria-label=${title} @click=${() => openFinding(finding)}></button>
+    <span class="lead">${icon("visibility-off")}</span>
+    <span class="grow"><b>${title}</b><span class="muted t-body">${findingSubject(finding)}</span></span>
+    ${finding.rule
+      ? html`<span class="trail"><button type="button" class="btn text" data-restore=${findingNoticeId(finding)} aria-label=${named(t("findingStopIgnoring"), title)}
+          @click=${() => void stopIgnoring(finding)}>${icon("visibility", "sm")}<span>${t("findingStopIgnoring")}</span></button></span>`
+      : html`<span class="muted t-label trail">${t("configListReadOnly")}</span>`}
+  </div>`;
+}
+
+/** What the person ignores, counted and folded away, each with the way back; nothing where nothing is ignored. */
+export function ignoredSection() {
+  const ignored = ignoredFindings();
+  if (!ignored.length) return nothing;
+  const toggle = () => {
+    ignoredOpen = !ignoredOpen;
+    update();
+  };
+  return html`<div class="ignored">
+    <button type="button" class="btn text foldbtn" id="ignoredToggle" aria-expanded=${ignoredOpen} aria-controls="ignoredList" @click=${toggle}>
+      <span>${tn("findingsIgnoredOne", "findingsIgnored", ignored.length)}</span>${icon(ignoredOpen ? "keyboard-arrow-up" : "keyboard-arrow-down", "sm")}
+    </button>
+    <div class=${ignoredOpen ? "fold open" : "fold"} id="ignoredList"><div><div class="list">${repeat(ignored, findingNoticeId, ignoredRow)}</div></div></div>
+  </div>`;
 }
 
 /** The findings that the report of the doctor, once it is read, has about a version. */
@@ -126,19 +261,41 @@ export function openFinding(finding: Finding): void {
       const changes = changesOf(finding);
       const hints = finding.hints ?? [];
       const fix = finding.fix ?? [];
-      return html`<p class="t-body">${finding.message || finding.id}</p>
+      // An older vfox+ has no route to ignore a finding.
+      const ignorable = serverHas("ignoreFindings");
+      return html`<p class="t-body" data-vfox>${finding.message || finding.id}</p>
         ${changes.length
           ? html`${groupHeader(t("findingChanges"))}
               <ul class="changes">${repeat(changes, (c) => c.fact, (c) => html`<li><code>${tf("findingChange", c)}</code></li>`)}</ul>`
           : nothing}
         ${hints.length || fix.length
           ? html`${groupHeader(t("findingHints"))}
-              ${repeat(hints, (hint) => hint, (hint) => html`<p class="t-body muted">${hint}</p>`)}
+              ${repeat(hints, (hint) => hint, (hint) => html`<p class="t-body muted" data-vfox>${hint}</p>`)}
               ${repeat(fix, (command) => command, (command) => commandBox(command))}`
           : nothing}
+        ${finding.ignored
+          ? finding.rule
+            ? nothing
+            : html`<p class="t-body muted">${t("configListReadOnly")}</p>`
+          : ignorable
+            ? html`<p class="t-label muted">${t("findingIgnoreHelp")}</p>`
+            : nothing}
         <div class="actions">
+          ${finding.ignored
+            ? finding.rule
+              ? html`<button type="button" class="btn text" id="findingRestore" @click=${() => {
+                  close();
+                  void stopIgnoring(finding);
+                }}>${t("findingStopIgnoring")}</button>`
+              : nothing
+            : ignorable
+              ? html`<button type="button" class="btn text" id="findingIgnore" @click=${() => {
+                  close();
+                  void ignoreFinding(finding);
+                }}>${t("findingIgnore")}</button>`
+              : nothing}
           <button type="button" class="btn text" data-autofocus @click=${close}>${t("close")}</button>
-          ${action
+          ${action && !readOnly()
             ? html`<button type="button" class="btn primary" id="findingFix" @click=${() => {
                 close();
                 void fixFinding(finding);

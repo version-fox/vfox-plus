@@ -50,8 +50,8 @@
       "zh": "Linux 上需要 ICU、libssl 和 zlib。"
     },
     {
-      "en": "Detect and link adopts .NET SDKs already on the machine: those under DOTNET_ROOT (or DOTNET_HOME when DOTNET_ROOT is not set), the Homebrew formulae, and the default directories of dotnet-install.sh and dotnet-install.ps1. It needs vfox 1.1.0 or later.",
-      "zh": "探测并链接可纳入机器上已有的 .NET SDK：DOTNET_ROOT 指向的（未设置时为 DOTNET_HOME）、Homebrew 的公式，以及 dotnet-install.sh 与 dotnet-install.ps1 的默认目录。需要 vfox 1.1.0 或更高版本。"
+      "en": "Detect and link adopts .NET SDKs already on the machine: those under DOTNET_ROOT (or DOTNET_HOME when DOTNET_ROOT is not set), the Homebrew formulae, and the default directories of dotnet-install.sh and dotnet-install.ps1.",
+      "zh": "探测并链接可纳入机器上已有的 .NET SDK：DOTNET_ROOT 指向的（未设置时为 DOTNET_HOME）、Homebrew 的公式，以及 dotnet-install.sh 与 dotnet-install.ps1 的默认目录。"
     }
   ],
   "docs": [

@@ -15,11 +15,43 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { api } from "./api";
-import { ensureDetail, updateDetail } from "./sdk-data";
+import { api, type Task, type VersionEntry } from "./api";
+import { ensureDetail, updatedPlugins, updateDetail } from "./sdk-data";
 import { state } from "./state";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(() => new Promise(() => {})) }));
+
+// The page kept what a plugin had said of itself, and the versions that it listed, once it was updated, until the person opened
+// another plugin.
+describe("the details of a plugin, after an update of it", () => {
+  const ended = (over: Partial<Task>) =>
+    ({ id: 1, status: "succeeded", operation: "updatePlugin", sdk: "nodejs", version: "", environment: "local", ...over }) as Task;
+  let pluginVersion = "0.1.0";
+  const answers = async (path: string) =>
+    path.endsWith("/info") ? { Version: pluginVersion, Description: "", Homepage: "", InstallPath: "" } : path.endsWith("/aliases") ? [] : null;
+
+  it("are read again, and the versions to download listed anew", async () => {
+    vi.mocked(api).mockImplementation(answers);
+    state.environment = "local";
+    state.detail = null;
+    const detail = ensureDetail("nodejs");
+    await vi.waitFor(() => expect(detail.info?.Version).toBe("0.1.0"));
+    detail.versions = [{ Version: "1.0.0" } as VersionEntry];
+    pluginVersion = "0.5.6";
+    // An update of another plugin, or of the same plugin of another environment, is none of these details'.
+    updatedPlugins([ended({ sdk: "java" }), ended({ environment: "wsl:Ubuntu" }), ended({ operation: "install" })]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(detail.versions).not.toBeNull();
+    updatedPlugins([ended({})]);
+    await vi.waitFor(() => expect(detail.info?.Version).toBe("0.5.6"));
+    await vi.waitFor(() => expect(detail.versions).toBeNull());
+    detail.versions = [];
+    pluginVersion = "0.6.0";
+    updatedPlugins([ended({ operation: "updateAllPlugins", sdk: "" })]);
+    await vi.waitFor(() => expect(detail.info?.Version).toBe("0.6.0"));
+    await vi.waitFor(() => expect(detail.versions).toBeNull());
+  });
+});
 
 describe("the details of a plugin, after the inventory was read", () => {
   // A question about the aliases of a vfox that cannot run has the computer look for it again, and tell of that, which

@@ -58,9 +58,9 @@ import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { ensureDetail } from "./sdk-data";
 import { openLinkManual } from "./sdk-dialogs";
-import { state } from "./state";
+import { readOnly, state } from "./state";
 import { addingPlugin, runTask } from "./tasks";
-import { avatar, chip, groupHeader, icon, pageHeader, spinner, stateBlock, tag } from "./ui";
+import { avatar, chip, groupHeader, icon, named, pageHeader, spinner, stateBlock, tag } from "./ui";
 import { versionTask } from "./version-model";
 
 /** An SDK that a plugin found and vfox can link. */
@@ -253,7 +253,8 @@ export async function linkSeveral(offers: Offer[]): Promise<void> {
 }
 
 const addPluginButton = (plugin: string, look = "tonal") =>
-  html`<button type="button" class=${"btn " + look} data-add=${plugin} @click=${() => void addPlugin(plugin)}>${icon("add", "sm")}<span>${t("systemAddPlugin")}</span></button>`;
+  html`<button type="button" class=${"btn " + look} data-add=${plugin} aria-label=${named(t("systemAddPlugin"), plugin)} @click=${() => void addPlugin(plugin)}>
+    ${icon("add", "sm")}<span>${t("systemAddPlugin")}</span></button>`;
 
 const waiting = (label: string) => html`<span class="busy">${spinner(label, true)}</span>`;
 
@@ -264,18 +265,20 @@ const waiting = (label: string) => html`<span class="busy">${spinner(label, true
  */
 export function installAction(sdk: Owner, install: OutsideInstall, linked?: () => void) {
   const offer = installOffer(sdk.added, install);
-  if (offer === "none") return nothing;
+  if (offer === "none" || readOnly()) return nothing;
   if (busy(sdk, install)) return waiting(sdk.plugin + " " + (install.version || install.path));
   const name = sdk.plugin + "@" + (install.name || install.path);
+  // As assistive technology reads the button: the plugin and the version, or the folder.
+  const spoken = sdk.plugin + " " + (install.version || install.path);
   switch (offer) {
     case "link":
-      return html`<button type="button" class="btn tonal" data-link=${name} @click=${() => void linkInstall(sdk.plugin, install, linked)}>
+      return html`<button type="button" class="btn tonal" data-link=${name} aria-label=${named(t("link"), spoken)} @click=${() => void linkInstall(sdk.plugin, install, linked)}>
         ${icon("link", "sm")}<span>${t("link")}</span></button>`;
     case "addAndLink":
-      return html`<button type="button" class="btn tonal" data-add-link=${name} @click=${() => void addAndLink(sdk.plugin, [install])}>
+      return html`<button type="button" class="btn tonal" data-add-link=${name} aria-label=${named(t("systemAddAndLink"), spoken)} @click=${() => void addAndLink(sdk.plugin, [install])}>
         ${icon("add", "sm")}<span>${t("systemAddAndLink")}</span></button>`;
     case "installWithVfox":
-      return html`<button type="button" class="btn tonal" data-install-vfox=${name} @click=${() => installWithVfox(sdk.plugin, install.version)}>
+      return html`<button type="button" class="btn tonal" data-install-vfox=${name} aria-label=${named(t("systemInstallWithVfox"), spoken)} @click=${() => installWithVfox(sdk.plugin, install.version)}>
         ${icon("download", "sm")}<span>${t("systemInstallWithVfox")}</span></button>`;
   }
 }
@@ -291,7 +294,7 @@ const selectMark = () => html`<span class="selectmark">${icon("check-circle")}</
 function installRow(sdk: OutsideSDK, install: OutsideInstall) {
   const title = install.version || t("systemUnknownVersion");
   const key = installKey(state.environment, sdk.plugin, install.path);
-  const selectable = linkable(install) && !busy(sdk, install);
+  const selectable = linkable(install) && !busy(sdk, install) && !readOnly();
   const chosen = selectable && picked.has(key);
   const line = installLine(install);
   return html`<div class=${"item linkrow found" + (chosen ? " selected" : "")} data-found=${sdk.plugin + "@" + (install.name || install.path)}>
@@ -308,6 +311,7 @@ function installRow(sdk: OutsideSDK, install: OutsideInstall) {
 // What the header of the installs of an SDK that are shown offers; while its plugin is added, it shows that it is.
 function groupAction(sdk: OutsideSDK) {
   if (!sdk.added && adding(sdk.plugin)) return waiting(sdk.plugin);
+  if (readOnly()) return nothing;
   const free = sdk.installs.filter((install) => linkable(install) && !busy(sdk, install));
   switch (groupOffer(sdk.added, sdk.installs, free)) {
     case "addPlugin":
@@ -353,9 +357,11 @@ function selectAll(set: Set<string>, keys: string[]) {
 // The installs of other tools, by SDK, with the button that selects all of those that vfox may link, and what shared
 // folders are, where one is shown.
 function readyList(sdks: OutsideSDK[]) {
-  const keys = sdks.flatMap((sdk) =>
-    sdk.installs.filter((install) => linkable(install) && !busy(sdk, install)).map((install) => installKey(state.environment, sdk.plugin, install.path)),
-  );
+  const keys = readOnly()
+    ? []
+    : sdks.flatMap((sdk) =>
+        sdk.installs.filter((install) => linkable(install) && !busy(sdk, install)).map((install) => installKey(state.environment, sdk.plugin, install.path)),
+      );
   const shared = sdks.some((sdk) => sdk.installs.some((install) => !linkable(install)));
   return html`<section class="group">
     ${groupHeader(t("systemFound"), selectAll(picked, keys), "h-found")}
@@ -442,13 +448,15 @@ function foundRow(found: Found) {
     <button type="button" class="rowopen" aria-pressed=${chosen} aria-label=${tf("systemSelect", { name: title }) + ", " + line} @click=${() => toggleIn(selected, keyOf(found))}></button>
     ${chosen ? selectMark() : avatar(found.plugin)}
     <span class="grow"><b>${title}</b><span class="muted t-body path">${line}</span></span>
-    <button type="button" class="btn tonal" data-link=${found.plugin} @click=${() => void link(found)}>${icon("link", "sm")}<span>${t("link")}</span></button>
+    ${readOnly()
+      ? nothing
+      : html`<button type="button" class="btn tonal" data-link=${found.plugin} aria-label=${named(t("link"), title)} @click=${() => void link(found)}>${icon("link", "sm")}<span>${t("link")}</span></button>`}
   </div>`;
 }
 
 function foundList(list: Found[]) {
   return html`<section class="group">
-    ${groupHeader(t("systemFound"), selectAll(selected, list.map(keyOf)), "h-found")}
+    ${groupHeader(t("systemFound"), readOnly() ? nothing : selectAll(selected, list.map(keyOf)), "h-found")}
     <div class="list grouped" id="foundList">${repeat(list, keyOf, foundRow)}</div>
   </section>`;
 }
@@ -465,7 +473,7 @@ function suggestionList(suggestions: Suggestion[]) {
         return html`<div class="item suggestion">
           ${avatar(s.plugin)}
           <span class="grow"><b>${s.plugin}</b><span class="muted t-body path">${tf("systemSuggestion", { commands })}</span></span>
-          ${adding(s.plugin) ? waiting(s.plugin) : addPluginButton(s.plugin)}
+          ${adding(s.plugin) ? waiting(s.plugin) : readOnly() ? nothing : addPluginButton(s.plugin)}
         </div>`;
       },
     )}</div>
@@ -473,7 +481,10 @@ function suggestionList(suggestions: Suggestion[]) {
 }
 
 const linkFolder = (plugin: string) =>
-  html`<button type="button" class="btn text" data-folder=${plugin} @click=${() => openLinkManual(plugin, { stay: true })}>${icon("folder", "sm")}<span>${t("systemLinkFolder")}</span></button>`;
+  readOnly()
+    ? nothing
+    : html`<button type="button" class="btn text" data-folder=${plugin} aria-label=${named(t("systemLinkFolder"), plugin)} @click=${() => openLinkManual(plugin, { stay: true })}>
+        ${icon("folder", "sm")}<span>${t("systemLinkFolder")}</span></button>`;
 
 // Looks again with one plugin, which the application keeps for the page.
 async function retry(plugin: string): Promise<void> {
@@ -496,12 +507,10 @@ function withoutLook(plugins: PluginDetection[]) {
             (p) => p.plugin,
             (p) => html`<div class="item suggestion failed">
               ${avatar(p.plugin)}
-              <span class="grow"><b>${p.plugin}</b><span class="muted t-body path">${p.reason === "brokenOnWindows" ? t("detectBrokenOnWindows") : p.error}</span></span>
+              <span class="grow"><b>${p.plugin}</b><span class="muted t-body path">${p.error}</span></span>
               <span class="rowactions">
-                ${p.reason === "brokenOnWindows"
-                  ? nothing
-                  : html`<button type="button" class="iconbtn sm" data-retry=${p.plugin} aria-label=${t("retry")} title=${t("retry")}
-                      @click=${() => void retry(p.plugin)}>${icon("refresh", "sm")}</button>`}
+                <button type="button" class="iconbtn sm" data-retry=${p.plugin} aria-label=${named(t("retry"), p.plugin)} title=${t("retry")}
+                  @click=${() => void retry(p.plugin)}>${icon("refresh", "sm")}</button>
                 ${linkFolder(p.plugin)}
               </span>
             </div>`,
@@ -657,7 +666,7 @@ export function renderSelectionBar(): void {
   const bar = document.getElementById("selectionBar");
   const content = document.getElementById("selectionContent");
   if (!bar || !content) return;
-  const chosen = state.route.page === "system" ? selection() : null;
+  const chosen = state.route.page === "system" && !readOnly() ? selection() : null;
   const open = !!chosen?.count;
   if (open) lastToolbar = toolbar(chosen!);
   bar.classList.toggle("open", open);

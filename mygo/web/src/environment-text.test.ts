@@ -44,16 +44,16 @@ describe("environments", () => {
   });
   it("say how they are", () => {
     expect(environmentState(computer, undefined, false)).toBe("");
-    expect(environmentState(computer, { availability: "ready", version: "1.1.0" }, false)).toBe("vfox 1.1.0");
+    expect(environmentState(computer, { availability: "ready", version: "1.1.1" }, false)).toBe("vfox 1.1.1");
     expect(environmentState(web, undefined, false)).toBe("Not running");
     expect(environmentState(web, undefined, true)).toBe("Starting…");
     expect(environmentState(ubuntu, undefined, false)).toBe("Running");
-    expect(environmentState(ubuntu, { availability: "outdated", version: "1.0.13" }, false)).toBe("vfox 1.0.13 is older than 1.1.0: read only");
+    expect(environmentState(ubuntu, { availability: "outdated", version: "1.0.13" }, false)).toBe("vfox 1.0.13 is older than 1.1.1: read only");
     expect(environmentState(ubuntu, { availability: "checking", version: "" }, false)).toBe("Checking vfox…");
     expect(environmentHealth(web, undefined, false)).toBe("off");
     expect(environmentHealth(ubuntu, { availability: "outdated", version: "1.0.13" }, false)).toBe("warning");
     expect(environmentHealth(ubuntu, { availability: "notFound", version: "" }, false)).toBe("error");
-    expect(environmentHealth(computer, { availability: "ready", version: "1.1.0" }, false)).toBe("good");
+    expect(environmentHealth(computer, { availability: "ready", version: "1.1.1" }, false)).toBe("good");
   });
   it("say how SSH hosts are, and why one cannot be reached", () => {
     expect(environmentIcon(build)).toBe("dns");
@@ -68,7 +68,7 @@ describe("environments", () => {
     const lost: Environment = { ...build, running: true, failure: { reason: "unreachable" } };
     expect(environmentState(lost, { availability: "broken", version: "" }, false)).toBe("Unreachable");
     expect(environmentHealth(lost, { availability: "broken", version: "" }, false)).toBe("error");
-    expect(environmentState({ ...build, running: true }, { availability: "ready", version: "1.1.0" }, false)).toBe("vfox 1.1.0");
+    expect(environmentState({ ...build, running: true }, { availability: "ready", version: "1.1.1" }, false)).toBe("vfox 1.1.1");
     for (const reason of ["authentication", "unknownHostKey", "changedHostKey", "unreachable", "unsupported", "noClient", "failed"]) {
       expect(sshShortFailure(reason), reason).not.toBe("");
       expect(sshFailureText(reason), reason).not.toBe("");

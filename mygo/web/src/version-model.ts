@@ -33,6 +33,25 @@ export function isGlobal(sdk: InstalledSdk, version: string): boolean {
   return sdk.HasCurrent && sdk.Current === version;
 }
 
+/**
+ * The plugin with the global version as the pages show it: the one that a task is making global, or none where a task gives it
+ * up, as soon as it waits or runs, so that the page does not wait for a queue to say what was chosen; else as vfox says it.
+ */
+export function withPendingGlobal(sdk: InstalledSdk, tasks: Task[], environment: string): InstalledSdk {
+  // The tasks are listed the newest first: the one that was asked for last decides.
+  const task = tasks.find(
+    (task) =>
+      ACTIVE.has(task.status) &&
+      (task.environment || LOCAL) === environment &&
+      task.sdk === sdk.Name &&
+      !task.path &&
+      (task.operation === "use" || task.operation === "unuse"),
+  );
+  if (!task) return sdk;
+  const version = task.operation === "use" ? task.version : "";
+  return { ...sdk, HasCurrent: !!version, Current: version };
+}
+
 /** The directory that a linked version points to, if it is one. */
 export function linkedTarget(sdk: InstalledSdk, version: string): string {
   return sdk.Marks?.[version]?.LinkedTo ?? "";
@@ -43,14 +62,23 @@ export function canReinstall(sdk: InstalledSdk, version: string): boolean {
   return linkedTarget(sdk, version) === "";
 }
 
-/** What the question before a plugin is removed says is lost: the plugin, and the installed versions that go with it. */
-export function removePluginBody(versions: number): string {
-  return versions === 0 ? t("sdkRemoveBodyNone") : tn("sdkRemoveBodyOne", "sdkRemoveBodyMany", versions);
+// The line of a question that names the projects that lose what is removed.
+const usedBy = (projects: string[]) => (projects.length ? "\n" + tf("usedByProjects", { projects: projects.join(t("listSeparator")) }) : "");
+
+/**
+ * What the question before a plugin is removed says is lost: the plugin, the installed versions that go with it, and the
+ * projects that use one of them, which `projects` names.
+ */
+export function removePluginBody(versions: number, projects: string[] = []): string {
+  return (versions === 0 ? t("sdkRemoveBodyNone") : tn("sdkRemoveBodyOne", "sdkRemoveBodyMany", versions)) + usedBy(projects);
 }
 
-/** What the question before a version is uninstalled says is lost: its files, and for the version in use, that vfox switches. */
-export function uninstallBody(sdk: InstalledSdk, version: string): string {
-  return isGlobal(sdk, version) ? t("versionUninstallCurrentBody") : t("versionUninstallBody");
+/**
+ * What the question before a version is uninstalled says is lost: its files, for the version in use, that vfox switches, and
+ * the projects that use it.
+ */
+export function uninstallBody(sdk: InstalledSdk, version: string, projects: Projects | null = null): string {
+  return (isGlobal(sdk, version) ? t("versionUninstallCurrentBody") : t("versionUninstallBody")) + usedBy(projectsUsing(projects, sdk.Name, version));
 }
 
 /** The tags of an installed version: Global, the projects that use it, Linked, Copy of, and its aliases. */
@@ -69,9 +97,26 @@ export function versionTags(sdk: InstalledSdk, version: string, projects: Projec
 
 const ACTIVE = new Set(["queued", "running"]);
 
-/** The task that is queued or runs on a version of a plugin of an environment, if one is. */
-export function versionTask(tasks: Task[], environment: string, sdk: string, version: string): Task | undefined {
+/**
+ * Whether a task that was cancelled has not ended: its status says so at once, while its process still puts back what it did,
+ * as a move of the installed versions does.
+ */
+export const isEnding = (task: Task): boolean => task.status === "cancelled" && !task.finishedAt;
+
+/** The operations that install a version. */
+export const INSTALLS: ReadonlySet<string> = new Set(["install", "installUse"]);
+
+/**
+ * The task that is queued or runs on a version of a plugin of an environment, if one is; one of `operations`, such as those that
+ * install it, where they are given.
+ */
+export function versionTask(tasks: Task[], environment: string, sdk: string, version: string, operations?: ReadonlySet<string>): Task | undefined {
   return tasks.find(
-    (task) => ACTIVE.has(task.status) && (task.environment || LOCAL) === environment && task.sdk === sdk && task.version === version,
+    (task) =>
+      ACTIVE.has(task.status) &&
+      (task.environment || LOCAL) === environment &&
+      task.sdk === sdk &&
+      task.version === version &&
+      (!operations || operations.has(task.operation)),
   );
 }

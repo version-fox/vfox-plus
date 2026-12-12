@@ -37,9 +37,17 @@ const OPERATIONS: Record<string, Key> = {
   doctorAdopt: "doctorAdopt",
 };
 
+/** The folder that a task of `vfox migrate <folder>` moves the installed versions to, which its command line ends with. */
+export function migrationTarget(task: Pick<Task, "commandLine">): string {
+  return (task.commandLine ?? "").replace(/^\S+ migrate /, "");
+}
+
 /** "install nodejs@24.11.0" -> "Install nodejs@24.11.0" */
-export function taskTitle(task: Pick<Task, "operation" | "sdk" | "version" | "alias">): string {
+export function taskTitle(task: Pick<Task, "operation" | "sdk" | "version" | "alias"> & Partial<Pick<Task, "copyOf" | "commandLine">>): string {
   const op = task.operation || "";
+  if (op === "migrate") return tf("taskMigrate", { path: migrationTarget({ commandLine: task.commandLine ?? "" }) });
+  // An install of a second copy has the name of the copy as its version.
+  if (task.copyOf) return tf("taskInstallCopy", { name: task.sdk, version: task.copyOf, copy: task.version });
   const subject = task.sdk ? task.sdk + (task.version ? "@" + task.version : "") : "";
   if (op === "aliasSet" || op === "aliasUnset") {
     return t(op === "aliasSet" ? "taskAliasSet" : "taskAliasUnset")

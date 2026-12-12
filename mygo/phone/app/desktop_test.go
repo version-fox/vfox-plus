@@ -73,6 +73,7 @@ type desktop struct {
 	sessions  map[string]bool
 	nextID    int
 	tasks     []remote.Task
+	clearings int
 	config    map[string]string
 	search    map[string]string
 	variables map[string]string
@@ -119,6 +120,17 @@ type desktop struct {
 	opened   int
 	cut      chan struct{}
 	releases []func()
+	// answers are the answers that wait for their test, once the computer has handled their requests (see holdAnswer).
+	answers []*heldAnswer
+}
+
+// heldAnswer is the answer of one request, which waits until its test lets it go.
+type heldAnswer struct {
+	method, path string
+	match        func(body string) bool
+	arrived      chan struct{}
+	gate         chan struct{}
+	taken        bool
 }
 
 // newDesktop starts a computer with one failed task, and a configuration of one key.
@@ -352,6 +364,13 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Unlock()
 	if strings.HasPrefix(r.URL.Path, "/auth/connect/") {
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		// Only a POST pairs, as on the computer, and nothing else uses the link up.
 		if r.Method != http.MethodPost {
 			http.Error(w, "only a POST pairs", http.StatusMethodNotAllowed)
@@ -378,7 +397,53 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, status, map[string]string{"error": "the test asked for this failure"})
 		return
 	}
-	d.route(w, r)
+	d.answerHeld(w, r)
+}
+
+// holdAnswer makes the computer keep the answer of the next request of method and path whose body match accepts, any where
+// it is nil, once it has handled it, until the returned function is called, or the test ends. arrived is closed once it is kept.
+// A test uses it to have what the computer says come in another order than it was said, as a slow network may have it.
+func (d *desktop) holdAnswer(method, path string, match func(body string) bool) (arrived <-chan struct{}, release func()) {
+	hold := &heldAnswer{method: method, path: path, match: match, arrived: make(chan struct{}), gate: make(chan struct{})}
+	var once sync.Once
+	release = func() { once.Do(func() { close(hold.gate) }) }
+	d.mu.Lock()
+	d.answers = append(d.answers, hold)
+	d.releases = append(d.releases, release)
+	d.mu.Unlock()
+	return hold.arrived, release
+}
+
+// answerHeld routes the request, and keeps its answer where a test holds it.
+func (d *desktop) answerHeld(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	d.mu.Lock()
+	var held *heldAnswer
+	for _, hold := range d.answers {
+		if !hold.taken && hold.method == r.Method && hold.path == r.URL.Path && (hold.match == nil || hold.match(string(body))) {
+			hold.taken, held = true, hold
+			break
+		}
+	}
+	d.mu.Unlock()
+	if held == nil {
+		d.route(w, r)
+		return
+	}
+	answer := httptest.NewRecorder()
+	d.route(answer, r)
+	close(held.arrived)
+	select {
+	case <-held.gate:
+	case <-r.Context().Done():
+		return
+	}
+	for key, values := range answer.Header() {
+		w.Header()[key] = values
+	}
+	w.WriteHeader(answer.Code)
+	_, _ = w.Write(answer.Body.Bytes())
 }
 
 // pair exchanges a one-time token for a session, as the desktop does.
@@ -732,14 +797,20 @@ func (d *desktop) linkedPlugins() []linkedPlugin {
 func (d *desktop) clearFinished(w http.ResponseWriter) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	kept := d.tasks[:0]
+	var kept []remote.Task
 	for _, task := range d.tasks {
 		if task.Status == remote.TaskQueued || task.Status == remote.TaskRunning {
 			kept = append(kept, task)
 		}
 	}
+	// As the computer answers: the number of the clearing, which an undo names, and 0 where there was nothing to clear.
+	number := 0
+	if len(kept) < len(d.tasks) {
+		d.clearings++
+		number = d.clearings
+	}
 	d.tasks = kept
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{"cleared": true, "clearing": number})
 }
 
 // getTask answers the task with id, or 404.
@@ -838,6 +909,9 @@ func (d *desktop) putWeb(w http.ResponseWriter, r *http.Request) {
 	}
 	if patch.Remote != nil {
 		d.web.Remote = *patch.Remote
+	}
+	if patch.Lightweight != nil {
+		d.web.Lightweight = *patch.Lightweight
 	}
 	writeJSON(w, http.StatusOK, d.web)
 }

@@ -25,15 +25,16 @@ import { txt } from "./dom";
 import { getLang, t, tf, tn } from "./i18n";
 import { openMenu } from "./overlay";
 import { goUp } from "./router";
+import { neededBy } from "./project-model";
 import { installedSdk, PAGE, readVersions, searchChoice, type DetailState } from "./sdk-data";
 import { openChooser, openInstallByName } from "./sdk-dialogs";
-import { state } from "./state";
+import { readOnly, state } from "./state";
 import { cancelTask, runTask } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
 import { update } from "./render";
-import { chip, icon, pageHeader, spinner, stateBlock, tag, wavy } from "./ui";
+import { chip, icon, named, pageHeader, spinner, stateBlock, tag, wavy } from "./ui";
 import { facetGroups, filterVersions, type Kind } from "./search-model";
-import { versionTask } from "./version-model";
+import { INSTALLS, versionTask } from "./version-model";
 
 /** Whether a chip of any facet is on. */
 const filtered = (detail: DetailState) => Object.values(detail.facets).some((values) => Object.keys(values).length > 0);
@@ -96,7 +97,8 @@ function kinds(detail: DetailState) {
 }
 
 function row(detail: DetailState, version: VersionEntry, installed: boolean, source: string) {
-  const task = versionTask(state.tasks, state.environment, detail.name, version.Version);
+  // Only an installation is drawn as one: a use or a removal of the version is no progress of this list.
+  const task = versionTask(state.tasks, state.environment, detail.name, version.Version, INSTALLS);
   const additions = (version.Additions || []).map((a) => (a.Version ? a.Name + " " + a.Version : a.Name)).join(", ");
   const install = (use: boolean) => runTask({ operation: "install", sdk: detail.name, version: version.Version, ...(use ? { use } : {}) });
   return html`<div class="item vrow">
@@ -104,8 +106,8 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
       <span class="titleline">
         <code>${version.Version}</code>
         ${source ? tag(source) : nothing}
+        ${neededBy(state.projects, detail.name, version.Version).map((project) => tag(tf("neededBy", { project })))}
         ${version.HasNote ? tag(version.Note) : nothing}
-        ${installed ? html`<span class="tag installed" role="img" aria-label=${t("installed")} title=${t("installed")}>✓</span>` : nothing}
       </span>
       ${additions ? html`<span class="muted t-body">${additions}</span>` : nothing}
     </span>
@@ -115,14 +117,19 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
             ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
             <span class="t-label muted">${progressText(task)}</span>
           </span>
-          <button type="button" class="iconbtn sm" data-cancel-install=${version.Version} aria-label=${t("cancel")} title=${t("cancel")}
+          <button type="button" class="iconbtn sm" data-cancel-install=${version.Version} aria-label=${named(t("cancel"), version.Version)} title=${t("cancel")}
             @click=${() => cancelTask(task.id)}>${icon("close", "sm")}</button>
         </span>`
       : installed
-        ? nothing
-        : html`<span class="split">
-            <button type="button" class="btn tonal" data-install=${version.Version} @click=${() => install(false)}>${t("install")}</button>
-            <button type="button" class="btn tonal" data-install-more=${version.Version} aria-haspopup="menu" aria-expanded="false" aria-label=${t("actions")} title=${t("actions")}
+        ? html`<button type="button" class="btn text installed" data-installed=${version.Version} disabled>
+            ${icon("check", "sm")}<span>${t("installed")}</span></button>`
+        : readOnly()
+          ? nothing
+          : html`<span class="split">
+            <button type="button" class="btn tonal" data-install=${version.Version} aria-label=${named(t("install"), version.Version)}
+              @click=${() => install(false)}>${t("install")}</button>
+            <button type="button" class="btn tonal" data-install-more=${version.Version} aria-haspopup="menu" aria-expanded="false"
+              aria-label=${named(t("versionInstallOptions"), version.Version)} title=${t("versionInstallOptions")}
               @click=${(event: Event) => openMenu(event.currentTarget as Element, [{ icon: "check", label: t("installUse"), onclick: () => void install(true) }])}>
               ${icon("keyboard-arrow-down", "sm")}
             </button>
@@ -131,6 +138,7 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
 }
 
 function list(detail: DetailState) {
+  if (detail.versions && !detail.versions.length) return html`<div id="vList">${stateBlock({ icon: "search-off", title: t("noVersionsListed") })}</div>`;
   const installed = new Set(installedSdk(detail.name)?.Versions ?? []);
   const rows = filterVersions(detail.versions ?? [], detail.facets, detail.query, detail.kind, installed);
   const choice = searchChoice(detail);
@@ -197,7 +205,9 @@ export function downloadView(detail: DetailState) {
             ${icon("hub", "sm")}<span>${tf("choiceButton", { what: txt(search.label, getLang()), choice: choice ? txt(choice.name, getLang()) : detail.search })}</span>${icon("keyboard-arrow-down", "sm")}
           </button>`
         : nothing}
-      <button type="button" class="btn text" id="installByName" @click=${() => openInstallByName(detail)}>${icon("terminal", "sm")}<span>${t("installByName")}</span></button>
+      ${readOnly()
+        ? nothing
+        : html`<button type="button" class="btn text" id="installByName" @click=${() => openInstallByName(detail)}>${icon("terminal", "sm")}<span>${t("installByName")}</span></button>`}
     </div>
     ${body(detail)}
   </div>`;

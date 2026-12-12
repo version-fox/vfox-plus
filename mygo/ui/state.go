@@ -15,6 +15,7 @@
 package ui
 
 import (
+	"context"
 	"maps"
 	"strings"
 
@@ -39,11 +40,30 @@ type pageStates struct {
 	pluginsList      *mui.ScrollState
 
 	tasksList *mui.ScrollState
+	// openTasks says of each task whether its output shows: the row of a task is made anew as the list scrolls to it.
+	openTasks map[int]*mui.Signal[bool]
 
 	// noticesList is where the list of the page of the notices is scrolled to, and resolvedOpen whether that page lists the
 	// notices that do not need attention any more, which are folded away under their header while there are others.
 	noticesList  *mui.ScrollState
 	resolvedOpen *mui.Signal[bool]
+	// ignoredOpen says whether the findings that the person ignores are listed.
+	ignoredOpen *mui.Signal[bool]
+	// chosen are the values of switches and lists of the configuration of vfox that are being saved, by key, which their
+	// controls show meanwhile.
+	chosen *mui.Store[map[string]string]
+	// installShown is the environment whose installation of vfox a dialog shows, empty for none.
+	installShown string
+	// advancedOpen says whether the rarely changed settings of vfox are listed.
+	advancedOpen *mui.Signal[bool]
+	// overviewScroll is where the overview is scrolled to.
+	overviewScroll *mui.ScrollState
+	// listSearch and detailSearch are the fields that search the page on show, and searchWanted says that the next of them
+	// that is made takes the keyboard (App.focusSearch).
+	listSearch, detailSearch mui.Element
+	searchWanted             bool
+	// storage is where vfox installs the versions of the environment that the settings show.
+	storage *mui.Signal[storageState]
 
 	// sshDetails is the SSH host whose page shows what ssh said, if one does.
 	sshDetails *mui.Signal[string]
@@ -61,6 +81,10 @@ type pageStates struct {
 	// page of all of them, the button back of that page). They are the main thread's.
 	markButtons  map[string]mui.Element
 	markFallback mui.Element
+	// opens are the buttons of the page that open a dialog that the palette opens too, by their keys, and wanted the
+	// dialog that waits for its button (openOn). They are the main thread's.
+	opens  map[string]mui.Element
+	wanted *opening
 
 	// systemSelected are the SDKs of the system that are selected, by their key.
 	systemSelected *mui.Signal[map[string]bool]
@@ -70,8 +94,7 @@ type pageStates struct {
 	systemSource     *mui.Signal[string]
 	systemAllSources *mui.Signal[bool]
 
-	configRequested bool
-	configFields    map[string]*configField
+	configFields map[string]*configField
 	// environmentReady says that environmentText, the text of the field of the environment variables, was filled,
 	// environmentStored are the variables that were stored when it was brought up to date last, and environmentError why the
 	// last ones could not be saved.
@@ -117,6 +140,8 @@ type updateState struct {
 	downloading       bool
 	progress          float64
 	path              string
+	// cancel ends the download that runs, which says nothing then.
+	cancel context.CancelFunc
 }
 
 // newPageStates is what the pages of a window that opens remember: nothing yet.
@@ -124,8 +149,11 @@ func newPageStates() pageStates {
 	return pageStates{
 		sdksQuery: mui.NewSignal(""), sdksList: mui.NewScrollState(),
 		pluginsQuery: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
-		tasksList: mui.NewScrollState(), sshDetails: mui.NewSignal(""),
-		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), markButtons: map[string]mui.Element{},
+		tasksList: mui.NewScrollState(), openTasks: map[int]*mui.Signal[bool]{}, sshDetails: mui.NewSignal(""),
+		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), ignoredOpen: mui.NewSignal(false),
+		storage: mui.NewSignalFunc(storageState{}, nil), overviewScroll: mui.NewScrollState(), chosen: mui.NewStore(map[string]string{}),
+		advancedOpen: mui.NewSignal(false),
+		markButtons:  map[string]mui.Element{}, opens: map[string]mui.Element{},
 		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allNotices: mui.NewSignal(false),
 		systemSelected: mui.NewSignalFunc[map[string]bool](nil, maps.Equal), systemSource: mui.NewSignal(""),
 		systemAllSources: mui.NewSignal(false),
@@ -156,12 +184,16 @@ func (a *App) resetEnvironmentPages() {
 	// The notices are those of the environment: the other has its own, which it lists from the top.
 	p.allNotices.Set(false)
 	p.resolvedOpen.Set(false)
+	p.ignoredOpen.Set(false)
+	p.storage.Set(storageState{})
+	p.chosen.Update(func(chosen *map[string]string) { clear(*chosen) })
 	p.noticesList = mui.NewScrollState()
+	p.overviewScroll = mui.NewScrollState()
 	p.systemSelected.Set(nil)
 	p.systemSource.Set("")
 	p.systemAllSources.Set(false)
 	p.sshDetails.Set("")
-	p.configRequested, p.configFields = false, nil
+	p.configFields = nil
 	p.environmentReady, p.environmentStored = false, nil
 	p.environmentText.Set("")
 	p.environmentError.Set("")
@@ -179,7 +211,7 @@ func (a *App) showLicenses() {
 	if a.pages.licenses == nil {
 		content, err := assets.Files.ReadFile("licenses.txt")
 		if err != nil {
-			a.notify(describeError(err))
+			a.notify(a.describeError(err))
 			return
 		}
 		lines := strings.Split(strings.ReplaceAll(string(content), "\r", ""), "\n")

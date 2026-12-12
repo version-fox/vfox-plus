@@ -1,0 +1,272 @@
+// Copyright 2026 Han Li and contributors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//   http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package screens
+
+// What an Undo checks before it writes: it writes back what was there before only while what the action wrote is still
+// there, so that a change made since, on the computer or from another device, stays (docs/en/dev/ui-spec.md#undo).
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+)
+
+// unchanged reports whether what an action wrote at place is there still, and errUnread where the computer cannot read it.
+type unchanged func(ctx context.Context, place app.Place) (bool, error)
+
+// errUnread is that the computer is reading what an Undo checks, or could not read it.
+var errUnread = errors.New("what the Undo checks cannot be read")
+
+// undoTask queues undo, which takes back the task with id that was started at place. A task that failed or was stopped
+// changed nothing that undo should write back. undo writes the version that was chosen before the task (chosenBefore).
+// Where what it writes was changed since, or the version is to be taken away (overtaken), or, once the task has ended, the
+// computer has something else by now, nothing is written, and where that cannot be read, nothing either; the person is
+// told which. A task that has not ended has written nothing yet, and undo runs after it.
+func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remote.TaskRequest, still unchanged) error {
+	// What the phone has asked for and the computer has not answered may not be in its list of tasks. It is read before the
+	// list, which has it once it is answered.
+	asked := r.service.Asking(place)
+	task, err := r.service.TaskAtAfterTaken(ctx, place, id)
+	ended := true
+	switch {
+	case errors.Is(err, remote.ErrNotFound):
+		// The task was cleared from the list, which it left only once it had ended.
+		// A newer computer can keep a task's actual taken value for Undo; if that
+		// task is no longer available, do not fall back to a possibly stale phone value.
+		inventory, readErr := r.service.InventoryAt(ctx, place)
+		if readErr != nil {
+			return r.unchecked(readErr)
+		}
+		if inventory.Supports(remote.FeatureTaskTaken) {
+			return r.unchecked(errUnread)
+		}
+	case err != nil:
+		return r.unchecked(err)
+	case taskActive(task.Status):
+		ended = false
+	case task.Status != remote.TaskSucceeded:
+		return nil
+	}
+	tasks, err := r.service.TasksAt(ctx, place)
+	if err != nil {
+		return r.unchecked(err)
+	}
+	// The computer read what the task took under its locks before it ran. Write that back even where the phone still showed
+	// an older version because a terminal changed it before the action. Newer servers explicitly say when the read failed;
+	// in that case, do not risk restoring the possibly stale value shown by the phone.
+	undo.Version = chosenBefore(undo, place.Environment, task, tasks)
+	if task.TakenReady != nil {
+		if !*task.TakenReady || task.TakenKnown == nil || !*task.TakenKnown {
+			return r.unchecked(errUnread)
+		}
+		if task.Taken == "" {
+			r.sayNotUndone("undoNothingToRestore")
+			return nil
+		}
+		undo.Version, undo.Unlink = task.Taken, task.TakenUnlink
+	}
+	same := undo.Version != "" && !overtaken(undo, place.Environment, id, tasks, asked)
+	if same && ended {
+		if same, err = still(ctx, place); err != nil {
+			return r.unchecked(err)
+		}
+	}
+	if !same {
+		r.sayNotUndone("undoChangedSince")
+		return nil
+	}
+	_, err = r.service.StartTaskAt(ctx, place, undo)
+	return err
+}
+
+// unchecked says that an Undo wrote nothing, as what it checks could not be read, and returns nil. It returns the error that
+// is said as it is: that the phone shows another place, or that the app went to the background.
+func (r *Root) unchecked(err error) error {
+	if kind := app.KindOf(err); kind == app.KindPlaceChanged || kind == app.KindCanceled {
+		return err
+	}
+	r.sayNotUndone("undoUnchecked")
+	return nil
+}
+
+// chosenBefore is the version that undo writes back after action: the one that the page showed, which is undo.Version,
+// unless a task that writes the same had not ended when action was made. The person had then chosen what the last of those
+// asks for, though the page did not show it yet. It is empty where that one gives the version up. One that failed or was
+// stopped chose nothing. An action that is not in the list any more is none, with no time to compare with.
+func chosenBefore(undo remote.TaskRequest, environment string, action remote.Task, tasks []remote.Task) string {
+	made, err := time.Parse(time.RFC3339, action.CreatedAt)
+	if err != nil {
+		return undo.Version
+	}
+	version, last := undo.Version, 0
+	for _, task := range tasks {
+		if task.ID <= last || task.ID >= action.ID || taskEnvironment(task) != environment ||
+			task.Status == remote.TaskFailed || task.Status == remote.TaskCancelled {
+			continue
+		}
+		// The page shows what one did that had ended. The computer says its times to the second.
+		if finished, err := time.Parse(time.RFC3339, task.FinishedAt); err == nil && finished.Before(made) {
+			continue
+		}
+		if chosen, same := chooses(task, undo); same {
+			version, last = chosen, task.ID
+		}
+	}
+	return version
+}
+
+// overtaken reports whether what request writes in environment was written, or is to be, since the task with id was
+// started, or the version that it writes is to be taken away: by a task that was started after it and has neither failed nor
+// been stopped, by one that takes the version or the plugin away and has not ended, or by one that is asked for and not
+// answered. One that waits or runs has written nothing yet that could be read, and one that has succeeded may have put back
+// what the action had written.
+func overtaken(request remote.TaskRequest, environment string, id int, tasks []remote.Task, asked []remote.TaskRequest) bool {
+	concerns := func(task remote.Task) bool {
+		_, chosen := chooses(task, request)
+		return chosen || takesAway(task, request)
+	}
+	return slices.ContainsFunc(asked, func(a remote.TaskRequest) bool { return concerns(askedAs(a)) }) ||
+		slices.ContainsFunc(tasks, func(task remote.Task) bool {
+			if taskEnvironment(task) != environment {
+				return false
+			}
+			if taskActive(task.Status) && takesAway(task, request) {
+				return true
+			}
+			return task.ID > id && (taskActive(task.Status) || task.Status == remote.TaskSucceeded) && concerns(task)
+		})
+}
+
+// askedAs is the task that the computer makes of request, as far as what it writes and takes away goes.
+func askedAs(request remote.TaskRequest) remote.Task {
+	task := remote.Task{
+		Operation: request.Operation, Sdk: request.Sdk, Version: request.Version, Alias: request.Alias, Path: request.Path,
+	}
+	switch {
+	case request.Operation == remote.RequestInstall && request.Use:
+		task.Operation, task.Version = remote.OperationInstallUse, cmp.Or(request.As, request.Version)
+	case request.Operation == remote.RequestRemove:
+		task.Operation = remote.OperationRemovePlugin
+	}
+	return task
+}
+
+// chooses reports whether task sets what request writes, an alias of a plugin, the global version of one or the version that
+// a project asks for, and to which version, which is empty where it gives it up. A computer with an older vfox+ names no
+// folder for a task, so that a use in a project counts as one of the global version there.
+func chooses(task remote.Task, request remote.TaskRequest) (version string, same bool) {
+	if !strings.EqualFold(task.Sdk, request.Sdk) {
+		return "", false
+	}
+	switch request.Operation {
+	case remote.RequestAliasSet:
+		switch {
+		case task.Alias != request.Alias:
+		case task.Operation == remote.OperationAliasSet:
+			return task.Version, true
+		case task.Operation == remote.OperationAliasUnset:
+			return "", true
+		}
+	case remote.RequestUse:
+		switch task.Operation {
+		case remote.OperationUse:
+			return task.Version, task.Path == request.Path
+		case remote.OperationUnuse:
+			return "", task.Path == request.Path
+		case remote.OperationInstallUse:
+			return task.Version, request.Path == ""
+		}
+	}
+	return "", false
+}
+
+// takesAway reports whether task removes what request writes back: that version, or its plugin.
+func takesAway(task remote.Task, request remote.TaskRequest) bool {
+	return strings.EqualFold(task.Sdk, request.Sdk) && (task.Operation == remote.OperationRemovePlugin ||
+		task.Operation == remote.OperationUninstall && task.Version == request.Version)
+}
+
+// undoGroup is the group of the snack bars that offer to undo what was done to one thing of place, such as an alias of a
+// plugin: the last of them is the one that stands, as an older one would write back what was there before the one that it
+// is of.
+func undoGroup(place app.Place, thing ...string) string {
+	return "undo:" + strconv.Itoa(place.Computer) + "/" + place.Environment + "/" + strings.Join(thing, "/")
+}
+
+// sayNotUndone says, with the message of key, why an Undo wrote nothing, in a snack bar that what comes after it, such as
+// how a task ended, does not push out. It is called from any goroutine.
+func (r *Root) sayNotUndone(key string) {
+	r.later(func() { r.env.ShowSnackbar(kit.Snack{Text: once(key), Keep: true}) })
+}
+
+// noGlobalVersion is that the plugin name is installed and has no global version, as giving it up left it.
+func (r *Root) noGlobalVersion(name string) unchanged {
+	return func(ctx context.Context, place app.Place) (bool, error) {
+		inventory, err := r.service.InventoryAt(ctx, place, "installed")
+		if err == nil && !readNow(inventory.Vfox, inventory.Installed.Loading, inventory.Installed.Error) {
+			err = errUnread
+		}
+		sdk, installed := sdkFindInstalled(inventory.Installed.Value, name)
+		return installed && !sdk.HasCurrent, err
+	}
+}
+
+// readNow reports whether a section of an inventory that was just read says what it holds: vfox runs, and the section was
+// read to its end without an error.
+func readNow(status remote.VfoxStatus, loading bool, problem string) bool {
+	runs := status.Availability == remote.AvailabilityReady || status.Availability == remote.AvailabilityOutdated
+	return runs && !loading && problem == ""
+}
+
+// noAlias is that the plugin name has no alias of that name, as removing it left it.
+func (r *Root) noAlias(name, alias string) unchanged {
+	return func(ctx context.Context, place app.Place) (bool, error) {
+		aliases, err := r.service.AliasesAt(ctx, place, name)
+		return !slices.ContainsFunc(aliases, func(a remote.VersionAlias) bool { return a.Alias == alias }), err
+	}
+}
+
+// noTool is that the project in path asks for no version of sdk in its .vfox.toml, as taking it out left it. A version
+// file such as .tool-versions may name it all the same.
+func (r *Root) noTool(path, sdk string) unchanged {
+	return func(ctx context.Context, place app.Place) (bool, error) {
+		list, err := r.service.ProjectsAt(ctx, place)
+		project, listed := list.Find(path)
+		if err == nil && (!listed || project.Loading || project.Error != "") {
+			err = errUnread
+		}
+		return !slices.ContainsFunc(project.Tools, func(t remote.ProjectTool) bool {
+			return !t.Legacy && strings.EqualFold(t.Sdk, sdk)
+		}), err
+	}
+}
+
+// configAt is what the key of the configuration of vfox is set to as the computer reads it anew, at place, empty where it
+// is not set, and an error where the computer cannot read the configuration.
+func (r *Root) configAt(ctx context.Context, place app.Place, key string) (string, error) {
+	inventory, err := r.service.InventoryAt(ctx, place, "config")
+	if err == nil && !readNow(inventory.Vfox, inventory.Config.Loading, inventory.Config.Error) {
+		err = errUnread
+	}
+	return sdkConfigValue(inventory, key), err
+}

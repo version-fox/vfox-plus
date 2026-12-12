@@ -17,6 +17,7 @@ package screens
 import (
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -30,8 +31,8 @@ import (
 // phone.
 const licenseChunk = 20
 
-// settingsAboutSection is the group of the settings that opens the licenses of
-// everything that the app is built from. The app carries them, as the desktop
+// settingsAboutSection is the group of the settings that says the version of the app and
+// opens the licenses of everything that the app is built from. The app carries them, as the desktop
 // application does (assets/licenses.txt, which vfxtool prepare writes for every build
 // that ships, and after it the notices of the Java and Kotlin libraries that Gradle
 // builds into the app, androidnotices): the license of a library asks that its notice
@@ -42,11 +43,18 @@ func (r *Root) settingsAboutSection(k kit.Ctx) {
 	ui.Column().Style(s.Gap(2)).Children(func() {
 		kit.GroupHeader(k, msg("settingsAbout"), nil)
 		kit.ListGroup(k, func() []kit.ListItemSpec {
-			return []kit.ListItemSpec{{
+			var items []kit.ListItemSpec
+			// The version that mygo packaged, which a build that runs from the source has not.
+			if version := mygo.App.Version(); version != "" {
+				items = append(items, kit.ListItemSpec{
+					ID: "version", Leading: settingsLeading(k, "info"), Title: tr("aboutVersion", "version", version),
+				})
+			}
+			return append(items, kit.ListItemSpec{
 				ID: "licenses", Leading: settingsLeading(k, "license"), Title: tr("aboutLicenses"),
 				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
 				OnClick:  r.showLicenses,
-			}}
+			})
 		})
 	})
 }

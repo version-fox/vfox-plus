@@ -25,7 +25,7 @@ import {
   isMissing,
   projectsUsing,
   projectState,
-  projectsWithFile,
+  projectsWithTools,
   toolDetail,
   summarize,
   toolInUse,
@@ -95,6 +95,13 @@ describe("the tools of a project", () => {
     expect(toolDetail(other)).toBe("已装：22.21.0、22.20.0");
     expect(toolDetail(absent)).toBe("未安装");
   });
+  // vfox 1.1.1 says what a terminal uses in the place of a version that is missing, and which versions come from files such as .nvmrc.
+  it("say what is used instead of a version that is missing, and that one comes from a version file", () => {
+    expect(toolDetail({ ...absent, fallback: "20.18.1" })).toBe("Not installed · Terminals use 20.18.1 instead");
+    expect(toolDetail({ ...fine, legacy: true })).toBe("Uses 25.0.1+9-tem · From a version file such as .nvmrc");
+    setLang("zh");
+    expect(toolDetail({ ...absent, fallback: "20.18.1" })).toBe("未安装 · 终端实际使用 20.18.1");
+  });
   it("are listed in use with the version in effect, or the one that is required and missing", () => {
     expect(toolInUse(fine)).toEqual({ text: "java 25.0.1+9-tem", missing: false });
     expect(toolInUse(other)).toEqual({ text: "nodejs 22", missing: true });
@@ -118,6 +125,13 @@ describe("the state of a project", () => {
     expect(projectState(list.projects[0])).toEqual({ text: "1 tool", error: false });
     expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }]))).toEqual({ text: "2 tools", error: false });
   });
+  // A folder with a .tool-versions alone has no project file, and what it asks for was said to be none: "No .vfox.toml",
+  // while a notice said that one of its versions was missing.
+  it("is what version files ask for where there is no .vfox.toml", () => {
+    const legacy = project("legacy", [{ ...absent, legacy: true }], { file: false });
+    expect(projectState(legacy)).toEqual({ text: "1 missing", error: true });
+    expect(projectsWithTools({ projects: [legacy], suggestions: [] })).toEqual([legacy]);
+  });
   it("is in the language of the page", () => {
     setLang("zh");
     expect(projectState(list.projects[1]).text).toBe("缺 3 个版本");
@@ -126,8 +140,8 @@ describe("the state of a project", () => {
 });
 
 describe("the projects", () => {
-  it("that have a .vfox.toml are in use", () => {
-    expect(projectsWithFile(list).map((p) => p.name)).toEqual(["done", "shop"]);
+  it("that ask for versions are in use", () => {
+    expect(projectsWithTools(list).map((p) => p.name)).toEqual(["done", "shop"]);
   });
   it("name those that use a version", () => {
     expect(projectsUsing(list, "java", "25.0.1+9-tem")).toEqual(["done", "shop"]);

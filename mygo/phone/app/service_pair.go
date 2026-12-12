@@ -17,11 +17,15 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/phone/store"
 )
+
+// pairTimeout is the longest that a pairing waits for the computer.
+const pairTimeout = 30 * time.Second
 
 // Pair pairs the phone with the computer of candidate. The one-time link is
 // exchanged for a session, which the computer accepts from then on, and the
@@ -31,7 +35,8 @@ import (
 // then needs no pinning. The pairing is not made when the certificate of the
 // computer is not the candidate's: the connection is refused, and nothing is saved.
 // A pairing whose computer or session cannot be saved leaves the computer that was
-// paired, and its session, as they were (see keep).
+// paired, and its session, as they were (see keep). Once begun, it goes on while the
+// app is in the background, as the link works once.
 func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 	if candidate.Link.Base == nil || candidate.Fingerprint == "" {
 		return errors.New("the candidate names no computer to pair with")
@@ -46,6 +51,10 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 		}
 		pinned = candidate.Certificate
 	}
+	// A call that was cut after the computer took the link would leave the link used and
+	// the phone unpaired.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pairTimeout)
+	defer cancel()
 	anonymous, err := remote.New(candidate.Link.Base, pinned, "")
 	if err != nil {
 		return err

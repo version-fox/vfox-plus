@@ -49,8 +49,8 @@ FROM --platform=linux/amd64 golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7
 # against VFOX_SHA256 before anything uses it. It is a stage of its own, which the
 # step that installs it mounts, so that the archive is in no layer of the image.
 FROM scratch AS vfox
-ARG VFOX_VERSION=1.1.0
-ARG VFOX_SHA256=3b33c3c468b27bc17aecf0d6d3af24fe49fe204972984904a136a47b402a0ee4
+ARG VFOX_VERSION=1.1.1
+ARG VFOX_SHA256=d8a103937b0f883d1ea629da7554e5761b2f55445bb4eccdfebb31f1c1cde159
 ADD --checksum=sha256:${VFOX_SHA256} https://github.com/version-fox/vfox/releases/download/v${VFOX_VERSION}/vfox_${VFOX_VERSION}_linux_x86_64.tar.gz /vfox.tar.gz
 
 FROM --platform=linux/amd64 mcr.microsoft.com/devcontainers/base:ubuntu26.04@sha256:e15941f70f26542ef9b0ef4bb64f88b8ecdfe8c3372e730ab6e405792805e742

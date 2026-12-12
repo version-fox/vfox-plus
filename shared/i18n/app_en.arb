@@ -20,6 +20,18 @@
   "@actionUndo": {
     "description": "Button of the snack bar that puts back what the person just did."
   },
+  "undoChangedSince": "Not undone: it was changed since",
+  "@undoChangedSince": {
+    "description": "Undo of a value that was set again since, here or elsewhere, which is left as it is."
+  },
+  "undoUnchecked": "Could not check it, so it was not undone.",
+  "@undoUnchecked": {
+    "description": "Undo where what it checks before it writes could not be read, so that nothing was written."
+  },
+  "undoNothingToRestore": "There was no value to restore.",
+  "@undoNothingToRestore": {
+    "description": "Shown where the computer read what an Undo would restore, but nothing was set."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."
@@ -39,6 +51,16 @@
   "actionCopy": "Copy",
   "@actionCopy": {
     "description": "Copies text to the clipboard."
+  },
+  "phoneCopyCommandFor": "Copy the command for {name}",
+  "@phoneCopyCommandFor": {
+    "description": "Phone app: how screen readers name the button that copies a command, which tells it from the other copy buttons of the page. name is a shell or what installs it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Command Prompt"
+      }
+    }
   },
   "actionCopied": "Copied to the clipboard",
   "@actionCopied": {
@@ -63,6 +85,131 @@
   "navSettings": "Settings",
   "@navSettings": {
     "description": "Navigation destination: settings."
+  },
+  "paletteTitle": "Command palette",
+  "@paletteTitle": {
+    "description": "Title of the command palette (Ctrl+K)."
+  },
+  "navShortcut": "{label} ({keys})",
+  "@navShortcut": {
+    "description": "Tooltip of a button that a keyboard shortcut also presses.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteHint": "Search commands, SDKs and projects",
+  "@paletteHint": {
+    "description": "Placeholder of the field of the command palette."
+  },
+  "paletteOpen": "Search",
+  "@paletteOpen": {
+    "description": "Label of the button that opens the command palette."
+  },
+  "paletteGroupCommands": "Commands",
+  "@paletteGroupCommands": {
+    "description": "Command palette: the group of the commands."
+  },
+  "paletteGroupSdks": "Installed SDKs",
+  "@paletteGroupSdks": {
+    "description": "Command palette: the group of the installed SDKs."
+  },
+  "paletteGroupProjects": "Projects",
+  "@paletteGroupProjects": {
+    "description": "Command palette: the group of the projects."
+  },
+  "paletteGroupPlugins": "Plugin registry",
+  "@paletteGroupPlugins": {
+    "description": "Command palette: the group of plugins that can be added."
+  },
+  "paletteKeys": "↑↓ choose · ↵ run · Esc close",
+  "@paletteKeys": {
+    "description": "Command palette: the keys, under the results."
+  },
+  "paletteNothing": "Nothing matches “{query}”",
+  "@paletteNothing": {
+    "description": "Command palette: nothing matches what is typed.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteGoTo": "Go to {page}",
+  "@paletteGoTo": {
+    "description": "Command palette: opens a page.",
+    "placeholders": {
+      "page": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteUse": "Use {name} {version}",
+  "@paletteUse": {
+    "description": "Command palette: makes a version the global one.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteInstall": "Install {name} {version}",
+  "@paletteInstall": {
+    "description": "Command palette: opens the versions to download of a plugin, filtered by what was typed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteInstallByName": "Install {name}@{version} by name",
+  "@paletteInstallByName": {
+    "description": "Command palette: installs a version by the name that was typed.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteVersions": "Install a version of {name}",
+  "@paletteVersions": {
+    "description": "Command palette: opens the versions to download of a plugin.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteOpenItem": "Open {name}",
+  "@paletteOpenItem": {
+    "description": "Command palette: opens a plugin or a project.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "paletteAddPlugin": "Add plugin {name}",
+  "@paletteAddPlugin": {
+    "description": "Command palette: adds a plugin of the registry.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "navExpand": "Show labels",
   "@navExpand": {
@@ -543,6 +690,53 @@
       }
     }
   },
+  "projectToolFallback": "Terminals use {version} instead",
+  "@projectToolFallback": {
+    "description": "Said of a version that a project asks for and that is not installed, when another one is in effect.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "3.12.7"
+      }
+    }
+  },
+  "projectToolLegacy": "From a version file such as .nvmrc",
+  "@projectToolLegacy": {
+    "description": "Said of a version of a project that a version file other than .vfox.toml asks for."
+  },
+  "versionMissingGlobal": "{version} is set globally but not installed",
+  "@versionMissingGlobal": {
+    "description": "Said of an SDK whose global version is not installed.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "3.12.7"
+      }
+    }
+  },
+  "sdkMissingTag": "Missing {version}",
+  "@sdkMissingTag": {
+    "description": "Tag of a plugin in the list whose version set globally is not installed.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "noticeMissingTitle": "{count, plural, =1{A global version is not installed} other{{count} global versions are not installed}}",
+  "@noticeMissingTitle": {
+    "description": "Title of the notice of global versions that are not installed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "noticeMissingBody": "New terminals have no version of these SDKs.",
+  "@noticeMissingBody": {
+    "description": "Body of the notice of global versions that are not installed."
+  },
   "projectsNoFile": "No .vfox.toml",
   "@projectsNoFile": {
     "description": "A project without the file of vfox."
@@ -558,6 +752,15 @@
   "projectsNotInstalled": "Not installed",
   "@projectsNotInstalled": {
     "description": "A version of a project is not installed."
+  },
+  "versionNeededBy": "{project} needs it",
+  "@versionNeededBy": {
+    "description": "Desktop: tag of a version to download that a project asks for and misses.",
+    "placeholders": {
+      "project": {
+        "type": "String"
+      }
+    }
   },
   "projectsPath": "Project folder",
   "@projectsPath": {
@@ -606,6 +809,62 @@
   "projectsRemoveTool": "Remove from project",
   "@projectsRemoveTool": {
     "description": "Takes a tool out of the .vfox.toml of a project (vfox unuse --project)."
+  },
+  "projectsToolRemoved": "Removed {name} from {project}",
+  "@projectsToolRemoved": {
+    "description": "Snack bar after a tool was removed from a project, with Undo.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "project": {
+        "type": "String"
+      }
+    }
+  },
+  "projectsRemoveToolTitle": "Remove {name} from the project?",
+  "@projectsRemoveToolTitle": {
+    "description": "Title of the question that is asked before a tool whose version is not installed is removed from a project, which could not be undone.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "nodejs"
+      }
+    }
+  },
+  "projectsRemoveToolBody": "It is not installed here, so this could not be undone.",
+  "@projectsRemoveToolBody": {
+    "description": "Body of the question that is asked before a tool whose version is not installed is removed from a project."
+  },
+  "configWasReset": "{key} is back to its default",
+  "@configWasReset": {
+    "description": "Said after a setting of vfox was reset, with an undo.",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "proxy.url"
+      }
+    }
+  },
+  "configResetListTitle": "Reset {key}?",
+  "@configResetListTitle": {
+    "description": "Title of the question that is asked before a list that is set in config.yaml is reset, which cannot be set again from here.",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "path.preserve"
+      }
+    }
+  },
+  "configResetListBody": "The list that is set in config.yaml is removed, and cannot be set from here again:\n{value}",
+  "@configResetListBody": {
+    "description": "Body of the question that is asked before a list that is set in config.yaml is reset.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "[\"/opt/corp/bin\"]"
+      }
+    }
   },
   "projectsToolActions": "Actions: {name}",
   "@projectsToolActions": {
@@ -676,6 +935,58 @@
         "example": "24.11.1"
       }
     }
+  },
+  "versionInstallCopy": "Install a copy…",
+  "@versionInstallCopy": {
+    "description": "Menu item of an installed version: install the same version again under a name of its own."
+  },
+  "copyTitle": "Install a copy of {name} {version}",
+  "@copyTitle": {
+    "description": "Title of the dialog that installs a second copy of a version under a name.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "python"
+      },
+      "version": {
+        "type": "String",
+        "example": "3.12.7"
+      }
+    }
+  },
+  "copyBody": "vfox installs the same version again under a name of its own, which you then use, alias and uninstall by that name. A project that uses it needs the same copy on every computer.",
+  "@copyBody": {
+    "description": "Explains what a copy of a version is."
+  },
+  "copyNameLabel": "Name of the copy",
+  "@copyNameLabel": {
+    "description": "Label of the field for the name of a copy."
+  },
+  "copyNameHelp": "Letters, digits, . _ + and -, and not only a version number.",
+  "@copyNameHelp": {
+    "description": "Help under the field for the name of a copy."
+  },
+  "copyNameNumber": "{name} is only a version number: add letters, such as {name}-copy.",
+  "@copyNameNumber": {
+    "description": "The name of a copy is only digits and dots.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "3.12"
+      }
+    }
+  },
+  "copyUseGlobally": "Use it globally once installed",
+  "@copyUseGlobally": {
+    "description": "Switch of the copy dialog."
+  },
+  "copyInstall": "Install copy",
+  "@copyInstall": {
+    "description": "Button that queues the installation of a copy."
+  },
+  "installNameAsCopy": "Install as a copy…",
+  "@installNameAsCopy": {
+    "description": "Install by name: opens the field that names a copy of the version."
   },
   "versionGlobal": "Global",
   "@versionGlobal": {
@@ -883,6 +1194,10 @@
       }
     }
   },
+  "installVfoxFailed": "Installing vfox failed",
+  "@installVfoxFailed": {
+    "description": "Snack bar after an installation of vfox failed while its dialog was closed."
+  },
   "installVfoxActivate": "Activate it in your shells to use it in a terminal.",
   "@installVfoxActivate": {
     "description": "What to do after installing on the computer."
@@ -1085,9 +1400,27 @@
   "@versionUnuse": {
     "description": "Removes the global default version."
   },
+  "versionUnused": "{name} has no global version now",
+  "@versionUnused": {
+    "description": "Snack bar after the global version was given up, with Undo.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "versionCopyPath": "Copy installation path",
   "@versionCopyPath": {
     "description": "Copies the directory of a version."
+  },
+  "versionPathGone": "{version} is not installed any more.",
+  "@versionPathGone": {
+    "description": "Copy installation path found no folder, as when the version was uninstalled elsewhere.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   },
   "versionUninstall": "Uninstall",
   "@versionUninstall": {
@@ -1114,6 +1447,15 @@
   "versionUninstallCurrentBody": "This version is in use. After it is deleted, vfox switches to another installed version, if there is one.",
   "@versionUninstallCurrentBody": {
     "description": "Explanation in the confirmation before uninstalling the current version."
+  },
+  "versionUsedByProjects": "Projects that use it: {projects}",
+  "@versionUsedByProjects": {
+    "description": "Desktop: the projects that use what is uninstalled or removed, under the question.",
+    "placeholders": {
+      "projects": {
+        "type": "String"
+      }
+    }
   },
   "versionInstall": "Install",
   "@versionInstall": {
@@ -1239,6 +1581,10 @@
   "@installNameRequired": {
     "description": "Shown when the name of the version is empty."
   },
+  "copyNameRequired": "Type a name for the copy.",
+  "@copyNameRequired": {
+    "description": "Shown when the name of the copy to install is empty."
+  },
   "installNameInvalid": "A version name has no spaces, / or \\, and does not start with a dash.",
   "@installNameInvalid": {
     "description": "Shown when the name of the version cannot be passed to vfox."
@@ -1352,6 +1698,14 @@
   "useProjectConfirm": "Use in project",
   "@useProjectConfirm": {
     "description": "Confirms pinning a version in a project."
+  },
+  "useProjectList": "Projects",
+  "@useProjectList": {
+    "description": "Phone and web: the accessible name of the list of projects that one of which is chosen to use a version in."
+  },
+  "useProjectNone": "There are no projects yet. Add the folder of a project under Projects, then use the version in it.",
+  "@useProjectNone": {
+    "description": "Phone and web: shown in the dialog that uses a version in a project, when no project was added."
   },
   "pluginsTitle": "Plugins",
   "@pluginsTitle": {
@@ -1587,6 +1941,48 @@
   "@taskUpdateAllPlugins": {
     "description": "Title of a task that updates every plugin."
   },
+  "taskInstallCopy": "Install a copy of {name} {version} as {copy}",
+  "@taskInstallCopy": {
+    "description": "Title of a task that installs a copy of a version.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "python"
+      },
+      "version": {
+        "type": "String",
+        "example": "3.12.7"
+      },
+      "copy": {
+        "type": "String",
+        "example": "3.12-db"
+      }
+    }
+  },
+  "taskMigrate": "Move installed versions to {path}",
+  "@taskMigrate": {
+    "description": "Title of a task that moves the installed versions.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/data/sdks"
+      }
+    }
+  },
+  "tasksCleared": "{count, plural, =1{1 task cleared} other{{count} tasks cleared}}",
+  "@tasksCleared": {
+    "description": "Said after finished tasks were cleared, with an undo.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "tasksNotRestored": "The tasks were cleared again since, so they could not be put back.",
+  "@tasksNotRestored": {
+    "description": "Said when Undo of clearing the finished tasks comes after a later clearing"
+  },
   "taskSucceeded": "{title}: done",
   "@taskSucceeded": {
     "description": "Message after a task finished.",
@@ -1664,6 +2060,38 @@
         "example": "1"
       }
     }
+  },
+  "colorOrange": "Orange",
+  "@colorOrange": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorRed": "Red",
+  "@colorRed": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorPink": "Pink",
+  "@colorPink": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorPurple": "Purple",
+  "@colorPurple": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorBlue": "Blue",
+  "@colorBlue": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorTeal": "Teal",
+  "@colorTeal": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorGreen": "Green",
+  "@colorGreen": {
+    "description": "Name of an accent colour of the settings."
+  },
+  "colorOlive": "Olive",
+  "@colorOlive": {
+    "description": "Name of an accent colour of the settings."
   },
   "settingsLanguage": "Language",
   "@settingsLanguage": {
@@ -1774,6 +2202,14 @@
     "description": "Says that a certificate and its key could not be served with, and that the server goes on as it was.",
     "placeholders": { "reason": { "type": "String", "example": "tls: private key does not match public key" } }
   },
+  "webRemoteOffTitle": "Turn off other devices?",
+  "@webRemoteOffTitle": {
+    "description": "Desktop: title of the question before other devices are turned off while devices are paired."
+  },
+  "webRemoteOffAction": "Turn off",
+  "@webRemoteOffAction": {
+    "description": "Desktop: the button that confirms turning other devices off."
+  },
   "webPair": "Pair a phone",
   "@webPair": { "description": "Title of the item that shows the code that a phone scans, and of its dialog." },
   "webReachable": "Reachable at {addresses}",
@@ -1789,6 +2225,10 @@
   "@webPairHelp": {
     "description": "Explains how to use the pairing code.",
     "placeholders": { "minutes": { "type": "String", "example": "5" } }
+  },
+  "webPairQrCode": "Pairing QR code",
+  "@webPairQrCode": {
+    "description": "Name of the QR code of a pairing link for screen readers."
   },
   "webPairNew": "New code",
   "@webPairNew": { "description": "Button that makes another pairing code." },
@@ -1944,6 +2384,92 @@
   "@configStorageHint": {
     "description": "Placeholder when storage.sdkPath is empty."
   },
+  "configGithubBaseUrl": "GitHub mirror of vfox",
+  "@configGithubBaseUrl": {
+    "description": "Setting github.baseUrl of vfox."
+  },
+  "configGithubBaseUrlHint": "github.com itself",
+  "@configGithubBaseUrlHint": {
+    "description": "Hint of the empty github.baseUrl."
+  },
+  "configGithubBaseUrlWarning": "vfox upgrade and plugin downloads come through it, and are not checked: use only a mirror that you trust.",
+  "@configGithubBaseUrlWarning": {
+    "description": "Warning of github.baseUrl."
+  },
+  "configGithubBaseUrlInvalid": "Enter an address that starts with https:// or http://.",
+  "@configGithubBaseUrlInvalid": {
+    "description": "github.baseUrl is no address."
+  },
+  "configGithubBaseUrlConfirmTitle": "Use this mirror?",
+  "@configGithubBaseUrlConfirmTitle": {
+    "description": "Title of the question before a GitHub mirror of vfox is saved."
+  },
+  "storageMigrate": "Move…",
+  "@storageMigrate": {
+    "description": "Button that moves the installed versions to another folder."
+  },
+  "storageMigrateConfirm": "Move",
+  "@storageMigrateConfirm": {
+    "description": "The button that confirms moving the installed versions."
+  },
+  "storageMigrateTitle": "Move the installed versions",
+  "@storageMigrateTitle": {
+    "description": "Title of the dialog that moves the installed versions."
+  },
+  "storageMigrateBody": "vfox moves every installed version to the new folder and sets storage.sdkPath to it.",
+  "@storageMigrateBody": {
+    "description": "What moving the installed versions does."
+  },
+  "storageMigrateProjects": "Projects keep their links to the old folder: use their versions again there.",
+  "@storageMigrateProjects": {
+    "description": "Consequence of moving the installed versions."
+  },
+  "storageMigrateRefused": "vfox refuses while the old folder holds other files or an installation runs.",
+  "@storageMigrateRefused": {
+    "description": "When moving the installed versions is refused."
+  },
+  "storageFolderLabel": "New folder",
+  "@storageFolderLabel": {
+    "description": "Label of the field for the new folder of the installed versions."
+  },
+  "storageSameFolder": "The versions are in this folder already.",
+  "@storageSameFolder": {
+    "description": "The new folder is the current one."
+  },
+  "storageNotEmpty": "This folder is not empty: the versions join what it holds.",
+  "@storageNotEmpty": {
+    "description": "The new folder holds files."
+  },
+  "storageInterrupted": "A move to {path} was interrupted: finish it before you install.",
+  "@storageInterrupted": {
+    "description": "A migration was interrupted.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/data/sdks"
+      }
+    }
+  },
+  "storageResume": "Finish the move",
+  "@storageResume": {
+    "description": "Button that runs an interrupted migration again."
+  },
+  "storageMoveOnComputer": "Move the installed versions in vfox+ on the computer.",
+  "@storageMoveOnComputer": {
+    "description": "Phone: the folder of the versions is changed on the computer."
+  },
+  "versionCopyInclude": "Copy include folder",
+  "@versionCopyInclude": {
+    "description": "Menu item that copies the include directory of a version."
+  },
+  "versionCopyLib": "Copy lib folder",
+  "@versionCopyLib": {
+    "description": "Menu item that copies the lib directory of a version."
+  },
+  "versionNoDirectory": "The plugin reports no such folder for this version.",
+  "@versionNoDirectory": {
+    "description": "The plugin reports no include or lib directory."
+  },
   "configLegacyEnable": "Read legacy version files",
   "@configLegacyEnable": {
     "description": "vfox setting legacyVersionFile.enable."
@@ -1995,6 +2521,10 @@
   "configOther": "Other settings",
   "@configOther": {
     "description": "Heading of vfox settings without a dedicated editor."
+  },
+  "settingsAdvanced": "Advanced",
+  "@settingsAdvanced": {
+    "description": "Settings: folds the settings of vfox that are rarely changed."
   },
   "settingsAbout": "About",
   "@settingsAbout": {
@@ -2236,6 +2766,10 @@
   "@linkPathHelp": {
     "description": "Help of the field of the directory of an SDK to link."
   },
+  "linkPathRequired": "Type the directory of the SDK.",
+  "@linkPathRequired": {
+    "description": "Shown when the directory of an SDK to link is empty."
+  },
   "linkVersionField": "Version name",
   "@linkVersionField": {
     "description": "Label of the field of the name of a version, in the dialogs that link an SDK and that name an alias."
@@ -2275,6 +2809,15 @@
   "aliasUnset": "Remove",
   "@aliasUnset": {
     "description": "Button that removes an alias."
+  },
+  "aliasRemoved": "Removed alias {alias}",
+  "@aliasRemoved": {
+    "description": "Snack bar after an alias was removed, with Undo.",
+    "placeholders": {
+      "alias": {
+        "type": "String"
+      }
+    }
   },
   "aliasField": "Alias",
   "@aliasField": {
@@ -2582,7 +3125,7 @@
   "@environmentChecking": {
     "description": "State of an environment whose vfox is being checked."
   },
-  "environmentOutdated": "vfox {version} is older than 1.1.0: read only",
+  "environmentOutdated": "vfox {version} is older than 1.1.1: read only",
   "@environmentOutdated": {
     "description": "State of an environment whose vfox is too old to change anything with.",
     "placeholders": {
@@ -2628,7 +3171,7 @@
       }
     }
   },
-  "environmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or give its path in the settings, then try again.",
+  "environmentNoVfoxBody": "Install vfox 1.1.1 or newer there, or give its path in the settings, then try again.",
   "@environmentNoVfoxBody": {
     "description": "Explanation on the page of an environment without vfox."
   },
@@ -2652,7 +3195,7 @@
       }
     }
   },
-  "environmentReadOnly": "vfox+ makes changes with vfox 1.1.0 or newer. Upgrade vfox to install and switch versions.",
+  "environmentReadOnly": "vfox+ makes changes with vfox 1.1.1 or newer. Upgrade vfox to install and switch versions.",
   "@environmentReadOnly": {
     "description": "Why an environment whose vfox is too old is only read from."
   },
@@ -3139,15 +3682,6 @@
       }
     }
   },
-  "shellNoteMintty": "In the window of Git Bash, vfox {value} asks nothing: name the version, as in vfox use nodejs@24.11.1.",
-  "@shellNoteMintty": {
-    "description": "A note about Git Bash.",
-    "placeholders": {
-      "value": {
-        "type": "String"
-      }
-    }
-  },
   "shellNoteGlobalOnly": "Only global versions reach cmd; project and session versions need Clink.",
   "@shellNoteGlobalOnly": {
     "description": "A note about cmd."
@@ -3477,10 +4011,6 @@
   "@systemView": {
     "description": "Shows the SDKs of this computer."
   },
-  "detectBrokenOnWindows": "vfox 1.1.0 cannot look with this plugin on Windows: link its folder.",
-  "@detectBrokenOnWindows": {
-    "description": "A look that fails on Windows."
-  },
   "linkProblemInstalled": "{name} is installed already: uninstall it, or choose another name.",
   "@linkProblemInstalled": {
     "description": "A name that cannot be linked.",
@@ -3557,6 +4087,57 @@
   "findingReinstallBody": "vfox removes the copy that is there first: if the download fails, no version is left.",
   "@findingReinstallBody": {
     "description": "What reinstalling does."
+  },
+  "findingIgnore": "Ignore",
+  "@findingIgnore": {
+    "description": "Button that hides a finding of the health check until it is taken back."
+  },
+  "findingIgnoreHelp": "vfox+ stops showing it until you take that back; vfox still checks it.",
+  "@findingIgnoreHelp": {
+    "description": "Explains what ignoring a finding does."
+  },
+  "findingIgnored": "Ignored: {title}",
+  "@findingIgnored": {
+    "description": "Said after a finding was ignored, with an undo.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "nodejs 22.21.0 changed"
+      }
+    }
+  },
+  "findingsIgnored": "{count, plural, =1{1 ignored finding} other{{count} ignored findings}}",
+  "@findingsIgnored": {
+    "description": "Header of the group of ignored findings.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "findingStopIgnoring": "Stop ignoring",
+  "@findingStopIgnoring": {
+    "description": "Button that shows an ignored finding again."
+  },
+  "findingRestored": "Shown again: {title}",
+  "@findingRestored": {
+    "description": "Said after an ignored finding is shown again, in place of the offer to undo the ignoring.",
+    "placeholders": {
+      "title": {
+        "type": "String",
+        "example": "go@1.22.0 changed"
+      }
+    }
+  },
+  "findingIgnoreNamed": "Ignore: {name}",
+  "@findingIgnoreNamed": {
+    "description": "Desktop: accessible name of the button of a row that ignores a finding.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
   },
   "findingUnlink": "Unlink",
   "@findingUnlink": {
@@ -3933,7 +4514,7 @@
   "@phoneErrServer": {
     "description": "Phone app: says that the computer failed to answer a request."
   },
-  "phoneErrReadOnly": "vfox here is older than 1.1.0. Upgrade it to make changes.",
+  "phoneErrReadOnly": "vfox here is older than 1.1.1. Upgrade it to make changes.",
   "@phoneErrReadOnly": {
     "description": "Phone app: says that the vfox of an environment is too old to change anything."
   },
@@ -4006,6 +4587,26 @@
   "phoneNoSdkMatch": "No plugin matches.",
   "@phoneNoSdkMatch": {
     "description": "Phone app: says that no installed plugin matches the search."
+  },
+  "phoneFindInRegistry": "Find “{query}” in the plugin registry",
+  "@phoneFindInRegistry": {
+    "description": "Phone app: button under a search of the installed plugins that matches none, which opens the registry searched for it.",
+    "placeholders": {
+      "query": {
+        "type": "String",
+        "example": "rust"
+      }
+    }
+  },
+  "phoneInstallNamed": "Install “{query}” by name…",
+  "@phoneInstallNamed": {
+    "description": "Phone app: button under a search of the versions to download that matches none, which installs a version by what was searched.",
+    "placeholders": {
+      "query": {
+        "type": "String",
+        "example": "21.0.5-tem"
+      }
+    }
   },
   "phoneNoSdks": "No SDKs installed yet.",
   "@phoneNoSdks": {
@@ -4281,7 +4882,7 @@
   "@phoneReset": {
     "description": "Phone app: item of the menu of a value of the configuration of vfox that resets it."
   },
-  "phoneSetConfigEdit": "Change the value. An empty value is saved as it is.",
+  "phoneSetConfigEdit": "Change the value. An empty value resets it to the default.",
   "@phoneSetConfigEdit": {
     "description": "Phone app: says, in the dialog that changes a value of the configuration of vfox, how an empty value is kept."
   },
@@ -4330,6 +4931,20 @@
   "phoneSetPairOnce": "Each link works once, for five minutes.",
   "@phoneSetPairOnce": {
     "description": "Phone app: says how long a pairing link works, in the dialog that shows it."
+  },
+  "phoneSetPairExpiresIn": "Expires in {time}",
+  "@phoneSetPairExpiresIn": {
+    "description": "Phone app: under the code of the pairing dialog, how long it still works, as minutes and seconds.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "4:59"
+      }
+    }
+  },
+  "phoneSetPairExpired": "This code has expired.",
+  "@phoneSetPairExpired": {
+    "description": "Phone app: in the pairing dialog once the code no longer works."
   },
   "phonePairScan": "Take a photo of this code with the vfox+ phone app, or pick it from your photos.",
   "@phonePairScan": {
@@ -4391,7 +5006,7 @@
   "@phoneVfoxMissingBody": {
     "description": "Phone app: says what to do when the computer has no vfox; its path is set on the computer, which the phone does not change."
   },
-  "phoneEnvironmentNoVfoxBody": "Install vfox 1.1.0 or newer there, or set its path in the settings of vfox+ on the computer, then try again.",
+  "phoneEnvironmentNoVfoxBody": "Install vfox 1.1.1 or newer there, or set its path in the settings of vfox+ on the computer, then try again.",
   "@phoneEnvironmentNoVfoxBody": {
     "description": "Phone app: explanation on the page of an environment without vfox; its path is set on the computer, which the phone does not change."
   },
@@ -4665,6 +5280,16 @@
       }
     }
   },
+  "refusalLinkNameNumber": "{name} is only a version number: give the copy a name with letters, such as {name}-copy.",
+  "@refusalLinkNameNumber": {
+    "description": "Phone app: why the computer refused a request, by the code linkNameNumber of the remote protocol: the name of a copy of a version is only digits and dots.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "3.12"
+      }
+    }
+  },
   "refusalNoSuchTask": "There is no such task.",
   "@refusalNoSuchTask": {
     "description": "Phone app: why the computer refused a request, by the code noSuchTask of the remote protocol: no task has the ID."
@@ -4806,6 +5431,20 @@
         "example": "/home/me/app"
       }
     }
+  },
+  "refusalNotAbsolute": "{path} is not a full path: start it from the root of the disk.",
+  "@refusalNotAbsolute": {
+    "description": "Phone app: why the computer refused a request, by the code notAbsolute of the remote protocol: a folder is not named by an absolute path.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "sdks"
+      }
+    }
+  },
+  "refusalVfoxTimedOut": "vfox did not answer in time, and was stopped.",
+  "@refusalVfoxTimedOut": {
+    "description": "Phone app: why the computer refused a request, by the code vfoxTimedOut of the remote protocol."
   },
   "refusalInstallRunning": "vfox is being installed already.",
   "@refusalInstallRunning": {

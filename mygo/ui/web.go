@@ -254,10 +254,13 @@ func (a *App) remoteItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
 		a.allowOtherDevices)
 }
 
-// allowOtherDevices lets other devices connect, after the user has confirmed, or stops them.
+// allowOtherDevices lets other devices connect, after the user has confirmed, or stops them, which asks first while
+// devices are paired: every pairing ends with the server.
 func (a *App) allowOtherDevices(allow bool) {
 	if !allow {
-		a.updateSettings(func(s *settings.AppSettings) { s.WebRemote = false })
+		a.changeWebAsking("web-remote-off", confirmation{
+			Title: a.says("webRemoteOffTitle"), ConfirmLabel: a.says("webRemoteOffAction"), Icon: "otherDevices",
+		}, func(s *settings.AppSettings) { s.WebRemote = false })
 		return
 	}
 	a.confirm("web-remote", confirmation{
@@ -291,7 +294,7 @@ func (a *App) changeWeb(change func(*settings.AppSettings)) {
 	case errors.As(err, &certificate):
 		a.notify(a.T("webCertificateRefused", "reason", certificate.Err.Error()))
 	default:
-		a.notify(describeError(err))
+		a.notify(a.describeError(err))
 	}
 }
 
@@ -421,7 +424,7 @@ func (a *App) publish() {
 			if _, err := pair.DownloadCloudflared(context.Background()); err != nil {
 				a.post(func() {
 					publishing.Set(false)
-					a.notify(a.T("settingsPublishDownloadFailed", "reason", describeError(err)))
+					a.notify(a.T("settingsPublishDownloadFailed", "reason", a.describeError(err)))
 				})
 				return
 			}
@@ -430,7 +433,7 @@ func (a *App) publish() {
 		a.post(func() {
 			publishing.Set(false)
 			if err != nil {
-				a.notify(a.T("settingsPublishFailed", "reason", describeError(err)))
+				a.notify(a.T("settingsPublishFailed", "reason", a.describeError(err)))
 			}
 		})
 	}()
@@ -677,7 +680,7 @@ func (a *App) pairingContent(k kit.Ctx) {
 	mui.Show(failed, func() {
 		kit.Label(k, func() string {
 			if now := pairing.Get(); now != nil && now.err != nil {
-				return a.T("webLinkFailed", "reason", describeError(now.err))
+				return a.T("webLinkFailed", "reason", a.describeError(now.err))
 			}
 			return a.T("webPairNone")
 		}, kit.Type(kit.BodyMedium), cs.Error)
@@ -687,7 +690,7 @@ func (a *App) pairingContent(k kit.Ctx) {
 				return now.matrix
 			}
 			return nil
-		}, 240)
+		}, 240).Role(mui.RoleImage).Label(func() string { return a.T("webPairQrCode") })
 		kit.Label(k, func() string { return a.T("webPairHelp", "minutes", itoa(int(pair.DefaultTokenTTL.Minutes()))) },
 			kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
 		choices := func() []pairChoice { return a.pairChoices(a.mirror.web.Get().Status) }
