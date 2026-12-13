@@ -644,12 +644,8 @@ func run(vfox, mavenVersion string, print, errOut io.Writer, only captureSet) er
 	// filter of the profile tells apart by, and the machine of the Python screens has Python
 	// installed next to the others, with one version in use. It is added last, so that the
 	// outputs above do not list it. The registry may list an older release than the one the
-	// profile follows, so VFOX_PYTHON_PLUGIN can name a zip of the plugin to install instead.
-	addPython := []string{"add", "python"}
-	if source := os.Getenv("VFOX_PYTHON_PLUGIN"); source != "" {
-		addPython = []string{"add", "--source", source, "python"}
-	}
-	if err := r.retry(addPython...); err != nil {
+	// profile follows.
+	if err := r.retry("add", "python"); err != nil {
 		return err
 	}
 	if err := r.capture("search-python", nil, "search", "python"); err != nil {
