@@ -122,8 +122,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 
 /* ---------- the head of a page: the icon on a large shape, a title and what it says ---------- */
 .hero{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0 4px;text-align:center}
-.shape{display:flex;align-items:center;justify-content:center;width:96px;height:96px;margin-bottom:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
-.shape .ic{width:40px;height:40px}
+.shape{display:flex;align-items:center;justify-content:center;width:72px;height:72px;margin-bottom:4px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.shape .ic{width:32px;height:32px}
 .shape.good{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
 .shape.bad{background:var(--m3-error-container);color:var(--m3-on-error-container)}
 /* the shapes of the library that the avatars of the web interface have, by their index (the clip paths in the sprite) */

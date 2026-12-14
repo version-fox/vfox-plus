@@ -322,6 +322,7 @@ func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 				}
 				return note
 			}, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+			kit.Label(k, func() string { return a.T("installVfoxScriptOptions") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			if command.MirrorLeftOut {
 				kit.Label(k, func() string { return a.T("installVfoxNoteMirrorLeftOut") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}

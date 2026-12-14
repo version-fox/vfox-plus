@@ -349,7 +349,7 @@ func (a *App) portItem(k kit.Ctx) kit.ListItemSpec {
 			kit.TextField(k, kit.TextFieldSpec{
 				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: a.pages.portText, Dense: true,
 				OnSubmit: save, OnBlur: save,
-			}).Style(s.Width(func() float32 { return min(scaled(k, 120), a.settingsContentWidth()) }))
+			}).Style(s.Width(func() float32 { return min(scaled(k, 144), a.settingsContentWidth()) }))
 		},
 	}
 }

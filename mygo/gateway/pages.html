@@ -138,7 +138,7 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 {{template "shape" .}}
 <h1>{{.Heading}}</h1>
 {{- if eq .State "paired"}}
-<p class="address"><code>{{.Address}}</code></p>
+<div class="address">{{template "box" (.Show "link" .Address)}}</div>
 <div class="actions"><a class="btn primary big" href="/app">{{.T "open"}}</a></div>
 {{- else if eq .State "ended"}}
 <p class="lead">{{.T "endedLead" "address" .Address}}</p>
