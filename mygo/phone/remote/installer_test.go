@@ -180,7 +180,7 @@ func TestThePhoneReadsThatTheInstallScriptLeavesOutTheMirror(t *testing.T) {
 		t.Fatalf("waiting for the plan: %+v, %v", installer, err)
 	}
 	read := strictly[Installer](t, rec)
-	if got := read.Plan.Commands; len(got) != 1 || got[0].ID != "script" || !got[0].MirrorLeftOut || got[0].Mirrored {
+	if got := read.Plan.Commands; len(got) != 2 || got[0].ID != "script" || !got[0].MirrorLeftOut || got[0].Mirrored {
 		t.Errorf("%+v", got)
 	}
 }

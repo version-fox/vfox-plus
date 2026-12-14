@@ -206,11 +206,11 @@ func TestTheWaysThatNeedNoAdministratorComeFirst(t *testing.T) {
 	}{
 		{"windows", everything, "scoop winget"},
 		{"windows", []string{"winget", "brew"}, "winget"},
-		{"darwin", everything, "script homebrew"},
+		{"darwin", everything, "script homebrew script-system"},
 		{"darwin", []string{"brew", "apt-get"}, "homebrew"},
-		{"linux", everything, "script homebrew apt dnf aur"},
+		{"linux", everything, "script homebrew script-system apt dnf aur"},
 		{"linux", []string{"apt-get", "brew"}, "homebrew apt"},
-		{"linux", []string{"apt-get", "bash", "curl"}, "script apt"},
+		{"linux", []string{"apt-get", "bash", "curl"}, "script script-system apt"},
 		{"linux", []string{"yum", "paru"}, "yum aur"},
 		{"linux", []string{"dnf", "yum"}, "dnf"},
 		{"linux", []string{"yum", "dnf"}, "dnf"},
@@ -314,7 +314,7 @@ sudo apt-get install vfox`
 // left out, whose helpers refuse to run as root.
 func TestTheCommandsOfARootThatNeedNoSudo(t *testing.T) {
 	got := vfoxinstall.Commands("linux", has("apt-get", "dnf", "yay", "bash", "curl"), vfoxinstall.Options{Release: release, Root: true})
-	if ids(got) != "script apt dnf" {
+	if ids(got) != "script script-system apt dnf" {
 		t.Fatalf("%q", ids(got))
 	}
 	for _, command := range got {
@@ -325,10 +325,10 @@ func TestTheCommandsOfARootThatNeedNoSudo(t *testing.T) {
 	if want := "sudo"; !strings.Contains(vfoxinstall.Commands("linux", has("apt-get"), vfoxinstall.Options{Release: release})[0].Script, want) {
 		t.Error("a user needs sudo")
 	}
-	if got[1].Script != `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | tee /etc/apt/sources.list.d/versionfox.list
+	if got[2].Script != `echo "deb [trusted=yes lang=none] https://apt.fury.io/versionfox/ /" | tee /etc/apt/sources.list.d/versionfox.list
 apt-get update
 apt-get install vfox` {
-		t.Errorf("%q", got[1].Script)
+		t.Errorf("%q", got[2].Script)
 	}
 }
 
@@ -371,7 +371,7 @@ func TestTheInstallScriptOfVfox(t *testing.T) {
 	if got := vfoxinstall.Commands("windows", has("bash", "curl"), vfoxinstall.Options{Release: release}); len(got) != 0 {
 		t.Errorf("%+v", got)
 	}
-	if got := vfoxinstall.Commands("darwin", has("bash", "curl"), vfoxinstall.Options{Release: release}); ids(got) != "script" {
+	if got := vfoxinstall.Commands("darwin", has("bash", "curl"), vfoxinstall.Options{Release: release}); ids(got) != "script script-system" {
 		t.Errorf("%+v", got)
 	}
 	// What cannot be an address or a word of a command is not given to a shell.
@@ -418,7 +418,7 @@ func TestTheInstallScriptThroughAMirror(t *testing.T) {
 		{"http:/gh-proxy.org/", ""}, {"https:/gh-proxy.org/", ""},
 	} {
 		got := vfoxinstall.Commands("linux", has("bash", "curl"), vfoxinstall.Options{Release: release, Mirror: c.mirror})
-		if len(got) != 1 {
+		if len(got) != 2 {
 			t.Fatalf("%q: %+v", c.mirror, got)
 		}
 		command := got[0]
@@ -443,7 +443,7 @@ func TestTheInstallScriptThroughAMirror(t *testing.T) {
 	// The mirror is the script's alone: the other ways do not say that it is left out.
 	for _, command := range vfoxinstall.Commands("linux", has("bash", "curl", "brew", "apt-get", "dnf", "yay"),
 		vfoxinstall.Options{Release: release, Mirror: "http://gh-proxy.org/"}) {
-		if command.MirrorLeftOut != (command.ID == vfoxinstall.WayScript) || command.Mirrored {
+		if command.MirrorLeftOut != (command.ID == vfoxinstall.WayScript || command.ID == vfoxinstall.WayScriptSystem) || command.Mirrored {
 			t.Errorf("%s: %+v", command.ID, command)
 		}
 	}

@@ -539,6 +539,7 @@ export const zh = {
   installVfoxNoAdministrator: "这些方式不需要管理员。",
   installVfoxMore: "更多方式，需要管理员",
   installVfoxScript: "vfox 的安装脚本",
+  installVfoxScriptSystem: "安装脚本，所有用户",
   installVfoxNoteScript: "装进 ~/.local/bin。不核对下载文件的摘要。",
   installVfoxNoteMirror: "由你的更新镜像提供，不做校验。",
   installVfoxNoteMirrorLeftOut: "更新镜像不是 https 地址，所以脚本从 GitHub 获取。",

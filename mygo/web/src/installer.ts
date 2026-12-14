@@ -379,11 +379,11 @@ function otherWays(plan: InstallPlan) {
 // What a way is called, and what to know of the install script, which checks no digest of what it downloads, and which says on
 // a line of its own that it leaves out an update mirror that is not an https address.
 const wayName = (command: PackageCommand) =>
-  command.id === "script" ? t("installVfoxScript") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
+  command.id === "script" ? t("installVfoxScript") : command.id === "script-system" ? t("installVfoxScriptSystem") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
 
 function ways(commands: PackageCommand[]) {
   return repeat(commands, (command) => command.id || command.manager, (command) => html`<div data-manager=${command.manager}>
-    <p class="t-body muted">${wayName(command)}</p>
+    <p class="t-body muted way">${icon(command.id === "script" ? "terminal" : command.id === "script-system" ? "devices" : "install", "sm")}<span>${wayName(command)}</span></p>
     ${command.id === "script"
       ? html`<p class="t-label muted">${t("installVfoxNoteScript")}${command.mirrored ? " " + t("installVfoxNoteMirror") : ""}</p>
           ${command.mirrorLeftOut ? html`<p class="t-label muted">${t("installVfoxNoteMirrorLeftOut")}</p>` : nothing}`

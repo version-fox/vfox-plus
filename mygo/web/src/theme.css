@@ -170,6 +170,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .t-label{font-size:.75rem;line-height:1.35;font-weight:500}
 .t-label-l{font-size:.875rem;line-height:1.4286;font-weight:500}
 .muted{color:var(--m3-on-surface-variant)}
+.way{display:flex;align-items:center;gap:8px}.way .ic{color:var(--m3-primary)}
 /* ---------- app frame ---------- */
 .app{display:flex;min-height:100vh}
 /* nav rail: 96 collapsed, 240 expanded. The content of the collapsed rail is 72 wide, 12 from each side, and the logo, the

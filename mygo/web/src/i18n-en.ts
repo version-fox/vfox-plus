@@ -539,6 +539,7 @@ export const en = {
   installVfoxNoAdministrator: "These need no administrator.",
   installVfoxMore: "More ways, which need an administrator",
   installVfoxScript: "The install script of vfox",
+  installVfoxScriptSystem: "Install script for all users",
   installVfoxNoteScript: "Installs into ~/.local/bin. Checks no digest of the download.",
   installVfoxNoteMirror: "Your update mirror serves it unchecked.",
   installVfoxNoteMirrorLeftOut: "The update mirror is not an https address, so the script comes from GitHub.",

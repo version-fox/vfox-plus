@@ -218,18 +218,18 @@ func TestThePlanListsTheWaysToInstallInATerminal(t *testing.T) {
 	var got []string
 	for _, command := range plan.Commands {
 		got = append(got, command.ID)
-		if command.Administrator != (command.ID == "apt" || command.ID == "aur") {
+		if command.Administrator != (command.ID == "apt" || command.ID == "aur" || command.ID == "script-system") {
 			t.Errorf("%s: administrator %v", command.ID, command.Administrator)
 		}
 	}
-	if !slices.Equal(got, []string{"script", "homebrew", "apt", "aur"}) {
+	if !slices.Equal(got, []string{"script", "homebrew", "script-system", "apt", "aur"}) {
 		t.Fatalf("%q", got)
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
 	if script := plan.Commands[0]; script.Script != want || script.Mirrored || script.MirrorLeftOut {
 		t.Errorf("%+v", script)
 	}
-	if apt := plan.Commands[2]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
+	if apt := plan.Commands[3]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
 		t.Errorf("%+v", apt)
 	}
 }
@@ -243,7 +243,7 @@ func TestTheInstallScriptGoesThroughTheUpdateMirror(t *testing.T) {
 	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, app).Local
 	<-m.Installer.Plan(false)
 	plan := m.Installer.State().Plan
-	if plan == nil || len(plan.Commands) != 1 {
+	if plan == nil || len(plan.Commands) != 2 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | ` +
@@ -262,7 +262,7 @@ func TestThePlanSaysThatTheInstallScriptLeavesOutAnHTTPMirror(t *testing.T) {
 	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl", "brew"}, app).Local
 	<-m.Installer.Plan(false)
 	plan := m.Installer.State().Plan
-	if plan == nil || len(plan.Commands) != 2 {
+	if plan == nil || len(plan.Commands) != 3 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
@@ -288,7 +288,7 @@ func TestTheWaysToInstallOfARootNeedNoSudo(t *testing.T) {
 			t.Errorf("%s: %q", command.ID, command.Script)
 		}
 	}
-	if !slices.Equal(got, []string{"script", "apt", "dnf"}) {
+	if !slices.Equal(got, []string{"script", "script-system", "apt", "dnf"}) {
 		t.Errorf("%q", got)
 	}
 }
@@ -455,14 +455,14 @@ func TestTheWaysToInstallInAnotherEnvironmentAreThoseOfItsUser(t *testing.T) {
 		m.Vfox.EnsureChecked()
 		<-m.Installer.Plan(false)
 		plan := m.Installer.State().Plan
-		if plan == nil || len(plan.Commands) != 2 {
+		if plan == nil || len(plan.Commands) != 3 {
 			t.Fatalf("%q: %+v %v", answer, m.Installer.State(), m.Installer.State().Err)
 		}
 		if plan.Replaces != strings.Contains(answer, "there") {
 			t.Errorf("%q: replaces %v", answer, plan.Replaces)
 		}
-		if got := strings.Contains(plan.Commands[1].Script, "sudo"); got != (want == "sudo") {
-			t.Errorf("%q: %q", answer, plan.Commands[1].Script)
+		if got := strings.Contains(plan.Commands[2].Script, "sudo"); got != (want == "sudo") {
+			t.Errorf("%q: %q", answer, plan.Commands[2].Script)
 		}
 	}
 }

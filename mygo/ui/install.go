@@ -305,15 +305,20 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *mui.S
 func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 	cs := k.Colors()
 	mui.Column().Key("way:" + command.ID).Style(s.Gap(gapS)).Children(func() {
-		kit.Label(k, func() string {
-			switch {
-			case command.ID == vfoxinstall.WayScript:
-				return a.T("installVfoxScript")
-			case command.Unsigned:
-				return a.T("installVfoxUnsigned", "manager", command.Manager)
-			}
-			return command.Manager
-		}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		mui.Row().Style(s.Gap(gapS), s.Align(s.Center)).Children(func() {
+			kit.Icon(k, wayIcon(command), 20, cs.Primary, 0)
+			kit.Label(k, func() string {
+				switch {
+				case command.ID == vfoxinstall.WayScript:
+					return a.T("installVfoxScript")
+				case command.ID == vfoxinstall.WayScriptSystem:
+					return a.T("installVfoxScriptSystem")
+				case command.Unsigned:
+					return a.T("installVfoxUnsigned", "manager", command.Manager)
+				}
+				return command.Manager
+			}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+		})
 		if command.ID == vfoxinstall.WayScript {
 			kit.Label(k, func() string {
 				note := a.T("installVfoxNoteScript")
@@ -322,11 +327,22 @@ func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 				}
 				return note
 			}, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
-			kit.Label(k, func() string { return a.T("installVfoxScriptOptions") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			if command.MirrorLeftOut {
 				kit.Label(k, func() string { return a.T("installVfoxNoteMirrorLeftOut") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 			}
 		}
 		a.commandCard(k, "command:"+command.ID, command.Script)
 	})
+}
+
+// wayIcon is the icon of a way to install vfox: a terminal for the install script that is for one person, a computer for
+// the one that is for every user, a package for what a package manager installs.
+func wayIcon(command vfoxinstall.Command) string {
+	switch command.ID {
+	case vfoxinstall.WayScript:
+		return "terminal"
+	case vfoxinstall.WayScriptSystem:
+		return "otherDevices"
+	}
+	return "install"
 }

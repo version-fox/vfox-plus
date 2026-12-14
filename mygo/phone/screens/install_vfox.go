@@ -462,13 +462,18 @@ func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.Packag
 		switch {
 		case command.ID == "script":
 			return tr("installVfoxScript")
+		case command.ID == "script-system":
+			return tr("installVfoxScriptSystem")
 		case command.Unsigned:
 			return tr("installVfoxUnsigned", "manager", command.Manager)
 		}
 		return command.Manager
 	}
 	ui.Column().Key("command/" + command.ID + "/" + command.Manager).Style(s.Gap(4)).Children(func() {
-		kit.Label(c, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			kit.Icon(c, wayIcon(command.ID), 20, cs.Primary, 0)
+			kit.Label(c, name, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+		})
 		if command.ID == "script" {
 			note := func() string {
 				note := tr("installVfoxNoteScript")
@@ -490,4 +495,16 @@ func (r *Root) installVfoxWay(c kit.Ctx, d *installDialog, command remote.Packag
 func (r *Root) showTerminals() {
 	r.app.SelectTab(app.TabOverview)
 	r.terminalsAsked.Set(true)
+}
+
+// wayIcon is the icon of a way to install vfox: a terminal for the script of one person, a computer for the script of every
+// user, a package for what a package manager installs.
+func wayIcon(id string) string {
+	switch id {
+	case "script":
+		return "terminal"
+	case "script-system":
+		return "otherDevices"
+	}
+	return "install"
 }
