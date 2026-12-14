@@ -173,6 +173,7 @@ h1{font-size:1.5rem;line-height:1.3333;font-weight:500;overflow-wrap:anywhere}
 .item:not(:first-child):not(:last-child){border-radius:4px}
 .item .tile{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .item .tile .ic{width:22px;height:22px}
+.item .tile.bad{background:var(--m3-error-container);color:var(--m3-on-error-container)}
 .item .grow{display:flex;flex:1 1 12rem;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .item .grow>*{max-width:100%}
 .item .t{font-size:1rem;line-height:1.4;font-weight:700}
