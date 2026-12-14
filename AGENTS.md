@@ -6,6 +6,13 @@
   (`.github/workflows/phone.yml`), not on this machine: no local Gradle builds,
   no local emulator. Its Go tests (`go test ./phone/...`) run anywhere.
 
+## Go tests
+
+- The Go modules live in `mygo/` and `shared/tooling/`, not at the root. From
+  the repository root, run `go -C mygo test ./...` and
+  `go -C shared/tooling test ./...`; a bare `go test ./...` at the root fails
+  with "go.mod file not found".
+
 ## End-to-end scenarios
 
 - The tests of `mygo/ui` do not drive the built application. After changing the
