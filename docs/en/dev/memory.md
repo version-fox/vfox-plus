@@ -641,6 +641,15 @@ The paired line is for diagnosis. Its numbers do not compare with the desktop ta
 come from `dumpsys meminfo` on an emulator, where the desktop table reads `smaps_rollup` on a
 computer. Compare the rows of one report with each other.
 
+Why the phone reads 162 MB of RSS where the desktop reads 50 is in the report of one paired reading (the run for `f8df1ca`,
+2026-12-14, `meminfo-paired.txt`, 52 MB of PSS and 183 MB of RSS). Of the 183 MB of RSS, about 130 MB are files that Android maps
+for every app and shares with the others, which PSS counts by a share: the libraries of the system (`.so mmap`, 43 MB of RSS,
+2.5 of PSS), the framework (`.jar mmap`, 38 MB and 1.6), its images (`.art mmap`, 25 MB and 1.2; `.oat mmap`, 11 MB and 0.5) and the
+Java heap of the zygote that the app was forked from (10 MB of RSS, 3 of PSS). What the app has of its own is in the PSS: the native
+heap 14.6 MB, which holds the frame that the emulator draws on the processor (a window of 1080 × 2400 is 10 MB), what the runtime of Go
+maps (`Unknown`, 15 MB), and its program (`.apk mmap`, 8.2 MB). So the phone's own memory is the 52 MB of PSS, 6 MB above the desktop's 46,
+where the RSS is no measure of it; the frame of the processor is a cost of the emulator, which a phone with a GPU does not pay.
+
 #### The phone app at rest
 
 Once the window has drawn no frame for two seconds, the app returns to the system what the frames left in

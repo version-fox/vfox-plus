@@ -400,6 +400,8 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 
 配对行只做诊断。它的数字也不能与桌面表格比较：它来自模拟器上的 `dumpsys meminfo`，而桌面表格读的是电脑上的 `smaps_rollup`。只比较同一份报告的各行。
 
+手机在 RSS 上读 162 MB、桌面读 50 MB，原因在一次配对后读数的报告里（`f8df1ca` 那次运行，2026-12-14，`meminfo-paired.txt`，PSS 52 MB、RSS 183 MB）。183 MB 的 RSS 里约 130 MB 是安卓为每个应用映射、并与别的应用共享的文件，PSS 只按份额计：系统的库（`.so mmap`，RSS 43 MB、PSS 2.5）、框架（`.jar mmap`，38 MB 与 1.6）、它的镜像（`.art mmap`，25 MB 与 1.2；`.oat mmap`，11 MB 与 0.5），以及应用所从派生的 zygote 的 Java 堆（RSS 10 MB、PSS 3）。应用自己占的在 PSS 里：原生堆 14.6 MB，其中有模拟器用处理器绘制的那一帧（1080 × 2400 的窗口为 10 MB）；Go 运行时映射的内存（`Unknown`，15 MB）；以及它的程序（`.apk mmap`，8.2 MB）。所以手机自己的内存是那 52 MB 的 PSS，比桌面的 46 MB 多 6 MB，RSS 不是它的度量；处理器绘制的那一帧是模拟器的代价，有 GPU 的手机不付它。
+
 #### 手机端应用静止之后
 
 窗口两秒没有画任何帧之后，应用把这些帧留在 Go 堆里的内存还给系统，与桌面应用相同（`mygo/phone/screens` 的
