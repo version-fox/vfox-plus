@@ -530,13 +530,15 @@ func (r *Root) installVfoxAdvanced(c kit.Ctx, d *installDialog) {
 		}), d.advanced.Get, expandedWords)
 	})
 	kit.Collapsible(c, "advanced-choices", d.advanced, func() {
-		kit.TextField(c, kit.TextFieldSpec{
-			ID: "installVersion", Label: tr("installVfoxVersion"), Hint: tr("installVfoxVersionHint"), Text: d.version, Dense: true,
-			LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
-				if strings.TrimSpace(text) != "" {
-					apply(text)
-				}
-			},
+		kit.TextField(c, func() kit.TextFieldSpec {
+			return kit.TextFieldSpec{
+				ID: "installVersion", Label: tr("installVfoxVersion"), Hint: tr("installVfoxVersionHint"), Text: d.version, Dense: true,
+				LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
+					if strings.TrimSpace(text) != "" {
+						apply(text)
+					}
+				},
+			}
 		}).Style(s.Width(s.Fill))
 	})
 }

@@ -372,13 +372,15 @@ func (a *App) installAdvanced(k kit.Ctx, model *state.EnvModel, advanced *mui.Si
 		}), advanced.Get, nil)
 	})
 	kit.Collapsible(k, "advanced-choices", advanced, func() {
-		kit.TextField(k, kit.TextFieldSpec{
-			ID: "install-version", Label: a.T("installVfoxVersion"), Hint: a.T("installVfoxVersionHint"), Text: version, Dense: true,
-			LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
-				if strings.TrimSpace(text) != "" {
-					apply(text)
-				}
-			},
+		kit.TextField(k, func() kit.TextFieldSpec {
+			return kit.TextFieldSpec{
+				ID: "install-version", Label: a.T("installVfoxVersion"), Hint: a.T("installVfoxVersionHint"), Text: version, Dense: true,
+				LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
+					if strings.TrimSpace(text) != "" {
+						apply(text)
+					}
+				},
+			}
 		}).Style(s.Width(s.Fill))
 	})
 }

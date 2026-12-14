@@ -782,6 +782,27 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("More ways, which need an administrator")
 	s.WaitForTextContaining("its packages are not signed")
 	c.shot(s, "install-vfox-more")
+	// The choice of the version, with a version typed, which the dialog then plans.
+	s.ClickButton("Advanced")
+	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if node.Role == "textField" && node.Label == "Version" {
+				return true
+			}
+		}
+		return false
+	})
+	c.shot(s, "install-vfox-advanced")
+	s.Fill("Version", "1.1.0", true)
+	s.WaitUntil("the version in the field", 30*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if node.Role == "textField" && node.Label == "Version" && node.Value == "1.1.0" {
+				return true
+			}
+		}
+		return false
+	})
+	c.shot(s, "install-vfox-chosen")
 	s.TapDialog(false)
 	s.Navigate(appsession.Settings)
 	s.PressKey("simplifiedChinese")

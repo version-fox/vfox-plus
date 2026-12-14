@@ -626,6 +626,14 @@ var censusScenes = []censusScene{
 		ta.withPrograms("apt-get", "brew", "bash", "curl")
 		ta.openInstall()
 	}},
+	{name: "install-vfox-advanced", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(nil)
+		ta.withHome()
+		ta.withPrograms("brew", "bash", "curl")
+		ta.openInstall()
+		ta.button("Advanced")
+		ta.settle()
+	}},
 	{name: "install-vfox-more", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
 		ta.withHome()

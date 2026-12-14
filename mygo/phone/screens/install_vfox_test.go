@@ -750,3 +750,35 @@ func TestTheInstallDialogAsksAgain(t *testing.T) {
 		t.Errorf("%d looks, want 2", n)
 	}
 }
+
+// A person who opens "Advanced" in the dialog may type the version of vfox to install, which the computer is asked to plan
+// (GET /api/vfox/installer?version=), and the field has an icon and unfolds as the other folded parts do.
+func TestTheVersionOfVfoxIsChosenInTheInstallDialog(t *testing.T) {
+	fd := newPairDesktop(t)
+	fd.greets = true
+	fd.inventory = envInventory("", remote.AvailabilityNotFound, "")
+	fd.shells = systemJSON(t, remote.Shells{Loaded: true, Shells: fakeshells.Of("linux")})
+	fd.setInstaller(remote.LocalEnvironment, installPlanned("linux", remote.AvailabilityNotFound))
+	_, tt := installPaired(t, fd, 480, 900)
+	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phoneVfoxMissingTitle"))
+	envClick(t, tt, "Install vfox")
+	pairWaitFor(t, tt, installSaying("installVfoxPlan"))
+	settle(tt)
+	if hasText(tt, i18n.TextIn(i18n.English, "installVfoxVersionHint")) {
+		t.Errorf("the choice of the version is shown before it is asked for: %q", tt.Texts())
+	}
+	foldSays(t, tt, "Advanced", "Collapsed")
+	envClick(t, tt, "Advanced")
+	settle(tt)
+	foldSays(t, tt, "Advanced", "Expanded")
+	pairSavePicture(t, tt, "install-advanced")
+	if err := tt.Click("Version"); err != nil {
+		t.Fatalf("the field of the version is not there: %v; the frame shows %q", err, tt.Texts())
+	}
+	tt.Type("1.0.0")
+	tt.Key(0, ui.KeyEnter)
+	pairWaitUntil(t, tt, "the computer is asked for the version", func() bool {
+		return slices.Contains(fd.readsOfInstaller(), remote.LocalEnvironment+" version=1.0.0")
+	})
+	pairSavePicture(t, tt, "install-advanced-typed")
+}

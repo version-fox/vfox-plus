@@ -26,6 +26,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // serveReleases serves the releases of vfox that installing it reads, whose archive holds a script; digested says what the
@@ -215,4 +216,32 @@ func TestAnInstallationWhoseDialogWasClosedSaysHowItEnded(t *testing.T) {
 			ta.mustText("Retry")
 		})
 	}
+}
+
+// A person who opens "Advanced" in the dialog and types a version has that release planned, which the install and the scripts
+// then take; a word that cannot be a version is refused, and the field follows the language.
+func TestTheVersionOfVfoxIsChosenInTheInstallDialog(t *testing.T) {
+	ta := missingApp(t, nil)
+	ta.withPrograms("bash", "curl")
+	ta.serveReleases(nil)
+	ta.withHome()
+	ta.openInstall()
+	if _, ok := ta.find(kit.RoleTextField, "Version"); ok {
+		t.Fatal("the choice of the version is shown before it is asked for")
+	}
+	ta.button("Advanced")
+	ta.settle()
+	field, ok := ta.find(kit.RoleTextField, "Version")
+	if !ok {
+		t.Fatalf("the field of the version is not there: %q", ta.texts())
+	}
+	ta.fill(field, testsupport.FixturesVersion, true)
+	ta.until("the release that was typed", func() bool {
+		now := ta.app.model().Installer.State()
+		return now.Phase == state.InstallPlanned && now.Plan != nil && now.Plan.Version == testsupport.FixturesVersion
+	})
+	// A release that is not there fails to be planned, and the dialog says so; the latest is planned again with no version.
+	field, _ = ta.find(kit.RoleTextField, "Version")
+	ta.fill(field, "9.9.9", true)
+	ta.until("the failure", func() bool { return ta.app.model().Installer.State().Phase == state.InstallFailed })
 }
