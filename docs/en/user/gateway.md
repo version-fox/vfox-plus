@@ -59,7 +59,7 @@ from nothing each time the container is made.
 
    | The page of a gateway that is paired with nothing | The link of vfox-plus, pasted |
    | --- | --- |
-   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://basepic.com/9xEYa2D2/gateway-home.png) | ![The field with the pairing link of vfox-plus pasted in](https://basepic.com/RRB5xwHx/gateway-link.png) |
+   | ![The page of a gateway that is paired with no vfox-plus yet, with the field for its link](https://basepic.com/5kBvkUuZ/gateway-home.png) | ![The field with the pairing link of vfox-plus pasted in](https://basepic.com/9vPw5JSR/gateway-link.png) |
 
    ![The page that asks to compare the fingerprint of the certificate of vfox-plus with the one in its settings](https://basepic.com/PGcmhk4B/gateway-trust.png)
 
@@ -93,7 +93,7 @@ from nothing each time the container is made.
 
    | The interface of vfox-plus, through the gateway | The page of a gateway that is paired |
    | --- | --- |
-   | ![The interface of vfox-plus in a browser, served through the gateway](https://basepic.com/XaSq4gLv/gateway-app.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://basepic.com/xw9KYReC/gateway-paired.png) |
+   | ![The interface of vfox-plus in a browser, served through the gateway](https://basepic.com/XaSq4gLv/gateway-app.png) | ![The page of the gateway once it is paired: the address of vfox-plus and the certificate that it trusts](https://basepic.com/gzmEprkX/gateway-paired.png) |
 
 The session of the gateway at vfox-plus lasts a day, like that of a phone, and the gateway
 renews it every few hours for as long as it runs. It stays the same device of vfox-plus all
