@@ -82,7 +82,7 @@ body{margin:0;background:var(--m3-surface);color:var(--m3-on-surface);font:400 1
 h1,h2,p,ul{margin:0}
 ul{padding:0;list-style:none}
 a{color:var(--m3-primary)}
-button,input{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
 .ic{width:24px;height:24px;flex:none;fill:currentColor;display:inline-block;vertical-align:middle}
@@ -210,7 +210,8 @@ h1{font-size:1.5rem;line-height:1.3333;font-weight:500;overflow-wrap:anywhere}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{color:var(--m3-on-surface-variant);font-size:.75rem;line-height:1.35;font-weight:500}
 input[type=text]{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface)}
-input[type=text]::placeholder{color:var(--m3-on-surface-variant);opacity:1}
+input[type=text]::placeholder,textarea::placeholder{color:var(--m3-on-surface-variant);opacity:1}
+textarea{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface);font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem;line-height:1.5;overflow-wrap:anywhere;word-break:break-all;resize:vertical;box-sizing:border-box}
 .hint{color:var(--m3-on-surface-variant);font-size:.875rem;line-height:1.4286}
 form.pairing{display:flex;flex-direction:column;gap:12px;align-items:stretch}
 form.pairing .actions{justify-content:flex-start;margin-top:0}

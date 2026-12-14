@@ -88,7 +88,7 @@ be read by a person, is in data- attributes of the body, so that the words of a 
 {{define "pairing"}}<form class="pairing" method="post" action="/gateway/connect">
 <div class="field">
 <label for="link">{{.T "linkLabel"}}</label>
-<input type="text" id="link" name="link" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="https://192.168.1.20:8369/auth/connect/…" value="{{.Link}}">
+<textarea id="link" name="link" rows="3" required autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url" placeholder="https://192.168.1.20:8369/auth/connect/…">{{.Link}}</textarea>
 <p class="hint">{{.T "linkHint"}}</p>
 </div>
 <div class="actions"><button class="btn primary" type="submit">{{.T "pair"}}</button></div>
