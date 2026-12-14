@@ -922,8 +922,9 @@ func pythonPages(s *appsession.Session, c shooter) {
 	s.ClickButton("Save")
 	s.WaitForText("uv-build only · 1")
 	s.ClickButton("Add version")
+	before := versionsNow(s)
 	s.ClickButton("GraalPy Community")
-	s.WaitForText("19 versions")
+	waitForVersionsOtherThan(s, before)
 	// The message that the option is saved leaves the picture of the versions.
 	s.WaitForTextGone("Saved")
 	c.shot(s, "python-graalpy-community")
@@ -948,8 +949,9 @@ func compactProfiles(s *appsession.Session, c shooter) {
 	s.ClickButton("Add version")
 	waitForVersions(s)
 	s.ClickButton("Distribution: OpenJDK")
+	before := versionsNow(s)
 	s.ClickItem("Temurin")
-	s.WaitForText("123 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "compact-java")
 }
 
