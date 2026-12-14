@@ -34,7 +34,7 @@ is a program that vfox runs however it is added.
 
 | The question that comes first | What the settings show once it is allowed |
 | --- | --- |
-| ![The question that asks whether other devices may connect](https://basepic.com/Sa2v7UWB/web-allow.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://basepic.com/cREHNrHG/web-remote.png) |
+| ![The question that asks whether other devices may connect](https://basepic.com/6j295R8W/web-allow.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://basepic.com/a4gfiPzX/web-remote.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
   firewall of this computer has to allow it. A port that another program has is refused, with the
@@ -77,7 +77,7 @@ is a program that vfox runs however it is added.
 
 | The code and the link of *Pair a phone*, on the computer | The same code, in the settings of the interface that the gateway shows |
 | --- | --- |
-| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://basepic.com/F34atEww/web-pair.png) | ![The code that pairs a phone, in the settings of the interface](https://basepic.com/GxQuADFL/web-connections-pair.png) |
+| ![The code that pairs a phone, with its link, in the window of vfox-plus](https://basepic.com/LKq7Byfr/web-pair.png) | ![The code that pairs a phone, in the settings of the interface](https://basepic.com/GxQuADFL/web-connections-pair.png) |
 
 The settings of the phone app and of the interface that the gateway shows have the same
 switches: from a paired device you can allow
