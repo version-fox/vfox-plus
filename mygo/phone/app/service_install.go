@@ -78,6 +78,18 @@ func (s *Service) ReplanInstaller(environment string) {
 	})
 }
 
+// ChooseInstaller is ReplanInstaller for the release of version, or the latest again for an empty version.
+func (s *Service) ChooseInstaller(environment, version string) {
+	s.touch(func() {
+		s.installers.drop(environment)
+		if c := s.client; c != nil {
+			load(s, c, s.installers.at(environment), func(ctx context.Context) (remote.Installer, error) {
+				return c.In(environment).ChooseInstaller(ctx, version)
+			})
+		}
+	})
+}
+
 // InstallVfox has the computer install the release of vfox of version that it
 // planned for the environment with id; the installer is set to the answer. A
 // conflict, where no plan of that version waits any more, is no error: the next

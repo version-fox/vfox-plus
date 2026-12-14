@@ -62,7 +62,7 @@ func VfoxReleases(t testing.TB, goarch string, program []byte, digested func([]b
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		switch request.URL.Path {
-		case "/latest":
+		case "/latest", "/tags/v" + FixturesVersion:
 			_ = json.NewEncoder(writer).Encode(map[string]any{
 				"tag_name": "v" + FixturesVersion, "html_url": "https://github.com/version-fox/vfox/releases/tag/v" + FixturesVersion,
 				"assets": []map[string]any{{

@@ -308,14 +308,14 @@ describe("the dialog", () => {
     // The first two are under the heading that says that they need none; apt is in the part that a person opens, which is closed.
     const heading = planned.indexOf("Or run in a terminal");
     const none = planned.indexOf("These need no administrator.");
-    const more = planned.indexOf("<details");
+    const more = planned.indexOf("<details class=\"moreways\" data-more");
     expect(heading).toBeGreaterThan(-1);
     expect(none).toBeGreaterThan(heading);
     expect(planned.indexOf("data-manager=install script")).toBeGreaterThan(none);
     expect(planned.indexOf("data-manager=Homebrew")).toBeLessThan(more);
     expect(planned.indexOf("data-manager=apt")).toBeGreaterThan(more);
     expect(planned).toContain("<summary>More ways, which need an administrator</summary>");
-    expect(planned).not.toMatch(/<details[^>]* open/);
+    expect(planned).not.toMatch(/<details[^>]*data-more[^>]* open/);
     // The script is called what it is, with what to know of it.
     expect(planned).toContain("The install script of vfox");
     expect(planned).toContain("Installs into ~/.local/bin. Checks no digest of the download.");
@@ -374,7 +374,7 @@ describe("the dialog", () => {
     asked[0].resolve(answer({ plan: { ...plan, commands: [plan.commands[1]] } }));
     await settle();
     expect(view()).toContain("brew install vfox");
-    expect(view()).not.toContain("<details");
+    expect(view()).not.toContain("data-more");
     expect(view()).not.toContain("More ways");
   });
   it("has the ways that need an administrator behind more ways alone, where there are no others", async () => {
@@ -405,7 +405,7 @@ describe("the dialog", () => {
     expect(planned).toContain("sudo apt-get install vfox");
     expect(planned).toContain("brew install vfox");
     expect(planned).not.toContain("These need no administrator.");
-    expect(planned).not.toContain("<details");
+    expect(planned).not.toContain("data-more");
   });
 
   it("says that it replaces a file, and that it updates a vfox that is too old", async () => {

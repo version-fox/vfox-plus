@@ -114,6 +114,28 @@ function ofAnotherTime(installer: Installer): boolean {
   return (installer.phase === "failed" && !installer.plan) || (installer.phase === "done" && installer.vfox.availability !== "ready");
 }
 
+// Has the computer plan the release of the version that was typed, or the latest again where none was.
+function chooseVersion(text: string): void {
+  const read = state.installer;
+  read.value = null;
+  read.error = "";
+  read.choose = text.trim().replace(/^v/, "");
+  read.stale = true;
+  update();
+}
+
+// The choice of the version to install, folded away until a person opens it.
+function advanced() {
+  return html`<details class="moreways" data-advanced>
+    <summary>${t("installVfoxAdvanced")}</summary>
+    <div class="field">
+      <label for="installVersion">${t("installVfoxVersion")}</label>
+      <input id="installVersion" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder=${t("installVfoxVersionHint")}
+        @change=${(event: Event) => chooseVersion((event.target as HTMLInputElement).value)} />
+    </div>
+  </details>`;
+}
+
 // Has the computer look for the latest release again, with the dialog saying that it looks.
 function lookAgain(): void {
   const read = state.installer;
@@ -137,7 +159,10 @@ async function readInstaller(): Promise<void> {
   const environment = state.environment;
   const read = state.installer;
   const open = dialog;
-  const path = read.anew ? "/api/vfox/installer?refresh=true" : "/api/vfox/installer";
+  const path = read.choose != null
+    ? "/api/vfox/installer?version=" + encodeURIComponent(read.choose ?? "")
+    : read.anew ? "/api/vfox/installer?refresh=true" : "/api/vfox/installer";
+  read.choose = null;
   const before = accepted;
   read.loading = true;
   read.stale = false;
@@ -341,7 +366,7 @@ function details(step: Step, installer: Installer | null) {
   const plan = installer?.plan;
   switch (step) {
     case "planned":
-      return plan ? html`${plan.replaces ? html`<p class="t-body muted">${t("installVfoxReplaces")}</p>` : nothing}${otherWays(plan)}` : nothing;
+      return plan ? html`${plan.replaces ? html`<p class="t-body muted">${t("installVfoxReplaces")}</p>` : nothing}${advanced()}${otherWays(plan)}` : nothing;
     case "downloading":
       return wavy(installer?.progress ?? null, tf("installVfoxDownloading", versionAndPath(plan)));
     case "writing":

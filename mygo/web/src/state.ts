@@ -73,10 +73,12 @@ export interface Read<T> {
   stale: boolean;
   /** Whether the next read has the application look again. */
   anew: boolean;
+  /** The version of vfox that the next read has the computer plan, "" for the latest, or null for none asked. */
+  choose?: string | null;
 }
 
 export function emptyRead<T>(): Read<T> {
-  return { value: null, error: "", loading: false, stale: true, anew: false };
+  return { value: null, error: "", loading: false, stale: true, anew: false, choose: null };
 }
 
 // The mutable session state of the single page. One object on purpose: every

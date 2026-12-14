@@ -96,10 +96,10 @@ func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
 	for _, command := range dto.Plan.Commands {
 		got = append(got, command.ID)
 	}
-	if !slices.Equal(got, []string{"script", "homebrew", "apt"}) {
+	if !slices.Equal(got, []string{"script", "homebrew", "script-system", "apt"}) {
 		t.Fatalf("%q in %s", got, text)
 	}
-	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[2]
+	script, brew, apt := dto.Plan.Commands[0], dto.Plan.Commands[1], dto.Plan.Commands[3]
 	if script.Administrator || !script.Mirrored || script.MirrorLeftOut || script.Unsigned || !strings.Contains(script.Script, "--user --version 1.1.1 ") ||
 		!strings.Contains(script.Script, "https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh") {
 		t.Errorf("%+v", script)
@@ -111,7 +111,7 @@ func TestWebInstallerAnswersTheWaysToInstallInATerminal(t *testing.T) {
 		t.Errorf("%+v", apt)
 	}
 	// What is false is not said.
-	if strings.Count(text, `"administrator"`) != 1 || strings.Count(text, `"unsigned"`) != 1 || strings.Count(text, `"mirrored"`) != 1 ||
+	if strings.Count(text, `"administrator"`) != 2 || strings.Count(text, `"unsigned"`) != 1 || strings.Count(text, `"mirrored"`) != 2 ||
 		strings.Contains(text, `"mirrorLeftOut"`) {
 		t.Errorf("%s", text)
 	}
@@ -127,7 +127,7 @@ func TestWebInstallerSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
 	if script.ID != "script" || !script.MirrorLeftOut || script.Mirrored || !strings.HasSuffix(script.Script, github) {
 		t.Errorf("%+v in %s", script, text)
 	}
-	if strings.Count(text, `"mirrorLeftOut":true`) != 1 || strings.Contains(text, `"mirrored"`) || strings.Contains(text, "http://") {
+	if strings.Count(text, `"mirrorLeftOut":true`) != 2 || strings.Contains(text, `"mirrored"`) || strings.Contains(text, "http://") {
 		t.Errorf("%s", text)
 	}
 	dto, text = answeredWays(t, "")

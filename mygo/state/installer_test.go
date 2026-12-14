@@ -466,3 +466,35 @@ func TestTheWaysToInstallInAnotherEnvironmentAreThoseOfItsUser(t *testing.T) {
 		}
 	}
 }
+
+// A person may choose the version of vfox to install: its release is looked for by its tag, what cannot be a version is
+// refused, and an empty version is the latest again.
+func TestAVersionOfVfoxCanBeChosenToInstall(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	<-m.Installer.Plan(false)
+	if _, err := m.Installer.Choose("1 0; rm"); !errors.Is(err, state.ErrBadVersion) {
+		t.Errorf("a word of a shell is a version: %v", err)
+	}
+	done, err := m.Installer.Choose("v" + testsupport.FixturesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned || got.Plan.Version != testsupport.FixturesVersion {
+		t.Errorf("the version that was chosen is not planned: %+v", got)
+	}
+	done, err = m.Installer.Choose("9.9.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallFailed {
+		t.Errorf("a release that is not there is planned: %+v", got)
+	}
+	done, _ = m.Installer.Choose("")
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned {
+		t.Errorf("the latest is not planned again: %+v", got)
+	}
+}

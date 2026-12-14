@@ -113,6 +113,7 @@ type VfoxInstaller struct {
 	model *EnvModel
 
 	mu      sync.Mutex
+	want    string
 	state   InstallState
 	planned time.Time
 	// done closes when the work that runs ends.
@@ -150,6 +151,24 @@ func (i *VfoxInstaller) Plan(again bool) <-chan struct{} {
 		i.mu.Unlock()
 		i.set(InstallState{Phase: InstallPlanned, Plan: plan})
 	})
+}
+
+// ErrBadVersion reports a version of vfox that cannot be one: it is a word of digits, letters and ".-+" only.
+var ErrBadVersion = errors.New("that is not a version of vfox")
+
+// Choose plans the release of version of vfox in place of the latest, or the latest again for an empty version. It
+// refuses what cannot be a version (ErrBadVersion). The result closes once the work ends.
+func (i *VfoxInstaller) Choose(version string) (<-chan struct{}, error) {
+	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
+	if strings.ContainsFunc(version, func(r rune) bool {
+		return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '.' || r == '-' || r == '+')
+	}) {
+		return nil, ErrBadVersion
+	}
+	i.mu.Lock()
+	i.want = version
+	i.mu.Unlock()
+	return i.Plan(true), nil
 }
 
 // ErrNotPlanned reports an install that was not planned, or whose plan is of
@@ -258,6 +277,12 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 	latest := i.model.workspace.options.VfoxReleases
 	if latest == "" {
 		latest = vfoxinstall.LatestAPI
+	}
+	i.mu.Lock()
+	want := i.want
+	i.mu.Unlock()
+	if want != "" && strings.HasSuffix(latest, "/latest") {
+		latest = strings.TrimSuffix(latest, "/latest") + "/tags/v" + want
 	}
 	release, err := update.Check(ctx, i.client(), latest)
 	if err != nil {

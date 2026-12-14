@@ -27,6 +27,7 @@ import (
 	"math"
 	"reflect"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -106,6 +107,9 @@ type installDialog struct {
 	// more says that the ways that need an administrator are shown, which a person
 	// opens.
 	more *ui.Signal[bool]
+	// advanced says that the choice of the version is shown, and version is what is typed in it.
+	advanced *ui.Signal[bool]
+	version  *ui.Signal[string]
 	// asking is set while the computer is asked to install.
 	asking *ui.Signal[bool]
 	// told says that the computer has said where installing stands, and replanned
@@ -129,7 +133,7 @@ func (r *Root) openInstallVfox(id string, update bool) {
 	r.service.ForgetInstaller(id)
 	r.src.installer.sync()
 	dialog := &installDialog{
-		environment: id, update: update, copied: newShellState(), more: ui.NewSignal(false), asking: ui.NewSignal(false),
+		environment: id, update: update, copied: newShellState(), more: ui.NewSignal(false), advanced: ui.NewSignal(false), version: ui.NewSignal(""), asking: ui.NewSignal(false),
 	}
 	r.showDialog(r.env, "installVfox/"+id, func(c kit.Ctx, close func()) kit.DialogSpec {
 		return r.installVfoxDialog(c, dialog, close)
@@ -408,6 +412,7 @@ func (r *Root) installVfoxPlan(c kit.Ctx, d *installDialog, plan remote.InstallP
 // which does not say that they need none.
 func (r *Root) installVfoxWays(c kit.Ctx, d *installDialog, commands []remote.PackageCommand) {
 	cs := c.Colors()
+	r.installVfoxAdvanced(c, d)
 	var plain, administrator []remote.PackageCommand
 	named := false
 	for _, command := range commands {
@@ -507,4 +512,31 @@ func wayIcon(id string) string {
 		return "otherDevices"
 	}
 	return "install"
+}
+
+// installVfoxAdvanced is the choice of the release to install, folded away until a person opens it.
+func (r *Root) installVfoxAdvanced(c kit.Ctx, d *installDialog) {
+	apply := func(text string) { r.service.ChooseInstaller(d.environment, strings.TrimSpace(text)) }
+	ui.Row().Key("advanced").Style(s.Margin(4, 0, 0, 0)).Children(func() {
+		kit.Discloses(kit.Button(c, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if d.advanced.Get() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "advanced", Kind: kit.TextButton, Icon: icon, Label: tr("installVfoxAdvanced"),
+				OnClick: func() { d.advanced.Set(!d.advanced.Peek()) },
+			}
+		}), d.advanced.Get, expandedWords)
+	})
+	kit.Collapsible(c, "advanced-choices", d.advanced, func() {
+		kit.TextField(c, kit.TextFieldSpec{
+			ID: "installVersion", Label: tr("installVfoxVersion"), Hint: tr("installVfoxVersionHint"), Text: d.version, Dense: true,
+			LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
+				if strings.TrimSpace(text) != "" {
+					apply(text)
+				}
+			},
+		}).Style(s.Width(s.Fill))
+	})
 }
