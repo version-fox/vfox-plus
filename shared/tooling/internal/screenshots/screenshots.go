@@ -871,7 +871,7 @@ func profiles(s *appsession.Session, c shooter) {
 	c.shot(s, "zh-options")
 	choose(s, "java")
 	s.ClickButton("添加版本")
-	s.WaitForText("75 个版本")
+	waitForVersions(s)
 	c.shot(s, "zh-java-available")
 
 	// What vfox 1.1.0 adds to a plugin: its aliases, the dialog that names one, and the dialog that links an
@@ -954,7 +954,7 @@ func compactProfiles(s *appsession.Session, c shooter) {
 }
 
 // versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
-var versionCount = regexp.MustCompile(`^[\d,]+ versions$`)
+var versionCount = regexp.MustCompile(`^[\d,]+ (versions|个版本)$`)
 
 // waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
 // plugin is the released one, whose versions are those of the day, so no count is written here.
