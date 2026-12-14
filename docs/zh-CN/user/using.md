@@ -298,4 +298,4 @@ Scoop（电脑上有才列出）。
 之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
 电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
 
-![安装 vfox 的对话框，附包管理器的命令](https://basepic.com/gufD8KMm/zh-install-vfox.png)
+![安装 vfox 的对话框，附包管理器的命令](https://basepic.com/Naw5r7wg/zh-install-vfox.png)

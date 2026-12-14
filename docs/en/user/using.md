@@ -625,4 +625,4 @@ machine. Then activate vfox in your shell under
 calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
-![What installing vfox does, with the command of the package manager](https://basepic.com/pauvAEuJ/install-vfox.png)
+![What installing vfox does, with the command of the package manager](https://basepic.com/5LQAqdPi/install-vfox.png)

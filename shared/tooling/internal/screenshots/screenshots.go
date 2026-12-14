@@ -31,6 +31,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -816,7 +817,7 @@ func profiles(s *appsession.Session, c shooter) {
 	s.WaitForText("Liberica · JavaFX")
 	c.shot(s, "java-installed")
 	s.ClickButton("Add version")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 	c.shot(s, "java-available")
 	s.ClickButton("Distribution: OpenJDK")
 	s.WaitForText("Distribution")
@@ -842,7 +843,7 @@ func profiles(s *appsession.Session, c shooter) {
 	s.ClickButton("Distribution: All distributions")
 	s.WaitForText("Distribution")
 	s.ClickItem("OpenJDK")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
@@ -943,9 +944,25 @@ func compactProfiles(s *appsession.Session, c shooter) {
 	s.ClickButton("List")
 	s.PressKey(pluginRow + "java")
 	s.ClickButton("Add version")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 	s.ClickButton("Distribution: OpenJDK")
 	s.ClickItem("Temurin")
 	s.WaitForText("123 versions")
 	c.shot(s, "compact-java")
+}
+
+// versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
+var versionCount = regexp.MustCompile(`^\d+ versions$`)
+
+// waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
+// plugin is the released one, whose versions are those of the day, so no count is written here.
+func waitForVersions(s *appsession.Session) {
+	s.WaitUntil("the count of the versions", 60*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) {
+				return true
+			}
+		}
+		return false
+	})
 }
