@@ -156,13 +156,20 @@ func (i *VfoxInstaller) Plan(again bool) <-chan struct{} {
 // ErrBadVersion reports a version of vfox that cannot be one: it is a word of digits, letters and ".-+" only.
 var ErrBadVersion = errors.New("that is not a version of vfox")
 
+// versionRune reports whether r may be in a version of vfox: a letter or digit of ASCII, or one of ".-+".
+func versionRune(r rune) bool {
+	switch {
+	case r >= '0' && r <= '9', r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		return true
+	}
+	return r == '.' || r == '-' || r == '+'
+}
+
 // Choose plans the release of version of vfox in place of the latest, or the latest again for an empty version. It
 // refuses what cannot be a version (ErrBadVersion). The result closes once the work ends.
 func (i *VfoxInstaller) Choose(version string) (<-chan struct{}, error) {
 	version = strings.TrimPrefix(strings.TrimSpace(version), "v")
-	if strings.ContainsFunc(version, func(r rune) bool {
-		return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '.' || r == '-' || r == '+')
-	}) {
+	if strings.ContainsFunc(version, func(r rune) bool { return !versionRune(r) }) {
 		return nil, ErrBadVersion
 	}
 	i.mu.Lock()
