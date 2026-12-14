@@ -62,6 +62,11 @@ type atlasHarness struct {
 }
 
 func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map) *atlasHarness {
+	return drawAtlasWith(t, width, height, dark, reduced, m, 2*time.Second)
+}
+
+// drawAtlasWith is drawAtlas, which waits settle before it returns.
+func drawAtlasWith(t *testing.T, width, height int, dark, reduced bool, m scene.Map, settle time.Duration) *atlasHarness {
 	t.Helper()
 	h := &atlasHarness{}
 	h.spec = picture.AtlasSpec{
@@ -74,7 +79,7 @@ func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map)
 	h.drawing = draw(t, float32(width), float32(height), dark, reduced, func(k kit.Ctx) {
 		picture.Atlas(k, h.spec)
 	})
-	h.advance(2 * time.Second)
+	h.advance(settle)
 	return h
 }
 
@@ -219,10 +224,10 @@ func (h *atlasHarness) still() bool {
 	return differs(first, h.tester.Image()) == 0
 }
 
-// The water flows in as the map appears and goes on for a while, and then rests
-// until the pointer or the keyboard comes to it.
+// The water flows in as the map appears, and then rests until the pointer or the
+// keyboard comes to it or a version installs.
 func TestTheAtlasRestsUnlessAVersionInstalls(t *testing.T) {
-	h := drawAtlas(t, 900, 400, false, false, resting())
+	h := drawAtlasWith(t, 900, 400, false, false, resting(), 0)
 	if h.still() {
 		t.Error("the water does not flow as the map appears")
 	}

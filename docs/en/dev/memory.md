@@ -28,8 +28,8 @@ application uses them or not). The application keeps mapped the pages of those f
 runs, and takes the others out of its mappings once its window has started up and each time
 the window rests ([the pages that a start ran once](#the-pages-that-a-start-ran-once)): the
 table counts what the process maps, and the files stay in the page cache of the system. The
-Home page is read three seconds after it appears, while the water of its map still flows and
-the heap of C that its frames use is trimmed once a second at most (see
+Home page is read three seconds after it appears, by which time the water of its map has flowed in and
+come to rest, and the heap of C that its frames used is trimmed once a second at most (see
 [Motion and memory](#motion-and-memory)), which is why it reads differently from run to run:
 54 to 58 MB of PSS in the nine runs, 58 in four of them. The list of versions, where nothing
 moves, reads 16 MB less with its 877 versions (40 MB in eight of the nine runs, 41 in one): its frames
@@ -101,10 +101,12 @@ five runs each before and after, the private memory with the window closed went 
 19.8 MB, and the PSS with the versions of Node.js listed from 93 MB to 83 MB. A C library without
 `malloc_trim`, such as musl, gives nothing back.
 
-A window that never rests holds more. The overview draws the water of its map for as long as it is open, so the two seconds
-never come, and the blocks of many frames lie in the heap one after the other: 11 to 23 MB of the Home page in the runs of the
-sandbox. While the window draws, the application therefore trims the heap of C at most once a second as well
-(`trimWhileDrawing`, off the thread that draws), which costs about a millisecond of a processor in the second that
+A window that draws for long holds more: the blocks of many frames lie in the heap one after the other — 11 to 23 MB of the
+Home page in the runs of the sandbox, measured while the water of the map then flowed for as long as the map was open. The
+water now flows in over 1.4 s and then rests until the pointer or the keyboard comes to the map or a version installs, so the
+window of the overview rests, and the two seconds come. While the window draws, the application still trims the heap of C at
+most once a second as well (`trimWhileDrawing`, off the thread that draws), which costs about a millisecond of a processor in
+the second that
 `malloc_trim` takes, and the faults of the pages that the frames use again. In seven runs each, interleaved in one session,
 it took the Home page from 96 to 92 MB of PSS, and from 71 to 63 MB with the pages of files unmapped
 ([Where the memory goes](#where-the-memory-goes)); the processor on the Home page, over 15 s, took 11.7 % of one before and
@@ -784,8 +786,8 @@ Private other. The mapped library is what the app gives back once it rests (see 
    the fake vfox of [`shared/fixtures`](../../../shared/fixtures), which replays
    captured output (so no real vfox runs).
 2. It waits for the Home page and for 3 seconds more, so that the application has
-   loaded what it loads when it starts (the water of the map of the overview still flows
-   then), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
+   loaded what it loads when it starts (by then the water of the map of the overview has
+   flowed in and come to rest), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
    application and every process below it.
 3. It opens the available versions of Node.js through the elements of the window
    (the automation plugin of mygo), waits for the 885 versions and for 3 seconds, and
