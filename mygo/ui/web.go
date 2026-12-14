@@ -347,7 +347,7 @@ func (a *App) portItem(k kit.Ctx) kit.ListItemSpec {
 		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
-				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: a.pages.portText, Dense: true,
+				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: a.pages.portText, Dense: true, Monospace: true, Keyboard: mui.KeyboardNumber,
 				OnSubmit: save, OnBlur: save,
 			}).Style(s.Width(func() float32 { return min(scaled(k, 144), a.settingsContentWidth()) }))
 		},

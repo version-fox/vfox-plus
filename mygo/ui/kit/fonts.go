@@ -25,15 +25,16 @@ import (
 // The font families of the interface. mygo draws text with the text engine of
 // the desktop, which finds these through fontconfig: the sans-serif font of the
 // desktop is the font of Material 3 on Linux (Ubuntu Sans on Ubuntu), and what
-// it lacks, such as Chinese, comes from the next family and then from the
+// it lacks, such as Chinese, comes from the Noto Sans CJK SC families named here (so that the Chinese of a screen is one font, not what the
+// system chooses for each run) and then from the
 // fonts the system chooses. They are variables so that a test can put the fonts
 // that the system chooses in their place, and see that the screens do not
 // depend on the width of Ubuntu Sans; nothing else writes them.
 var (
 	// UIFamilies is the font of the interface.
-	UIFamilies = "Ubuntu Sans, Ubuntu, Noto Sans, sans-serif"
+	UIFamilies = "Ubuntu Sans, Ubuntu, Noto Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
 	// MonoFamilies is the monospaced font.
-	MonoFamilies = "Ubuntu Sans Mono, Ubuntu Mono, Noto Sans Mono, monospace"
+	MonoFamilies = "Ubuntu Sans Mono, Ubuntu Mono, Noto Sans Mono, Noto Sans Mono CJK SC, monospace"
 )
 
 // Tracking is the width, in em, that is added after every character of the text of the interface, and is 0 where nothing asks for it.
