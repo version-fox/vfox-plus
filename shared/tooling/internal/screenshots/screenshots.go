@@ -822,10 +822,11 @@ func profiles(s *appsession.Session, c shooter) {
 	s.ClickButton("Distribution: OpenJDK")
 	s.WaitForText("Distribution")
 	c.shot(s, "java-choose")
+	before := versionsNow(s)
 	s.ClickItem("Temurin")
-	s.WaitForText("123 versions")
+	before = waitForVersionsOtherThan(s, before)
 	s.ClickButton("LTS")
-	s.WaitForTextGone("123 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "java-temurin")
 	s.ClickButton("Install by name…")
 	s.WaitForText("Install java by name")
@@ -835,8 +836,9 @@ func profiles(s *appsession.Session, c shooter) {
 	s.TapDialog(false)
 	s.ClickButton("Distribution: Temurin")
 	s.WaitForText("Distribution")
+	before = versionsNow(s)
 	s.ClickItem("All distributions")
-	s.WaitForText("2,683 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "java-all")
 	// The choice is kept, so Java would list every distribution again at the next visit:
 	// take it back to the default, as a user does.
@@ -847,9 +849,9 @@ func profiles(s *appsession.Session, c shooter) {
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
-	s.WaitForText("484 versions")
+	before = waitForVersionsOtherThan(s, "")
 	s.ClickButton("stable")
-	s.WaitForTextGone("484 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "flutter-available")
 
 	choose(s, "nodejs")
@@ -952,7 +954,7 @@ func compactProfiles(s *appsession.Session, c shooter) {
 }
 
 // versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
-var versionCount = regexp.MustCompile(`^\d+ versions$`)
+var versionCount = regexp.MustCompile(`^[\d,]+ versions$`)
 
 // waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
 // plugin is the released one, whose versions are those of the day, so no count is written here.
@@ -965,4 +967,34 @@ func waitForVersions(s *appsession.Session) {
 		}
 		return false
 	})
+}
+
+// versionsNow is the count that the list of versions says now, "" where it says none.
+func versionsNow(s *appsession.Session) string {
+	var found string
+	s.WaitUntil("a look at the count of the versions", 5*time.Second, func(t automation.Tree) bool {
+		found = ""
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) {
+				found = node.Label
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// waitForVersionsOtherThan waits until the list says a count other than before, and returns it.
+func waitForVersionsOtherThan(s *appsession.Session, before string) string {
+	var found string
+	s.WaitUntil("a count of the versions other than "+before, 60*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) && node.Label != before {
+				found = node.Label
+				return true
+			}
+		}
+		return false
+	})
+	return found
 }
