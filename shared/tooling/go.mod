@@ -6,26 +6,26 @@ require (
 	// Starts Chrome and speaks the DevTools Protocol for the screenshots of
 	// `vfxtool webheap` (MIT;
 	// see docs/en/dev/architecture.md#dependencies).
-	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/cdproto v0.161.7
 	github.com/chromedp/chromedp v0.24.8
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/google/go-github/v93 v93.0.0
 	github.com/google/go-licenses/v2 v2.0.1
 	github.com/google/licenseclassifier/v2 v2.0.0
-	github.com/goreleaser/nfpm/v2 v2.49.0
+	github.com/goreleaser/nfpm/v2 v2.49.1
 	github.com/hashicorp/go-getter/v2 v2.2.6
 	// Reads the paths that a workflow runs on for `vfxtool check-ci`, which the
 	// release asks for (MIT and Apache-2.0; see
 	// docs/en/dev/architecture.md#dependencies).
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	// The Windows calls of `vfxtool sign-msix`: the token for the elevation, the
 	// certificate store of the machine, the wait for the elevated copy (BSD-3-Clause;
 	// see docs/en/dev/architecture.md#dependencies).
 	golang.org/x/sys v0.51.0
 	// The parser of the coverage profiles for `vfxtool coverage` (BSD-3-Clause;
 	// same section).
-	golang.org/x/tools v0.53.0
+	golang.org/x/tools v0.54.0
 )
 
 require (
@@ -82,13 +82,12 @@ require (
 	gitlab.com/digitalxero/go-conventional-commit v1.0.7 // indirect
 	go.mozilla.org/pkcs7 v0.10.0 // indirect
 	go.opencensus.io v0.24.0 // indirect
-	golang.org/x/crypto v0.60.0 // indirect
-	golang.org/x/mod v0.43.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/mod v0.44.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
-	software.sslmate.com/src/go-pkcs12 v0.8.0 // indirect
 )
 
 // gobwas/glob v1 drops the syntax packages that goreleaser/fileglob imports (through
