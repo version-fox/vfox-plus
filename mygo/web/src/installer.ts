@@ -114,6 +114,28 @@ function ofAnotherTime(installer: Installer): boolean {
   return (installer.phase === "failed" && !installer.plan) || (installer.phase === "done" && installer.vfox.availability !== "ready");
 }
 
+// Has the computer plan the release of the version that was typed, or the latest again where none was.
+function chooseVersion(text: string): void {
+  const read = state.installer;
+  read.value = null;
+  read.error = "";
+  read.choose = text.trim().replace(/^v/, "");
+  read.stale = true;
+  update();
+}
+
+// The choice of the version to install, folded away until a person opens it.
+function advanced() {
+  return html`<details class="moreways" data-advanced>
+    <summary>${t("installVfoxAdvanced")}</summary>
+    <div class="field">
+      <label for="installVersion">${t("installVfoxVersion")}</label>
+      <input id="installVersion" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder=${t("installVfoxVersionHint")}
+        @change=${(event: Event) => chooseVersion((event.target as HTMLInputElement).value)} />
+    </div>
+  </details>`;
+}
+
 // Has the computer look for the latest release again, with the dialog saying that it looks.
 function lookAgain(): void {
   const read = state.installer;
@@ -137,7 +159,10 @@ async function readInstaller(): Promise<void> {
   const environment = state.environment;
   const read = state.installer;
   const open = dialog;
-  const path = read.anew ? "/api/vfox/installer?refresh=true" : "/api/vfox/installer";
+  const path = read.choose != null
+    ? "/api/vfox/installer?version=" + encodeURIComponent(read.choose ?? "")
+    : read.anew ? "/api/vfox/installer?refresh=true" : "/api/vfox/installer";
+  read.choose = null;
   const before = accepted;
   read.loading = true;
   read.stale = false;
@@ -341,7 +366,7 @@ function details(step: Step, installer: Installer | null) {
   const plan = installer?.plan;
   switch (step) {
     case "planned":
-      return plan ? html`${plan.replaces ? html`<p class="t-body muted">${t("installVfoxReplaces")}</p>` : nothing}${otherWays(plan)}` : nothing;
+      return plan ? html`${plan.replaces ? html`<p class="t-body muted">${t("installVfoxReplaces")}</p>` : nothing}${advanced()}${otherWays(plan)}` : nothing;
     case "downloading":
       return wavy(installer?.progress ?? null, tf("installVfoxDownloading", versionAndPath(plan)));
     case "writing":
@@ -379,11 +404,11 @@ function otherWays(plan: InstallPlan) {
 // What a way is called, and what to know of the install script, which checks no digest of what it downloads, and which says on
 // a line of its own that it leaves out an update mirror that is not an https address.
 const wayName = (command: PackageCommand) =>
-  command.id === "script" ? t("installVfoxScript") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
+  command.id === "script" ? t("installVfoxScript") : command.id === "script-system" ? t("installVfoxScriptSystem") : command.unsigned ? tf("installVfoxUnsigned", { manager: command.manager }) : command.manager;
 
 function ways(commands: PackageCommand[]) {
   return repeat(commands, (command) => command.id || command.manager, (command) => html`<div data-manager=${command.manager}>
-    <p class="t-body muted">${wayName(command)}</p>
+    <p class="t-body muted way">${icon(command.id === "script" ? "terminal" : command.id === "script-system" ? "devices" : "install", "sm")}<span>${wayName(command)}</span></p>
     ${command.id === "script"
       ? html`<p class="t-label muted">${t("installVfoxNoteScript")}${command.mirrored ? " " + t("installVfoxNoteMirror") : ""}</p>
           ${command.mirrorLeftOut ? html`<p class="t-label muted">${t("installVfoxNoteMirrorLeftOut")}</p>` : nothing}`

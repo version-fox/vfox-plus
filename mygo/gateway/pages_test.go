@@ -645,7 +645,7 @@ func TestThePageOfAPairedGatewayFoldsTheFormThatPairsAgain(t *testing.T) {
 	bad := "http://192.168.1.2:8369" + pairingPath + "abcdef0123456789"
 	response, body := b.connect(bad)
 	if response.StatusCode != http.StatusBadRequest || !strings.Contains(body, `<details open>`) || !strings.Contains(body, `role="alert"`) ||
-		!strings.Contains(body, `value="`+bad+`"`) {
+		!strings.Contains(body, `>`+bad+`</textarea>`) {
 		t.Errorf("the form does not open for a link that does not work, with the link: %d %.1500s", response.StatusCode, body)
 	}
 

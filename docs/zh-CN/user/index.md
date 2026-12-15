@@ -26,7 +26,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://basepic.com/qkTLsJgr/plugins.png) | ![设置](https://basepic.com/Luy2WE2k/zh-settings.png) |
+| ![插件](https://basepic.com/qkTLsJgr/plugins.png) | ![设置](https://basepic.com/pdjAH4Zj/zh-settings.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |

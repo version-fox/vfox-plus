@@ -1139,6 +1139,26 @@
   "@installVfoxNoteScript": {
     "description": "Under the install script of vfox, on Linux and macOS: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
   },
+  "installVfoxScriptSystem": "Install script for all users",
+  "@installVfoxScriptSystem": {
+    "description": "The name of the install script of vfox without --user, which installs into /usr/local/bin for every user of the machine, with sudo."
+  },
+  "installVfoxAdvanced": "Advanced",
+  "@installVfoxAdvanced": {
+    "description": "The button that opens the choices of the release of vfox to install."
+  },
+  "installVfoxVersion": "Version",
+  "@installVfoxVersion": {
+    "description": "The label of the field in which a person types the version of vfox to install."
+  },
+  "installVfoxVersionHint": "Latest, or such as 1.1.1",
+  "@installVfoxVersionHint": {
+    "description": "In the empty field of the version of vfox to install: the latest is installed, or the version that is typed."
+  },
+  "installVfoxVersionInvalid": "That is not a version of vfox.",
+  "@installVfoxVersionInvalid": {
+    "description": "Said when what a person typed as the version of vfox cannot be one."
+  },
   "installVfoxNoteMirror": "Your update mirror serves it unchecked.",
   "@installVfoxNoteMirror": {
     "description": "Under the install script of vfox, where the update mirror of the settings is set: the script and its download come through the mirror, which is trusted with them."

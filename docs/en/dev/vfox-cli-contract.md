@@ -725,11 +725,17 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
    | Way | Where | Needs |
    | --- | ----- | ----- |
    | The install script of vfox | Linux and macOS, with `bash` and `curl` (or `wget`) | No administrator |
+   | The install script, for every user | Linux and macOS, with `bash` and `curl` (or `wget`) | An administrator: without `--user` the script installs into `/usr/local/bin` and asks `sudo` itself (`WayScriptSystem`, shown as *Install script for all users*) |
    | Homebrew, `brew install vfox` | Linux and macOS | No administrator |
    | Scoop, `scoop install vfox` | Windows | No administrator |
    | WinGet, `winget install --id version-fox.vfox -e` | Windows | An administrator: the package installs for the machine (`Scope: machine`, `ElevationRequirement: elevatesSelf` in its manifest, into `%ProgramFiles%\vfox`), and its installer elevates itself |
    | apt, dnf or yum | Linux | An administrator (`sudo`, left out where the commands of the environment run as root, as in most containers, which have none), and the repositories of vfox that they add sign nothing |
    | AUR, `yay -S vfox-bin` or `paru -S vfox-bin` | Linux | An administrator (the helper runs `sudo`), and not as root, which they refuse: none is offered then |
+
+   The version is the latest unless a person chooses another under *Advanced* (`Installer.Choose`): the release is then read
+   by its tag, `…/releases/tags/v<version>`, and both the install of the application and the scripts take it. The install
+   script has no other option than `--user`, `--version` and `--vfox-installer-github-base-url`, and reads `GITHUB_TOKEN` from
+   the environment to lift the rate limit of the GitHub API, so there is nothing more to choose there.
 
    The install script is the one that vfox documents (<https://vfox.dev/guides/quick-start.html>), run as
    `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`:

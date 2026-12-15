@@ -271,12 +271,19 @@ type releasesTransport struct {
 
 func (t releasesTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	server := t.server.Load()
-	if server == nil || request.URL.String() != vfoxinstall.LatestAPI && !strings.HasPrefix(request.URL.String(), server.URL) {
+	// The release of a version is asked for by its tag, beside the latest one.
+	tags := strings.TrimSuffix(vfoxinstall.LatestAPI, "latest") + "tags/"
+	asked := request.URL.String()
+	if server == nil || asked != vfoxinstall.LatestAPI && !strings.HasPrefix(asked, tags) && !strings.HasPrefix(asked, server.URL) {
 		return nil, errors.New("the tests reach no network")
 	}
 	redirected := request.Clone(request.Context())
-	if redirected.URL.String() == vfoxinstall.LatestAPI {
-		address, err := url.Parse(server.URL + "/latest")
+	if asked == vfoxinstall.LatestAPI || strings.HasPrefix(asked, tags) {
+		path := "/latest"
+		if strings.HasPrefix(asked, tags) {
+			path = "/tags/" + strings.TrimPrefix(asked, tags)
+		}
+		address, err := url.Parse(server.URL + path)
 		if err != nil {
 			return nil, err
 		}

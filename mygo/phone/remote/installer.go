@@ -105,6 +105,12 @@ func (c *Client) ReplanInstaller(ctx context.Context) (Installer, error) {
 	return result[Installer](ctx, c, http.MethodGet, "/api/vfox/installer", url.Values{"refresh": {"true"}}, nil)
 }
 
+// ChooseInstaller has the computer plan the release of vfox of version in place of the latest, or the latest again for an
+// empty version (GET /api/vfox/installer?version=); it fails where version cannot be one.
+func (c *Client) ChooseInstaller(ctx context.Context, version string) (Installer, error) {
+	return result[Installer](ctx, c, http.MethodGet, "/api/vfox/installer", url.Values{"version": {version}}, nil)
+}
+
 // installRequest installs the release planned, of Version.
 type installRequest struct {
 	Version string `json:"version"`

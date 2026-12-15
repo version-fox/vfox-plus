@@ -773,11 +773,10 @@ func TestScreenReadersAreToldOfProgress(t *testing.T) {
 		}
 		return info
 	}
-	// A value below the range is how mygo says that how far it has come is not known. The range has no width then:
-	// Android is told a range as a percentage, whatever the value is, and would say "-100%".
+	// A value below the range is how mygo says that how far it has come is not known.
 	unmeasured := func(info ui.AccessInfo) {
 		t.Helper()
-		if info.Now >= info.Min || info.Max > info.Min {
+		if info.Min != 0 || info.Max != 1 || info.Now >= info.Min {
 			t.Errorf("work of unknown length is read as %v of %v to %v", info.Now, info.Min, info.Max)
 		}
 	}

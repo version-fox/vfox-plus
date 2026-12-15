@@ -23,6 +23,7 @@ package ui
 import (
 	"errors"
 	"math"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
@@ -55,6 +56,8 @@ type installShape struct {
 // askInstallVfox looks for the latest release of vfox and shows what installing
 // it in the environment of model does.
 func (a *App) askInstallVfox(model *state.EnvModel) {
+	// A version that was chosen in an earlier dialog is not this one's.
+	model.Installer.ClearChoice()
 	// Looking again, since what was planned before may have changed.
 	if phase := model.Installer.State().Phase; !phase.Busy() {
 		model.Installer.Plan(phase != state.InstallIdle)
@@ -104,6 +107,8 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 	a.env.ShowDialog("install-vfox", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		// Whether the ways that need an administrator are shown, which a person opens.
 		more := mui.NewSignal(false)
+		// Whether the advanced choices are shown, and the version that is typed in them.
+		advanced, version := mui.NewSignal(false), mui.NewSignal("")
 		shape := func() installShape {
 			current := installer.Get()
 			return installShape{phase: current.Phase, planned: current.Plan != nil}
@@ -122,7 +127,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 				return a.T("installVfoxTitle")
 			},
 			Content: func() {
-				mui.DynamicOn(shape, func(installShape) { a.installContent(k, model, more) })
+				mui.DynamicOn(shape, func(installShape) { a.installContent(k, model, more, advanced, version) })
 			},
 			Actions: []func(){
 				func() {
@@ -169,7 +174,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 
 // installContent is what the dialog says in the phase that it is made in, which it follows within it; more says whether
 // the ways that need an administrator are shown.
-func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more *mui.Signal[bool]) {
+func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more, advanced *mui.Signal[bool], version *mui.Signal[string]) {
 	cs := k.Colors()
 	installer := a.mirror.env(model).installer
 	current := mui.Untrack(installer.Get)
@@ -242,6 +247,7 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more *mui.Signal[
 				body(func() string { return a.T("installVfoxInsteadOf", "path", chosen()) }, cs.OnSurfaceVariant)
 			})
 		}
+		a.installAdvanced(k, model, advanced, version)
 		a.installWays(k, current.Plan.Commands, more)
 		page := current.Plan.Page
 		mui.Row().Children(func() {
@@ -305,15 +311,20 @@ func (a *App) installWays(k kit.Ctx, commands []vfoxinstall.Command, more *mui.S
 func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 	cs := k.Colors()
 	mui.Column().Key("way:" + command.ID).Style(s.Gap(gapS)).Children(func() {
-		kit.Label(k, func() string {
-			switch {
-			case command.ID == vfoxinstall.WayScript:
-				return a.T("installVfoxScript")
-			case command.Unsigned:
-				return a.T("installVfoxUnsigned", "manager", command.Manager)
-			}
-			return command.Manager
-		}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+		mui.Row().Style(s.Gap(gapS), s.Align(s.Center)).Children(func() {
+			kit.Icon(k, wayIcon(command), 20, cs.Primary, 0)
+			kit.Label(k, func() string {
+				switch {
+				case command.ID == vfoxinstall.WayScript:
+					return a.T("installVfoxScript")
+				case command.ID == vfoxinstall.WayScriptSystem:
+					return a.T("installVfoxScriptSystem")
+				case command.Unsigned:
+					return a.T("installVfoxUnsigned", "manager", command.Manager)
+				}
+				return command.Manager
+			}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
+		})
 		if command.ID == vfoxinstall.WayScript {
 			kit.Label(k, func() string {
 				note := a.T("installVfoxNoteScript")
@@ -327,5 +338,51 @@ func (a *App) installWay(k kit.Ctx, command vfoxinstall.Command) {
 			}
 		}
 		a.commandCard(k, "command:"+command.ID, command.Script)
+	})
+}
+
+// wayIcon is the icon of a way to install vfox: a terminal for the install script that is for one person, a computer for
+// the one that is for every user, a package for what a package manager installs.
+func wayIcon(command vfoxinstall.Command) string {
+	switch command.ID {
+	case vfoxinstall.WayScript:
+		return "terminal"
+	case vfoxinstall.WayScriptSystem:
+		return "otherDevices"
+	}
+	return "install"
+}
+
+// installAdvanced is the choice of the release to install, folded away until a person opens it: the latest, or the version
+// that they type, which the install script and the install of the application then both take.
+func (a *App) installAdvanced(k kit.Ctx, model *state.EnvModel, advanced *mui.Signal[bool], version *mui.Signal[string]) {
+	apply := func(text string) {
+		if _, err := model.Installer.Choose(text); err != nil {
+			a.notify(a.T("installVfoxVersionInvalid"))
+		}
+	}
+	mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+		kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
+			icon := "expandMore"
+			if advanced.Get() {
+				icon = "expandLess"
+			}
+			return kit.ButtonSpec{
+				ID: "advanced", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxAdvanced"),
+				OnClick: func() { advanced.Set(!advanced.Peek()) },
+			}
+		}), advanced.Get, nil)
+	})
+	kit.Collapsible(k, "advanced-choices", advanced, func() {
+		kit.TextField(k, func() kit.TextFieldSpec {
+			return kit.TextFieldSpec{
+				ID: "install-version", Label: a.T("installVfoxVersion"), Hint: a.T("installVfoxVersionHint"), Text: version, Dense: true,
+				LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
+					if strings.TrimSpace(text) != "" {
+						apply(text)
+					}
+				},
+			}
+		}).Style(s.Width(s.Fill))
 	})
 }

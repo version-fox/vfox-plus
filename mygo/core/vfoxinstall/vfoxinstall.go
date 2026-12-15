@@ -117,7 +117,7 @@ type Release struct {
 func Pick(release update.Release, goos, goarch string) (Release, error) {
 	version := release.Version()
 	if !vfox.IsSupportedVersion(version) {
-		return Release{}, fmt.Errorf("the latest release, vfox %s, is older than vfox %s, which vfox+ needs", version, vfox.MinimumVfoxVersion)
+		return Release{}, fmt.Errorf("the release, vfox %s, is older than vfox %s, which vfox+ needs", version, vfox.MinimumVfoxVersion)
 	}
 	name, err := AssetName(version, goos, goarch)
 	if err != nil {
@@ -202,14 +202,16 @@ func readProgram(reader io.Reader) ([]byte, error) {
 // The ways to install vfox in a terminal (Command.ID).
 const (
 	// WayScript is the install script of vfox, which installs into the folder of the user.
-	WayScript   = "script"
-	WayHomebrew = "homebrew"
-	WayScoop    = "scoop"
-	WayWinget   = "winget"
-	WayApt      = "apt"
-	WayDnf      = "dnf"
-	WayYum      = "yum"
-	WayAUR      = "aur"
+	WayScript = "script"
+	// WayScriptSystem is the install script without --user: into /usr/local/bin for every user, with sudo.
+	WayScriptSystem = "script-system"
+	WayHomebrew     = "homebrew"
+	WayScoop        = "scoop"
+	WayWinget       = "winget"
+	WayApt          = "apt"
+	WayDnf          = "dnf"
+	WayYum          = "yum"
+	WayAUR          = "aur"
 )
 
 // Command is a way to install vfox that the person runs in a terminal of the machine:
@@ -278,7 +280,7 @@ func Commands(goos string, has func(program string) bool, options Options) []Com
 	var found []Command
 	unix := goos == "linux" || goos == "darwin"
 	if unix {
-		if script, ok := scriptCommand(has, options); ok {
+		if script, ok := scriptCommand(has, options, false); ok {
 			found = append(found, script)
 		}
 		if has("brew") {
@@ -293,6 +295,12 @@ func Commands(goos string, has func(program string) bool, options Options) []Com
 			found = append(found, Command{
 				ID: WayWinget, Manager: "winget", Administrator: true, Script: "winget install --id version-fox.vfox -e",
 			})
+		}
+	}
+	if unix {
+		// For every user: the script asks sudo itself where it is not root.
+		if script, ok := scriptCommand(has, options, true); ok {
+			found = append(found, script)
 		}
 	}
 	if goos != "linux" {
@@ -337,7 +345,7 @@ func Commands(goos string, has func(program string) bool, options Options) []Com
 // which the settings accept for the downloads that the application checks by their
 // digest, is left out, which the command says, and the command goes to GitHub. The
 // script checks no digest of the download, which the application does.
-func scriptCommand(has func(program string) bool, options Options) (Command, bool) {
+func scriptCommand(has func(program string) bool, options Options, system bool) (Command, bool) {
 	var fetch string
 	switch {
 	case !has("bash"):
@@ -354,6 +362,10 @@ func scriptCommand(has func(program string) bool, options Options) (Command, boo
 		return Command{}, false
 	}
 	source, github, arguments := InstallScript(tag), "https://github.com", "--user --version "+version
+	id := WayScript
+	if system {
+		arguments, id = "--version "+version, WayScriptSystem
+	}
 	mirror := update.HTTPSMirror(options.Mirror)
 	mirrored := mirror != ""
 	if mirrored {
@@ -361,7 +373,7 @@ func scriptCommand(has func(program string) bool, options Options) (Command, boo
 		arguments += " --vfox-installer-github-base-url=" + quote(update.MirrorURL(mirror, github))
 	}
 	return Command{
-		ID: WayScript, Manager: "install script", Mirrored: mirrored,
+		ID: id, Manager: "install script", Administrator: system, Mirrored: mirrored,
 		MirrorLeftOut: !mirrored && strings.TrimSpace(options.Mirror) != "",
 		Script:        `(cd "$(mktemp -d)" && ` + fetch + " " + quote(source) + " | bash -s -- " + arguments + ")",
 	}, true

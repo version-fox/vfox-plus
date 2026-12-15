@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfoxinstall"
@@ -61,7 +62,13 @@ func VfoxReleases(t testing.TB, goarch string, program []byte, digested func([]b
 	digest := sha256.Sum256(content)
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		switch request.URL.Path {
+		path := request.URL.Path
+		// The release of any tag is the one of the fixtures, whatever the tag: a test that asks for another version sees that
+		// what comes is not it.
+		if strings.HasPrefix(path, "/tags/v") {
+			path = "/latest"
+		}
+		switch path {
 		case "/latest":
 			_ = json.NewEncoder(writer).Encode(map[string]any{
 				"tag_name": "v" + FixturesVersion, "html_url": "https://github.com/version-fox/vfox/releases/tag/v" + FixturesVersion,

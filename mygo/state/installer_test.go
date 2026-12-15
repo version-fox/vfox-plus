@@ -28,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -218,18 +219,18 @@ func TestThePlanListsTheWaysToInstallInATerminal(t *testing.T) {
 	var got []string
 	for _, command := range plan.Commands {
 		got = append(got, command.ID)
-		if command.Administrator != (command.ID == "apt" || command.ID == "aur") {
+		if command.Administrator != (command.ID == "apt" || command.ID == "aur" || command.ID == "script-system") {
 			t.Errorf("%s: administrator %v", command.ID, command.Administrator)
 		}
 	}
-	if !slices.Equal(got, []string{"script", "homebrew", "apt", "aur"}) {
+	if !slices.Equal(got, []string{"script", "homebrew", "script-system", "apt", "aur"}) {
 		t.Fatalf("%q", got)
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
 	if script := plan.Commands[0]; script.Script != want || script.Mirrored || script.MirrorLeftOut {
 		t.Errorf("%+v", script)
 	}
-	if apt := plan.Commands[2]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
+	if apt := plan.Commands[3]; !strings.Contains(apt.Script, "| sudo tee") || !apt.Unsigned {
 		t.Errorf("%+v", apt)
 	}
 }
@@ -243,7 +244,7 @@ func TestTheInstallScriptGoesThroughTheUpdateMirror(t *testing.T) {
 	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, app).Local
 	<-m.Installer.Plan(false)
 	plan := m.Installer.State().Plan
-	if plan == nil || len(plan.Commands) != 1 {
+	if plan == nil || len(plan.Commands) != 2 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://gh-proxy.org/https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | ` +
@@ -262,7 +263,7 @@ func TestThePlanSaysThatTheInstallScriptLeavesOutAnHTTPMirror(t *testing.T) {
 	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl", "brew"}, app).Local
 	<-m.Installer.Plan(false)
 	plan := m.Installer.State().Plan
-	if plan == nil || len(plan.Commands) != 2 {
+	if plan == nil || len(plan.Commands) != 3 {
 		t.Fatalf("%+v", m.Installer.State())
 	}
 	want := `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`
@@ -288,7 +289,7 @@ func TestTheWaysToInstallOfARootNeedNoSudo(t *testing.T) {
 			t.Errorf("%s: %q", command.ID, command.Script)
 		}
 	}
-	if !slices.Equal(got, []string{"script", "apt", "dnf"}) {
+	if !slices.Equal(got, []string{"script", "script-system", "apt", "dnf"}) {
 		t.Errorf("%q", got)
 	}
 }
@@ -455,14 +456,85 @@ func TestTheWaysToInstallInAnotherEnvironmentAreThoseOfItsUser(t *testing.T) {
 		m.Vfox.EnsureChecked()
 		<-m.Installer.Plan(false)
 		plan := m.Installer.State().Plan
-		if plan == nil || len(plan.Commands) != 2 {
+		if plan == nil || len(plan.Commands) != 3 {
 			t.Fatalf("%q: %+v %v", answer, m.Installer.State(), m.Installer.State().Err)
 		}
 		if plan.Replaces != strings.Contains(answer, "there") {
 			t.Errorf("%q: replaces %v", answer, plan.Replaces)
 		}
-		if got := strings.Contains(plan.Commands[1].Script, "sudo"); got != (want == "sudo") {
-			t.Errorf("%q: %q", answer, plan.Commands[1].Script)
+		if got := strings.Contains(plan.Commands[2].Script, "sudo"); got != (want == "sudo") {
+			t.Errorf("%q: %q", answer, plan.Commands[2].Script)
 		}
+	}
+}
+
+// A person may choose the version of vfox to install: its release is looked for by its tag, what cannot be a version is
+// refused, and an empty version is the latest again.
+func TestAVersionOfVfoxCanBeChosenToInstall(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	<-m.Installer.Plan(false)
+	if _, err := m.Installer.Choose("1 0; rm"); !errors.Is(err, state.ErrBadVersion) {
+		t.Errorf("a word of a shell is a version: %v", err)
+	}
+	done, err := m.Installer.Choose("v" + testsupport.FixturesVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned || got.Plan.Version != testsupport.FixturesVersion {
+		t.Errorf("the version that was chosen is not planned: %+v", got)
+	}
+	done, err = m.Installer.Choose("9.9.9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallFailed {
+		t.Errorf("a release that is not there is planned: %+v", got)
+	}
+	done, _ = m.Installer.Choose("")
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned {
+		t.Errorf("the latest is not planned again: %+v", got)
+	}
+}
+
+// A choice is for the dialog in which it was made: clearing it plans the latest again, and a version is not chosen while one installs.
+func TestTheChoiceOfAVersionIsForgotten(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	done, _ := m.Installer.Choose("9.9.9")
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallFailed {
+		t.Fatalf("a release that is not there is planned: %+v", got)
+	}
+	m.Installer.ClearChoice()
+	deadline := time.Now().Add(10 * time.Second)
+	for m.Installer.State().Phase != state.InstallPlanned && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned {
+		t.Errorf("the latest is not planned again once the choice is cleared: %+v", got)
+	}
+}
+
+// A release of another version than the one that was chosen is refused, not installed in its place.
+func TestAReleaseOfAnotherVersionThanChosenIsRefused(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	// The test server answers the version of its fixtures to the tag of that version only; ask for a tag it answers for another.
+	other := "0.0.1"
+	if testsupport.FixturesVersion == other {
+		other = "0.0.2"
+	}
+	done, err := m.Installer.Choose(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	got := m.Installer.State()
+	if got.Phase != state.InstallFailed || got.Err == nil || !strings.Contains(got.Err.Error(), "the release that came is vfox "+testsupport.FixturesVersion) {
+		t.Errorf("a release that was not asked for is planned: %+v", got)
 	}
 }

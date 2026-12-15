@@ -82,7 +82,7 @@ body{margin:0;background:var(--m3-surface);color:var(--m3-on-surface);font:400 1
 h1,h2,p,ul{margin:0}
 ul{padding:0;list-style:none}
 a{color:var(--m3-primary)}
-button,input{font:inherit;color:inherit}
+button,input,textarea{font:inherit;color:inherit}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem;overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
 .ic{width:24px;height:24px;flex:none;fill:currentColor;display:inline-block;vertical-align:middle}
@@ -122,8 +122,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 
 /* ---------- the head of a page: the icon on a large shape, a title and what it says ---------- */
 .hero{display:flex;flex-direction:column;align-items:center;gap:8px;padding:8px 0 4px;text-align:center}
-.shape{display:flex;align-items:center;justify-content:center;width:96px;height:96px;margin-bottom:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
-.shape .ic{width:40px;height:40px}
+.shape{display:flex;align-items:center;justify-content:center;width:72px;height:72px;margin-bottom:4px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.shape .ic{width:32px;height:32px}
 .shape.good{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
 .shape.bad{background:var(--m3-error-container);color:var(--m3-on-error-container)}
 /* the shapes of the library that the avatars of the web interface have, by their index (the clip paths in the sprite) */
@@ -173,6 +173,7 @@ h1{font-size:1.5rem;line-height:1.3333;font-weight:500;overflow-wrap:anywhere}
 .item:not(:first-child):not(:last-child){border-radius:4px}
 .item .tile{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border-radius:12px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .item .tile .ic{width:22px;height:22px}
+.item .tile.bad{background:var(--m3-error-container);color:var(--m3-on-error-container)}
 .item .grow{display:flex;flex:1 1 12rem;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .item .grow>*{max-width:100%}
 .item .t{font-size:1rem;line-height:1.4;font-weight:700}
@@ -210,7 +211,8 @@ h1{font-size:1.5rem;line-height:1.3333;font-weight:500;overflow-wrap:anywhere}
 .field{display:flex;flex-direction:column;gap:6px}
 .field label{color:var(--m3-on-surface-variant);font-size:.75rem;line-height:1.35;font-weight:500}
 input[type=text]{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface)}
-input[type=text]::placeholder{color:var(--m3-on-surface-variant);opacity:1}
+input[type=text]::placeholder,textarea::placeholder{color:var(--m3-on-surface-variant);opacity:1}
+textarea{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--m3-outline-variant);border-radius:12px;background:var(--m3-surface-container-highest);color:var(--m3-on-surface);font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem;line-height:1.5;overflow-wrap:anywhere;word-break:break-all;resize:vertical;box-sizing:border-box}
 .hint{color:var(--m3-on-surface-variant);font-size:.875rem;line-height:1.4286}
 form.pairing{display:flex;flex-direction:column;gap:12px;align-items:stretch}
 form.pairing .actions{justify-content:flex-start;margin-top:0}

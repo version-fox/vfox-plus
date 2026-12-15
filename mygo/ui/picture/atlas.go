@@ -85,10 +85,8 @@ const (
 	pillPadding = 18
 	nameGap     = 2
 
-	// arrival is how long the water takes to flow in once the map appears, and
-	// lingering how long it flows on afterwards.
-	arrival   = 1400 * time.Millisecond
-	lingering = 6 * time.Second
+	// arrival is how long the water takes to flow in once the map appears.
+	arrival = 1400 * time.Millisecond
 	// flowRate is how many frames a second the map draws while its water flows.
 	flowRate = 24
 )
@@ -661,9 +659,10 @@ func (a *atlas) nodeAt(x, y float32, r ui.Rect) string {
 	return found
 }
 
-// tick moves the water on while the map is watched, installs or has just
-// appeared, and asks for the next frame as long as it moves. On a crowded map
-// only the rivers of what is lit have a current, which a calm one keeps still.
+// tick moves the water on while the map is watched, while an installation fills
+// its bed, and for the arrival, and asks for the next frame as long as it moves.
+// On a crowded map only the rivers of what is lit have a current, which a calm
+// one keeps still.
 func (a *atlas) tick(p *ui.Painter, installing bool) {
 	m := a.memory
 	a.reveal, a.flowing = 1, false
@@ -677,7 +676,7 @@ func (a *atlas) tick(p *ui.Painter, installing bool) {
 	age := now.Sub(m.born)
 	if !a.still {
 		a.reveal = float32(min(max(age.Seconds()/arrival.Seconds(), 0), 1))
-		current := a.watched || age < arrival+lingering
+		current := a.watched
 		if a.crowd != nil {
 			current = a.lit != "" && !a.calm
 		}

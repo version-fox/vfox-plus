@@ -24,7 +24,7 @@ vfox-plus 当作 vfox 启动的程序，以及启动它时用的环境变量，�
 
 | 先弹出的询问 | 允许之后设置里显示的内容 |
 | --- | --- |
-| ![询问是否允许其他设备连接](https://basepic.com/Ja5aqETm/zh-web-allow.png) | ![允许其他设备之后的设置：端口、给手机配对的二维码与证书](https://basepic.com/GQrkAzu5/zh-web-remote.png) |
+| ![询问是否允许其他设备连接](https://basepic.com/cKzfpFGY/zh-web-allow.png) | ![允许其他设备之后的设置：端口、给手机配对的二维码与证书](https://basepic.com/iHkSPiaz/zh-web-remote.png) |
 
 - vfox-plus 监听设置里显示的**端口**，默认 8369，可以修改。这台电脑的防火墙需要放行它。端口被别的程序占用时会被拒绝，
   并给出原因，而且什么都还没有改变：vfox-plus 保持原来的端口，设备仍然保持连接。换到另一个端口会断开所有已配对设备的连接，
@@ -50,7 +50,7 @@ vfox-plus 当作 vfox 启动的程序，以及启动它时用的环境变量，�
 
 | 在电脑上，*配对手机*显示的二维码与链接 | 界面设置里，同样的二维码 |
 | --- | --- |
-| ![在 vfox-plus 的窗口里，给手机配对的二维码与链接](https://basepic.com/7rNSUtni/zh-web-pair.png) | ![界面的设置里，给手机配对的二维码](https://basepic.com/FxCgL2cf/web-zh-connections-pair.png) |
+| ![在 vfox-plus 的窗口里，给手机配对的二维码与链接](https://basepic.com/qkwiBTk9/zh-web-pair.png) | ![界面的设置里，给手机配对的二维码](https://basepic.com/FxCgL2cf/web-zh-connections-pair.png) |
 
 界面的设置里有同样的开关，手机端 App 的设置里也一样：在已配对的浏览器或手机上就能允许其他设备、修改端口、开关轻量模式，
 *配对手机*在那里也会显示二维码——没有窗口的电脑（轻量模式）就是这样给手机配对的。界面在对话框里显示它，

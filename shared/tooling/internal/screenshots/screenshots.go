@@ -31,6 +31,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -214,17 +215,22 @@ func demoHome(home string) ([]string, error) {
 
 // latestVfox answers as GitHub does about the latest release of vfox, which the application reads where the end-to-end
 // build is told (VFOX_PLUS_E2E_VFOX_RELEASES): the pictures ask what installing it would do, and download nothing.
-func latestVfox(response http.ResponseWriter, _ *http.Request) {
+func latestVfox(response http.ResponseWriter, request *http.Request) {
+	// The release of a version is asked for by its tag, /tags/v1.1.0, as GitHub is; the latest is 1.1.1.
+	version := "1.1.1"
+	if _, tag, ok := strings.Cut(request.URL.Path, "/tags/v"); ok && tag != "" {
+		version = tag
+	}
 	var assets []map[string]string
 	for _, arch := range []string{"x86_64", "aarch64"} {
-		name := "vfox_1.1.1_linux_" + arch + ".tar.gz"
+		name := "vfox_" + version + "_linux_" + arch + ".tar.gz"
 		assets = append(assets, map[string]string{
 			"name": name, "digest": "sha256:" + strings.Repeat("0", 64),
-			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v1.1.1/" + name,
+			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v" + version + "/" + name,
 		})
 	}
 	_ = json.NewEncoder(response).Encode(map[string]any{
-		"tag_name": "v1.1.1", "html_url": "https://github.com/version-fox/vfox/releases/tag/v1.1.1", "assets": assets,
+		"tag_name": "v" + version, "html_url": "https://github.com/version-fox/vfox/releases/tag/v" + version, "assets": assets,
 	})
 }
 
@@ -321,7 +327,7 @@ func takeRuns(steps *interrupt.Cleanups, root, demo, outputDir string, command [
 	}
 	defer func() { _ = sh.close() }()
 	for _, r := range runs {
-		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
+		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL+"/latest")
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
 			FakeVfoxDirectory: filepath.Join(demo, "bin"), Make: steps.Make, Setup: func(home string) ([]string, error) {
 				if err := sh.link(home); err != nil {
@@ -781,6 +787,20 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("More ways, which need an administrator")
 	s.WaitForTextContaining("its packages are not signed")
 	c.shot(s, "install-vfox-more")
+	// The choice of the version, with a version typed, which the dialog then plans.
+	s.ClickButton("Advanced")
+	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if node.Role == "textField" && node.Label == "Version" {
+				return true
+			}
+		}
+		return false
+	})
+	c.shot(s, "install-vfox-advanced")
+	s.Fill("Version", "1.1.1", true)
+	s.WaitForTextContaining("vfox 1.1.1 from")
+	c.shot(s, "install-vfox-chosen")
 	s.TapDialog(false)
 	s.Navigate(appsession.Settings)
 	s.PressKey("simplifiedChinese")
@@ -788,6 +808,16 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("安装 vfox")
 	s.WaitForTextContaining("安装到")
 	c.shot(s, "zh-install-vfox")
+	s.ClickButton("高级")
+	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if node.Role == "textField" && node.Label == "版本" {
+				return true
+			}
+		}
+		return false
+	})
+	c.shot(s, "zh-install-vfox-advanced")
 }
 
 // environments shows the distributions of WSL and the development container beside the machine: the overview of a
@@ -816,15 +846,16 @@ func profiles(s *appsession.Session, c shooter) {
 	s.WaitForText("Liberica · JavaFX")
 	c.shot(s, "java-installed")
 	s.ClickButton("Add version")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 	c.shot(s, "java-available")
 	s.ClickButton("Distribution: OpenJDK")
 	s.WaitForText("Distribution")
 	c.shot(s, "java-choose")
+	before := versionsNow(s)
 	s.ClickItem("Temurin")
-	s.WaitForText("123 versions")
+	before = waitForVersionsOtherThan(s, before)
 	s.ClickButton("LTS")
-	s.WaitForTextGone("123 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "java-temurin")
 	s.ClickButton("Install by name…")
 	s.WaitForText("Install java by name")
@@ -834,21 +865,22 @@ func profiles(s *appsession.Session, c shooter) {
 	s.TapDialog(false)
 	s.ClickButton("Distribution: Temurin")
 	s.WaitForText("Distribution")
+	before = versionsNow(s)
 	s.ClickItem("All distributions")
-	s.WaitForText("2,683 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "java-all")
 	// The choice is kept, so Java would list every distribution again at the next visit:
 	// take it back to the default, as a user does.
 	s.ClickButton("Distribution: All distributions")
 	s.WaitForText("Distribution")
 	s.ClickItem("OpenJDK")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
-	s.WaitForText("484 versions")
+	before = waitForVersionsOtherThan(s, "")
 	s.ClickButton("stable")
-	s.WaitForTextGone("484 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "flutter-available")
 
 	choose(s, "nodejs")
@@ -868,7 +900,7 @@ func profiles(s *appsession.Session, c shooter) {
 	c.shot(s, "zh-options")
 	choose(s, "java")
 	s.ClickButton("添加版本")
-	s.WaitForText("75 个版本")
+	waitForVersions(s)
 	c.shot(s, "zh-java-available")
 
 	// What vfox 1.1.0 adds to a plugin: its aliases, the dialog that names one, and the dialog that links an
@@ -919,8 +951,9 @@ func pythonPages(s *appsession.Session, c shooter) {
 	s.ClickButton("Save")
 	s.WaitForText("uv-build only · 1")
 	s.ClickButton("Add version")
+	before := versionsNow(s)
 	s.ClickButton("GraalPy Community")
-	s.WaitForText("19 versions")
+	waitForVersionsOtherThan(s, before)
 	// The message that the option is saved leaves the picture of the versions.
 	s.WaitForTextGone("Saved")
 	c.shot(s, "python-graalpy-community")
@@ -943,9 +976,56 @@ func compactProfiles(s *appsession.Session, c shooter) {
 	s.ClickButton("List")
 	s.PressKey(pluginRow + "java")
 	s.ClickButton("Add version")
-	s.WaitForText("75 versions")
+	waitForVersions(s)
 	s.ClickButton("Distribution: OpenJDK")
+	before := versionsNow(s)
 	s.ClickItem("Temurin")
-	s.WaitForText("123 versions")
+	waitForVersionsOtherThan(s, before)
 	c.shot(s, "compact-java")
+}
+
+// versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
+var versionCount = regexp.MustCompile(`^[\d,]+ (versions|个版本)$`)
+
+// waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
+// plugin is the released one, whose versions are those of the day, so no count is written here.
+func waitForVersions(s *appsession.Session) {
+	s.WaitUntil("the count of the versions", 60*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// versionsNow is the count that the list of versions says now, "" where it says none.
+func versionsNow(s *appsession.Session) string {
+	var found string
+	s.WaitUntil("a look at the count of the versions", 5*time.Second, func(t automation.Tree) bool {
+		found = ""
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) {
+				found = node.Label
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// waitForVersionsOtherThan waits until the list says a count other than before, and returns it.
+func waitForVersionsOtherThan(s *appsession.Session, before string) string {
+	var found string
+	s.WaitUntil("a count of the versions other than "+before, 60*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if versionCount.MatchString(node.Label) && node.Label != before {
+				found = node.Label
+				return true
+			}
+		}
+		return false
+	})
+	return found
 }

@@ -293,9 +293,12 @@ Git Bash（随 Git for Windows 安装）会在 vfox 收到参数之前，改写�
 它下面是在终端里安装 vfox 的其他方式，每种带一句说明和可复制的脚本，不需要管理员的在前：vfox 自己的安装脚本（`--user`，装进
 `~/.local/bin`，版本就是所显示的版本；它不核对下载内容的摘要，设置了 `https://` 开头的更新镜像时会经由镜像，
 `http://` 开头的镜像从不经由，因为会原样运行的脚本不能在明文通道里获取，这时对话框会说明脚本从 GitHub 获取）、Homebrew 与
-Scoop（电脑上有才列出）。
-**更多方式**展开的是需要管理员的：用 `sudo` 的 apt、dnf、yum 和 AUR（它们的 vfox 仓库不签名软件包），以及为整台机器安装的 WinGet。
+Scoop（电脑上有才列出）。**高级**展开一个字段，在里面输入要安装的版本（如 `1.1.1`）来代替最新版：vfox-plus 自己的安装
+和各个脚本都会用这个版本。vfox 1.1.1 是 vfox-plus 能用的最旧版本，更旧的版本会被拒绝。
+**更多方式**展开的是需要管理员的：安装脚本（所有用户，不带 `--user`，装进 `/usr/local/bin`，用 `sudo`）、用 `sudo` 的 apt、dnf、yum 和 AUR（它们的 vfox 仓库不签名软件包），以及为整台机器安装的 WinGet。
 之后在[终端](#总览)里为你的 Shell 激活 vfox；vfox 所在的文件夹不在任何 `PATH` 里时，写入的那一行按完整路径调用 vfox。
 电脑上的 vfox+ 足够新时，网页界面与手机端应用也提供同样的功能。
 
-![安装 vfox 的对话框，附包管理器的命令](https://basepic.com/gufD8KMm/zh-install-vfox.png)
+![安装 vfox 的对话框，附包管理器的命令](https://basepic.com/Naw5r7wg/zh-install-vfox.png)
+
+![展开“高级”的同一个对话框：输入要安装版本的字段](https://basepic.com/VbBWgK5v/zh-install-vfox-advanced.png)

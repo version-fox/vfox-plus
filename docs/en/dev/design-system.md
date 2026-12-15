@@ -512,8 +512,9 @@ move to the row behind and in front.
 
 Motion follows the [springs](#motion), and frames are drawn only while something moves: 30 a second for
 what the activity moves while an installation runs or ends, and 24 a second while the water of the map
-flows, which it does for 6 s after it flowed in over 1.4 s as the map appears, while the pointer or the
-keyboard is on the map, and while something installs. The water of a crowded map, whose rivers that rest
+flows, which it does while it flows in over 1.4 s as the map appears, while the pointer or the keyboard
+is on the map, and while something installs; after the water has flowed in, a map that nothing points
+at rests. The water of a crowded map, whose rivers that rest
 have no current, flows on after the map appeared only while something installs and, on a GPU, on phones
 and in the web interface, while a node is lit. On the processor of a computer, where a frame of its
 whole flow can take longer than there is between two frames, an installation moves only the front of

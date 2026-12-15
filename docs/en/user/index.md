@@ -28,7 +28,7 @@ colour.
 
 | The plugin registry | Settings |
 | --- | --- |
-| ![Plugins](https://basepic.com/qkTLsJgr/plugins.png) | ![Settings](https://basepic.com/kGkw2kqy/settings.png) |
+| ![Plugins](https://basepic.com/qkTLsJgr/plugins.png) | ![Settings](https://basepic.com/RAGciw7a/settings.png) |
 
 | The overview in a compact window | An SDK in a compact window |
 | --- | --- |

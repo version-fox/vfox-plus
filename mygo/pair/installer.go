@@ -110,7 +110,19 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 		ctx, cancel := patience(request)
 		defer cancel()
 		within(ctx, model.Vfox.EnsureChecked)
-		model.Installer.Plan(request.URL.Query().Get("refresh") == "true")
+		if query := request.URL.Query(); query.Has("version") {
+			// A version to install in place of the latest, or none for the latest again.
+			if _, err := model.Installer.Choose(query.Get("version")); err != nil {
+				code := CodeInvalidRequest
+				if errors.Is(err, state.ErrInstalling) {
+					code = CodeInstallRunning
+				}
+				refuse(writer, http.StatusBadRequest, code, err.Error())
+				return
+			}
+		} else {
+			model.Installer.Plan(query.Get("refresh") == "true")
+		}
 		writeJSON(writer, installerDTO(model))
 	case http.MethodPost:
 		if !s.requireSameOrigin(writer, request) {

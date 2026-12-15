@@ -67,9 +67,10 @@ func censusNoticesWith(t *testing.T, fd *pairDesktop, window phoneWindow) (*Root
 	return root, tt
 }
 
-// quiet draws the frames of a screen that a snack bar was over, until the snack bar has gone.
+// quiet draws the frames of a screen that a snack bar was over, until the snack bar has gone. Notice marks offer Undo,
+// so their snack bars stay for actionTimeout, eight seconds; let one second settle after that before a census.
 func quiet(tt *ui.Tester) {
-	tt.Advance(6 * time.Second)
+	tt.Advance(9 * time.Second)
 }
 
 // tap taps the control that is named name, once it is scrolled to the middle of the window, clear of the snack bars and the bars at its

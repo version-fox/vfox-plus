@@ -153,7 +153,10 @@ vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健�
   更新镜像提供它时再加 `installVfoxNoteMirror`；脚本因更新镜像不是 `https://` 地址而不经由它时，在其下单独一行
   `installVfoxNoteMirrorLeftOut`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
   然后是带箭头的文字按钮 `installVfoxMore`，它展开需要管理员的方式，起初折叠，没有这类方式时不出现；
-  `installVfoxRelease`，操作为 `actionCancel` 与 `installVfoxConfirm`；
+  `installVfoxRelease`，操作为 `actionCancel` 与 `installVfoxConfirm`。每种方式名称前有图标（安装脚本用 `terminal`，所有用户的脚本用
+  `otherDevices`，包管理器用 `install`）；方式上方的带箭头文字按钮 `installVfoxAdvanced` 以与其他折叠部分相同的动效展开
+  字段 `installVfoxVersion`（图标 `versions`，提示 `installVfoxVersionHint`），人在其中输入要安装的版本，留空则装最新版，
+  输入的不可能是版本时说 `installVfoxVersionInvalid`。手机端应用与网页界面有同样的部分；
 - `installVfoxDownloading` 配波浪进度条与百分比，然后 `installVfoxWriting` 配不确定进度条；`actionClose` 后继续进行；
 - 完成时 `installVfoxDone`，在本机上还有 `installVfoxActivate` 与 `installVfoxTerminals`（打开总览的[终端](#终端)）；
 - 失败以错误色显示原因，带命令与 `actionRetry`。

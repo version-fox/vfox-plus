@@ -143,8 +143,7 @@ themselves. The fake vfox serves them for `list` and `current` when
 computer that the memory of the phone app is measured against; the searches and the plugin information it
 always serves.
 
-`vfxtool capture` adds vfox-python last as well, from the zip that `VFOX_PYTHON_PLUGIN` names: when
-these were captured the registry listed 0.6.3, and the profile follows 0.6.4, which the zip is of.
+`vfxtool capture` adds vfox-python 0.6.5 last as well. The profile follows the released plugin.
 `search-python` lists 999 versions on Linux x64, and the GraalPy builds carry the notes `GraalPy` and
 `GraalPy Community`, which the filter of the profile tells apart. `info-python` is what the plugin says
 of itself. `list-python` and `current-python` are the machine of the Python screens: the machine of the
