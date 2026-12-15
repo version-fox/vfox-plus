@@ -16,6 +16,10 @@ Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-10. "Home" is the
 [overview](ui-spec.md#overview), which the application opens with, and "Versions" is
 the page of Node.js in the toolchain with its 877 versions to download listed.
 
+These numbers were read while the water of the overview map still flowed for 6 s. Since the water rests
+once it has flowed in, the Home page reads about 22 MB less of PSS (37 MB against 59 MB on main) in the
+reports that CI posts on the pull requests; the sandbox table below has not been measured again.
+
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
 | [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.10, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 56 | 62 | 40 | 45 | −16 |
