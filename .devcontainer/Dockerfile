@@ -43,7 +43,7 @@
 # x86-64 only, as the archives that the versions files pin are. On another host,
 # Docker runs the image under emulation.
 FROM --platform=linux/amd64 golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
-FROM --platform=linux/amd64 golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 AS golangci-lint
+FROM --platform=linux/amd64 golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 AS golangci-lint
 
 # vfox, the VFOX_VERSION of mygo/versions.env, from its release, which ADD checks
 # against VFOX_SHA256 before anything uses it. It is a stage of its own, which the
