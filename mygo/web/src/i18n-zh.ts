@@ -541,7 +541,7 @@ export const zh = {
   installVfoxScript: "vfox 的安装脚本",
   installVfoxAdvanced: "高级",
   installVfoxVersion: "版本",
-  installVfoxVersionHint: "最新，或如 1.0.0",
+  installVfoxVersionHint: "最新，或如 1.1.1",
   installVfoxVersionInvalid: "这不是 vfox 的版本。",
   installVfoxScriptSystem: "安装脚本，所有用户",
   installVfoxNoteScript: "装进 ~/.local/bin。不核对下载文件的摘要。",

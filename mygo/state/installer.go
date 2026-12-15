@@ -114,6 +114,7 @@ type VfoxInstaller struct {
 
 	mu      sync.Mutex
 	want    string
+	wantAt  time.Time
 	state   InstallState
 	planned time.Time
 	// done closes when the work that runs ends.
@@ -173,9 +174,29 @@ func (i *VfoxInstaller) Choose(version string) (<-chan struct{}, error) {
 		return nil, ErrBadVersion
 	}
 	i.mu.Lock()
-	i.want = version
+	if phase := i.state.Phase; phase == InstallDownloading || phase == InstallWriting {
+		i.mu.Unlock()
+		return nil, ErrInstalling
+	}
+	i.want, i.wantAt = version, time.Now()
 	i.mu.Unlock()
 	return i.Plan(true), nil
+}
+
+// ErrInstalling reports a choice of the version while vfox is being installed: the release that installs is not changed.
+var ErrInstalling = errors.New("vfox is being installed already")
+
+// ClearChoice forgets the version that was chosen, and plans the latest again where one was, as a dialog that opens does: a
+// choice is for the dialog in which it was made, not for the next one. (It is forgotten, too, after the plan has lived as
+// long as a plan does, and once the install is done.)
+func (i *VfoxInstaller) ClearChoice() {
+	i.mu.Lock()
+	had := i.want != ""
+	i.want = ""
+	i.mu.Unlock()
+	if had {
+		i.Plan(true)
+	}
 }
 
 // ErrNotPlanned reports an install that was not planned, or whose plan is of
@@ -204,6 +225,9 @@ func (i *VfoxInstaller) Install(version string) (<-chan struct{}, error) {
 			i.set(InstallState{Phase: InstallFailed, Plan: plan, Err: err})
 			return
 		}
+		i.mu.Lock()
+		i.want = ""
+		i.mu.Unlock()
 		i.set(InstallState{Phase: InstallDone, Plan: plan, Progress: 1})
 	})
 	if refusal != nil {
@@ -286,6 +310,9 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 		latest = vfoxinstall.LatestAPI
 	}
 	i.mu.Lock()
+	if i.want != "" && time.Since(i.wantAt) > planLife {
+		i.want = ""
+	}
 	want := i.want
 	i.mu.Unlock()
 	if want != "" && strings.HasSuffix(latest, "/latest") {
@@ -298,6 +325,10 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 	picked, err := vfoxinstall.Pick(release, goos, goarch)
 	if err != nil {
 		return nil, err
+	}
+	// A release of another version than the one that was chosen is not installed in its place.
+	if want != "" && picked.Version != want {
+		return nil, fmt.Errorf("looking for vfox %s: the release that came is vfox %s", want, picked.Version)
 	}
 	separator := "/"
 	if goos == "windows" {

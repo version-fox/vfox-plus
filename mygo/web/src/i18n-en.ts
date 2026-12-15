@@ -541,7 +541,7 @@ export const en = {
   installVfoxScript: "The install script of vfox",
   installVfoxAdvanced: "Advanced",
   installVfoxVersion: "Version",
-  installVfoxVersionHint: "Latest, or such as 1.0.0",
+  installVfoxVersionHint: "Latest, or such as 1.1.1",
   installVfoxVersionInvalid: "That is not a version of vfox.",
   installVfoxScriptSystem: "Install script for all users",
   installVfoxNoteScript: "Installs into ~/.local/bin. Checks no digest of the download.",

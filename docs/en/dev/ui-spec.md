@@ -263,7 +263,11 @@ has the computer check it again.
   out an update mirror that is not an `https://` address) and a copy button: first `installVfoxNoAdministrator` and the
   ways that need no administrator, then a text button with a chevron, `installVfoxMore`, that opens the ways that need one, folded
   at first and absent where there are none; `installVfoxRelease`, and the actions `actionCancel` and
-  `installVfoxConfirm`;
+  `installVfoxConfirm`. Each way has an icon before its name (`terminal` for the install script, `otherDevices` for the one for
+  every user, `install` for a package manager), and `installVfoxAdvanced`, a text button with a chevron above the ways, opens, with the
+  motion of the other folded parts, a field `installVfoxVersion` (icon `versions`, hint `installVfoxVersionHint`) in which a
+  person types the version to install; the latest is installed with it empty, and `installVfoxVersionInvalid` says that what was
+  typed cannot be one. The phone app and the web interface have the same part;
 - `installVfoxDownloading` with the wavy progress and the percentage, then `installVfoxWriting`
   with an indeterminate one; `actionClose` leaves it running;
 - at the end `installVfoxDone` and, on the computer, `installVfoxActivate` and

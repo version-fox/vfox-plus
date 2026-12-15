@@ -560,7 +560,12 @@ nothing is known, and answers what is known now; the [events](#events) say `shel
 `GET /api/vfox/installer` (session) answers where [installing vfox](vfox-cli-contract.md#installing-vfox) in the
 environment stands, after having started, in the background, to look for the latest release where nothing is planned;
 `?refresh=true` looks again, and alone looks past a failure, which every other `GET` answers, so that a client that
-reads again after each event is told of it. `POST /api/vfox/installer` (session, same origin) with
+reads again after each event is told of it. `?version=1.1.1` plans the release of that version, looked for by its tag
+(`releases/tags/v1.1.1`), in place of the latest, and `?version=` with nothing the latest again; a word that cannot be a
+version (anything but ASCII letters and digits and `.-+`, after a leading `v`) is refused with 400 `invalidRequest`, and so
+is a choice while a release installs, with `installRunning`. The choice lasts as long as a plan does (ten minutes), until
+the install is done, or until the dialog of the desktop opens again, and a release that is not there fails to be planned like
+any other look. `POST /api/vfox/installer` (session, same origin) with
 `{"version": "1.1.1"}` installs the release that was planned, which must be that version (409 otherwise), and answers
 202. Neither waits: the [events](#events) say `installer` as it goes. A computer with an older vfox+ answers 404,
 which `HEAD`, answered 405 otherwise, tells without starting anything.

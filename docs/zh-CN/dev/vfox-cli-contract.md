@@ -535,11 +535,16 @@ Retargeted global, current project, and session links. In other projects, rerun 
    | 方式 | 适用 | 需要 |
    | ---- | ---- | ---- |
    | vfox 的安装脚本 | Linux 与 macOS，需有 `bash` 与 `curl`（或 `wget`） | 不需要管理员 |
+   | 安装脚本，所有用户 | Linux 与 macOS，需有 `bash` 与 `curl`（或 `wget`） | 需要管理员：不带 `--user`，脚本装进 `/usr/local/bin`，自己调用 `sudo`（`WayScriptSystem`，界面称“安装脚本，所有用户”） |
    | Homebrew，`brew install vfox` | Linux 与 macOS | 不需要管理员 |
    | Scoop，`scoop install vfox` | Windows | 不需要管理员 |
    | WinGet，`winget install --id version-fox.vfox -e` | Windows | 需要管理员：这个包为整台机器安装（清单里是 `Scope: machine`、`ElevationRequirement: elevatesSelf`，装进 `%ProgramFiles%\vfox`），安装程序自己提权 |
    | apt、dnf 或 yum | Linux | 需要管理员（`sudo`；环境里的命令以 root 运行时去掉，多数容器如此，而容器里往往没有 sudo），它们添加的 vfox 仓库不签名 |
    | AUR，`yay -S vfox-bin` 或 `paru -S vfox-bin` | Linux | 需要管理员（助手会运行 `sudo`），且不能以 root 运行（它们拒绝），因此那时不提供 |
+
+   版本默认是最新版，人也可以在*高级*里选别的（`Installer.Choose`）：这时按标签 `…/releases/tags/v<版本>` 读取发布，应用自己的
+   安装与各个脚本都用它。安装脚本除了 `--user`、`--version` 与 `--vfox-installer-github-base-url` 没有别的选项，并从环境变量读取
+   `GITHUB_TOKEN` 以放宽 GitHub API 的限流，所以这里没有更多可选的。
 
    安装脚本就是 vfox 文档里的那个（<https://vfox.dev/guides/quick-start.html>），这样运行：
    `(cd "$(mktemp -d)" && curl -sSL https://raw.githubusercontent.com/version-fox/vfox/v1.1.1/install.sh | bash -s -- --user --version 1.1.1)`：

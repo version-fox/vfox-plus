@@ -1151,7 +1151,7 @@
   "@installVfoxVersion": {
     "description": "The label of the field in which a person types the version of vfox to install."
   },
-  "installVfoxVersionHint": "Latest, or such as 1.0.0",
+  "installVfoxVersionHint": "Latest, or such as 1.1.1",
   "@installVfoxVersionHint": {
     "description": "In the empty field of the version of vfox to install: the latest is installed, or the version that is typed."
   },

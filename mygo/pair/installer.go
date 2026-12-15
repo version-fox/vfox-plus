@@ -113,7 +113,11 @@ func (s *Server) serveInstaller(writer http.ResponseWriter, request *http.Reques
 		if query := request.URL.Query(); query.Has("version") {
 			// A version to install in place of the latest, or none for the latest again.
 			if _, err := model.Installer.Choose(query.Get("version")); err != nil {
-				refuse(writer, http.StatusBadRequest, CodeInvalidRequest, err.Error())
+				code := CodeInvalidRequest
+				if errors.Is(err, state.ErrInstalling) {
+					code = CodeInstallRunning
+				}
+				refuse(writer, http.StatusBadRequest, code, err.Error())
 				return
 			}
 		} else {

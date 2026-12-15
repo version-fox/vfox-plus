@@ -617,8 +617,11 @@ shown; it checks no digest of what it downloads, and goes through your update mi
 when you set one that is an `https://` address, never through one that is `http://`,
 since a script that runs as it is must not be fetched in the clear: the dialog then
 says that the script comes from GitHub), Homebrew and
-Scoop, where the computer has them. **More ways**
-opens those that need an administrator: apt, dnf, yum and the AUR with `sudo`, whose
+Scoop, where the computer has them. **Advanced** opens a field in which you type
+the version to install, such as `1.1.1`, in place of the latest: the install by vfox-plus and the scripts then
+take that version. vfox 1.1.1 is the oldest that vfox-plus works with, so an older version is refused. **More ways**
+opens those that need an administrator: the install script for every user (without `--user`, into
+`/usr/local/bin`, with `sudo`), apt, dnf, yum and the AUR with `sudo`, whose
 repositories of vfox sign no packages, and WinGet, whose package installs for the whole
 machine. Then activate vfox in your shell under
 [Terminals](#overview); where vfox's folder is on no `PATH`, the line that it writes
@@ -626,3 +629,5 @@ calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
 ![What installing vfox does, with the command of the package manager](https://basepic.com/5LQAqdPi/install-vfox.png)
+
+![The same dialog with Advanced opened: the field for the version to install](https://basepic.com/VC98cWDy/install-vfox-advanced.png)

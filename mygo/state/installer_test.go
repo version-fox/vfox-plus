@@ -28,6 +28,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -496,5 +497,44 @@ func TestAVersionOfVfoxCanBeChosenToInstall(t *testing.T) {
 	<-done
 	if got := m.Installer.State(); got.Phase != state.InstallPlanned {
 		t.Errorf("the latest is not planned again: %+v", got)
+	}
+}
+
+// A choice is for the dialog in which it was made: clearing it plans the latest again, and a version is not chosen while one installs.
+func TestTheChoiceOfAVersionIsForgotten(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	done, _ := m.Installer.Choose("9.9.9")
+	<-done
+	if got := m.Installer.State(); got.Phase != state.InstallFailed {
+		t.Fatalf("a release that is not there is planned: %+v", got)
+	}
+	m.Installer.ClearChoice()
+	deadline := time.Now().Add(10 * time.Second)
+	for m.Installer.State().Phase != state.InstallPlanned && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := m.Installer.State(); got.Phase != state.InstallPlanned {
+		t.Errorf("the latest is not planned again once the choice is cleared: %+v", got)
+	}
+}
+
+// A release of another version than the one that was chosen is refused, not installed in its place.
+func TestAReleaseOfAnotherVersionThanChosenIsRefused(t *testing.T) {
+	server := testsupport.VfoxReleases(t, runtime.GOARCH, []byte("#!/bin/sh\n"), nil)
+	m := installerAppWith(t, t.TempDir(), "", server, []string{"bash", "curl"}, settings.DefaultSettings()).Local
+	// The test server answers the version of its fixtures to the tag of that version only; ask for a tag it answers for another.
+	other := "0.0.1"
+	if testsupport.FixturesVersion == other {
+		other = "0.0.2"
+	}
+	done, err := m.Installer.Choose(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	got := m.Installer.State()
+	if got.Phase != state.InstallFailed || got.Err == nil || !strings.Contains(got.Err.Error(), "the release that came is vfox "+testsupport.FixturesVersion) {
+		t.Errorf("a release that was not asked for is planned: %+v", got)
 	}
 }

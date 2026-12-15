@@ -56,6 +56,8 @@ type installShape struct {
 // askInstallVfox looks for the latest release of vfox and shows what installing
 // it in the environment of model does.
 func (a *App) askInstallVfox(model *state.EnvModel) {
+	// A version that was chosen in an earlier dialog is not this one's.
+	model.Installer.ClearChoice()
 	// Looking again, since what was planned before may have changed.
 	if phase := model.Installer.State().Phase; !phase.Busy() {
 		model.Installer.Plan(phase != state.InstallIdle)

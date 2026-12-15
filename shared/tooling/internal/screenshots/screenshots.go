@@ -215,17 +215,22 @@ func demoHome(home string) ([]string, error) {
 
 // latestVfox answers as GitHub does about the latest release of vfox, which the application reads where the end-to-end
 // build is told (VFOX_PLUS_E2E_VFOX_RELEASES): the pictures ask what installing it would do, and download nothing.
-func latestVfox(response http.ResponseWriter, _ *http.Request) {
+func latestVfox(response http.ResponseWriter, request *http.Request) {
+	// The release of a version is asked for by its tag, /tags/v1.1.0, as GitHub is; the latest is 1.1.1.
+	version := "1.1.1"
+	if _, tag, ok := strings.Cut(request.URL.Path, "/tags/v"); ok && tag != "" {
+		version = tag
+	}
 	var assets []map[string]string
 	for _, arch := range []string{"x86_64", "aarch64"} {
-		name := "vfox_1.1.1_linux_" + arch + ".tar.gz"
+		name := "vfox_" + version + "_linux_" + arch + ".tar.gz"
 		assets = append(assets, map[string]string{
 			"name": name, "digest": "sha256:" + strings.Repeat("0", 64),
-			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v1.1.1/" + name,
+			"browser_download_url": "https://github.com/version-fox/vfox/releases/download/v" + version + "/" + name,
 		})
 	}
 	_ = json.NewEncoder(response).Encode(map[string]any{
-		"tag_name": "v1.1.1", "html_url": "https://github.com/version-fox/vfox/releases/tag/v1.1.1", "assets": assets,
+		"tag_name": "v" + version, "html_url": "https://github.com/version-fox/vfox/releases/tag/v" + version, "assets": assets,
 	})
 }
 
@@ -322,7 +327,7 @@ func takeRuns(steps *interrupt.Cleanups, root, demo, outputDir string, command [
 	}
 	defer func() { _ = sh.close() }()
 	for _, r := range runs {
-		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL)
+		env := append(slices.Clone(r.env), "VFOX_PLUS_E2E_VFOX_RELEASES="+releases.URL+"/latest")
 		config := appsession.Config{Name: "screenshots", Command: command, Fixtures: appsession.FixturesDir(root), Env: env, Settings: r.settings,
 			FakeVfoxDirectory: filepath.Join(demo, "bin"), Make: steps.Make, Setup: func(home string) ([]string, error) {
 				if err := sh.link(home); err != nil {
@@ -793,15 +798,8 @@ func installingVfox(s *appsession.Session, c shooter) {
 		return false
 	})
 	c.shot(s, "install-vfox-advanced")
-	s.Fill("Version", "1.1.0", true)
-	s.WaitUntil("the version in the field", 30*time.Second, func(t automation.Tree) bool {
-		for _, node := range t.Nodes {
-			if node.Role == "textField" && node.Label == "Version" && node.Value == "1.1.0" {
-				return true
-			}
-		}
-		return false
-	})
+	s.Fill("Version", "1.1.1", true)
+	s.WaitForTextContaining("vfox 1.1.1 from")
 	c.shot(s, "install-vfox-chosen")
 	s.TapDialog(false)
 	s.Navigate(appsession.Settings)
@@ -810,6 +808,16 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("安装 vfox")
 	s.WaitForTextContaining("安装到")
 	c.shot(s, "zh-install-vfox")
+	s.ClickButton("高级")
+	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
+		for _, node := range t.Nodes {
+			if node.Role == "textField" && node.Label == "版本" {
+				return true
+			}
+		}
+		return false
+	})
+	c.shot(s, "zh-install-vfox-advanced")
 }
 
 // environments shows the distributions of WSL and the development container beside the machine: the overview of a

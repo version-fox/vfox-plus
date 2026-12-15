@@ -117,7 +117,7 @@ type Release struct {
 func Pick(release update.Release, goos, goarch string) (Release, error) {
 	version := release.Version()
 	if !vfox.IsSupportedVersion(version) {
-		return Release{}, fmt.Errorf("the latest release, vfox %s, is older than vfox %s, which vfox+ needs", version, vfox.MinimumVfoxVersion)
+		return Release{}, fmt.Errorf("the release, vfox %s, is older than vfox %s, which vfox+ needs", version, vfox.MinimumVfoxVersion)
 	}
 	name, err := AssetName(version, goos, goarch)
 	if err != nil {
