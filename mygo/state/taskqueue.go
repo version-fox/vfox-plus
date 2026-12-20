@@ -518,6 +518,7 @@ func (t *VfoxTask) spillLocked(line string) {
 			return
 		}
 		t.logFile, t.logPath = file, path
+		markRunningLog(path, true)
 	}
 	if _, err := t.logFile.WriteString(line + "\n"); err != nil {
 		_ = t.logFile.Close()
@@ -542,13 +543,33 @@ func (t *VfoxTask) finishLogFile(keep bool) {
 	if t.logPath == "" {
 		return
 	}
+	path := t.logPath
+	markRunningLog(path, false)
 	if keep {
 		t.logKept = true
-		pruneFailedLogs(filepath.Dir(t.logPath))
+		// The log that is kept is the newest of its kind, whatever its name says: it is never pruned by its own finish.
+		pruneFailedLogs(filepath.Dir(path), path)
 		return
 	}
-	_ = os.Remove(t.logPath)
+	_ = os.Remove(path)
 	t.logPath, t.logKept = "", false
+}
+
+// runningLogs are the log files of the tasks that have not finished: pruning never removes one, since the task
+// still writes to it and would otherwise keep a file that is gone.
+var (
+	runningLogsMu sync.Mutex
+	runningLogs   = map[string]bool{}
+)
+
+func markRunningLog(path string, running bool) {
+	runningLogsMu.Lock()
+	defer runningLogsMu.Unlock()
+	if running {
+		runningLogs[path] = true
+	} else {
+		delete(runningLogs, path)
+	}
 }
 
 // LogFile returns the retained full log of a failed task, if any.
@@ -563,11 +584,15 @@ func (t *VfoxTask) LogFile() (string, bool) {
 // the bound holds across restarts and crashes, whose files simply join the
 // pruning. Failures to read or delete are ignored: the next kept log prunes
 // again.
-func pruneFailedLogs(dir string) {
+//
+// Logs of tasks that still run, and the one named by keep, are never removed.
+func pruneFailedLogs(dir, keep string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
+	runningLogsMu.Lock()
+	defer runningLogsMu.Unlock()
 	var logs []string
 	for _, entry := range entries {
 		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".log") {
@@ -575,8 +600,24 @@ func pruneFailedLogs(dir string) {
 		}
 	}
 	sort.Strings(logs)
-	for _, name := range logs[:max(0, len(logs)-maxKeptLogFiles)] {
-		_ = os.Remove(filepath.Join(dir, name))
+	// Files of tasks that still run do not count against the bound, and are passed over; the kept one counts, but is
+	// never removed. The oldest of the others go.
+	var finished []string
+	for _, name := range logs {
+		if path := filepath.Join(dir, name); path == keep || !runningLogs[path] {
+			finished = append(finished, path)
+		}
+	}
+	excess := len(finished) - maxKeptLogFiles
+	for _, path := range finished {
+		if excess <= 0 {
+			break
+		}
+		if path == keep {
+			continue
+		}
+		_ = os.Remove(path)
+		excess--
 	}
 }
 
