@@ -17,6 +17,7 @@ package release
 import (
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -70,7 +71,7 @@ func CheckAssets(root, version string) ([]string, error) {
 		for _, match := range matches {
 			name := filepath.Base(match)
 			shown := filepath.Join(asset.Dir, name)
-			if asset.Versioned && !strings.Contains(name, version) {
+			if asset.Versioned && !carriesVersion(name, version) {
 				return nil, fmt.Errorf("%s does not carry the version %s", shown, version)
 			}
 			if other, ok := seen[name]; ok {
@@ -94,4 +95,10 @@ func baseNames(paths []string) []string {
 		names[i] = filepath.Base(path)
 	}
 	return names
+}
+
+// carriesVersion says whether name holds version as a whole number: 0.1.1 is not in the name of
+// 0.1.10, nor in 1.0.1.1.
+func carriesVersion(name, version string) bool {
+	return regexp.MustCompile(`(^|[^0-9.])` + regexp.QuoteMeta(version) + `($|[^0-9]|\.[^0-9])`).MatchString(name)
 }

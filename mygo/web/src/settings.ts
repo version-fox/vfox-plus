@@ -186,7 +186,8 @@ async function toggleLight(web: WebState): Promise<void> {
   update();
   const refusal = await changeWeb({ lightweight });
   if (refusal === null) return;
-  state.web = web;
+  // Only the switch goes back: what another change set meanwhile (the remote access, the port) stays.
+  state.web = { ...state.web, lightweight: web.lightweight };
   showError(refusal);
   update();
 }

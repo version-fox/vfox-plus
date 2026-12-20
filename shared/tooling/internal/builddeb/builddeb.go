@@ -271,6 +271,9 @@ func parseArgs(args []string) (options, error) {
 	if len(rest) == 0 {
 		return opts, fmt.Errorf("%s", usage)
 	}
+	if strings.HasPrefix(rest[0], "-") {
+		return opts, fmt.Errorf("the output directory is missing: %s is an option", rest[0])
+	}
 	opts.output = rest[0]
 	for _, required := range []struct {
 		name  string

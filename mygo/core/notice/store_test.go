@@ -239,3 +239,37 @@ func TestTwoFindingsThatAreAlikeAreTwoNotices(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A file that cannot be read for a reason other than its absence is not taken for an empty one: a save
+// refuses to write over it, so the entries of the other environments in it are kept.
+func TestSaveRefusesAFileThatCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a file whatever its mode")
+	}
+	path := filepath.Join(t.TempDir(), "notices.json")
+	store := &notice.FileStore{Path: path}
+	if err := store.Save("local", []notice.Entry{{ID: "kept"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+	if err := store.Save("ssh", []notice.Entry{{ID: "new"}}); err == nil {
+		t.Fatal("a save over a file that cannot be read succeeded")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Fatalf("the file changed: %s", after)
+	}
+}

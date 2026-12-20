@@ -308,8 +308,9 @@ func (c *Client) InstalledSdks() ([]core.InstalledSdk, error) {
 	}
 	if list.output.ExitCode != 0 {
 		// `vfox list` fails with "you don't have any sdk installed yet" when
-		// no plugin is installed; `vfox current` then prints nothing.
-		if len(current) == 0 {
+		// no plugin is installed; `vfox current` then prints nothing. Any other
+		// failure is reported, not taken for an empty list.
+		if len(current) == 0 && strings.Contains(list.output.Stdout+list.output.Stderr, "any sdk installed yet") {
 			return nil, nil
 		}
 		return nil, c.failure([]string{"list"}, list.output)
@@ -964,8 +965,9 @@ func scopeDirectory(scope core.UseScope, projectDirectory string) (string, error
 	if scope == core.UseScopeGlobal {
 		return "", nil
 	}
-	if directory := blankToNil(projectDirectory); directory != "" {
-		return directory, nil
+	// The directory is used as it is: a name may end in a space, which Linux allows.
+	if blankToNil(projectDirectory) != "" {
+		return projectDirectory, nil
 	}
 	return "", errors.New("A project directory is required for the project scope") //nolint:staticcheck // Shown to the user as it is.
 }

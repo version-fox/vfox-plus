@@ -213,14 +213,26 @@ func (w *watcher) RegisterStatusNotifierItem(sender dbus.Sender, service string)
 	}
 	item := &Item{h: w.h, Service: service, Path: path, passive: make(chan struct{}), gone: make(chan struct{})}
 	w.h.mu.Lock()
-	w.h.items = append(w.h.items, item)
+	// An item that registers again is the one that is there: the watcher counts it once, and hands out that one.
+	known := false
+	for _, i := range w.h.items {
+		if i.Service == item.Service && i.Path == item.Path {
+			item, known = i, true
+			break
+		}
+	}
+	if !known {
+		w.h.items = append(w.h.items, item)
+	}
 	registered := make([]string, 0, len(w.h.items))
 	for _, i := range w.h.items {
 		registered = append(registered, i.Service+string(i.Path))
 	}
 	w.h.mu.Unlock()
 	w.h.props.SetMust(watcherInterface, "RegisteredStatusNotifierItems", registered)
-	_ = w.h.conn.Emit(watcherPath, watcherInterface+".StatusNotifierItemRegistered", item.Service+string(item.Path))
+	if !known {
+		_ = w.h.conn.Emit(watcherPath, watcherInterface+".StatusNotifierItemRegistered", item.Service+string(item.Path))
+	}
 	select {
 	case w.h.arrived <- item:
 	default: // Nobody is waiting for the items, and the buffer is full: the oldest were never asked for.

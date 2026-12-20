@@ -33,7 +33,13 @@ import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./ta
 import { groupHeader, icon, named, spinner, tag } from "./ui";
 
 // Turns a variable on or off, which the switch shows at once, and takes back where the computer refuses it.
+// The variables whose switch is being turned: a switch takes no other press until the computer answers, so that a
+// refusal takes back the value that was there before that press, and not a value that another press set.
+const turning = new WeakSet<Variable>();
+
 async function toggle(detail: DetailState, variable: Variable): Promise<void> {
+  if (turning.has(variable)) return;
+  turning.add(variable);
   const before = variable.value;
   const next = before === variable.on ? variable.off || "" : variable.on || "";
   try {
@@ -45,6 +51,8 @@ async function toggle(detail: DetailState, variable: Variable): Promise<void> {
     variable.value = before;
     update();
     showError(messageOf(error));
+  } finally {
+    turning.delete(variable);
   }
 }
 

@@ -164,6 +164,9 @@ func Run(args []string) error {
 	if len(rest) == 0 {
 		return fmt.Errorf("%s", usage)
 	}
+	if strings.HasPrefix(rest[0], "-") {
+		return fmt.Errorf("the output directory is missing: %s is an option", rest[0])
+	}
 	opts.output = rest[0]
 	if len(rest) > 1 {
 		return fmt.Errorf("Too many arguments: %q", rest[1:])

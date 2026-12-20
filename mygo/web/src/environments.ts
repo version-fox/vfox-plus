@@ -83,7 +83,9 @@ export async function loadEnvironments(): Promise<void> {
   let list: Environments;
   try {
     list = (await api("/api/environments")) as Environments;
-  } catch {
+  } catch (error) {
+    // The list that was shown stays, and the person is told why it did not change.
+    showError(messageOf(error));
     return;
   }
   state.environments = list;

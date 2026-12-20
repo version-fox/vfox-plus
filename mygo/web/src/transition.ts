@@ -125,10 +125,14 @@ export function transition(motion: Motion, apply: () => void, container?: Contai
 }
 
 // The plain fallback: the new page moves in by the animation that the style sheet gives the motion.
+// Stops waiting for the animation that is running, if it has not ended: one wait is kept at a time.
+let stopWaiting: (() => void) | undefined;
+
 function animate(motion: Motion): void {
   const pages = document.getElementById("pages");
   if (!pages) return;
   const name = "enter-" + motion;
+  stopWaiting?.();
   pages.classList.remove("enter-destination", "enter-forward", "enter-back", "enter-detail");
   // Reading the layout restarts an animation that still runs.
   void pages.offsetWidth;
@@ -136,7 +140,11 @@ function animate(motion: Motion): void {
   const done = (event: AnimationEvent) => {
     if (event.target !== pages) return;
     pages.classList.remove(name);
-    pages.removeEventListener("animationend", done);
+    stopWaiting?.();
   };
   pages.addEventListener("animationend", done);
+  stopWaiting = () => {
+    pages.removeEventListener("animationend", done);
+    stopWaiting = undefined;
+  };
 }
