@@ -27,8 +27,8 @@ import (
 type Secrets interface {
 	// Get returns the secret of key. It is mygo.ErrSecretNotFound where there is none.
 	Get(key string) ([]byte, error)
-	// Set replaces the secret of key.
-	Set(key string, value []byte) error
+	// Set replaces the secret of key, with the options of mygo.Secrets.Set, if any.
+	Set(key string, value []byte, options ...mygo.SecretOptions) error
 	// Delete removes the secret of key. Removing none is not an error.
 	Delete(key string) error
 }

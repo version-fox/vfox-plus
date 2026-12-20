@@ -86,7 +86,7 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 
 	s.Check(!s.HasWindow(), "the window is closed")
 	s.Step("choose Open vfox+")
-	s.Check(first.Choose(menuOpen) == nil, "Open vfox+ is chosen in the menu")
+	chooseInMenu(s, first, menuOpen)
 	waitForTheWindow(s)
 	waitPassive(s, first)
 	waitGone(s, first)
@@ -112,7 +112,7 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 	s.Check(!s.HasWindow() && s.Alive(), "the application is as it was")
 
 	s.Step("choose Quit vfox+")
-	s.Check(third.Choose(menuQuit) == nil, "Quit vfox+ is chosen in the menu")
+	chooseInMenu(s, third, menuQuit)
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	waitGone(s, third)
@@ -139,7 +139,7 @@ func lateHostScenario(s *appsession.Session) {
 	s.Check(host.Registered() == 1, "one icon is in the tray")
 
 	s.Step("choose Open vfox+")
-	s.Check(item.Choose(menuOpen) == nil, "Open vfox+ is chosen in the menu")
+	chooseInMenu(s, item, menuOpen)
 	waitForTheWindow(s)
 	waitPassive(s, item)
 	waitGone(s, item)
@@ -148,7 +148,7 @@ func lateHostScenario(s *appsession.Session) {
 	closeTheWindow(s)
 	second := nextIcon(s, host)
 	checkIcon(s, second)
-	s.Check(second.Choose(menuQuit) == nil, "Quit vfox+ is chosen in the menu")
+	chooseInMenu(s, second, menuQuit)
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	waitGone(s, second)
@@ -176,6 +176,33 @@ func restartHost(s *appsession.Session, host *trayhost.Host) *trayhost.Host {
 		s.Fail("take the stand-in for the host of the tray icons off the bus: %v", err)
 	}
 	return startHost(s)
+}
+
+// chooseInMenu chooses the entry of the menu at index once the menu offers it. The application
+// registers its icon before its menu has its entries, so a read of the menu that comes too early
+// finds none, or an entry that is not enabled yet, and the choice fails. The scenario waits for the
+// entry first, and a failure says what the menu answered, so the next one says more.
+func chooseInMenu(s *appsession.Session, item *trayhost.Item, index int) {
+	label := trayMenu[index]
+	deadline := time.Now().Add(trayWait)
+	var entries []trayhost.Entry
+	var err error
+	for {
+		entries, err = item.Entries()
+		if err == nil && index < len(entries) && entries[index].Label == label && entries[index].Enabled && !entries[index].Separator {
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err == nil {
+		err = item.Choose(index)
+	}
+	if err != nil {
+		s.Fail("Check failed: %s is chosen in the menu: %v; the menu answered %+v", label, err, entries)
+	}
 }
 
 // nextIcon waits for the application to register its icon with the host.
