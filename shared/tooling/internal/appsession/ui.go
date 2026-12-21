@@ -292,6 +292,9 @@ func (s *Session) ClickButton(name string) {
 // ClickButtonThatEnds presses the button that is called name, which ends the application as it is pressed: the
 // window is not read after it, since it is gone.
 func (s *Session) ClickButtonThatEnds(name string) {
+	// The choice that asked the question is taken on the main thread, so the window that shows it may come
+	// after the choice: a read of the window before it is there would fail at once, not wait.
+	s.WaitFor("the window that asks the question", defaultWait, s.HasWindow)
 	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) }, false)
 }
 
