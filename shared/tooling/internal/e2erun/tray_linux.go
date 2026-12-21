@@ -18,12 +18,15 @@ package e2erun
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/trayhost"
@@ -76,7 +79,10 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 	s.Check(host.Registered() == 1, "one icon is in the tray")
 	// The item is a menu, so a click on the icon shows the menu, which is how the user gets to the
 	// window. A desktop that activates the icon all the same brings the window back.
-	s.Check(first.Activate() == nil, "Activate brings the window back")
+	// A failure says what the item answered: a call that the application did not answer is not the same as one it refused.
+	if err := first.Activate(); err != nil {
+		s.Fail("Check failed: Activate brings the window back: the item answered %v", err)
+	}
 	waitForTheWindow(s)
 	s.Step("activated: the window is back")
 	waitPassive(s, first)
@@ -112,7 +118,7 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 	s.Check(!s.HasWindow() && s.Alive(), "the application is as it was")
 
 	s.Step("choose Quit vfox+")
-	chooseInMenu(s, third, menuQuit)
+	chooseQuitInMenu(s, third)
 	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
@@ -149,7 +155,7 @@ func lateHostScenario(s *appsession.Session) {
 	closeTheWindow(s)
 	second := nextIcon(s, host)
 	checkIcon(s, second)
-	chooseInMenu(s, second, menuQuit)
+	chooseQuitInMenu(s, second)
 	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
@@ -185,6 +191,28 @@ func restartHost(s *appsession.Session, host *trayhost.Host) *trayhost.Host {
 // finds none, or an entry that is not enabled yet, and the choice fails. The scenario waits for the
 // entry first, and a failure says what the menu answered, so the next one says more.
 func chooseInMenu(s *appsession.Session, item *trayhost.Item, index int) {
+	entries, err := pickInMenu(item, index)
+	if err != nil {
+		s.Fail("Check failed: %s is chosen in the menu: %v; the menu answered %+v", trayMenu[index], err, entries)
+	}
+}
+
+// chooseQuitInMenu chooses Quit vfox+. The application ends as it takes the choice, so the bus may
+// say that the application went away before it answered: that is the end the scenario waits for, and
+// the scenario checks that the application ended (WaitExit), so the answer is not needed.
+func chooseQuitInMenu(s *appsession.Session, item *trayhost.Item) {
+	entries, err := pickInMenu(item, menuQuit)
+	var failure dbus.Error
+	if errors.As(err, &failure) && failure.Name == "org.freedesktop.DBus.Error.NoReply" {
+		return
+	}
+	if err != nil {
+		s.Fail("Check failed: %s is chosen in the menu: %v; the menu answered %+v", trayMenu[menuQuit], err, entries)
+	}
+}
+
+// pickInMenu chooses the entry at index once the menu offers it, and returns what the menu answered.
+func pickInMenu(item *trayhost.Item, index int) ([]trayhost.Entry, error) {
 	label := trayMenu[index]
 	deadline := time.Now().Add(trayWait)
 	var entries []trayhost.Entry
@@ -202,9 +230,7 @@ func chooseInMenu(s *appsession.Session, item *trayhost.Item, index int) {
 	if err == nil {
 		err = item.Choose(index)
 	}
-	if err != nil {
-		s.Fail("Check failed: %s is chosen in the menu: %v; the menu answered %+v", label, err, entries)
-	}
+	return entries, err
 }
 
 // nextIcon waits for the application to register its icon with the host.
