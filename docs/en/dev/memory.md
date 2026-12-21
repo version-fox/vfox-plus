@@ -60,6 +60,21 @@ The phone app (`mygo/phone`) is not in this table: it runs on Android, where
 [The phone app](#the-phone-app)). Its numbers come from another system and another
 method, so they are compared only with each other.
 
+## The frame pool of mygo beta.14
+
+From mygo 1.0.0-beta.14 the Linux renderer keeps up to two spare buffers of the frames that it draws in memory
+(egoist/mygo#3687, #3688), which `Surface.Idle` frees once the window has drawn no frame for 2 seconds. On the Home
+page this read about 8 MB more PSS than with beta.12. The increase is accepted as the baseline of the application
+(tracked in [#277](https://github.com/version-fox/vfox-plus/issues/277), upstream egoist/mygo#4211): the Home
+page reads 46 MB in CI against 38 MB on main.
+
+The samples are the `memory-mygo` artifacts of CI (Home PSS, MB): on `main`, 45, 38, 37, 38, 45 and 49 (the runs of
+[`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1)); on beta.14, 45, 45, 46, 48, 49 and 46 (the
+runs of #276, the last at `2807e05e`). Identical runs vary by about 10 MB, so the samples overlap. On one machine, nine
+interleaved runs of each build with the same resources read 115 MB (beta.12) and 114 MB (beta.14) as medians, so the
+increase is not seen there. A change of the Home PSS of 5 to 10 MB therefore needs the medians of several runs to
+tell it from noise.
+
 ## Motion and memory
 
 From version 0.8.0 the toolkit of the desktop, egoist/mygo, draws the children of a
