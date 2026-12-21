@@ -163,7 +163,8 @@ func New(options Options) (*Gateway, error) {
 // /auth/connect/<token> on the address that reaches the gateway. It is a link of the gateway itself, which no browser
 // asked for.
 func (g *Gateway) NewToken() string {
-	// A link that no device asks for cannot fail.
+	// It is called when the gateway starts, where no link is open yet, so the cap on open links (see pair.Registry)
+	// cannot be reached here.
 	token, _ := g.browsers.NewLink("")
 	return token
 }

@@ -136,18 +136,22 @@ func TestAFailedDownloadIsAnError(t *testing.T) {
 	}
 }
 
-// A program in the cache is the one that a download would produce, so the
-// settings find it without asking again.
-func TestTheCacheIsSearchedBeforeThePath(t *testing.T) {
+// A program in the cache is run only where it is the pinned release: other bytes in its place are not run, and the
+// search goes on to the PATH.
+func TestACachedProgramIsRunOnlyWhenItIsThePinnedRelease(t *testing.T) {
 	cache := t.TempDir()
-	path := filepath.Join(cache, cloudflaredName(runtime.GOOS))
-	if err := os.WriteFile(path, []byte("program"), 0o755); err != nil { //nolint:gosec // A stand-in program is executable.
+	if err := os.WriteFile(filepath.Join(cache, cloudflaredName(runtime.GOOS)), []byte("program"), 0o755); err != nil { //nolint:gosec // A stand-in program is executable.
+		t.Fatal(err)
+	}
+	onPath := t.TempDir()
+	want := filepath.Join(onPath, cloudflaredName(runtime.GOOS))
+	if err := os.WriteFile(want, []byte("program"), 0o755); err != nil { //nolint:gosec // A stand-in program is executable.
 		t.Fatal(err)
 	}
 	t.Setenv("VFOX_PLUS_CLOUDFLARED", "")
 	t.Setenv("VFOX_PLUS_CLOUDFLARED_CACHE", cache)
-	t.Setenv("PATH", filepath.Join(t.TempDir(), "no-programs"))
-	if got := CloudflaredPath(); got != path {
-		t.Errorf("got %q, want %q", got, path)
+	t.Setenv("PATH", onPath)
+	if got := CloudflaredPath(); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

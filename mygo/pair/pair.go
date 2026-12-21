@@ -153,7 +153,13 @@ type Server struct {
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
-func NewServer(options Options) (*Server, error) {
+func NewServer(options Options) (result *Server, err error) {
+	defer func() {
+		// A listener that was handed over is the server's: where no server is made, it is closed here.
+		if err != nil && options.listener != nil {
+			_ = options.listener.Close()
+		}
+	}()
 	if options.Workspace == nil {
 		return nil, errors.New("pair: a server needs the application state to serve")
 	}

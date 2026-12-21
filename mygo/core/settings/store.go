@@ -105,7 +105,17 @@ func (s JSONFileSettingsStore) Load() AppSettings {
 		s.keepAside(errors.New("it is not a JSON object"))
 		return DefaultSettings()
 	}
-	return SettingsFromJSON(data)
+	settings := SettingsFromJSON(data)
+	// An unknown key keeps the text it was written with: decoded as a float64, a long number would lose its digits.
+	var raw map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &raw) == nil {
+		for key := range settings.Unknown {
+			if value, ok := raw[key]; ok {
+				settings.Unknown[key] = value
+			}
+		}
+	}
+	return settings
 }
 
 // keepAside renames the settings file that cannot be used, so that the next save

@@ -993,11 +993,13 @@ func TestClearingTheFinishedTasksDeletesTheirLogFiles(t *testing.T) {
 	if len(logFiles(t, dir)) != 3 {
 		t.Fatalf("the logs are %v", logFiles(t, dir))
 	}
-	// The next clearing lets go of what the one before took.
+	// A clearing of one environment lets go of its own tasks alone: what the computer cleared stays restorable,
+	// with its logs, until a clearing of the computer.
 	view.ClearFinished()
-	if len(queue.Tasks()) != 1 || len(logFiles(t, dir)) != 1 {
+	if len(queue.Tasks()) != 1 || len(logFiles(t, dir)) != 3 {
 		t.Errorf("clearing another environment forgot a task of the computer or deleted its log: %d tasks, %v", len(queue.Tasks()), logFiles(t, dir))
 	}
+	// The clearing of the computer lets go of what the one before took.
 	queue.ClearFinished()
 	if files := logFiles(t, dir); len(files) != 1 {
 		t.Errorf("a cleared task keeps its log until the next clearing: %v", files)
@@ -1017,7 +1019,10 @@ func logFiles(t *testing.T, dir string) []string {
 	}
 	var names []string
 	for _, entry := range entries {
-		names = append(names, entry.Name())
+		// The lock beside a log is not a log.
+		if strings.HasSuffix(entry.Name(), ".log") {
+			names = append(names, entry.Name())
+		}
 	}
 	return names
 }

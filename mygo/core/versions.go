@@ -34,11 +34,19 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+[0-9A-Za-z.+-]*`)
 // empty where text holds none.
 func FindVersion(text string) string { return versionPattern.FindString(text) }
 
+// bareVersion is a text that is a version of one or two numbers, such as 22 or 3.11, which installs name SDKs by.
+var bareVersion = regexp.MustCompile(`^\s*v?(\d+(?:\.\d+)*)\s*$`)
+
 // splitVersion is the numbers that the first version of text begins with, and
 // what follows them: 1, 1 and 0, and -beta.1, for 1.1.0-beta.1. There are no
 // numbers where text holds no version.
 func splitVersion(text string) ([]int, string) {
 	version := FindVersion(text)
+	if version == "" {
+		if match := bareVersion.FindStringSubmatch(text); match != nil {
+			version = match[1]
+		}
+	}
 	end := 0
 	for end < len(version) && (version[end] >= '0' && version[end] <= '9' || version[end] == '.') {
 		end++

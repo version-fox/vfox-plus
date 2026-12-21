@@ -209,7 +209,9 @@ func expand(value string, variables map[string]string) (string, bool) {
 			if !ok {
 				return "", false
 			}
-			if found == "" && fallback != "" {
+			// `${NAME:-x}` takes x where NAME is empty; `${NAME-x}` takes it only where NAME is not set, as the shell does.
+			colon := strings.HasPrefix(value[i:], "${") && strings.HasPrefix(value[i+2+len(name):], ":-")
+			if found == "" && fallback != "" && colon {
 				if found, ok = expand(fallback, variables); !ok {
 					return "", false
 				}

@@ -339,6 +339,12 @@ func (h *Host) prepare(change func(*settings.AppSettings)) (*serving, error) {
 		return prepared, nil
 	}
 	h.mu.Lock()
+	if h.closed {
+		// The host was closed while the server was made: nothing keeps it, so it goes at once.
+		h.mu.Unlock()
+		closeServer(server)
+		return nil, nil
+	}
 	h.pending = server
 	h.mu.Unlock()
 	return &serving{config: config, server: server, fingerprint: fingerprint, selfSigned: selfSigned}, nil

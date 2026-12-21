@@ -276,8 +276,3 @@ func (w *lineWriter) flush() {
 		w.rest = nil
 	}
 }
-
-// isTunnelAddress reports whether address is one that a quick tunnel serves.
-func isTunnelAddress(address string) bool {
-	return strings.HasSuffix(strings.TrimRight(address, "/"), ".trycloudflare.com")
-}

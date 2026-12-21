@@ -100,10 +100,10 @@ func CloudflaredPath() string {
 			return path
 		}
 	}
-	if cache, err := cloudflaredCachePath(); err == nil {
-		if info, err := os.Stat(cache); err == nil && !info.IsDir() {
-			return cache
-		}
+	// A cached program runs only where it is the release that is pinned for this platform: other bytes in its place
+	// are not run.
+	if cache, err := cloudflaredCachePath(); err == nil && cachedIsPinned(cache) {
+		return cache
 	}
 	path, err := exec.LookPath(name)
 	if err != nil {
@@ -245,4 +245,11 @@ func downloadProgramOnce(ctx context.Context, url, name, want, path string) erro
 		return fmt.Errorf("%s: %w: %s, want %s", name, errChecksum, got, want)
 	}
 	return file.Commit()
+}
+
+// cachedIsPinned reports whether the program at path is the release that is pinned for this platform, by its
+// SHA-256.
+func cachedIsPinned(path string) bool {
+	a, err := cloudflaredFor(runtime.GOOS, runtime.GOARCH)
+	return err == nil && matches(path, a.sha256)
 }

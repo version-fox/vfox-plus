@@ -304,13 +304,24 @@ func TestATokenIsLongAndDifferentEachTime(t *testing.T) {
 			t.Fatalf("token %q is short or was made before", token)
 		}
 		seen[token] = true
-	}
-	for token := range seen {
+		// A link is used as soon as it is made, as a pairing does; the open links stay under their cap.
 		session, ok := b.Redeem(token, request)
 		if !ok || len(session) < 20 || seen[session] {
 			t.Fatalf("the session %q of a link is short, or is a link", session)
 		}
-		break
+	}
+}
+
+// Open links are capped: a link that is made and never used would otherwise keep the list growing.
+func TestTooManyOpenLinksAreRefused(t *testing.T) {
+	b := newBrowsers(newID(), nil)
+	for range 64 {
+		if _, err := b.NewLink(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.NewLink(""); err == nil {
+		t.Error("a link beyond the open ones was made")
 	}
 }
 

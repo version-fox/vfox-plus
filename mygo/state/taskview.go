@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"slices"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -31,7 +32,7 @@ type TaskView struct {
 // their commands take away, which the queue calls after it has taken the locks
 // and before vfox starts (see VfoxTask.Taken). A task that was cancelled or
 // whose queue was disposed of before the read ends writes nothing.
-func (v *TaskView) SetTakenReader(read func(vfox.VfoxCommand) (TakenValue, error)) {
+func (v *TaskView) SetTakenReader(read func(context.Context, vfox.VfoxCommand) (TakenValue, error)) {
 	v.queue.mu.Lock()
 	v.lane.taken = read
 	v.queue.mu.Unlock()

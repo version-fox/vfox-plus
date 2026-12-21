@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/gofrs/flock"
 	"os"
 	"path/filepath"
 	"slices"
@@ -111,9 +112,14 @@ type VfoxTask struct {
 	logFile      *os.File
 	logPath      string
 	logKept      bool
-	logBytes     int64
-	mu           sync.Mutex
-	lines        []string
+	// logClosed is set once the task finished: a line that comes after is not written to a new file.
+	logClosed bool
+	// logLock is held while the task writes its log, so that pruning leaves the file of a task that runs,
+	// in this process or another.
+	logLock  *flock.Flock
+	logBytes int64
+	mu       sync.Mutex
+	lines    []string
 	// notes are the lines of lines that the application wrote (see note).
 	notes        []string
 	stdoutLines  []string
@@ -202,6 +208,27 @@ func (t *VfoxTask) resetTaken() {
 		close(t.takenDone)
 	}
 	t.mu.Unlock()
+}
+
+// readTaken runs read for task, and gives up as soon as the task ends: a cancelled task, or a disposed queue
+// (which cancels every task), does not wait for a read that vfox has not answered. The query of vfox ends with
+// the context that read is given, so a read that still runs then ends too.
+func readTaken(task *VfoxTask, read func(context.Context, vfox.VfoxCommand) (TakenValue, error)) (TakenValue, error) {
+	type answer struct {
+		value TakenValue
+		err   error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		value, err := read(task.ctx, task.Command)
+		answered <- answer{value, err}
+	}()
+	select {
+	case got := <-answered:
+		return got.value, got.err
+	case <-task.ctx.Done():
+		return TakenValue{}, task.ctx.Err()
+	}
 }
 
 // WaitTaken waits until the task read the value it takes away, or ended without
@@ -503,7 +530,7 @@ func (t *VfoxTask) trimKeptLocked() {
 // A task log is capped: anything beyond the cap stays out of the file, like
 // older lines stay out of memory. The caller holds t.mu.
 func (t *VfoxTask) spillLocked(line string) {
-	if t.logDir == "" || t.logBytes >= failedLogFileMaxBytes {
+	if t.logDir == "" || t.logClosed || t.logBytes >= failedLogFileMaxBytes {
 		return
 	}
 	if t.logFile == nil {
@@ -519,6 +546,13 @@ func (t *VfoxTask) spillLocked(line string) {
 		}
 		t.logFile, t.logPath = file, path
 		markRunningLog(path, true)
+		// The lock is on a file beside the log, not on the log: on Windows a lock of the log would stop the writes of
+		// the task itself.
+		if lock := flock.New(path + ".lock"); lock != nil {
+			if locked, err := lock.TryLock(); err == nil && locked {
+				t.logLock = lock
+			}
+		}
 	}
 	if _, err := t.logFile.WriteString(line + "\n"); err != nil {
 		_ = t.logFile.Close()
@@ -536,9 +570,16 @@ func (t *VfoxTask) spillLocked(line string) {
 // the newest files, while successful and cancelled tasks delete theirs. The
 // caller holds t.mu.
 func (t *VfoxTask) finishLogFile(keep bool) {
+	t.logClosed = true
 	if t.logFile != nil {
 		_ = t.logFile.Close()
 		t.logFile = nil
+	}
+	// The lock goes before the pruning, so that a kept log is not held by its own task.
+	if t.logLock != nil {
+		_ = t.logLock.Unlock()
+		_ = os.Remove(t.logLock.Path())
+		t.logLock = nil
 	}
 	if t.logPath == "" {
 		return
@@ -570,6 +611,22 @@ func markRunningLog(path string, running bool) {
 	} else {
 		delete(runningLogs, path)
 	}
+}
+
+// heldByAnother reports whether a task holds the lock beside the log at path: a task that runs, in this process
+// or another. A log whose lock cannot be told is kept, which the next pruning tells again.
+func heldByAnother(path string) bool {
+	lock := flock.New(path + ".lock")
+	locked, err := lock.TryLock()
+	if err != nil {
+		return true
+	}
+	if !locked {
+		return true
+	}
+	_ = lock.Unlock()
+	_ = os.Remove(lock.Path())
+	return false
 }
 
 // LogFile returns the retained full log of a failed task, if any.
@@ -604,7 +661,7 @@ func pruneFailedLogs(dir, keep string) {
 	// never removed. The oldest of the others go.
 	var finished []string
 	for _, name := range logs {
-		if path := filepath.Join(dir, name); path == keep || !runningLogs[path] {
+		if path := filepath.Join(dir, name); path == keep || !runningLogs[path] && !heldByAnother(path) {
 			finished = append(finished, path)
 		}
 	}
@@ -617,6 +674,7 @@ func pruneFailedLogs(dir, keep string) {
 			continue
 		}
 		_ = os.Remove(path)
+		_ = os.Remove(path + ".lock")
 		excess--
 	}
 }
@@ -771,10 +829,10 @@ type TaskQueue struct {
 	lanes    map[string]*lane
 	// finalizing are closed once the finalizers that run apart have ended.
 	finalizing []chan struct{}
-	// cleared are the tasks that the latest clearing took out of the list, which
-	// RestoreCleared puts back, and clearing is the number of that clearing; their
-	// logs are kept until the next clearing or the end of the queue.
-	cleared  []*VfoxTask
+	// clearings are the clearings whose tasks RestoreCleared and RestoreClearing put back, oldest first. Their logs
+	// are kept until a later clearing of the same tasks, or the end of the queue.
+	clearings []clearing
+	// clearing is the number of the latest clearing.
 	clearing int
 }
 
@@ -788,7 +846,7 @@ type lane struct {
 	// taken reads the value that a command takes away, once the queue holds the
 	// locks and before vfox starts (see VfoxTask.Taken). The model of the
 	// environment sets it; nil where there is no such read.
-	taken func(vfox.VfoxCommand) (TakenValue, error)
+	taken func(context.Context, vfox.VfoxCommand) (TakenValue, error)
 	// running and movesEnded are guarded by the lock of the queue.
 	running *VfoxTask
 	// movesEnded is how many moves of the installed versions (`vfox migrate`)
@@ -850,9 +908,11 @@ func (q *TaskQueue) FindTask(id int, includeCleared bool) *VfoxTask {
 		}
 	}
 	if includeCleared {
-		for _, task := range q.cleared {
-			if task.ID == id {
-				return task
+		for _, record := range q.clearings {
+			for _, task := range record.tasks {
+				if task.ID == id {
+					return task
+				}
 			}
 		}
 	}
@@ -1049,7 +1109,7 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 
 // ClearFinished takes every finished task out of the list (see FinishedAt: not
 // one that was cancelled and whose process goes on), which RestoreCleared
-// takes back until the next clearing. It returns the number of the clearing,
+// takes back until a later clearing of the same tasks. It returns the number of the clearing,
 // which RestoreClearing takes, and 0 where there was nothing to clear.
 func (q *TaskQueue) ClearFinished() int {
 	number, _ := q.clearFinished(nil)
@@ -1076,18 +1136,62 @@ func (q *TaskQueue) clearFinished(in *lane) (number, count int) {
 		element = next
 	}
 	// A clearing that takes nothing leaves what the one before took to be
-	// restored.
+	// restored. A clearing of one environment forgets only the tasks of that
+	// environment: those of the others are still restored by their own undo.
 	if len(cleared) > 0 {
-		for _, task := range q.cleared {
-			task.forget()
-		}
-		q.cleared = cleared
+		q.forgetClearedLocked(in)
 		q.clearing++
 		number = q.clearing
+		q.clearings = append(q.clearings, clearing{number: number, tasks: cleared})
 	}
 	q.mu.Unlock()
 	q.NotifyListeners()
 	return number, len(cleared)
+}
+
+// clearing is what one clearing took out of the list: the tasks that
+// RestoreClearing puts back, until a later clearing of the same tasks.
+type clearing struct {
+	number int
+	tasks  []*VfoxTask
+}
+
+// forgetClearedLocked lets go of the cleared tasks of lane in, or of every lane for nil: a clearing that
+// comes after them takes their place. The caller holds q.mu.
+func (q *TaskQueue) forgetClearedLocked(in *lane) {
+	kept := q.clearings[:0]
+	for _, record := range q.clearings {
+		var rest []*VfoxTask
+		for _, task := range record.tasks {
+			if in == nil || task.lane == in {
+				task.forget()
+			} else {
+				rest = append(rest, task)
+			}
+		}
+		if len(rest) > 0 {
+			kept = append(kept, clearing{number: record.number, tasks: rest})
+		}
+	}
+	q.clearings = kept
+}
+
+// clearingIndex is the index of the clearing that an undo of number takes back for lane in: the one of number,
+// or the latest for 0, that holds tasks of lane in. It is -1 where there is none. The caller holds q.mu.
+func (q *TaskQueue) clearingIndex(in *lane, number int) int {
+	for i := len(q.clearings) - 1; i >= 0; i-- {
+		record := q.clearings[i]
+		if number != 0 && record.number != number {
+			continue
+		}
+		if in == nil || slices.ContainsFunc(record.tasks, func(task *VfoxTask) bool { return task.lane == in }) {
+			return i
+		}
+		if number != 0 {
+			return -1
+		}
+	}
+	return -1
 }
 
 // RestoreCleared puts back the tasks that the latest clearing took out of the
@@ -1103,13 +1207,15 @@ func (q *TaskQueue) RestoreClearing(number int) int { return q.restoreCleared(ni
 // of the clearing of number, or of the latest one for 0.
 func (q *TaskQueue) restoreCleared(in *lane, number int) int {
 	q.mu.Lock()
-	if number != 0 && number != q.clearing {
+	index := q.clearingIndex(in, number)
+	if index < 0 {
 		q.mu.Unlock()
 		return 0
 	}
+	record := &q.clearings[index]
 	var kept []*VfoxTask
 	restored := 0
-	for _, task := range q.cleared {
+	for _, task := range record.tasks {
 		if in != nil && task.lane != in {
 			kept = append(kept, task)
 			continue
@@ -1126,7 +1232,10 @@ func (q *TaskQueue) restoreCleared(in *lane, number int) int {
 			q.all.InsertBefore(task, element)
 		}
 	}
-	q.cleared = kept
+	record.tasks = kept
+	if len(kept) == 0 {
+		q.clearings = slices.Delete(q.clearings, index, index+1)
+	}
 	q.trimFinishedLocked()
 	q.mu.Unlock()
 	if restored > 0 {
@@ -1240,7 +1349,7 @@ func (q *TaskQueue) run(task *VfoxTask) {
 		var value TakenValue
 		var readErr error
 		if read != nil {
-			value, readErr = read(task.Command)
+			value, readErr = readTaken(task, read)
 		}
 		if readErr == nil && read != nil && task.Status() != TaskCancelled && !q.IsDisposed() {
 			task.setTaken(value, true)
@@ -1371,10 +1480,8 @@ func (q *TaskQueue) Dispose() {
 		waits = append(waits, done)
 	}
 	q.finalizing = nil
-	for _, task := range q.cleared {
-		task.forget()
-	}
-	q.cleared = nil
+	q.forgetClearedLocked(nil)
+	q.clearings = nil
 	q.mu.Unlock()
 	late := time.After(disposeWait)
 	for _, done := range waits {

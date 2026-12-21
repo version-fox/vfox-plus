@@ -358,7 +358,7 @@ func TestWebTasksCarryWhatTheCommandTook(t *testing.T) {
 		{"another environment", otherModel.Tasks, "/api/environments/other/tasks"},
 	} {
 		t.Run(place.name, func(t *testing.T) {
-			place.view.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+			place.view.SetTakenReader(func(_ context.Context, command vfox.VfoxCommand) (state.TakenValue, error) {
 				if command.Operation == vfox.OperationUnuse {
 					return state.TakenValue{Version: "30"}, nil
 				}
@@ -398,7 +398,7 @@ func TestWebTaskCanWaitUntilItsTakenValueIsRead(t *testing.T) {
 	runner := testsupport.FixtureRunner().On("unuse --global maven", core.ProcessOutput{})
 	model := testModel(t, runner)
 	started, release := make(chan struct{}), make(chan struct{})
-	model.Tasks.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+	model.Tasks.SetTakenReader(func(_ context.Context, command vfox.VfoxCommand) (state.TakenValue, error) {
 		close(started)
 		<-release
 		return state.TakenValue{Version: "30"}, nil

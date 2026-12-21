@@ -102,7 +102,7 @@ func (g *Gateway) serveTrust(writer http.ResponseWriter, request *http.Request) 
 	ctx, cancel := context.WithTimeout(request.Context(), requestTimeout)
 	defer cancel()
 	shown := request.PostFormValue("fingerprint")
-	certificate, _, err := certificateOf(ctx, base, g.roots)
+	certificate, verified, err := certificateOf(ctx, base, g.roots)
 	if err != nil {
 		g.refuseLink(writer, request, http.StatusBadGateway, link, problemOf(newUpstream(base, nil, g.roots).unreachable(err)))
 		return
@@ -117,7 +117,13 @@ func (g *Gateway) serveTrust(writer http.ResponseWriter, request *http.Request) 
 		g.refuseLink(writer, request, http.StatusBadRequest, link, problem{Code: problemTrustNoNames, Params: []string{"address", base.Host}})
 		return
 	}
-	g.pairAndRemember(ctx, writer, request, base, link, token, certificate)
+	// A certificate that the roots of the system vouch for is not pinned: it renews without a pairing again, as the
+	// one of a link that is served with a certificate of the system is (see serveConnect).
+	var pinned *x509.Certificate
+	if !verified {
+		pinned = certificate
+	}
+	g.pairAndRemember(ctx, writer, request, base, link, token, pinned)
 }
 
 // pairAndRemember uses the token of the link, with the instance whose certificate is the one that was pinned or one

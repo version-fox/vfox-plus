@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -42,11 +43,12 @@ type TakenValue struct {
 // It answers an empty value where nothing is there; an error is returned only
 // where what is there cannot be read. New clients then decline to undo rather
 // than risk restoring a stale value; older clients ignore this information.
-func (m *EnvModel) TakenBy(command vfox.VfoxCommand) (TakenValue, error) {
+func (m *EnvModel) TakenBy(ctx context.Context, command vfox.VfoxCommand) (TakenValue, error) {
+	cli := m.Cli.WithContext(ctx)
 	switch command.Operation {
 	case vfox.OperationUnuse:
 		if command.WorkingDirectory == "" {
-			installed, err := m.Cli.InstalledSdks()
+			installed, err := cli.InstalledSdks()
 			if err != nil {
 				return TakenValue{}, err
 			}
@@ -63,7 +65,7 @@ func (m *EnvModel) TakenBy(command vfox.VfoxCommand) (TakenValue, error) {
 		}
 		return takenInProject(files, command.WorkingDirectory, command.Sdk)
 	case vfox.OperationAliasUnset:
-		aliases, err := m.Cli.Aliases(command.Sdk)
+		aliases, err := cli.Aliases(command.Sdk)
 		if err != nil {
 			return TakenValue{}, err
 		}

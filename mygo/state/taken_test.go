@@ -72,12 +72,12 @@ func TestATaskRecordsWhatItsCommandTakes(t *testing.T) {
 				return core.ProcessOutput{}, nil
 			})
 		model := modelIn(t, runner, t.TempDir(), state.WorkspaceOptions{})
-		model.Tasks.SetTakenReader(func(command vfox.VfoxCommand) (state.TakenValue, error) {
+		model.Tasks.SetTakenReader(func(ctx context.Context, command vfox.VfoxCommand) (state.TakenValue, error) {
 			reads.Add(1)
 			if calls := runner.Calls("unuse"); len(calls) != 0 {
 				t.Errorf("the value was read after vfox started: %v", calls)
 			}
-			return model.TakenBy(command)
+			return model.TakenBy(ctx, command)
 		})
 		command, err := model.Cli.Unuse("maven", core.UseScopeGlobal, "")
 		if err != nil {
@@ -152,7 +152,7 @@ func TestATaskReadsNothingForACommandThatTakesNothing(t *testing.T) {
 	runner := testsupport.FixtureRunner().OnStart("install --yes maven@30", func() *testsupport.FakeRunningProcess { return process })
 	model := modelIn(t, runner, t.TempDir(), state.WorkspaceOptions{})
 	var reads atomic.Int32
-	model.Tasks.SetTakenReader(func(vfox.VfoxCommand) (state.TakenValue, error) {
+	model.Tasks.SetTakenReader(func(_ context.Context, _ vfox.VfoxCommand) (state.TakenValue, error) {
 		reads.Add(1)
 		return state.TakenValue{}, nil
 	})
@@ -199,7 +199,7 @@ func TestACancelledTaskRecordsNothing(t *testing.T) {
 	model := modelIn(t, runner, t.TempDir(), state.WorkspaceOptions{})
 	started := make(chan struct{})
 	release := make(chan struct{})
-	model.Tasks.SetTakenReader(func(vfox.VfoxCommand) (state.TakenValue, error) {
+	model.Tasks.SetTakenReader(func(_ context.Context, _ vfox.VfoxCommand) (state.TakenValue, error) {
 		close(started)
 		<-release
 		return state.TakenValue{Version: "30"}, nil
