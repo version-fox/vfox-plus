@@ -12,6 +12,7 @@ require (
 	github.com/google/go-github/v93 v93.0.0
 	github.com/google/go-licenses/v2 v2.0.1
 	github.com/google/licenseclassifier/v2 v2.0.0
+	github.com/goreleaser/fileglob v1.4.1
 	github.com/goreleaser/nfpm/v2 v2.49.2
 	github.com/hashicorp/go-getter/v2 v2.2.6
 	// Reads the paths that a workflow runs on for `vfxtool check-ci`, which the
@@ -55,7 +56,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gopherjs/gopherjs v1.21.1 // indirect
 	github.com/goreleaser/chglog v0.7.6 // indirect
-	github.com/goreleaser/fileglob v1.4.1 // indirect
 	github.com/hashicorp/errwrap v1.1.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-multierror v1.1.1 // indirect
@@ -77,7 +77,7 @@ require (
 	github.com/shopspring/decimal v1.6.0 // indirect
 	github.com/skeema/knownhosts v1.3.3 // indirect
 	github.com/smarty/assertions v1.16.0 // indirect
-	github.com/spf13/cast v1.10.0 // indirect
+	github.com/spf13/cast v1.11.0 // indirect
 	github.com/ulikunitz/xz v0.5.18 // indirect
 	github.com/xanzy/ssh-agent v0.3.3 // indirect
 	gitlab.com/digitalxero/go-conventional-commit v1.0.7 // indirect

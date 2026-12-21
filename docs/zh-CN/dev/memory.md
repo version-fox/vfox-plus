@@ -15,7 +15,7 @@ Node.js 页。
 
 | 实现 | 技术 | 进程 | Home PSS | Home RSS | Versions PSS | Versions RSS | 列表增加 (PSS) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [mygo](../../../mygo/README.zh-CN.md) | mygo 1.0.0-beta.10、Go 1.27.4、GTK 4（purego）、CPU 渲染 | 1 | 56 | 62 | 40 | 45 | −16 |
+| [mygo](../../../mygo/README.zh-CN.md) | mygo 1.0.0-beta.14、Go 1.27.5、GTK 4（purego）、CPU 渲染 | 1 | 56 | 62 | 40 | 45 | −16 |
 
 （注：下面的数字是在地图的水还会流动 6 秒时读的。现在水流入后便静止，CI 在拉取请求上发的报告里 Home 页 PSS 约少 22 MB（37 MB，main 为 59 MB）；沙箱里的这张表尚未重测。）
 

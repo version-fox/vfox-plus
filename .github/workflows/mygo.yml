@@ -795,7 +795,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VFOX_PLUS_TEST_SSH_CLIENT: ${{ runner.temp }}\openssh\OpenSSH-Win64\ssh.exe
         run: |
-          gh release download "v$OPENSSH_WINDOWS_VERSION" --repo PowerShell/Win32-OpenSSH --pattern OpenSSH-Win64.zip --output "$RUNNER_TEMP/openssh.zip"
+          gh release download "$OPENSSH_WINDOWS_VERSION" --repo PowerShell/Win32-OpenSSH --pattern OpenSSH-Win64.zip --output "$RUNNER_TEMP/openssh.zip"
           echo "$OPENSSH_WINDOWS_SHA256  $RUNNER_TEMP/openssh.zip" | sha256sum --check --strict -
           # The tar of Windows (bsdtar) reads a zip, which Git Bash does not unpack since Git for Windows 2.56.1.2.
           mkdir -p "$RUNNER_TEMP/openssh"

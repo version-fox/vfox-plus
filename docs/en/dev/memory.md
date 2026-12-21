@@ -22,7 +22,7 @@ reports that CI posts on the pull requests; the sandbox table below has not been
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.10, Go 1.27.4, GTK 4 (purego), CPU renderer | 1 | 56 | 62 | 40 | 45 | −16 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.14, Go 1.27.5, GTK 4 (purego), CPU renderer | 1 | 56 | 62 | 40 | 45 | −16 |
 
 mygo (56 MB of PSS on the Home page, in one process) draws on the processor from a
 Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
