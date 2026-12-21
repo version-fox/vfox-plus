@@ -113,7 +113,7 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 
 	s.Step("choose Quit vfox+")
 	chooseInMenu(s, third, menuQuit)
-	s.ClickButton("Quit") // the question of the quit button, which the tray asks too
+	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	waitGone(s, third)
@@ -150,7 +150,7 @@ func lateHostScenario(s *appsession.Session) {
 	second := nextIcon(s, host)
 	checkIcon(s, second)
 	chooseInMenu(s, second, menuQuit)
-	s.ClickButton("Quit") // the question of the quit button, which the tray asks too
+	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	waitGone(s, second)
