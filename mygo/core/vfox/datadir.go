@@ -45,7 +45,7 @@ func DataDirectories(goos string, environment map[string]string, storage string)
 		return nil
 	}
 	own := filepath.Join(home, ".version-fox")
-	if _, err := os.Stat(own); err != nil {
+	if info, err := os.Stat(own); err != nil || !info.IsDir() {
 		own = filepath.Join(home, ".vfox")
 	}
 	var directories []string
@@ -73,9 +73,11 @@ func (c *Client) StoragePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	value := strings.TrimSuffix(strings.TrimSuffix(output.Stdout, "\n"), "\r")
-	if i := strings.LastIndexByte(value, '\n'); i >= 0 {
-		value = value[i+1:]
+	// The value is the last line that has text, and only a folder: a notice that vfox prints after it is not one.
+	lines := strings.Split(strings.TrimRight(output.Stdout, "\r\n \t"), "\n")
+	value := strings.TrimSpace(lines[len(lines)-1])
+	if !IsAbsoluteDirectory(c.LaunchConfig().OS, value) {
+		return "", nil
 	}
-	return strings.TrimSuffix(value, "\r"), nil
+	return value, nil
 }

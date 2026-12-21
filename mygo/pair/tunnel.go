@@ -157,8 +157,17 @@ func complaint(line string) string {
 	case "TRC", "DBG", "INF", "WRN":
 		return ""
 	}
-	return strings.TrimSpace(line[len(match[0]):])
+	text := strings.TrimSpace(line[len(match[0]):])
+	// A line without a level is a complaint only when it says something: a border of a box, such as +----+, is not
+	// why the tunnel ended.
+	if match[1] == "" && !wordOrDigit.MatchString(text) {
+		return ""
+	}
+	return text
 }
+
+// wordOrDigit is a letter or a digit, which a line of text has when it says something.
+var wordOrDigit = regexp.MustCompile(`[\p{L}\p{N}]`)
 
 // exited records that cloudflared has ended, with why: what it said, or how it ended.
 func (t *Tunnel) exited(err error) {
@@ -266,9 +275,4 @@ func (w *lineWriter) flush() {
 		w.line(strings.TrimRight(string(w.rest), "\r\n"))
 		w.rest = nil
 	}
-}
-
-// isTunnelAddress reports whether address is one that a quick tunnel serves.
-func isTunnelAddress(address string) bool {
-	return strings.HasSuffix(strings.TrimRight(address, "/"), ".trycloudflare.com")
 }

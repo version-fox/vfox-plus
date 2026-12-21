@@ -119,17 +119,17 @@ type pageCase struct {
 // it needs.
 func pageCases() []pageCase {
 	// ready is a gateway with a browser that is paired with it.
-	ready := func(t *testing.T) (*Gateway, *browser) {
+	ready := func(t *testing.T) *browser {
 		g, server := serveGateway(t, Options{})
 		g.served = &servedCertificate{fingerprint: sampleFingerprint}
-		return g, pairedBrowser(t, g, server)
+		return pairedBrowser(t, g, server)
 	}
 	// paired is one that is paired with a fake instance as well.
-	paired := func(t *testing.T) (*Gateway, *browser, *fakeInstance) {
-		g, b := ready(t)
+	paired := func(t *testing.T) (*browser, *fakeInstance) {
+		b := ready(t)
 		instance := startFakeInstance(t)
 		pairGateway(t, b, instance.link())
-		return g, b, instance
+		return b, instance
 	}
 	return []pageCase{
 		{"the intro", 200, "intro", "", func(t *testing.T, language string) (*http.Response, string) {
@@ -143,37 +143,37 @@ func pageCases() []pageCase {
 			return unpaired(t, server).getWith(pairingPath+g.NewToken(), in(language))
 		}},
 		{"a gateway that is paired with nothing", 200, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.getWith("/", in(language))
 		}},
 		{"a link that is not one", 400, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/connect", url.Values{"link": {"hello"}}, in(language))
 		}},
 		{"an instance that cannot be reached", 502, "home", "unpaired", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/connect", url.Values{"link": {"https://127.0.0.1:1" + pairingPath + "abcdef0123456789"}}, in(language))
 		}},
 		{"a gateway that is paired", 200, "home", "paired", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, _ := paired(t)
+			b, _ := paired(t)
 			return b.getWith("/", in(language))
 		}},
 		{"a gateway whose session ended", 200, "home", "ended", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, instance := paired(t)
+			b, instance := paired(t)
 			instance.endSessions()
 			b.get("/api/echo")
 			return b.getWith("/", in(language))
 		}},
 		{"the certificate to compare", 200, "trust", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/connect", url.Values{"link": {startSecureInstance(t, t.TempDir(), 0).link()}}, in(language))
 		}},
 		{"the link of another browser", 200, "invite", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/invite", url.Values{}, in(language))
 		}},
 		{"the question before the gateway forgets", 200, "forget", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, _ := paired(t)
+			b, _ := paired(t)
 			return b.getWith("/gateway/forget", in(language))
 		}},
 		{"a pairing link that does not work", 403, "error", "", func(t *testing.T, language string) (*http.Response, string) {
@@ -185,11 +185,11 @@ func pageCases() []pageCase {
 			return unpaired(t, server).form("/gateway/connect", url.Values{"link": {"x"}}, in(language))
 		}},
 		{"another site", 403, "error", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/connect", url.Values{"link": {"x"}}, map[string]string{"Origin": "https://evil.example", "Accept-Language": language})
 		}},
 		{"a form that is too large", 413, "error", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.form("/gateway/connect", url.Values{"link": {strings.Repeat("a", 2*maxForm)}}, in(language))
 		}},
 		{"a page that is not there", 404, "error", "", func(t *testing.T, language string) (*http.Response, string) {
@@ -197,7 +197,7 @@ func pageCases() []pageCase {
 			return unpaired(t, server).getWith("/nothing-here", in(language))
 		}},
 		{"a method that a form takes only", 405, "error", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b := ready(t)
+			b := ready(t)
 			return b.getWith("/gateway/connect", in(language))
 		}},
 	}

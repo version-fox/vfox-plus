@@ -251,9 +251,24 @@ func (r *Registry) NewLink(invitedBy string) (string, error) {
 			return "", errInviterGone
 		}
 	}
+	open := 0
+	for _, link := range r.tokens {
+		if now.Before(link.expires) {
+			open++
+		}
+	}
+	if open >= maxOpenLinks {
+		return "", errTooManyLinks
+	}
 	r.tokens[token] = invitation{expires: now.Add(r.ttl), invitedBy: invitedBy}
 	return token, nil
 }
+
+// maxOpenLinks is how many pairing links may work at once: a link that is made and never used would otherwise
+// keep the list of them growing until it expires.
+const maxOpenLinks = 64
+
+var errTooManyLinks = errors.New("too many pairing links are open: use one, or wait until they end")
 
 // Links is how many pairing links work that were not used yet.
 func (r *Registry) Links() int {

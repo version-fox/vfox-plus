@@ -1,13 +1,13 @@
 module github.com/version-fox/vfox-plus/mygo
 
-go 1.27.4
+go 1.27.5
 
 require (
 	// Reads the .vfox.toml of a project as vfox does, which reads it with the
 	// same library (MIT; see docs/en/dev/architecture.md#dependencies).
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.12
+	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/godbus/dbus/v5 v5.2.4
 	// Takes the lock of the tasks across processes, and waits for it so that
 	// cancelling a task can end the wait. It meets the second rule of "Choosing
@@ -33,7 +33,7 @@ require (
 	// The SSH servers of the tests, which the OpenSSH client of each system
 	// signs in to; the application never builds it (BSD; same section of the
 	// architecture).
-	golang.org/x/crypto v0.60.0
+	golang.org/x/crypto v0.62.0
 	// The Windows calls that the standard syscall package lacks: the job
 	// objects that end the processes of a task, and the registry (BSD; same
 	// section of the architecture).
@@ -41,15 +41,18 @@ require (
 )
 
 require (
-	github.com/ProtonMail/go-crypto v1.4.1 // indirect
-	github.com/cloudflare/circl v1.6.3 // indirect
+	github.com/ProtonMail/go-crypto v1.5.2 // indirect
+	github.com/cloudflare/circl v1.6.5 // indirect
+	github.com/dlclark/regexp2 v1.12.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
-	github.com/klauspost/compress v1.20.2 // indirect
-	github.com/ulikunitz/xz v0.5.15 // indirect
+	github.com/go-text/typesetting-utils v0.0.0-20261009215314-bb530f4842f3 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
+	github.com/ulikunitz/xz v0.5.18 // indirect
 	go.digitalxero.dev/rpm v0.3.4 // indirect
-	golang.org/x/image v0.48.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.6 // indirect
+	golang.org/x/image v0.49.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
 

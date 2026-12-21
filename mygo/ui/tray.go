@@ -65,8 +65,19 @@ func (a *App) trayEntries() []trayEntry {
 	return []trayEntry{
 		{label: a.say("trayOpen"), click: a.showWindow},
 		{},
-		{label: a.say("webQuit"), click: a.desktop.quit},
+		{label: a.say("webQuit"), click: a.confirmQuit},
 	}
+}
+
+// confirmQuit asks the same question as the quit button of the web interface before the application
+// ends: the window shows the question, so it is shown first, and a choice of the tray does not end the
+// application on its own.
+func (a *App) confirmQuit() {
+	a.showWindow()
+	a.confirm("web-quit", confirmation{
+		Title: a.says("webQuitConfirmTitle"), Body: a.says("webQuitConfirmBody"), ConfirmLabel: a.says("webQuitAction"), Icon: "quit", Destructive: true,
+		OnConfirm: a.desktop.quit,
+	})
 }
 
 // showTray puts the icon of the application in the tray, if the desktop has one, and the

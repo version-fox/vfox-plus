@@ -339,6 +339,12 @@ func (h *Host) prepare(change func(*settings.AppSettings)) (*serving, error) {
 		return prepared, nil
 	}
 	h.mu.Lock()
+	if h.closed {
+		// The host was closed while the server was made: nothing keeps it, so it goes at once.
+		h.mu.Unlock()
+		closeServer(server)
+		return nil, nil
+	}
 	h.pending = server
 	h.mu.Unlock()
 	return &serving{config: config, server: server, fingerprint: fingerprint, selfSigned: selfSigned}, nil
@@ -577,6 +583,9 @@ func (h *Host) tunnelAddressLocked() string {
 
 // Unpublish ends the public tunnel, and its address with it.
 func (h *Host) Unpublish() {
+	// A publish that runs ends first: otherwise its tunnel would start after this call and keep running.
+	h.publishMu.Lock()
+	defer h.publishMu.Unlock()
 	h.mu.Lock()
 	tunnel := h.tunnel
 	h.tunnel = nil

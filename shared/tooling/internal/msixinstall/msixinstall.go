@@ -176,7 +176,7 @@ func checkUnsigned(m Machine, out io.Writer, bundle, arch string) error {
 // checkSigned makes the signed packages with sign-msix, as a user does, and checks
 // that Windows installs them and trusts their certificate. A second run must replace
 // that certificate. The certificates are taken out again at the end.
-func checkSigned(m Machine, out io.Writer, tool, dir, arch string) error {
+func checkSigned(m Machine, out io.Writer, tool, dir, arch string) (err error) {
 	trusted, err := m.Certificates()
 	if err != nil {
 		return err
@@ -184,6 +184,23 @@ func checkSigned(m Machine, out io.Writer, tool, dir, arch string) error {
 	if len(trusted) != 0 {
 		return fmt.Errorf("the runner trusts %s already", certSubject)
 	}
+	// A check that fails takes the certificates of the application out of the machine as well, as one that
+	// passes does: a runner that keeps them trusts a certificate that nothing of the check uses any more.
+	defer func() {
+		if err == nil {
+			return
+		}
+		left, listErr := m.Certificates()
+		if listErr != nil {
+			err = errors.Join(err, fmt.Errorf("the certificates of %s are not listed to be removed: %w", certSubject, listErr))
+			return
+		}
+		for _, cert := range left {
+			if rmErr := m.RemoveCertificate(cert.Thumbprint); rmErr != nil {
+				err = errors.Join(err, fmt.Errorf("the certificate %s is not removed: %w", cert.Thumbprint, rmErr))
+			}
+		}
+	}()
 
 	code, err := m.Run(tool, "sign-msix", "--directory", dir, "--no-relaunch")
 	if err != nil {

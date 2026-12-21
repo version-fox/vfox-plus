@@ -262,17 +262,20 @@ func environmentPath(environment, path string) string {
 		path == "/api/projects/install", path == "/api/scene", path == "/api/system", path == "/api/shells",
 		path == "/api/vfox/installer", path == "/api/notices",
 		strings.HasPrefix(path, "/api/sdks/"):
-		return "/api/environments/" + environment + strings.TrimPrefix(path, "/api")
+		return "/api/environments/" + url.PathEscape(environment) + strings.TrimPrefix(path, "/api")
 	}
 	return path
 }
 
 // endpoint returns the address of path with query. path is not escaped: its
 // segments are names that validSegment has checked, and the ID of an
-// environment, which url.URL escapes.
+// environment, which is escaped here.
 func (c *Client) endpoint(path string, query url.Values) string {
 	address := *c.base
-	address.Path = environmentPath(c.environment, path)
+	escaped := environmentPath(c.environment, path)
+	// The ID of an environment is one segment of the path: its escapes stay escapes, and a slash in it is no separator.
+	address.Path, _ = url.PathUnescape(escaped)
+	address.RawPath = escaped
 	address.RawQuery = query.Encode()
 	return address.String()
 }

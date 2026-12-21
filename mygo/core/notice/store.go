@@ -56,14 +56,23 @@ type FileStore struct {
 func (s *FileStore) Load(environment string) []Entry {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.read().Environments[environment]
+	content, err := s.read()
+	if err != nil {
+		return nil
+	}
+	return content.Environments[environment]
 }
 
-// Save implements Store.
+// Save implements Store. It fails, and writes nothing, when the file cannot be
+// read for a reason other than its absence: the entries of the other
+// environments in it would otherwise be lost.
 func (s *FileStore) Save(environment string, entries []Entry) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	content := s.read()
+	content, err := s.read()
+	if err != nil {
+		return err
+	}
 	if len(entries) == 0 {
 		delete(content.Environments, environment)
 	} else {
@@ -82,20 +91,25 @@ func (s *FileStore) Save(environment string, entries []Entry) error {
 	return atomicfile.WriteFile(s.Path, append(encoded, '\n'), atomicfile.Options{Perm: 0o600, DirPerm: 0o700})
 }
 
-// read reads the file, which is empty where it is missing or cannot be used. The caller holds the lock.
-func (s *FileStore) read() storeFile {
+// read reads the file. It is empty where it is missing or holds what this version
+// cannot use, but a read that fails for any other reason is an error, so that a
+// save never replaces the file with less than it holds. The caller holds the lock.
+func (s *FileStore) read() (storeFile, error) {
 	empty := storeFile{Schema: storeSchema, Environments: map[string][]Entry{}}
 	data, err := os.ReadFile(s.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return empty, nil
+	}
 	if err != nil {
-		return empty
+		return storeFile{}, err
 	}
 	var content storeFile
 	if err := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")))).Decode(&content); err != nil ||
 		content.Schema != storeSchema {
-		return empty
+		return empty, nil
 	}
 	if content.Environments == nil {
 		content.Environments = map[string][]Entry{}
 	}
-	return content
+	return content, nil
 }

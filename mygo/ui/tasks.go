@@ -197,14 +197,14 @@ func (a *App) clearTasks() {
 	if finished == 0 {
 		return
 	}
-	clearing := a.workspace.Tasks.ClearFinished()
+	clearing, cleared := a.workspace.Tasks.ClearFinishedCount()
 	// Another device may have cleared them first: there is then nothing to say, nor to take back, where Undo would give
 	// back what that device cleared.
 	if clearing == 0 {
 		return
 	}
 	a.env.ShowSnackbar(kit.Snack{
-		Text: a.T("tasksCleared", "count", finished), Action: a.T("actionUndo"), Group: "tasks-cleared",
+		Text: a.T("tasksCleared", "count", cleared), Action: a.T("actionUndo"), Group: "tasks-cleared",
 		OnAction: func() {
 			// Undo takes back its own clearing alone: tasks that were cleared again since, as from another device, stay so.
 			if a.workspace.Tasks.RestoreClearing(clearing) == 0 {

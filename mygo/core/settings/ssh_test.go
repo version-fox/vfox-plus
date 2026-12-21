@@ -39,6 +39,8 @@ func TestDestinationsOfSSHAreValidated(t *testing.T) {
 		"", "-oProxyCommand=sh", "me@-oProxyCommand=sh", "-me@host", "me@", "@host", "ho st", "host\n", "host;id",
 		"host&", "$(id)", "`id`", "host|x", "me;id@host", "me@host:22/x", "ssh://me@host", "[::1]", "me\\@host", "h'ost",
 		`h"ost`, "a<b", "a>b", "a*", "a?", "!a", "a(b)", "a{b}", "a#b", "a=b", "a,b", strings.Repeat("a", 321), "host\x00", "\xff",
+		// A host of punctuation alone names nothing that ssh can reach.
+		":", "::", "me@:", "%",
 	} {
 		if settings.ValidDestination(invalid) {
 			t.Errorf("%q is no destination", invalid)

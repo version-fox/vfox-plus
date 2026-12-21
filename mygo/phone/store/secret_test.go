@@ -43,7 +43,7 @@ func (f *fakeSecrets) Get(key string) ([]byte, error) {
 	return []byte(value), nil
 }
 
-func (f *fakeSecrets) Set(key string, value []byte) error {
+func (f *fakeSecrets) Set(key string, value []byte, _ ...mygo.SecretOptions) error {
 	if f.setErr != nil {
 		return f.setErr
 	}
@@ -155,7 +155,7 @@ func TestALeftOverFileOfTheSessionIsEmptied(t *testing.T) {
 func TestASecretThatCannotBeReadIsDamagedAndReplacedBySave(t *testing.T) {
 	secrets, sessions, _ := secretStore(t)
 	// As on a phone that a backup was restored to, whose keystore has another key.
-	secrets.getErr = errors.New("mygo: keystore: Signature/MAC verification failed")
+	secrets.getErr = mygo.ErrSecretInvalidated
 	if _, err := sessions.Load(); !errors.Is(err, store.ErrCorrupt) {
 		t.Errorf("Load = %v, want ErrCorrupt", err)
 	}
@@ -194,5 +194,23 @@ func TestTheErrorsOfTheSecretStorageAreReported(t *testing.T) {
 	}
 	if err := sessions.Forget(); !errors.Is(err, broken) {
 		t.Errorf("Forget = %v", err)
+	}
+}
+
+// A failure that may succeed when asked again, such as a prompt that was dismissed, is not a damaged session:
+// the next save would replace it, and it is still there.
+func TestATransientSecretErrorIsNotDamage(t *testing.T) {
+	secrets, sessions, _ := secretStore(t)
+	if err := sessions.Save(sampleSession); err != nil {
+		t.Fatal(err)
+	}
+	secrets.getErr = mygo.ErrSecretCanceled
+	_, err := sessions.Load()
+	if !errors.Is(err, mygo.ErrSecretCanceled) || errors.Is(err, store.ErrCorrupt) {
+		t.Errorf("Load = %v, want the cancel and not ErrCorrupt", err)
+	}
+	secrets.getErr = nil
+	if got, err := sessions.Load(); err != nil || got != sampleSession {
+		t.Errorf("Load after the prompt = %q, %v", got, err)
 	}
 }

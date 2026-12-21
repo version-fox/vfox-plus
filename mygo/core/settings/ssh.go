@@ -126,9 +126,13 @@ func ValidDestination(destination string) bool {
 			return false
 		}
 	}
-	// An address of IPv6 has colons, and the zone of a link-local one a `%`.
-	return validSSHPart(host, "._-+:%")
+	// An address of IPv6 has colons, and the zone of a link-local one a `%`. A host
+	// that is only punctuation, such as `:`, names nothing that ssh can reach.
+	return validSSHPart(host, "._-+:%") && strings.ContainsFunc(host, isNameRune)
 }
+
+// isNameRune reports whether r is a letter or a digit, of which a host has at least one.
+func isNameRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // validSSHPart reports whether part is a host or a user made of letters, digits
 // and the characters of extra, which does not start with `-`.

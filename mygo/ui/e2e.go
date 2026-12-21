@@ -75,7 +75,7 @@ func (a *App) followControlFile() {
 			case "show":
 				a.desktop.main(a.showWindow)
 			case "quit":
-				a.desktop.main(a.desktop.quit)
+				a.desktop.main(a.confirmQuit)
 			}
 		}
 	}()

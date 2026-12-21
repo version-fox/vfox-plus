@@ -123,7 +123,7 @@ Markdown 检查，在里面照写的样子就能工作（CI 就在里面跑这�
 
 ## Go 与本机工具
 
-Go 用 `mygo/go.mod` 要求的版本（1.27.4）的发布压缩包，并对照 Go 随它发布的校验和。在仓库根目录运行：
+Go 用 `mygo/go.mod` 要求的版本（1.27.5）的发布压缩包，并对照 Go 随它发布的校验和。在仓库根目录运行：
 
 ```sh
 archive="go$(sed -n 's/^go //p' mygo/go.mod).linux-amd64.tar.gz"

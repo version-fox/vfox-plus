@@ -103,20 +103,26 @@ func (s *Service) Pair(ctx context.Context, candidate Candidate) error {
 // saved before is put back.
 func (s *Service) keep(record store.Record, session string) error {
 	before, loadErr := s.sessions.Load()
+	saved := false
 	putBack := func() {
 		switch {
 		case loadErr == nil:
 			_ = s.sessions.Save(before)
 		case errors.Is(loadErr, store.ErrNoSession):
 			_ = s.sessions.Forget()
+		case saved:
+			// The session that could not be read was overwritten by the new one, which must not stay
+			// with the record that was kept before: the session goes, and the phone pairs again.
+			_ = s.sessions.Forget()
 		}
-		// A session that could not be read, as one that another key of the keystore encrypted, is not
-		// ours to take away, and cannot be put back.
+		// A session that could not be read and was not overwritten, as one that another key of the
+		// keystore encrypted, is not ours to take away, and cannot be put back.
 	}
 	if err := s.sessions.Save(session); err != nil {
 		putBack()
 		return err
 	}
+	saved = true
 	if err := s.servers.Save(record); err != nil {
 		putBack()
 		return err

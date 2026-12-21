@@ -64,7 +64,8 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"GET " + pairingPath:  {path: link},
 		"POST " + pairingPath: {link, post, 0},
 		pairingPath:           {path: link},
-		// A GET makes a link, which the page that asked reads, and a page of another site cannot.
+		// A GET makes a link, which the page that asked reads, and a page of another site cannot. A GET of another site
+		// is refused by its own test (TestATokenIsNotMadeForAnotherSite): the table refuses by route and method alone.
 		"/api/token":             {path: "/api/token"},
 		"POST /gateway/connect":  {"/gateway/connect", post, 0},
 		"/gateway/connect":       {path: "/gateway/connect"},

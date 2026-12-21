@@ -83,20 +83,30 @@ export function onTasks(listener: (tasks: Task[]) => void): void {
   taskListeners.push(listener);
 }
 
+// The reads of the inventory and of the projects are numbered as they are sent. An answer that comes back after a
+// later read was applied is dropped, so that an old answer never shows the state from before a change.
+let inventorySent = 0;
+let inventoryApplied = 0;
+let projectsSent = 0;
+let projectsApplied = 0;
+
 // Reads the inventory: what it read, or null where it could not, or where another environment is shown by then.
 async function readInventory(query = ""): Promise<Inventory | null> {
   // An answer about another environment than the one that is shown by then is dropped.
   const environment = state.environment;
+  const sent = ++inventorySent;
   try {
     const inventory = normalizeInventory((await api(`/api/inventory${query}`)) as Inventory);
-    if (environment !== state.environment) return null;
+    if (environment !== state.environment || sent < inventoryApplied) return null;
+    inventoryApplied = sent;
     state.inventory = inventory;
     state.inventoryError = "";
     inventoryListeners.forEach((listener) => listener());
     update();
     return inventory;
   } catch (error) {
-    if (environment !== state.environment) return null;
+    if (environment !== state.environment || sent < inventoryApplied) return null;
+    inventoryApplied = sent;
     showError(messageOf(error));
     // Where nothing was read, the pages say why, with a way to ask again, and not that they are still reading.
     if (!state.inventory) {
@@ -141,14 +151,17 @@ export const loadTasks = coalesced(async (): Promise<Task[] | null> => {
 // Reads the projects: what it read, or null where it could not, or where another environment is shown by then.
 async function readProjects(query = ""): Promise<Projects | null> {
   const environment = state.environment;
+  const sent = ++projectsSent;
   let projects: Projects | null = null;
   try {
     projects = (await api(`/api/projects${query}`)) as Projects;
-    if (environment !== state.environment) return null;
+    if (environment !== state.environment || sent < projectsApplied) return null;
+    projectsApplied = sent;
     state.projects = projects;
     state.projectsError = "";
   } catch (error) {
-    if (environment !== state.environment) return null;
+    if (environment !== state.environment || sent < projectsApplied) return null;
+    projectsApplied = sent;
     state.projectsError = messageOf(error);
   }
   update();
@@ -239,18 +252,26 @@ function read<T>(of: () => Read<T>, path: string): () => Promise<void> {
   return coalesced(async () => {
     const environment = state.environment;
     const kept = of();
-    const query = kept.anew ? "?refresh=true" : "";
+    const anew = kept.anew;
+    const query = anew ? "?refresh=true" : "";
     kept.loading = true;
     kept.stale = false;
     kept.anew = false;
     update();
     try {
       const value = (await api(path + query)) as T;
-      if (environment !== state.environment || kept !== of()) return;
+      if (environment !== state.environment || kept !== of()) {
+        // The answer is dropped, so the read that was asked anew is still owed: the next one of the environment asks again.
+        if (anew) kept.anew = true;
+        return;
+      }
       kept.value = value;
       kept.error = "";
     } catch (error) {
-      if (environment !== state.environment || kept !== of()) return;
+      if (environment !== state.environment || kept !== of()) {
+        if (anew) kept.anew = true;
+        return;
+      }
       kept.error = messageOf(error);
     }
     kept.loading = false;

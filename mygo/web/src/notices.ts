@@ -400,6 +400,8 @@ export function noticesPage() {
 
 // The timer that has the page drawn again when what a time of it says changes: one for the page, not one for each row.
 let tick: number | undefined;
+// When the timer that tick names is due.
+let tickDue = 0;
 
 // The longest that the page goes without being drawn again while it is open, and the shortest between two drawings.
 const LONGEST = 60_000;
@@ -420,12 +422,19 @@ export function reconcileNotices(): void {
   // the system, which the overview asks for, are asked for here too, as a page that is opened at it, or another environment, has not.
   reconcileDoctor();
   reconcileSystem();
-  if (tick !== undefined) return;
-  const next = untilChange(Date.now(), noticesOf(state.notices) ?? []);
+  const now = Date.now();
+  const next = untilChange(now, noticesOf(state.notices) ?? []);
   // Nothing to say how long ago of, and nothing to keep true: the next notice that comes draws the page, and arms it.
   if (next === Infinity) return;
+  const due = now + Math.min(Math.max(next, SHORTEST), LONGEST);
+  // A timer that is armed for a later change gives way to an earlier one, such as that of a notice that came meanwhile.
+  if (tick !== undefined) {
+    if (due >= tickDue) return;
+    window.clearTimeout(tick);
+  }
+  tickDue = due;
   tick = window.setTimeout(() => {
     tick = undefined;
     update();
-  }, Math.min(Math.max(next, SHORTEST), LONGEST));
+  }, due - now);
 }

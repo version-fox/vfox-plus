@@ -573,8 +573,12 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 	}
 	ends := (patch.Port != nil || patch.Remote != nil && !*patch.Remote) && s.Place().Computer == computer
 	if ends {
-		// A session that cannot be forgotten is refused by the computer when it is used.
+		// A session that cannot be forgotten is refused by the computer when it is used. It is forgotten
+		// under the lock that a renewal of the session saves it with, so that a renewal that ends after
+		// this one cannot save the session again.
+		s.storeMu.Lock()
 		_ = s.sessions.Forget()
+		s.storeMu.Unlock()
 	}
 	s.touch(func() {
 		endWrite(s, target, true, state)

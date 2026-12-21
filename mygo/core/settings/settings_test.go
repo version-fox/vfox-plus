@@ -263,7 +263,7 @@ func TestThePublicAddressOfTheWebInterface(t *testing.T) {
 			t.Errorf("%q is a URL to publish the interface at", good)
 		}
 	}
-	for _, bad := range []string{"", "vfox.example.com", "ftp://vfox.example.com", "https://", "https://vfox.example.com/app"} {
+	for _, bad := range []string{"", "vfox.example.com", "ftp://vfox.example.com", "https://", "https://vfox.example.com/app", "https://vfox.example.com/?x=1", "https://vfox.example.com#top", "https://user@vfox.example.com"} {
 		if settings.ValidWebAddress(bad) {
 			t.Errorf("%q is no URL of the interface", bad)
 		}
@@ -457,5 +457,12 @@ func TestTheProjectsOfEnvironments(t *testing.T) {
 	}
 	if local.SameLaunch(s.Environment(settings.LocalEnvironment)) == false || local.Equal(s.Environment(settings.LocalEnvironment)) {
 		t.Error("projects change nothing about how vfox runs")
+	}
+}
+
+// Zero is no colour that the application offers, so a zero seed keeps the default.
+func TestAZeroSeedColorKeepsTheDefault(t *testing.T) {
+	if got := settings.SettingsFromJSON(decode(t, `{"seedColor":0}`)); got.SeedColor != settings.DefaultSeedColor {
+		t.Errorf("seed %#x, want the default", got.SeedColor)
 	}
 }

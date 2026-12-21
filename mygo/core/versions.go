@@ -34,11 +34,19 @@ var versionPattern = regexp.MustCompile(`\d+\.\d+\.\d+[0-9A-Za-z.+-]*`)
 // empty where text holds none.
 func FindVersion(text string) string { return versionPattern.FindString(text) }
 
+// bareVersion is a text that is a version of one or two numbers, such as 22 or 3.11, which installs name SDKs by.
+var bareVersion = regexp.MustCompile(`^\s*v?(\d+(?:\.\d+)*)\s*$`)
+
 // splitVersion is the numbers that the first version of text begins with, and
 // what follows them: 1, 1 and 0, and -beta.1, for 1.1.0-beta.1. There are no
 // numbers where text holds no version.
 func splitVersion(text string) ([]int, string) {
 	version := FindVersion(text)
+	if version == "" {
+		if match := bareVersion.FindStringSubmatch(text); match != nil {
+			version = match[1]
+		}
+	}
 	end := 0
 	for end < len(version) && (version[end] >= '0' && version[end] <= '9' || version[end] == '.') {
 		end++
@@ -107,5 +115,52 @@ func ComparePrereleases(a, b string) int {
 	case y == "":
 		return -1
 	}
-	return strings.Compare(x, y)
+	return comparePreIdentifiers(x, y)
+}
+
+// comparePreIdentifiers compares two pre-release texts the way semver does: dot-separated identifiers,
+// numbers as numbers (so rc.10 follows rc.9), a number before text, and a longer list after one it starts with.
+func comparePreIdentifiers(x, y string) int {
+	xs, ys := strings.Split(x, "."), strings.Split(y, ".")
+	for i := 0; i < len(xs) && i < len(ys); i++ {
+		a, b := xs[i], ys[i]
+		an, aNum := numeric(a)
+		bn, bNum := numeric(b)
+		var c int
+		switch {
+		case aNum && bNum:
+			c = cmp.Compare(an, bn)
+			if c == 0 {
+				c = cmp.Compare(len(a), len(b)) // 01 and 1 are one number: the longer text goes last
+			}
+		case aNum:
+			c = -1
+		case bNum:
+			c = 1
+		default:
+			c = strings.Compare(a, b)
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(xs), len(ys))
+}
+
+// numeric reports whether s is a number that a semver pre-release identifier may be, and its value
+// when it fits in an int64; a longer one is ordered by its length, not its value.
+func numeric(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, true
+	}
+	return n, true
 }

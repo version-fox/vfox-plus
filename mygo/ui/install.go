@@ -23,7 +23,6 @@ package ui
 import (
 	"errors"
 	"math"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
@@ -92,6 +91,13 @@ func (a *App) installEnded(model *state.EnvModel) {
 			a.notify(a.T("installVfoxDone", "version", now.Plan.Version, "path", now.Plan.Path))
 		}
 	case state.InstallFailed:
+		var unsaved *state.SettingsNotSavedError
+		if errors.As(now.Err, &unsaved) && now.Plan != nil {
+			// vfox is installed and runs, as the dialog says: only the choice of it was not kept.
+			a.notify(a.T("installVfoxDone", "version", now.Plan.Version, "path", now.Plan.Path))
+			a.notify(a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)))
+			return
+		}
 		a.env.ShowSnackbar(kit.Snack{
 			Text:    a.T("installVfoxFailed") + "\n" + a.errorText(now.Err),
 			Persist: true, Closable: true, CloseLabel: a.T("actionClose"), Action: a.T("taskView"),
@@ -377,11 +383,8 @@ func (a *App) installAdvanced(k kit.Ctx, model *state.EnvModel, advanced *mui.Si
 		kit.TextField(k, func() kit.TextFieldSpec {
 			return kit.TextFieldSpec{
 				ID: "install-version", Label: a.T("installVfoxVersion"), Hint: a.T("installVfoxVersionHint"), Text: version, Dense: true,
-				LeadingIcon: "versions", OnSubmit: apply, OnBlur: func(text string) {
-					if strings.TrimSpace(text) != "" {
-						apply(text)
-					}
-				},
+				// Leaving the field chooses what it says, as Enter does: an empty field is the latest version.
+				LeadingIcon: "versions", OnSubmit: apply, OnBlur: apply,
 			}
 		}).Style(s.Width(s.Fill))
 	})

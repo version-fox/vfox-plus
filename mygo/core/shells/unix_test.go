@@ -127,6 +127,17 @@ func TestShellsThatOneProgramRunsAreEachListed(t *testing.T) {
 	}
 }
 
+// The shell of a password entry is its last field, which a comment with colons does not move.
+func TestTheLoginShellIsTheLastFieldWhenTheCommentHasColons(t *testing.T) {
+	u := newUnix("linux")
+	delete(u.machine.Environment, "SHELL")
+	u.disk.set("/etc/passwd", "me:x:1000:1000:Me: the one:/home/me:/usr/bin/fish\n")
+	u.machine.Environment["LOGNAME"] = "me"
+	if found := detect(t, u.machine); found[0].ID != "fish:/usr/bin/fish" || !found[0].Default {
+		t.Errorf("got %q", ids(found))
+	}
+}
+
 func TestTheLoginShellOfThePasswordDatabaseIsTheDefault(t *testing.T) {
 	u := newUnix("linux")
 	delete(u.machine.Environment, "SHELL")

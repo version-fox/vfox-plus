@@ -15,7 +15,7 @@ Node.js 页。
 
 | 实现 | 技术 | 进程 | Home PSS | Home RSS | Versions PSS | Versions RSS | 列表增加 (PSS) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [mygo](../../../mygo/README.zh-CN.md) | mygo 1.0.0-beta.10、Go 1.27.4、GTK 4（purego）、CPU 渲染 | 1 | 56 | 62 | 40 | 45 | −16 |
+| [mygo](../../../mygo/README.zh-CN.md) | mygo 1.0.0-beta.14、Go 1.27.5、GTK 4（purego）、CPU 渲染 | 1 | 56 | 62 | 40 | 45 | −16 |
 
 （注：下面的数字是在地图的水还会流动 6 秒时读的。现在水流入后便静止，CI 在拉取请求上发的报告里 Home 页 PSS 约少 22 MB（37 MB，main 为 59 MB）；沙箱里的这张表尚未重测。）
 
@@ -38,6 +38,17 @@ mygo 1.0 现在的读数低于 0.11.1，但不是因为少了那些库：它映�
 
 手机端应用（`mygo/phone`）不在此表：它运行在安卓上，`vfxtool measure-apk` 在模拟器上分别在冷启动与配对之后测量它（见
 [手机端应用](#手机端应用)）。它的数字来自另一个系统、用另一种方法，所以只与同类数字比较。
+
+## mygo 1.0.0-beta.14 的帧池
+
+从 mygo 1.0.0-beta.14 起，Linux 渲染器为它在内存中绘制的帧保留至多两个备用缓冲（egoist/mygo#3687、#3688），窗口停止绘制 2 秒后由
+`Surface.Idle` 释放。在 Home 页上，它比 beta.12 多占约 8 MB PSS。这一增长被接受为应用的新基线（跟踪于
+[#277](https://github.com/version-fox/vfox-plus/issues/277)，上游 egoist/mygo#4211）：CI 测得 Home 页为 46 MB，main 为 38 MB。
+
+样本取自 CI 的 `memory-mygo` 产物（Home PSS，MB）：`main` 上为 45、38、37、38、45、49（提交
+[`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1) 的运行）；beta.14 上为 45、45、46、48、49、46（#276 的运行，最后一次在
+`2807e05e`）。同一代码的运行相差约 10 MB，所以两组样本有重叠。在一台机器上，两种构建各交替运行九次、资源相同，中位数分别为 115 MB（beta.12）与 114 MB（beta.14），在那里看不出增长。
+因此 Home PSS 相差 5 到 10 MB 时，要用多次运行的中位数才能与噪声区分。
 
 ## 动效与内存
 

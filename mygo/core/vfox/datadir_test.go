@@ -77,6 +77,7 @@ func TestStoragePathIsWhatVfoxPrints(t *testing.T) {
 		{"", ""},
 		{"A new version of vfox is out.\n/data/sdks\r\n", "/data/sdks"},
 		{"A new version of vfox is out.\n\n", ""},
+		{"/data/sdks\n\n", "/data/sdks"},
 	} {
 		runner := testsupport.NewFakeProcessRunner().On("config storage.sdkPath", core.ProcessOutput{Stdout: c.stdout})
 		got, err := vfox.NewClient(runner, testConfig()).StoragePath()

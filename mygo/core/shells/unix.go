@@ -113,8 +113,9 @@ func (m Machine) loginShell() string {
 	}
 	for line := range strings.Lines(string(content)) {
 		// name:password:uid:gid:gecos:home:shell
+		// The shell is the last field: the comment of the entry (GECOS) may hold colons too.
 		if fields := strings.Split(strings.TrimSpace(line), ":"); len(fields) >= 7 && fields[0] == user {
-			return fields[6]
+			return fields[len(fields)-1]
 		}
 	}
 	return ""

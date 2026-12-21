@@ -16,6 +16,7 @@ package settings_test
 
 import (
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -91,8 +92,11 @@ func TestFileStoreSavesAtomicallyAndLoadsWhatItSaved(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded := store.Load()
-	if loaded.Theme != settings.ThemeDark || !loaded.RailExpanded || loaded.ExtraEnvironment["A"] != "1" || loaded.Unknown["future"] != true {
+	if loaded.Theme != settings.ThemeDark || !loaded.RailExpanded || loaded.ExtraEnvironment["A"] != "1" {
 		t.Errorf("got %#v", loaded)
+	}
+	if text, err := json.Marshal(loaded.Unknown["future"]); err != nil || string(text) != "true" {
+		t.Errorf("an unknown key is saved as %s, %v", text, err)
 	}
 	entries, err := os.ReadDir(filepath.Dir(path))
 	if err != nil || len(entries) != 1 {
@@ -453,5 +457,21 @@ func TestMemoryStoreKeepsACopy(t *testing.T) {
 	initial.ExtraEnvironment["A"] = "1"
 	if len(store.Load().ExtraEnvironment) != 0 {
 		t.Error("the store holds a copy")
+	}
+}
+
+// A number that an unknown key holds keeps its digits when the settings are saved again.
+func TestAnUnknownLongNumberKeepsItsDigits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if err := os.WriteFile(path, []byte(`{"future": 12345678901234567890}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store := settings.JSONFileSettingsStore{Path: path}
+	if err := store.Save(store.Load()); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(path) //nolint:gosec // The test reads back the file it wrote itself.
+	if err != nil || !strings.Contains(string(text), "12345678901234567890") {
+		t.Errorf("the digits are lost: %s, %v", text, err)
 	}
 }

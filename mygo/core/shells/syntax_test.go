@@ -123,7 +123,7 @@ func TestExpandingWords(t *testing.T) {
 		"${HOME}/.bashrc":                     "/home/me/.bashrc",
 		"'$HOME/literal'":                     "$HOME/literal",
 		"${XDG_CONFIG_HOME:-$HOME/.config}/z": "/home/me/.config/z",
-		"${XDG_CONFIG_HOME-~/.config}":        "/home/me/.config",
+		"${XDG_CONFIG_HOME-~/.config}":        "",
 		"${XDG_CONFIG_HOME:-${HOME}/c}":       "/home/me/c",
 		"${SET:-/fallback}":                   "/set",
 		"$XDG_CONFIG_HOME/zsh":                "/zsh",

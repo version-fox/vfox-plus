@@ -441,6 +441,12 @@ func TestLinkAliasDoctorCommands(t *testing.T) {
 	if _, err := cli.Link("java", "17-system", " ", false); err == nil {
 		t.Error("a directory is required to link")
 	}
+	// vfox resolves a relative folder from its own root, and a folder that starts with an option is not one.
+	for _, path := range []string{"opt/jdk", "--force", "-x"} {
+		if _, err := cli.Link("java", "17-system", path, false); err == nil {
+			t.Errorf("a link to %q was made", path)
+		}
+	}
 	if _, err := cli.AliasSet("java", "--bad", "1"); err == nil {
 		t.Error("an alias must be a plain name")
 	}

@@ -15,6 +15,7 @@
 package state
 
 import (
+	"context"
 	"slices"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -31,7 +32,7 @@ type TaskView struct {
 // their commands take away, which the queue calls after it has taken the locks
 // and before vfox starts (see VfoxTask.Taken). A task that was cancelled or
 // whose queue was disposed of before the read ends writes nothing.
-func (v *TaskView) SetTakenReader(read func(vfox.VfoxCommand) (TakenValue, error)) {
+func (v *TaskView) SetTakenReader(read func(context.Context, vfox.VfoxCommand) (TakenValue, error)) {
 	v.queue.mu.Lock()
 	v.lane.taken = read
 	v.queue.mu.Unlock()
@@ -104,7 +105,13 @@ func (v *TaskView) HasFinished() bool {
 
 // ClearFinished clears every finished task of the environment (see
 // TaskQueue.ClearFinished).
-func (v *TaskView) ClearFinished() int { return v.queue.clearFinished(v.lane) }
+func (v *TaskView) ClearFinished() int {
+	number, _ := v.queue.clearFinished(v.lane)
+	return number
+}
+
+// ClearFinishedCount is ClearFinished, and how many tasks the clearing took out.
+func (v *TaskView) ClearFinishedCount() (number, count int) { return v.queue.clearFinished(v.lane) }
 
 // RestoreCleared puts back the tasks of the environment that the latest
 // clearing took out, and returns how many.

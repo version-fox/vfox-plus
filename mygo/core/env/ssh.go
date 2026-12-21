@@ -678,7 +678,30 @@ func terminalWord(goos, word string) string {
 		return word
 	}
 	if goos == "windows" {
-		return `"` + word + `"`
+		return `"` + windowsEscapeQuotes(word) + `"`
 	}
 	return quoteSh(word)
+}
+
+// windowsEscapeQuotes escapes word for a double-quoted argument of the command line of Windows, which reads a quote
+// that follows backslashes as a quote, with the backslashes before it doubled, and the backslashes at the end doubled
+// before the closing quote.
+func windowsEscapeQuotes(word string) string {
+	var b strings.Builder
+	backslashes := 0
+	for _, r := range word {
+		if r == '\\' {
+			backslashes++
+			continue
+		}
+		if r == '"' {
+			b.WriteString(strings.Repeat(`\`, backslashes*2+1))
+		} else {
+			b.WriteString(strings.Repeat(`\`, backslashes))
+		}
+		b.WriteRune(r)
+		backslashes = 0
+	}
+	b.WriteString(strings.Repeat(`\`, backslashes*2))
+	return b.String()
 }

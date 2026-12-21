@@ -271,6 +271,9 @@ func parseArgs(args []string) (options, error) {
 	if len(rest) == 0 {
 		return opts, fmt.Errorf("%s", usage)
 	}
+	if strings.HasPrefix(rest[0], "-") {
+		return opts, fmt.Errorf("the output directory is missing: %s is an option", rest[0])
+	}
 	opts.output = rest[0]
 	for _, required := range []struct {
 		name  string
@@ -578,6 +581,20 @@ type docFile struct {
 	destination string
 }
 
+// globEscape escapes the characters that nfpm reads as a glob in the source of a file, so that a path
+// with "[", "{" or "*" in it is the file that it names, and nothing else.
+func globEscape(path string) string {
+	var b strings.Builder
+	for _, r := range path {
+		switch r {
+		case '\\', '*', '?', '[', ']', '{', '}':
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
 // buildContents assembles the nfpm file tree: the staged application under
 // /usr/lib/vfox-plus, the /usr/bin/vfox-plus symlink, the desktop entry,
 // the metainfo, the icon and the documentation. Every entry carries an
@@ -633,7 +650,7 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 				return err
 			}
 			contents = append(contents, &files.Content{
-				Source:      path,
+				Source:      globEscape(path),
 				Destination: destination,
 				FileInfo:    root("root", "root", normalizeMode(info.Mode(), false)),
 			})

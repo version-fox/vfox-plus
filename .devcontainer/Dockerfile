@@ -42,8 +42,8 @@
 
 # x86-64 only, as the archives that the versions files pin are. On another host,
 # Docker runs the image under emulation.
-FROM --platform=linux/amd64 golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS go
-FROM --platform=linux/amd64 golangci/golangci-lint:v2.15.0@sha256:fbfcfd12a6f8d7f1b97b3362ca80fc2a244d46863148c73cb88e7793af96c481 AS golangci-lint
+FROM --platform=linux/amd64 golang:1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a AS go
+FROM --platform=linux/amd64 golangci/golangci-lint:v2.16.0@sha256:8e228091f8898f4c47250baee41ec2a45efe3a4e8d34872a3d041b05ce86ff93 AS golangci-lint
 
 # vfox, the VFOX_VERSION of mygo/versions.env, from its release, which ADD checks
 # against VFOX_SHA256 before anything uses it. It is a stage of its own, which the
@@ -70,8 +70,8 @@ if [ -n "$UBUNTU_MIRROR" ]; then
   sed -i "s#http://archive.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://security.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g" \
     /etc/apt/sources.list.d/ubuntu.sources
 fi
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
   build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11 lintian desktop-file-utils file
 rm -rf /var/lib/apt/lists/*
@@ -118,8 +118,8 @@ test -n "$ANDROID_SDK_PLATFORM"
 test -n "$ANDROID_SDK_BUILD_TOOLS"
 test -n "$ANDROID_NDK_VERSION"
 test -n "$ANDROID_GRADLE_BUILD_TOOLS"
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "openjdk-$JAVA_VERSION-jdk-headless"
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends "openjdk-$JAVA_VERSION-jdk-headless"
 rm -rf /var/lib/apt/lists/*
 mkdir -p "$(dirname "$ANDROID_CLI_BIN")" "$ANDROID_HOME"
 curl -fsSL --retry 5 --retry-all-errors -o "$ANDROID_CLI_BIN" \

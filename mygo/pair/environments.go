@@ -207,8 +207,12 @@ func (s *Server) serveDiscover(writer http.ResponseWriter, request *http.Request
 	// Another device looks again to see what was repaired, such as a vfox that was installed meanwhile: the discovery
 	// checks the vfox of another environment that did not work, and this checks that of the computer.
 	local := s.workspace.Local
-	if availability := local.Vfox.Availability(); availability == state.VfoxNotFound || availability == state.VfoxBroken {
-		go local.Vfox.Apply(local.Preference())
+	if availability := local.Vfox.Availability(); (availability == state.VfoxNotFound || availability == state.VfoxBroken) &&
+		s.refreshing.CompareAndSwap(false, true) {
+		go func() {
+			defer s.refreshing.Store(false)
+			local.Vfox.Apply(local.Preference())
+		}()
 	}
 	writeJSON(writer, s.environmentsDTO())
 }

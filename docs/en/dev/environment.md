@@ -164,7 +164,7 @@ later yourself, which `mygo/web` needs.
 
 ## Go and the native tools
 
-Go, the version that `mygo/go.mod` asks for (1.27.4), from its release archive and checked
+Go, the version that `mygo/go.mod` asks for (1.27.5), from its release archive and checked
 against the checksum that Go publishes with it. Run this from the root of the repository:
 
 ```sh

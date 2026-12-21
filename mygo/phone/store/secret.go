@@ -27,8 +27,8 @@ import (
 type Secrets interface {
 	// Get returns the secret of key. It is mygo.ErrSecretNotFound where there is none.
 	Get(key string) ([]byte, error)
-	// Set replaces the secret of key.
-	Set(key string, value []byte) error
+	// Set replaces the secret of key, with the options of mygo.Secrets.Set, if any.
+	Set(key string, value []byte, options ...mygo.SecretOptions) error
 	// Delete removes the secret of key. Removing none is not an error.
 	Delete(key string) error
 }
@@ -57,9 +57,14 @@ func (s *secretSessionStore) Load() (string, error) {
 	switch {
 	case errors.Is(err, mygo.ErrSecretNotFound):
 		return s.move()
-	case err != nil:
-		// As a secret that the key of another device encrypted, on a phone that a backup of the app was restored to.
+	case errors.Is(err, mygo.ErrSecretInvalidated):
+		// As a secret that the key of another device encrypted, on a phone that a backup of the app was restored to:
+		// no one can read it again, so it is damaged.
 		return "", fmt.Errorf("%w: read the session from the secret storage: %w", ErrCorrupt, err)
+	case err != nil:
+		// Any other failure, such as a prompt that was dismissed, may succeed when asked again. It is not taken for a
+		// damaged session, which the next save would replace.
+		return "", fmt.Errorf("read the session from the secret storage: %w", err)
 	case len(value) == 0:
 		return "", fmt.Errorf("%w: the session is empty", ErrCorrupt)
 	}

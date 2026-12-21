@@ -54,7 +54,7 @@ const EventRehearsal = "pull_request"
 const mainRef = "refs/heads/main"
 
 var (
-	versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+	versionPattern = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	versionConst   = regexp.MustCompile(`(?m)^const Version = "[^"]*"`)
 )
 

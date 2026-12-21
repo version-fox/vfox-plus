@@ -304,13 +304,24 @@ func TestATokenIsLongAndDifferentEachTime(t *testing.T) {
 			t.Fatalf("token %q is short or was made before", token)
 		}
 		seen[token] = true
-	}
-	for token := range seen {
+		// A link is used as soon as it is made, as a pairing does; the open links stay under their cap.
 		session, ok := b.Redeem(token, request)
 		if !ok || len(session) < 20 || seen[session] {
 			t.Fatalf("the session %q of a link is short, or is a link", session)
 		}
-		break
+	}
+}
+
+// Open links are capped: a link that is made and never used would otherwise keep the list growing.
+func TestTooManyOpenLinksAreRefused(t *testing.T) {
+	b := newBrowsers(newID(), nil)
+	for range 64 {
+		if _, err := b.NewLink(""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := b.NewLink(""); err == nil {
+		t.Error("a link beyond the open ones was made")
 	}
 }
 
@@ -341,5 +352,28 @@ func TestWhatTheGatewayRemembersSurvivesAndABadDirectoryIsNoFailureOfTheGateway(
 	pairGateway(t, b, instance.link())
 	if status, _ := b.get("/api/echo"); status != http.StatusOK {
 		t.Errorf("a gateway that cannot remember does not serve: %d", status)
+	}
+}
+
+// A GET of another site makes no link: a page that a browser loads from another site, with an image or a script, could
+// otherwise fill the open links, which are capped.
+func TestATokenIsNotMadeForAnotherSite(t *testing.T) {
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	before := g.browsers.Links()
+	for _, site := range []string{"cross-site", "same-site"} {
+		response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Sec-Fetch-Site": site})
+		if response.StatusCode != http.StatusForbidden {
+			t.Errorf("a GET from a %s page answers %d, want 403", site, response.StatusCode)
+		}
+	}
+	if response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Origin": "https://evil.example"}); response.StatusCode != http.StatusForbidden {
+		t.Errorf("a GET with another origin answers %d, want 403", response.StatusCode)
+	}
+	if got := g.browsers.Links(); got != before {
+		t.Errorf("refused requests made %d links", got-before)
+	}
+	if response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Sec-Fetch-Site": "same-origin"}); response.StatusCode != http.StatusOK {
+		t.Errorf("the page of the gateway gets %d, want 200", response.StatusCode)
 	}
 }

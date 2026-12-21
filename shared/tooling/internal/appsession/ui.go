@@ -222,6 +222,11 @@ func (s *Session) WaitForTask(title string) {
 
 // pressWhere presses the first element that matches, once there is one.
 func (s *Session) pressWhere(description string, match func(automation.Tree, automation.Node) bool) {
+	s.pressWhereThen(description, match, true)
+}
+
+// pressWhereThen presses what match finds, and reads the window again after it when settle is set.
+func (s *Session) pressWhereThen(description string, match func(automation.Tree, automation.Node) bool, settle bool) {
 	var lastErr error
 	for range 3 {
 		var found automation.Node
@@ -235,7 +240,9 @@ func (s *Session) pressWhere(description string, match func(automation.Tree, aut
 		}
 		lastErr = s.client.Act(found.ID, automation.Press, "")
 		if lastErr == nil {
-			s.Settle()
+			if settle {
+				s.Settle()
+			}
 			return
 		}
 		// The frame between the reading and the action may have changed the
@@ -280,6 +287,15 @@ func (s *Session) PressKey(key string) {
 // for a button with an icon only.
 func (s *Session) ClickButton(name string) {
 	s.pressWhere(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) })
+}
+
+// ClickButtonThatEnds presses the button that is called name, which ends the application as it is pressed: the
+// window is not read after it, since it is gone.
+func (s *Session) ClickButtonThatEnds(name string) {
+	// The choice that asked the question is taken on the main thread, so the window that shows it may come
+	// after the choice: a read of the window before it is there would fail at once, not wait.
+	s.WaitFor("the window that asks the question", defaultWait, s.HasWindow)
+	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) }, false)
 }
 
 // ClickItem presses the list item whose title starts with title.

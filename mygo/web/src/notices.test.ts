@@ -639,6 +639,7 @@ describe("the times of the page", () => {
     reconcileNotices();
     state.route = { page: "overview" };
     reconcileNotices();
+    timers.length = 0;
     state.route = { page: "notices" };
     reconcileNotices();
     expect(timers.map((timer) => timer.wait)).toEqual([1_000]);

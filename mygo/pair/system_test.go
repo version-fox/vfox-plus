@@ -171,16 +171,16 @@ func TestWebSystem(t *testing.T) {
 		t.Errorf("looked %d times after a refresh", got)
 	}
 	// A link checks the name first, as vfox 1.1.0 does not.
-	status, text := webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"lts","path":"/usr/local"}`, "")
+	status, text := webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"lts","path":"C:/usr/local"}`, "")
 	if status != http.StatusBadRequest || !strings.Contains(text, "alias") {
 		t.Errorf("a name that is an alias: %d %s", status, text)
 	}
-	status, text = webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"latest","path":"/usr/local"}`, "")
+	status, text = webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"latest","path":"C:/usr/local"}`, "")
 	if status != http.StatusBadRequest {
 		t.Errorf("a name that vfox does not take: %d %s", status, text)
 	}
-	status, text = webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"system","path":"/usr/local"}`, "")
-	if status != http.StatusCreated || !strings.Contains(text, `"commandLine":"vfox link nodejs@system /usr/local"`) {
+	status, text = webPost(t, server, session, "/api/tasks", `{"operation":"link","sdk":"nodejs","version":"system","path":"C:/usr/local"}`, "")
+	if status != http.StatusCreated || !strings.Contains(text, `"commandLine":"vfox link nodejs@system C:/usr/local"`) {
 		t.Errorf("a free name: %d %s", status, text)
 	}
 }
@@ -188,7 +188,7 @@ func TestWebSystem(t *testing.T) {
 func TestWebSystemListsTheSDKsBesidesThoseOfVfoxBySDK(t *testing.T) {
 	runner := systemRunner().On("available", testsupport.FixtureOutput("available", 0)).
 		On("add golang", core.ProcessOutput{}).On("alias list golang", core.ProcessOutput{}).
-		On("link golang@1.23.4 /usr/local/go", core.ProcessOutput{})
+		On("link golang@1.23.4 C:/usr/local/go", core.ProcessOutput{})
 	model := systemModelWith(t, runner, func(string, map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error) {
 		return installs.Machine{OS: "linux"}, []installs.Install{
 			{Plugin: "golang", Sources: []string{"golang-org"}, Version: "1.23.4", Path: "/usr/local/go", Resolved: "/usr/local/go"},
@@ -226,12 +226,12 @@ func TestWebSystemListsTheSDKsBesidesThoseOfVfoxBySDK(t *testing.T) {
 			t.Errorf("%s: %d %s", refused, status, text)
 		}
 	}
-	status, answer := post(`{"operation":"addAndLink","source":"golang","links":[{"version":"1.23.4","path":"/usr/local/go"}]}`)
+	status, answer := post(`{"operation":"addAndLink","source":"golang","links":[{"version":"1.23.4","path":"C:/usr/local/go"}]}`)
 	if status != http.StatusCreated || !strings.Contains(answer, `"commandLine":"vfox add golang"`) {
 		t.Fatalf("%d %s", status, answer)
 	}
 	deadline := time.Now().Add(5 * time.Second)
-	for len(runner.Calls("link golang@1.23.4 /usr/local/go")) == 0 {
+	for len(runner.Calls("link golang@1.23.4 C:/usr/local/go")) == 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("not linked: %+v", runner.Invocations())
 		}
