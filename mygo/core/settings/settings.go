@@ -344,7 +344,8 @@ func SettingsFromJSON(data interface{}) AppSettings {
 		settings.UseSystemColor = use
 	}
 	// JSON numbers decode as float64; a boolean is not a colour.
-	if seed, ok := object["seedColor"].(float64); ok && seed == float64(uint32(seed)) && seed >= 0 {
+	// Zero is no colour that the application offers: it would paint the theme black, so the default stays.
+	if seed, ok := object["seedColor"].(float64); ok && seed == float64(uint32(seed)) && seed > 0 {
 		settings.SeedColor = uint32(seed)
 	}
 	if motion, ok := object["motion"].(string); ok {

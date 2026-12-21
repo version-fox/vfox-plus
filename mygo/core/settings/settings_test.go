@@ -459,3 +459,10 @@ func TestTheProjectsOfEnvironments(t *testing.T) {
 		t.Error("projects change nothing about how vfox runs")
 	}
 }
+
+// Zero is no colour that the application offers, so a zero seed keeps the default.
+func TestAZeroSeedColorKeepsTheDefault(t *testing.T) {
+	if got := settings.SettingsFromJSON(decode(t, `{"seedColor":0}`)); got.SeedColor != settings.DefaultSeedColor {
+		t.Errorf("seed %#x, want the default", got.SeedColor)
+	}
+}

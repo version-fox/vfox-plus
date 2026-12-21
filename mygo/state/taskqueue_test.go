@@ -1139,6 +1139,28 @@ func (deafProcess) Kill() {}
 // A task that was cancelled while it ran is not finished before its process has ended: clearing the finished tasks
 // leaves it, and the queue does not forget it for those that finished since. The moves that have ended are counted also
 // once their tasks are cleared.
+// A move that is cancelled before it starts moved nothing, so it does not count as a move that has ended.
+func TestAMoveCancelledBeforeItStartsDoesNotCount(t *testing.T) {
+	runner := testsupport.NewFakeProcessRunner()
+	blocker := testsupport.NewFakeRunningProcess()
+	runner.OnStart("install --yes maven@1", func() *testsupport.FakeRunningProcess { return blocker })
+	cli := testClient(runner)
+	queue := state.NewTaskQueue(cli, 0, 0)
+	t.Cleanup(queue.Dispose)
+	t.Cleanup(func() { blocker.Exit(0) })
+	view := queue.View(env.LocalID, cli, "")
+	first := queue.Enqueue(mustCommand(cli.Install("maven", "1")))
+	waitFor(t, "the install to start", func() bool { return first.Status() == state.TaskRunning })
+	move := queue.Enqueue(mustCommand(cli.Migrate(filepath.Join(t.TempDir(), "new"))))
+	queue.Cancel(move)
+	blocker.Exit(0)
+	<-first.Done()
+	<-move.Done()
+	if ended := view.MovesEnded(); ended != 0 {
+		t.Errorf("a move that never started counts as ended: %d", ended)
+	}
+}
+
 func TestACancelledTaskIsNotFinishedBeforeItsProcessHasEnded(t *testing.T) {
 	runner := testsupport.NewFakeProcessRunner()
 	process := testsupport.NewFakeRunningProcess()

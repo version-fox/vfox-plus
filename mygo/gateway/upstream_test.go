@@ -354,3 +354,26 @@ func TestWhatTheGatewayRemembersSurvivesAndABadDirectoryIsNoFailureOfTheGateway(
 		t.Errorf("a gateway that cannot remember does not serve: %d", status)
 	}
 }
+
+// A GET of another site makes no link: a page that a browser loads from another site, with an image or a script, could
+// otherwise fill the open links, which are capped.
+func TestATokenIsNotMadeForAnotherSite(t *testing.T) {
+	g, server := serveGateway(t, Options{})
+	b := pairedBrowser(t, g, server)
+	before := g.browsers.Links()
+	for _, site := range []string{"cross-site", "same-site"} {
+		response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Sec-Fetch-Site": site})
+		if response.StatusCode != http.StatusForbidden {
+			t.Errorf("a GET from a %s page answers %d, want 403", site, response.StatusCode)
+		}
+	}
+	if response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Origin": "https://evil.example"}); response.StatusCode != http.StatusForbidden {
+		t.Errorf("a GET with another origin answers %d, want 403", response.StatusCode)
+	}
+	if got := g.browsers.Links(); got != before {
+		t.Errorf("refused requests made %d links", got-before)
+	}
+	if response := b.send(http.MethodGet, "/api/token", nil, map[string]string{"Sec-Fetch-Site": "same-origin"}); response.StatusCode != http.StatusOK {
+		t.Errorf("the page of the gateway gets %d, want 200", response.StatusCode)
+	}
+}

@@ -470,7 +470,7 @@ func TestAnUnknownLongNumberKeepsItsDigits(t *testing.T) {
 	if err := store.Save(store.Load()); err != nil {
 		t.Fatal(err)
 	}
-	text, err := os.ReadFile(path)
+	text, err := os.ReadFile(path) //nolint:gosec // The test reads back the file it wrote itself.
 	if err != nil || !strings.Contains(string(text), "12345678901234567890") {
 		t.Errorf("the digits are lost: %s, %v", text, err)
 	}

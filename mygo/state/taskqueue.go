@@ -19,7 +19,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/gofrs/flock"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/env"
@@ -1395,7 +1396,8 @@ func (q *TaskQueue) run(task *VfoxTask) {
 func (q *TaskQueue) announce(task *VfoxTask) {
 	defer task.announced.Do(func() { close(task.done) })
 	task.runFinalizer()
-	if task.Command.Operation == vfox.OperationMigrate {
+	// A move that was cancelled before it started moved nothing, so there is nothing to read again.
+	if _, started := task.StartedAt(); started && task.Command.Operation == vfox.OperationMigrate {
 		q.mu.Lock()
 		task.lane.movesEnded++
 		q.mu.Unlock()

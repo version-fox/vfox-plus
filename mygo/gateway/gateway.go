@@ -478,6 +478,12 @@ func (g *Gateway) serveToken(writer http.ResponseWriter, request *http.Request) 
 		refuse(writer, http.StatusMethodNotAllowed, pair.CodeMethodNotAllowed, "Method not allowed.")
 		return
 	}
+	// A GET is not checked by the cross-origin protection of net/http, yet each call makes a link, and the open links
+	// are capped: a page of another site, which the browser loads with an image or a script, must not make them.
+	if !sameSiteFetch(request) {
+		refuse(writer, http.StatusForbidden, pair.CodeCrossSite, "Cross-site requests are not allowed.")
+		return
+	}
 	link, err := g.inviteLink(request)
 	if err != nil {
 		refuseUnpaired(writer)
@@ -643,4 +649,20 @@ func (g *Gateway) serveLanguage(writer http.ResponseWriter, request *http.Reques
 	}
 	remember(writer, request)
 	http.Redirect(writer, request, "/", http.StatusSeeOther)
+}
+
+// sameSiteFetch reports whether a GET comes from the page of the gateway or from no browser. A browser says where a
+// request comes from by Sec-Fetch-Site, and a browser that does not say by its Origin, whose host must be the one asked.
+func sameSiteFetch(request *http.Request) bool {
+	switch request.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	origin := request.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host == request.Host
 }
