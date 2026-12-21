@@ -70,8 +70,8 @@ if [ -n "$UBUNTU_MIRROR" ]; then
   sed -i "s#http://archive.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://security.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g" \
     /etc/apt/sources.list.d/ubuntu.sources
 fi
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
   build-essential libgtk-4-1 fontconfig fonts-ubuntu fonts-noto-cjk \
   xvfb xauth dbus-x11 lintian desktop-file-utils file
 rm -rf /var/lib/apt/lists/*
@@ -118,8 +118,8 @@ test -n "$ANDROID_SDK_PLATFORM"
 test -n "$ANDROID_SDK_BUILD_TOOLS"
 test -n "$ANDROID_NDK_VERSION"
 test -n "$ANDROID_GRADLE_BUILD_TOOLS"
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "openjdk-$JAVA_VERSION-jdk-headless"
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends "openjdk-$JAVA_VERSION-jdk-headless"
 rm -rf /var/lib/apt/lists/*
 mkdir -p "$(dirname "$ANDROID_CLI_BIN")" "$ANDROID_HOME"
 curl -fsSL --retry 5 --retry-all-errors -o "$ANDROID_CLI_BIN" \

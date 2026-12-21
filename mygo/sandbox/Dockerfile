@@ -47,8 +47,8 @@ if [ -n "$UBUNTU_MIRROR" ]; then
   sed -i "s#http://archive.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g; s#http://security.ubuntu.com/ubuntu/#$UBUNTU_MIRROR#g" \
     /etc/apt/sources.list.d/ubuntu.sources
 fi
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+apt-get -o Acquire::Retries=5 update
+DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
   libgtk-4-1 fontconfig \
   gcc libc6-dev
 rm -rf /var/lib/apt/lists/*
