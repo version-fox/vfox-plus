@@ -22,6 +22,7 @@
 package installs
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -42,9 +43,10 @@ func (m Machine) variable(name string) (string, bool) {
 	if value, ok := m.Environment[name]; ok || m.OS != "windows" {
 		return value, ok
 	}
-	for key, value := range m.Environment {
+	// Several names may differ only by case: the first in order is taken, so that the answer does not change between runs.
+	for _, key := range slices.Sorted(maps.Keys(m.Environment)) {
 		if strings.EqualFold(key, name) {
-			return value, true
+			return m.Environment[key], true
 		}
 	}
 	return "", false

@@ -326,6 +326,10 @@ func (c *container) Connect(ctx context.Context) (*Connection, error) {
 // for the same.
 func below(path, source string, fold bool) (string, bool) {
 	path = strings.ReplaceAll(path, `\`, "/")
+	// A path that climbs out of the folder (`..`) names a place outside it, whatever its prefix says.
+	if strings.Contains("/"+path+"/", "/../") {
+		return "", false
+	}
 	source = strings.TrimRight(strings.ReplaceAll(source, `\`, "/"), "/")
 	if len(path) < len(source) {
 		return "", false

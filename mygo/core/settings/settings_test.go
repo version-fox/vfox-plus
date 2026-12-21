@@ -263,7 +263,7 @@ func TestThePublicAddressOfTheWebInterface(t *testing.T) {
 			t.Errorf("%q is a URL to publish the interface at", good)
 		}
 	}
-	for _, bad := range []string{"", "vfox.example.com", "ftp://vfox.example.com", "https://", "https://vfox.example.com/app"} {
+	for _, bad := range []string{"", "vfox.example.com", "ftp://vfox.example.com", "https://", "https://vfox.example.com/app", "https://vfox.example.com/?x=1", "https://vfox.example.com#top", "https://user@vfox.example.com"} {
 		if settings.ValidWebAddress(bad) {
 			t.Errorf("%q is no URL of the interface", bad)
 		}

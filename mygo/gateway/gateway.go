@@ -483,6 +483,8 @@ func (g *Gateway) serveToken(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+	// The link is one-time and is not to be kept by a cache.
+	writer.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(writer).Encode(map[string]string{"url": link})
 }
 

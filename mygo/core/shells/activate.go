@@ -245,7 +245,12 @@ func (m Machine) vfoxEnvironment() map[string]string {
 	if m.Vfox == "" {
 		return environment
 	}
-	directory, separator, name := m.Vfox[:max(strings.LastIndexAny(m.Vfox, `/\`), 0)], ":", "PATH"
+	// The folder is cut before the separator, but a drive root (C:\) or the root of the machine (/) keeps its separator.
+	cut := strings.LastIndexAny(m.Vfox, `/\`)
+	directory, separator, name := m.Vfox[:max(cut, 0)], ":", "PATH"
+	if cut == 0 || cut == 2 && m.Vfox[1] == ':' {
+		directory = m.Vfox[:cut+1]
+	}
 	if m.OS == "windows" {
 		separator = ";"
 		for key := range environment {

@@ -786,6 +786,10 @@ func (c *Client) Link(sdk, version, path string, force bool) (VfoxCommand, error
 	if strings.TrimSpace(path) == "" {
 		return VfoxCommand{}, errors.New("A directory is required to link") //nolint:staticcheck // Shown to the user as it is.
 	}
+	// vfox resolves a relative folder from its root, so a link would name a folder that the person did not mean.
+	if !IsAbsoluteDirectory(c.LaunchConfig().OS, path) {
+		return VfoxCommand{}, fmt.Errorf("Not an absolute folder: %s", path) //nolint:staticcheck // Shown to the user as it is.
+	}
 	args := []string{"link"}
 	if force {
 		args = append(args, "--force")

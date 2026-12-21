@@ -111,17 +111,15 @@ func (e *APIError) Is(target error) bool {
 // newAPIError makes the error of an answer with status and body.
 func newAPIError(status int, body []byte) *APIError {
 	message := string(body)
-	var payload struct {
-		Error  string          `json:"error"`
-		Code   json.RawMessage `json:"code"`
-		Params json.RawMessage `json:"params"`
-	}
 	failure := &APIError{Status: status}
-	if err := json.Unmarshal(body, &payload); err == nil {
-		if payload.Error != "" {
-			message = payload.Error
+	// Each field is read on its own: one of another type must not lose the others.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err == nil {
+		var text string
+		if json.Unmarshal(fields["error"], &text) == nil && text != "" {
+			message = text
 		}
-		failure.Code, failure.Params = refusalOf(payload.Code, payload.Params)
+		failure.Code, failure.Params = refusalOf(fields["code"], fields["params"])
 	}
 	failure.Message = strings.TrimSpace(cut(message))
 	return failure

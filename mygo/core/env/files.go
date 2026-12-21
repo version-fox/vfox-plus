@@ -57,7 +57,7 @@ const (
 	treeScript = encode + `cd -- "$1" || exit 3; shift; n=$#; while [ "$n" -gt 0 ]; do e=$1; shift; if [ -e "$e" ]; then set -- "$@" "$e"; fi; n=$((n-1)); done; [ "$#" -gt 0 ] || exit 0; vfox_plus_encode env COPYFILE_DISABLE=1 tar -chf - "$@"`
 	// copyScript writes its input into the file $2 of a new directory of $1,
 	// and prints the directory.
-	copyScript   = `umask 077; mkdir -p -- "$1" && d=$(mktemp -d "$1/$3XXXXXX") && cat >"$d/$2" && printf '%s' "$d"`
+	copyScript   = `umask 077; mkdir -p -- "$1" && d=$(mktemp -d "$1/$3XXXXXX") && { cat >"$d/$2" || { rm -rf -- "$d"; false; }; } && printf '%s' "$d"`
 	removeScript = `rm -rf -- "$1"`
 	// readScript prints at most $2 bytes of the file $1, in base64 so that they
 	// pass as text; it exits with 3 for a file that is not there, and 4 for one

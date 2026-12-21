@@ -22,6 +22,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 )
 
 // Preferences of the application itself (not of vfox).
@@ -239,7 +241,8 @@ func ValidWebAddress(address string) bool {
 		return false
 	}
 	u, err := url.Parse(address)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+	// A query, a fragment or a user name is not part of the address that a link names: the link would be broken.
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || strings.ContainsAny(address, "?#") {
 		return false
 	}
 	return u.Path == "" || u.Path == "/"
@@ -392,7 +395,8 @@ func SettingsFromJSON(data interface{}) AppSettings {
 			}
 		}
 	}
-	if mirror, ok := object["updateMirror"].(string); ok {
+	// The mirror is checked as the web interface checks it, so that a file that was edited by hand cannot name another scheme.
+	if mirror, ok := object["updateMirror"].(string); ok && update.ValidMirror(mirror) {
 		settings.UpdateMirror = mirror
 	}
 	if expanded, ok := object["railExpanded"].(bool); ok && expanded {
@@ -447,6 +451,10 @@ func readProjects(value interface{}) []string {
 // readStrings copies the entries of from whose values are text into to.
 func readStrings(from map[string]interface{}, to map[string]string) {
 	for key, value := range from {
+		// A key that is not a variable name would be passed to the environment as it is, which the text form refuses too.
+		if !isEnvironmentKey(key) {
+			continue
+		}
 		if text, ok := value.(string); ok {
 			to[key] = text
 		}

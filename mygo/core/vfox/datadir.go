@@ -45,7 +45,7 @@ func DataDirectories(goos string, environment map[string]string, storage string)
 		return nil
 	}
 	own := filepath.Join(home, ".version-fox")
-	if _, err := os.Stat(own); err != nil {
+	if info, err := os.Stat(own); err != nil || !info.IsDir() {
 		own = filepath.Join(home, ".vfox")
 	}
 	var directories []string

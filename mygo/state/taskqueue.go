@@ -741,6 +741,9 @@ func (o *taskOutput) close() {
 // environment.
 type TaskQueue struct {
 	Notifier
+	// retryMu serialises the retries that make a command again: the check that a retry is not queued already and
+	// the queuing of the new one must not interleave with another retry of the same task.
+	retryMu sync.Mutex
 	// MaxLogLines caps how many log lines each task keeps.
 	MaxLogLines int
 	// KeptLogLines caps how many log lines each finished task keeps. Older
@@ -927,6 +930,14 @@ func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()
 // retry made of one another, nil for the first of them.
 func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask) *VfoxTask {
 	q.mu.Lock()
+	// Nothing is pumped once the queue is disposed, so a task queued now would never run and never finish.
+	if q.IsDisposed() {
+		q.mu.Unlock()
+		if finalizer != nil {
+			finalizer()
+		}
+		return q.enqueueFailed(in, command, remake, origin, "vfox+ is closing")
+	}
 	if task := q.lastTouching(in, command); task != nil && sameCommand(task.Command, command) {
 		q.mu.Unlock()
 		if finalizer != nil {
@@ -992,6 +1003,8 @@ func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
 	if task.remake == nil {
 		return q.enqueue(task.lane, task.Command, nil)
 	}
+	q.retryMu.Lock()
+	defer q.retryMu.Unlock()
 	if active := q.activeFrom(task.origin); active != nil {
 		return active
 	}

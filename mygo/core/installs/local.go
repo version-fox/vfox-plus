@@ -222,14 +222,15 @@ func (l Local) isProgram(path string) bool {
 
 // readStart reads at most limit bytes of the start of the file at path.
 func readStart(path string, limit int64) ([]byte, error) {
+	// Only a regular file is opened: opening a named pipe would wait for a writer that never comes.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, os.ErrNotExist
+	}
 	file, err := os.Open(path) //nolint:gosec // A file of an install that a profile names.
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = file.Close() }()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return nil, os.ErrNotExist
-	}
 	return io.ReadAll(io.LimitReader(file, limit))
 }
 

@@ -45,6 +45,9 @@ func (g *Gateway) Serve(ctx context.Context, listener net.Listener, out io.Write
 	g.served = served
 	g.announce(out, listener, served.Fingerprint())
 
+	// The renewal ends with Serve too, which may return before ctx is done, when the server fails at once.
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	go g.keepPaired(ctx)
 
 	idle := g.options.idle

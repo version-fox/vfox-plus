@@ -107,5 +107,52 @@ func ComparePrereleases(a, b string) int {
 	case y == "":
 		return -1
 	}
-	return strings.Compare(x, y)
+	return comparePreIdentifiers(x, y)
+}
+
+// comparePreIdentifiers compares two pre-release texts the way semver does: dot-separated identifiers,
+// numbers as numbers (so rc.10 follows rc.9), a number before text, and a longer list after one it starts with.
+func comparePreIdentifiers(x, y string) int {
+	xs, ys := strings.Split(x, "."), strings.Split(y, ".")
+	for i := 0; i < len(xs) && i < len(ys); i++ {
+		a, b := xs[i], ys[i]
+		an, aNum := numeric(a)
+		bn, bNum := numeric(b)
+		var c int
+		switch {
+		case aNum && bNum:
+			c = cmp.Compare(an, bn)
+			if c == 0 {
+				c = cmp.Compare(len(a), len(b)) // 01 and 1 are one number: the longer text goes last
+			}
+		case aNum:
+			c = -1
+		case bNum:
+			c = 1
+		default:
+			c = strings.Compare(a, b)
+		}
+		if c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(xs), len(ys))
+}
+
+// numeric reports whether s is a number that a semver pre-release identifier may be, and its value
+// when it fits in an int64; a longer one is ordered by its length, not its value.
+func numeric(s string) (int64, bool) {
+	if s == "" {
+		return 0, false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0, true
+	}
+	return n, true
 }

@@ -94,6 +94,8 @@ var (
 	otherPrograms sync.Map
 	// nushellSource matches a command of Nushell that reads vfox.nu, the script
 	// that `vfox activate nushell` writes and tells config.nu to read.
+	// aliasLine is a line that defines an alias, in the shells that have them.
+	aliasLine     = regexp.MustCompile(`^\s*alias\s`)
 	nushellSource = regexp.MustCompile(`(?:^|[;{(|]|\s)(?:source|source-env|use|overlay\s+use)\s+(.*\bvfox\.nu\b.*)$`)
 )
 
@@ -131,6 +133,10 @@ func activationCalls(shell, text, program string) (byName, byPath bool) {
 		language = powerShell
 	}
 	for _, line := range language.lines(text) {
+		// An alias that names the command defines it: it does not run it, so it does not activate vfox here.
+		if aliasLine.MatchString(line) {
+			continue
+		}
 		for _, command := range commands {
 			for _, match := range command.FindAllStringSubmatch(line, -1) {
 				if match[1] == "/" || match[1] == `\` {

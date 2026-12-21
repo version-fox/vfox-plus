@@ -159,6 +159,11 @@ func writeFile(path string, content []byte, perm os.FileMode) error {
 	if err != nil {
 		return err
 	}
+	// The permissions of an existing file are kept by O_TRUNC, so they are set here as well.
+	if err := file.Chmod(perm); err != nil {
+		_ = file.Close()
+		return err
+	}
 	if _, err := file.Write(content); err != nil {
 		_ = file.Close()
 		return err

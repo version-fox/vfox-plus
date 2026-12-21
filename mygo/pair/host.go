@@ -577,6 +577,9 @@ func (h *Host) tunnelAddressLocked() string {
 
 // Unpublish ends the public tunnel, and its address with it.
 func (h *Host) Unpublish() {
+	// A publish that runs ends first: otherwise its tunnel would start after this call and keep running.
+	h.publishMu.Lock()
+	defer h.publishMu.Unlock()
 	h.mu.Lock()
 	tunnel := h.tunnel
 	h.tunnel = nil

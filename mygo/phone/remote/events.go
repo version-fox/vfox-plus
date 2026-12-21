@@ -138,18 +138,21 @@ func (c *Client) streamEnd(ctx, stream context.Context) error {
 // true as the wait for a line begins and with false as it ends: that is how long the
 // computer is silent, and what the callbacks take is not.
 func readEvents(body io.Reader, onEvent func(kind, environment string), waiting func(waits bool)) error {
-	scanner := bufio.NewScanner(body)
-	scanner.Buffer(make([]byte, 0, 4<<10), 64<<10)
+	// A line has no limit of length: a scanner would end the stream at a long one, and reconnect to the same.
+	reader := bufio.NewReader(body)
 	kind := ""
 	var data []string
 	for {
 		waiting(true)
-		more := scanner.Scan()
+		raw, err := reader.ReadString('\n')
 		waiting(false)
-		if !more {
-			break
+		if raw == "" {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
 		}
-		line := scanner.Text()
+		line := strings.TrimRight(raw, "\r\n")
 		switch {
 		case line == "":
 			if kind != "" && data != nil {
@@ -164,7 +167,6 @@ func readEvents(body io.Reader, onEvent func(kind, environment string), waiting 
 			data = append(data, strings.TrimPrefix(strings.TrimPrefix(line, "data:"), " "))
 		}
 	}
-	return scanner.Err()
 }
 
 // eventEnvironment is the environment that the data of an event names.
