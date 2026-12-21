@@ -251,7 +251,7 @@ func TestSaveRefusesAFileThatCannotBeRead(t *testing.T) {
 	if err := store.Save("local", []notice.Entry{{ID: "kept"}}); err != nil {
 		t.Fatal(err)
 	}
-	before, err := os.ReadFile(path)
+	before, err := os.ReadFile(path) //nolint:gosec // The file of the test.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestSaveRefusesAFileThatCannotBeRead(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	after, err := os.ReadFile(path)
+	after, err := os.ReadFile(path) //nolint:gosec // The file of the test.
 	if err != nil {
 		t.Fatal(err)
 	}

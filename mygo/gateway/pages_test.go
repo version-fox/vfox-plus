@@ -125,11 +125,11 @@ func pageCases() []pageCase {
 		return g, pairedBrowser(t, g, server)
 	}
 	// paired is one that is paired with a fake instance as well.
-	paired := func(t *testing.T) (*Gateway, *browser, *fakeInstance) {
-		g, b := ready(t)
+	paired := func(t *testing.T) (*browser, *fakeInstance) {
+		_, b := ready(t)
 		instance := startFakeInstance(t)
 		pairGateway(t, b, instance.link())
-		return g, b, instance
+		return b, instance
 	}
 	return []pageCase{
 		{"the intro", 200, "intro", "", func(t *testing.T, language string) (*http.Response, string) {
@@ -155,11 +155,11 @@ func pageCases() []pageCase {
 			return b.form("/gateway/connect", url.Values{"link": {"https://127.0.0.1:1" + pairingPath + "abcdef0123456789"}}, in(language))
 		}},
 		{"a gateway that is paired", 200, "home", "paired", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, _ := paired(t)
+			b, _ := paired(t)
 			return b.getWith("/", in(language))
 		}},
 		{"a gateway whose session ended", 200, "home", "ended", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, instance := paired(t)
+			b, instance := paired(t)
 			instance.endSessions()
 			b.get("/api/echo")
 			return b.getWith("/", in(language))
@@ -173,7 +173,7 @@ func pageCases() []pageCase {
 			return b.form("/gateway/invite", url.Values{}, in(language))
 		}},
 		{"the question before the gateway forgets", 200, "forget", "", func(t *testing.T, language string) (*http.Response, string) {
-			_, b, _ := paired(t)
+			b, _ := paired(t)
 			return b.getWith("/gateway/forget", in(language))
 		}},
 		{"a pairing link that does not work", 403, "error", "", func(t *testing.T, language string) (*http.Response, string) {
