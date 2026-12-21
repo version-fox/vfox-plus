@@ -135,8 +135,10 @@ func TestTheMenuOfTheIconBringsTheWindowBackAndQuits(t *testing.T) {
 		t.Error("the menu leaves the application as it is")
 	}
 
-	if !tray.choose("Quit vfox+") || ta.desktop.quits != 1 {
-		t.Fatalf("the application quits: %d", ta.desktop.quits)
+	// Quit asks the question of the quit button first, in the window it opens: nothing ends before the person confirms
+	// it. The question itself is pressed in the end-to-end scenarios of the tray, which the tests of this package do not drive.
+	if !tray.choose("Quit vfox+") || ta.desktop.quits != 0 || len(ta.desktop.windows) != 2 {
+		t.Fatalf("the application ends before it is confirmed: %d quits, %d windows", ta.desktop.quits, len(ta.desktop.windows))
 	}
 	// Ending the application takes the icon with it, at once.
 	a.removeTray()
@@ -155,7 +157,8 @@ func TestTheMenuOfTheIconBringsTheWindowBackAndQuits(t *testing.T) {
 	if !second.choose("Open vfox+") {
 		t.Fatal("there is no item to bring the window back")
 	}
-	if len(ta.desktop.windows) != 2 || a.window() == nil || a.released {
+	// The window that the quit asked for is the third one: it was opened to show its question.
+	if len(ta.desktop.windows) != 3 || a.window() == nil || a.released {
 		t.Fatalf("the window is back: %d windows", len(ta.desktop.windows))
 	}
 	gone(t, second)

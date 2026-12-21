@@ -104,7 +104,13 @@ func (v *TaskView) HasFinished() bool {
 
 // ClearFinished clears every finished task of the environment (see
 // TaskQueue.ClearFinished).
-func (v *TaskView) ClearFinished() int { return v.queue.clearFinished(v.lane) }
+func (v *TaskView) ClearFinished() int {
+	number, _ := v.queue.clearFinished(v.lane)
+	return number
+}
+
+// ClearFinishedCount is ClearFinished, and how many tasks the clearing took out.
+func (v *TaskView) ClearFinishedCount() (number, count int) { return v.queue.clearFinished(v.lane) }
 
 // RestoreCleared puts back the tasks of the environment that the latest
 // clearing took out, and returns how many.

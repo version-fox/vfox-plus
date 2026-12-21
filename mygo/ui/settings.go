@@ -15,6 +15,7 @@
 package ui
 
 import (
+	"fmt"
 	"maps"
 	"math"
 	"slices"
@@ -808,12 +809,13 @@ func (a *App) saveConfig(save func() error, failed func()) {
 
 // chooseConfig saves the value of a switch or a list of the configuration, which shows it at once: vfox takes a moment, and
 // where it keeps what it had, the control goes back to it, with why.
-func (a *App) chooseConfig(config *state.VfoxConfigController, key, value string) {
-	a.pages.chosen.Update(func(chosen *map[string]string) { (*chosen)[key] = value })
+func (a *App) chooseConfig(store *mui.Store[configView], config *state.VfoxConfigController, key, value string) {
+	at := chosenKey(store, key)
+	a.pages.chosen.Update(func(chosen *map[string]string) { (*chosen)[at] = value })
 	forget := func() {
 		a.pages.chosen.Update(func(chosen *map[string]string) {
-			if (*chosen)[key] == value {
-				delete(*chosen, key)
+			if (*chosen)[at] == value {
+				delete(*chosen, at)
 			}
 		})
 	}
@@ -828,10 +830,16 @@ func (a *App) chooseConfig(config *state.VfoxConfigController, key, value string
 	}()
 }
 
+// chosenKey is the key of a choice in a.pages.chosen: the key of the configuration of one environment, since
+// the same key in another environment is another value. The store is the environment's own.
+func chosenKey(store *mui.Store[configView], key string) string {
+	return fmt.Sprintf("%p\x00%s", store, key)
+}
+
 // chosenValue is what the switch or the list of key shows: what was just chosen, while vfox saves it, or what the
 // configuration holds. A binding follows it.
 func (a *App) chosenValue(store *mui.Store[configView], key string) string {
-	if value, ok := a.pages.chosen.Get()[key]; ok {
+	if value, ok := a.pages.chosen.Get()[chosenKey(store, key)]; ok {
 		return value
 	}
 	return store.Get().valueFor(key)
@@ -860,7 +868,7 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName strin
 		if saving() {
 			return
 		}
-		a.chooseConfig(config, key, boolText(!mui.Untrack(on)))
+		a.chooseConfig(store, config, key, boolText(!mui.Untrack(on)))
 	}
 	return kit.ListItemSpec{
 		ID: key, Title: title(), Subtitle: subtitle, Leading: configLeading(k, iconName),
@@ -895,7 +903,7 @@ func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, 
 					ID: key + ".dropdown", Value: a.chosenValue(store, key), Choices: choices(), Disabled: a.readOnly(model),
 					OnSelect: func(selection string) {
 						if !store.Peek().Saving[key] {
-							a.chooseConfig(config, key, selection)
+							a.chooseConfig(store, config, key, selection)
 						}
 					},
 				}

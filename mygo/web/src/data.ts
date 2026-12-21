@@ -252,18 +252,26 @@ function read<T>(of: () => Read<T>, path: string): () => Promise<void> {
   return coalesced(async () => {
     const environment = state.environment;
     const kept = of();
-    const query = kept.anew ? "?refresh=true" : "";
+    const anew = kept.anew;
+    const query = anew ? "?refresh=true" : "";
     kept.loading = true;
     kept.stale = false;
     kept.anew = false;
     update();
     try {
       const value = (await api(path + query)) as T;
-      if (environment !== state.environment || kept !== of()) return;
+      if (environment !== state.environment || kept !== of()) {
+        // The answer is dropped, so the read that was asked anew is still owed: the next one of the environment asks again.
+        if (anew) kept.anew = true;
+        return;
+      }
       kept.value = value;
       kept.error = "";
     } catch (error) {
-      if (environment !== state.environment || kept !== of()) return;
+      if (environment !== state.environment || kept !== of()) {
+        if (anew) kept.anew = true;
+        return;
+      }
       kept.error = messageOf(error);
     }
     kept.loading = false;

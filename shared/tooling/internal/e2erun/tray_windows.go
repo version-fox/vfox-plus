@@ -69,6 +69,7 @@ func windowsTrayScenario(s *appsession.Session, executable string) {
 
 	s.Step("choose Quit vfox+")
 	s.Check(s.Tell("quit") == nil, "Quit vfox+ is chosen")
+	s.ClickButton("Quit") // the question of the quit button, which the tray asks too
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, "it ends with the code 0")
 }

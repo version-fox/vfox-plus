@@ -49,8 +49,8 @@ type pageStates struct {
 	resolvedOpen *mui.Signal[bool]
 	// ignoredOpen says whether the findings that the person ignores are listed.
 	ignoredOpen *mui.Signal[bool]
-	// chosen are the values of switches and lists of the configuration of vfox that are being saved, by key, which their
-	// controls show meanwhile.
+	// chosen are the values of switches and lists of the configuration of vfox that are being saved, by environment and
+	// key (see chosenKey), which their controls show meanwhile.
 	chosen *mui.Store[map[string]string]
 	// installShown is the environment whose installation of vfox a dialog shows, empty for none.
 	installShown string

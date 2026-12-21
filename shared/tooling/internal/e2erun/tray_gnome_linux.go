@@ -170,6 +170,7 @@ func gnomeScenario(s *appsession.Session, host *trayhost.Host, sh shellOf) {
 
 	s.Step("the shell chooses Quit vfox+")
 	click(s, sh, secondKey, menuQuit)
+	s.ClickButton("Quit") // the question of the quit button, which the tray asks too
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	// The application is gone: what is waited for is the shell, which learns it from the bus.

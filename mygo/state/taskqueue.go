@@ -1038,13 +1038,21 @@ func (q *TaskQueue) Cancel(task *VfoxTask) {
 // one that was cancelled and whose process goes on), which RestoreCleared
 // takes back until the next clearing. It returns the number of the clearing,
 // which RestoreClearing takes, and 0 where there was nothing to clear.
-func (q *TaskQueue) ClearFinished() int { return q.clearFinished(nil) }
+func (q *TaskQueue) ClearFinished() int {
+	number, _ := q.clearFinished(nil)
+	return number
+}
+
+// ClearFinishedCount is ClearFinished, and how many tasks the clearing took out.
+func (q *TaskQueue) ClearFinishedCount() (number, count int) { return q.clearFinished(nil) }
 
 // clearFinished clears the finished tasks of a lane, or of every one for nil, and
-// lets go of those that the clearing before kept.
-func (q *TaskQueue) clearFinished(in *lane) int {
+// lets go of those that the clearing before kept. It returns the number of the
+// clearing and how many tasks it took out: what the list held when it was asked,
+// not what the people saw then.
+func (q *TaskQueue) clearFinished(in *lane) (number, count int) {
 	q.mu.Lock()
-	number := 0
+	number = 0
 	var cleared []*VfoxTask
 	for element := q.all.Front(); element != nil; {
 		next := element.Next()
@@ -1066,7 +1074,7 @@ func (q *TaskQueue) clearFinished(in *lane) int {
 	}
 	q.mu.Unlock()
 	q.NotifyListeners()
-	return number
+	return number, len(cleared)
 }
 
 // RestoreCleared puts back the tasks that the latest clearing took out of the
