@@ -43,7 +43,7 @@ func (f *fakeSecrets) Get(key string) ([]byte, error) {
 	return []byte(value), nil
 }
 
-func (f *fakeSecrets) Set(key string, value []byte, _ ...mygo.SecretOptions) error {
+func (f *fakeSecrets) Set(key string, value []byte) error {
 	if f.setErr != nil {
 		return f.setErr
 	}
