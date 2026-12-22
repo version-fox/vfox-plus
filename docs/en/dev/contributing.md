@@ -948,8 +948,8 @@ in a dialog, a menu or a tooltip (`modal`, `tooltip`) are drawn in three windows
 shortest that the application opens in: the scene goes to its screen in a window as tall as it needs, the window is made
 shorter (`censusWindow.shrunk`), and a menu that the scene opens (`open`) is opened from a button that it has scrolled to, as a
 person does. The lists that scroll (`toEnd`) are drawn at their end as well, and so is the content of a dialog in a window that is
-shorter than it, and to the middle of what it scrolled. The 111 scenes make 1546 screens in the fourteen windows and 1681 with the
-short ones, and 202 ends and 129 middles, which take
+shorter than it, and to the middle of what it scrolled. The 131 scenes make 1826 screens in the fourteen windows and 1994 with the
+short ones, and 235 ends and 162 middles, which take
 about five minutes: every frame of every screen is drawn by a software
 renderer, and three times slower under the race detector, which the census does not need, so
 the unit tests skip it there and CI and the sandbox take it in a step of its own. A new scene
@@ -982,7 +982,7 @@ windows in all; `TestTheScreensAreWithinTheBudgetsInATextThatIsWider` makes ever
 two fifths at every size of text, in ten windows; and
 `TestTheScreensAreWithinTheBudgetsAtEverySizeOfText` takes the sizes of text that the census does not, 115, 130, 150 and 175 %,
 in four widths, in English and in Chinese, 32 windows. Each draws every scene in each of its windows, with no short window, end
-or middle: the 111 scenes are 333 screens, 1332 at most (a system with fewer wide families has fewer), 1110 and 3552, twice
+or middle: the 131 scenes are 393 screens, 1572 at most (a system with fewer wide families has fewer), 1310 and 4192, twice
 the screens of the census. These three run only when asked, with
 `VFOX_PLUS_CENSUS_SWEEP=1 go test ./ui -run 'TestTheScreensAreWithinTheBudgets(AtEverySizeOfText|InTheWidestFonts|InATextThatIsWider)'`.
 `TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` is quick and always runs: it asks the text engine for the width of the labels of
