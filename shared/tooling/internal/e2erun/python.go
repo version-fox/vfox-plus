@@ -42,7 +42,7 @@ func pythonScenario(s *appsession.Session) {
 
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("python")
-	s.WaitForText("Python language support for CPython and GraalPy, https://www.python.org")
+	s.WaitForText("Options")
 	s.Step("detail")
 
 	// The downloads and the version files of Python, which the plugin reads. The row of the

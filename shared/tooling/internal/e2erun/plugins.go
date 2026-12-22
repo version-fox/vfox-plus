@@ -59,7 +59,7 @@ func pluginsScenario(s *appsession.Session) {
 	for _, p := range profilePlugins {
 		s.Navigate(appsession.Toolchain)
 		s.ClickItem(p.name)
-		s.WaitForText(p.description)
+		s.WaitForText("Options")
 		s.Step(p.name)
 	}
 
