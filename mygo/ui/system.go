@@ -876,7 +876,10 @@ func (a *App) skippedItem(k kit.Ctx, plugin string, skipped vfox.SkippedInstall)
 	return kit.ListItemSpec{
 		ID: "skipped:" + plugin + "@" + skipped.Version + skipped.Path, Title: plugin + " " + skipped.Version, Subtitle: skipped.Path,
 		Name: plugin + " " + skipped.Version + ", " + why, Tip: why,
-		Leading: func(foreground func() kit.Color) { kit.Icon(k, reason, 24, foreground, 0) },
+		Leading: func(func() kit.Color) { avatar(k, plugin, 40) },
+		Trailing: func() {
+			kit.Tip(k, kit.Icon(k, reason, 24, k.Colors().OnSurfaceVariant, 0), func() string { return why })
+		},
 	}
 }
 
