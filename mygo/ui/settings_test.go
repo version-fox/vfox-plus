@@ -170,7 +170,7 @@ func tallSettings(t *testing.T, runner *testsupport.FakeProcessRunner) *testApp 
 	ta.button("Settings")
 	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.loaded()
-	ta.button("Advanced")
+	ta.item("Advanced")
 	return ta
 }
 
@@ -722,7 +722,7 @@ func TestTheSettingsOfVfoxShowWhatIsNeededAsItIs(t *testing.T) {
 	ta.click(kit.RoleSwitch, "Download through a proxy")
 	ta.until("the address of the proxy", func() bool { return ta.text("Proxy URL") })
 	close(answer)
-	ta.button("Advanced")
+	ta.item("Advanced")
 	ta.mustText("Request timeout")
 }
 

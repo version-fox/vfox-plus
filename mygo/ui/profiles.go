@@ -227,25 +227,28 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func
 						subtitle += " · " + install.Note
 					}
 					// A row is keyed by the folder of its install: two installs may have one version.
+					link := func() {
+						if chosen != nil {
+							chosen()
+						}
+						// The row stays while its folder is found, whatever the plugin says of it since.
+						found := install
+						if i := slices.IndexFunc(d.view.Peek().Detected.Value, func(each vfox.DetectedInstall) bool { return each.Path == install.Path }); i >= 0 {
+							found = d.view.Peek().Detected.Value[i]
+						}
+						a.linkOne(d.model, detectedSDK(d.name, found))
+					}
+					// The whole row links, as its button does: no icon of its own, which every row would have.
 					items[i] = kit.ListItemSpec{
 						ID: "found:" + install.Path, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
-						Leading: icon(k, "detect"), Wrap: a.itemWraps(),
+						Leading: func(func() kit.Color) { avatar(k, d.name, 40) }, Wrap: a.itemWraps(),
+						OnClick: link, Unavailable: a.readOnly(d.model),
+						Name: a.T("detectLink") + " " + install.Version + ", " + subtitle,
 						Trailing: func() {
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
-									Disabled: a.readOnly(d.model),
-									OnClick: func() {
-										if chosen != nil {
-											chosen()
-										}
-										// The row stays while its folder is found, whatever the plugin says of it since.
-										found := install
-										if i := slices.IndexFunc(d.view.Peek().Detected.Value, func(each vfox.DetectedInstall) bool { return each.Path == install.Path }); i >= 0 {
-											found = d.view.Peek().Detected.Value[i]
-										}
-										a.linkOne(d.model, detectedSDK(d.name, found))
-									},
+									Disabled: a.readOnly(d.model), OnClick: link,
 								}
 							})
 						},
@@ -860,7 +863,6 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
 					ID: "change:" + variable.Key, Icon: "edit", Tooltip: a.T("optionsVariableChange"),
-					Name:    a.T("optionsVariableChange") + " " + a.text(variable.Label),
 					OnClick: func() { a.askVariable(model, p, variable) },
 				}
 			})
@@ -1016,7 +1018,7 @@ func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile)
 			items := []kit.ListItemSpec{enable}
 			if p.LegacyStrategy {
 				// The choice has no meaning while the files are not read: it is not offered.
-				strategy := a.configChoiceUnless(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices,
+				strategy := a.configChoiceUnless(k, model, keyLegacyStrategy, "", a.T("configLegacyStrategy"), a.strategyChoices,
 					func() bool { return !a.configOn(model, keyLegacyEnable) })
 				strategy.Leading = nil
 				items = append(items, strategy)
@@ -1069,7 +1071,7 @@ func (a *App) aliasList(k kit.Ctx, d *detailState, aliases func() resource[[]vfo
 					Trailing: func() {
 						kit.IconButton(k, func() kit.IconButtonSpec {
 							return kit.IconButtonSpec{
-								ID: "unset:" + alias.Alias, Icon: "close", Tooltip: a.T("aliasUnset"), Name: a.T("aliasUnset") + " " + alias.Alias,
+								ID: "unset:" + alias.Alias, Icon: "close", Tooltip: a.T("aliasUnset"),
 								Disabled: a.readOnly(d.model),
 								OnClick: func() {
 									model, name, was, target := d.model, d.name, alias.Alias, alias.Target

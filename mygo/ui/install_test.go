@@ -71,6 +71,15 @@ func (ta *testApp) openInstall() {
 	ta.settle()
 }
 
+// openInstallDetails is openInstall and the details of the dialog, where the release, the scripts and its page are: the dialog shows
+// the plan and the button that carries it out until they are asked for.
+func (ta *testApp) openInstallDetails() {
+	ta.t.Helper()
+	ta.openInstall()
+	ta.button("Details")
+	ta.settle()
+}
+
 // A machine without vfox installs it from the page that says so: the dialog says what goes where, installs it once the
 // person agrees, and the application then uses it.
 func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
@@ -82,6 +91,11 @@ func TestAMachineWithoutVfoxInstallsIt(t *testing.T) {
 	ta.openInstall()
 	ta.mustContain("vfox 1.1.1 from github.com/version-fox/vfox goes to ")
 	ta.mustContain("/.local/bin/vfox")
+	if ta.text("Or run in a terminal") {
+		t.Fatalf("the scripts are shown before the details are asked for: %q", ta.texts())
+	}
+	ta.button("Details")
+	ta.settle()
 	// The ways that need no administrator are listed: the install script of vfox, in the version that is shown,
 	// and Homebrew.
 	ta.mustText("Or run in a terminal")
@@ -129,7 +143,7 @@ func TestTheInstallDialogSaysThatTheScriptLeavesOutAnHTTPMirror(t *testing.T) {
 			ta.withHome()
 			ta.withPrograms("bash", "curl")
 			ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = c.mirror })
-			ta.openInstall()
+			ta.openInstallDetails()
 			ta.mustText("The install script of vfox")
 			if ta.text(leftOut) != c.says {
 				t.Fatalf("with the mirror %q, the line that it is left out is shown: %v; the dialog shows %q", c.mirror, !c.says, ta.texts())
@@ -225,7 +239,7 @@ func TestTheVersionOfVfoxIsChosenInTheInstallDialog(t *testing.T) {
 	ta.withPrograms("bash", "curl")
 	ta.serveReleases(nil)
 	ta.withHome()
-	ta.openInstall()
+	ta.openInstallDetails()
 	if _, ok := ta.find(kit.RoleTextField, "Version"); ok {
 		t.Fatal("the choice of the version is shown before it is asked for")
 	}

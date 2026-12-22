@@ -187,7 +187,7 @@ Removing the plugin itself deletes all its versions, after a confirmation.
 only versions with a note (such as LTS) or only installed ones. Installing
 shows live download progress and can be cancelled. Each listed version offers
 **Install**, and **Install and use** in the menu next to it.
-**Install by name…** installs a version that is not in the list by the name vfox
+**Install by name…** (in the menu of **Add version**, and offered when a search finds nothing) installs a version that is not in the list by the name vfox
 understands, such as `24` for the newest Node.js 24, with **Use after install** to
 switch to it at once.
 **Link one on this computer…**, in the menu of **Add version**, takes an SDK that is on
@@ -617,7 +617,7 @@ shown; it checks no digest of what it downloads, and goes through your update mi
 when you set one that is an `https://` address, never through one that is `http://`,
 since a script that runs as it is must not be fetched in the clear: the dialog then
 says that the script comes from GitHub), Homebrew and
-Scoop, where the computer has them. **Advanced** opens a field in which you type
+Scoop, where the computer has them. **Details** opens the release, the scripts and **Advanced**, which opens a field in which you type
 the version to install, such as `1.1.1`, in place of the latest: the install by vfox-plus and the scripts then
 take that version. vfox 1.1.1 is the oldest that vfox-plus works with, so an older version is refused. **More ways**
 opens those that need an administrator: the install script for every user (without `--user`, into

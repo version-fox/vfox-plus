@@ -22,7 +22,6 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core"
-	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -240,7 +239,7 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 				switch status := task().Status; {
 				case status.IsActive():
 					return 1
-				case status == state.TaskFailed || status == state.TaskCancelled:
+				case status == state.TaskFailed || status == state.TaskCancelled || status == state.TaskSucceeded:
 					return 2
 				}
 				return 0
@@ -269,6 +268,13 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 						}
 					})
 				}
+			})
+			// The output is copied from the row, without opening it.
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{ID: "copy-output", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
+					a.copy(a.taskLogOf(task()).text())
+					a.notify(a.T("actionCopied"))
+				}}
 			})
 			kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
 				tooltip := a.T("taskShowOutput")
@@ -310,8 +316,7 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 							return cs.OnSurfaceVariant
 						}, kit.Lines(2), kit.Breakable())
 						mui.Show(func() bool {
-							t := task()
-							return t.Status == state.TaskRunning && t.Command.Operation == vfox.OperationInstall
+							return task().Status == state.TaskRunning
 						}, func() {
 							kit.WavyProgress(k, func() kit.WavySpec {
 								t := task()

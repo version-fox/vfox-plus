@@ -74,8 +74,12 @@ type WrapValue interface {
 // moves what a row offers under its text where a row offers something (see toolRow). It follows tools and wrap, given as
 // functions, and rows: what its Task reads of the state of the application. A row stays while its tool is in the list, and
 // what it says and offers changes in it.
-func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows, folder string, tools L, wrap W) ui.Element {
+func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows, folder string, tools L, wrap W, options ...ToolOption) ui.Element {
 	list, wraps := valueOf[[]Tool](tools), valueOf[bool](wrap)
+	var o toolOptions
+	for _, option := range options {
+		option(&o)
+	}
 	// The tools by their rows, for what a row builds, which follows its tool.
 	byRow := ui.NewMemoFunc(func() map[toolKey]Tool {
 		tools := list()
@@ -98,11 +102,20 @@ func ToolList[L ToolsValue, W WrapValue](k kit.Ctx, text Text, rows ProjectRows,
 				}
 				return last
 			}
-			items[i] = toolRow(k, text, rows, folder, tool, live, wraps())
+			items[i] = toolRow(k, text, rows, folder, tool, live, wraps(), o.quiet)
 		}
 		return items
 	})
 }
+
+// ToolOption changes how ToolList draws its rows.
+type ToolOption func(*toolOptions)
+
+type toolOptions struct{ quiet bool }
+
+// Quiet leaves the line under the name of a tool that is in effect out: the mark at the end of its row says it, and the line is
+// for the tools that are not as they were asked.
+func Quiet() ToolOption { return func(o *toolOptions) { o.quiet = true } }
 
 // toolKey tells the rows of the tools of a project apart: the name of the plugin, which names the row, and its turn among
 // the tools of that name, as a file may write one plugin under two spellings, such as NodeJS and nodejs.
@@ -131,7 +144,7 @@ func toolKeys(tools []Tool) []toolKey {
 // that takes it out of the project where vfox can (Tool.Removable). wrap moves what the row offers under its text, for a
 // pane that the application finds too narrow for both; a row that only has its mark keeps
 // it beside its text. What the end of the row shows, it reads of live, the tool as it is now.
-func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, live func() Tool, wrap bool) kit.ListItemSpec {
+func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, live func() Tool, wrap, quiet bool) kit.ListItemSpec {
 	_, busy := rows.Task(folder, tool)
 	title, state := tool.Sdk+" "+tool.Required, tool.State(text)
 	item := kit.ListItemSpec{
@@ -139,6 +152,10 @@ func toolRow(k kit.Ctx, text Text, rows ProjectRows, folder string, tool Tool, l
 		Wrap:     wrap && (busy || tool.Missing() && tool.Refusal() == ""),
 		Leading:  func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: tool.Sdk, Size: 40}) },
 		Trailing: func() { toolEnd(k, text, rows, folder, live) },
+	}
+	// A tool that is in effect has its mark at the end of its row: the line under its name is for what is not as it was asked.
+	if quiet && !busy && tool.Offer() == OfferInEffect {
+		item.Subtitle = ""
 	}
 	if tool.Plugin {
 		item.OnClick = func() { rows.Open(tool) }

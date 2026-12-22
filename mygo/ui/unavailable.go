@@ -66,7 +66,7 @@ func (a *App) unavailablePage(k kit.Ctx) {
 				v := vfox.Get()
 				if v.Availability == state.VfoxNotFound {
 					return kit.StatusSpec{
-						Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"), Body: a.T("vfoxMissingBody"),
+						Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"),
 						Actions: actions,
 					}
 				}

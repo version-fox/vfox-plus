@@ -360,12 +360,6 @@ var censusScenes = []censusScene{
 		ta.reveal(kit.RoleListItem, "flutter@system changed")
 		ta.item("flutter@system changed")
 	}},
-	{name: "finding-unlink", system: true, modal: true, reach: func(ta *testApp) {
-		ta.until("the report", func() bool { return ta.app.model().Doctor.HasValue() })
-		ta.noticesRead()
-		ta.reveal(kit.RoleButton, "Unlink")
-		ta.button("Unlink")
-	}},
 	{name: "toolchain", reach: func(ta *testApp) { ta.button("Toolchain") }},
 	// A machine with every official plugin and several versions of each (official_test.go).
 	{name: "official-overview", official: true, tall: true, reach: func(ta *testApp) { ta.officialReady() }},
@@ -466,7 +460,12 @@ var censusScenes = []censusScene{
 	{name: "tooltip", tooltip: true, reach: func(ta *testApp) { ta.button("Toolchain"); ta.item("nodejs") }, open: func(ta *testApp) {
 		ta.hover(kit.RoleButton, "More ways to use this version")
 	}},
-	{name: "alias-set", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Name alias…") }},
+	{name: "alias-set", modal: true, reach: func(ta *testApp) {
+		ta.button("Toolchain")
+		ta.item("nodejs")
+		ta.click(kit.RoleButton, "More actions for 24.11.1")
+		ta.click(kit.RoleMenuItem, "Name alias…")
+	}},
 	// The command palette as it opens, and with what typed words ask for.
 	{name: "palette", modal: true, reach: func(ta *testApp) { ta.key(mui.Cmd, mui.KeyK) }},
 	{name: "palette-asked", modal: true, reach: func(ta *testApp) { ta.ask("install maven 3.99") }},
@@ -666,11 +665,17 @@ var censusScenes = []censusScene{
 		ta.withPrograms("apt-get", "brew", "bash", "curl")
 		ta.openInstall()
 	}},
+	{name: "install-vfox-details", missing: true, modal: true, reach: func(ta *testApp) {
+		ta.serveReleases(nil)
+		ta.withHome()
+		ta.withPrograms("apt-get", "brew", "bash", "curl")
+		ta.openInstallDetails()
+	}},
 	{name: "install-vfox-advanced", missing: true, modal: true, reach: func(ta *testApp) {
 		ta.serveReleases(nil)
 		ta.withHome()
 		ta.withPrograms("brew", "bash", "curl")
-		ta.openInstall()
+		ta.openInstallDetails()
 		ta.button("Advanced")
 		ta.settle()
 	}},
@@ -679,7 +684,7 @@ var censusScenes = []censusScene{
 		ta.withHome()
 		ta.withPrograms("apt-get", "dnf", "brew", "bash", "curl", "yay")
 		ta.updateSettings(func(s *settings.AppSettings) { s.UpdateMirror = "http://gh-proxy.org/" })
-		ta.openInstall()
+		ta.openInstallDetails()
 		ta.mustText("The update mirror is not an https address, so the script comes from GitHub.")
 		// In a window of narrow text the dialog is taller than the window, and what is out of it is not drawn, so not in the
 		// registry: a person scrolls to the button before pressing it.

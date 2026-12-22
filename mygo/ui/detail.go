@@ -317,7 +317,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 					a.detectedSection(k, d)
 					kit.StatusMessage(k, func() kit.StatusSpec {
 						return kit.StatusSpec{
-							Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty", "name", d.name),
+							Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty"),
 							Actions: []func(){func() {
 								kit.Button(k, func() kit.ButtonSpec {
 									return kit.ButtonSpec{
@@ -895,7 +895,6 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{
 							ID: "install", Icon: "install", Tooltip: a.T("versionInstall"), Disabled: a.readOnly(model),
-							Name:    a.T("versionInstall") + " " + version().Version,
 							OnClick: func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
 						}
 					})

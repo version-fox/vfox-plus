@@ -229,12 +229,14 @@ func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, en
 }
 
 func (a *App) lightweightItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
-	subtitle := a.T("settingsLightweightHelp")
 	settingsNow := a.mirror.settings
-	return a.switchItem(k, "lightweight", a.T("settingsLightweight"), subtitle, "lightweight",
+	item := a.switchItem(k, "lightweight", a.T("settingsLightweight"), "", "lightweight",
 		func() bool { return settingsNow.Get().Lightweight }, func() bool { return true },
 		func() string { return a.T("settingsLightweight") },
 		func(on bool) { a.updateSettings(func(s *settings.AppSettings) { s.Lightweight = on }) })
+	// What it does is the tip of the row, for those who ask.
+	item.Tip = a.T("settingsLightweightHelp")
+	return item
 }
 
 func (a *App) remoteItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {

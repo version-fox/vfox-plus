@@ -97,7 +97,6 @@ func TestTheApplicationShowsNoWebInterfaceOnThisComputer(t *testing.T) {
 func TestTheLightweightModeIsASettingOfItsOwn(t *testing.T) {
 	ta := defaultApp(t)
 	ta.openSettings()
-	ta.mustTextWith("Keeps running in the background when closed.")
 	if _, ok := ta.textWith("Turn on other devices first."); ok {
 		t.Error("it needs no other devices")
 	}

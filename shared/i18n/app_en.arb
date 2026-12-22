@@ -654,6 +654,24 @@
   "@projectsContainerTag": {
     "description": "Marks the project of a development container."
   },
+  "projectsReady": "{count} ready",
+  "@projectsReady": {
+    "description": "Row that folds the projects that miss nothing, in the list of the projects.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "projectsSearchHint": "Search projects",
+  "@projectsSearchHint": {
+    "description": "Hint of the search field of the list of projects."
+  },
+  "installVfoxDetails": "Details",
+  "@installVfoxDetails": {
+    "description": "Opens the choice of the release, the scripts and the page of the release, in the dialog that installs vfox."
+  },
   "projectsEmptyTitle": "No projects yet",
   "@projectsEmptyTitle": {
     "description": "Title when no project is listed."
@@ -940,10 +958,6 @@
   "projectsNoFileTitle": "No .vfox.toml yet",
   "@projectsNoFileTitle": {
     "description": "Title of a project without the file of vfox."
-  },
-  "projectsNoFileBody": "Add a tool to write one: the project then uses that version.",
-  "@projectsNoFileBody": {
-    "description": "How a project gets the file of vfox."
   },
   "projectsNotInstalled": "Not installed",
   "@projectsNotInstalled": {
@@ -1480,10 +1494,6 @@
   "@sdksEmptyTitle": {
     "description": "Shown when no plugin is installed."
   },
-  "sdksEmptyBody": "Add a plugin to get started.",
-  "@sdksEmptyBody": {
-    "description": "Shown when no plugin is installed."
-  },
   "sdksNoMatch": "No plugin matches “{query}”.",
   "@sdksNoMatch": {
     "description": "Shown when the search on the SDKs page has no result.",
@@ -1582,15 +1592,9 @@
   "@sdkRemoveConfirm": {
     "description": "Confirms removing a plugin."
   },
-  "sdkInstalledEmpty": "No version of {name} is installed yet.",
+  "sdkInstalledEmpty": "Nothing installed",
   "@sdkInstalledEmpty": {
-    "description": "Shown when an SDK has no installed version.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "nodejs"
-      }
-    }
+    "description": "Shown when an SDK has no installed version."
   },
   "sdkBrowseVersions": "Browse versions",
   "@sdkBrowseVersions": {
@@ -1711,10 +1715,6 @@
   "@availableLoading": {
     "description": "Shown while vfox search runs."
   },
-  "availableLoadingEverything": "Listing every distribution takes a while: the plugin asks for each of them in turn.",
-  "@availableLoadingEverything": {
-    "description": "Shown while vfox search lists the versions of every distribution at once."
-  },
   "availableEmpty": "No version matches.",
   "@availableEmpty": {
     "description": "Shown when the version filter has no result."
@@ -1736,6 +1736,16 @@
       "count": {
         "type": "int",
         "example": "872"
+      }
+    }
+  },
+  "availableInstallNamed": "Install “{name}”",
+  "@availableInstallNamed": {
+    "description": "Button of a search that matches no version: installs the name that was typed as it is.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "22.1"
       }
     }
   },
@@ -1979,10 +1989,6 @@
   "@pluginsCustomSource": {
     "description": "Label of the source field."
   },
-  "pluginsCustomSourceHelp": "URL or path of a plugin archive (.zip) or script (.lua).",
-  "@pluginsCustomSourceHelp": {
-    "description": "Help text of the source field."
-  },
   "pluginsCustomFileType": "vfox plugins",
   "@pluginsCustomFileType": {
     "description": "Name of the file type in the file chooser for plugin sources."
@@ -1990,10 +1996,6 @@
   "pluginsCustomAlias": "Name (optional)",
   "@pluginsCustomAlias": {
     "description": "Label of the alias field."
-  },
-  "pluginsCustomAliasHelp": "Install the plugin under this name instead of its own.",
-  "@pluginsCustomAliasHelp": {
-    "description": "Help text of the alias field."
   },
   "pluginsCustomInvalidName": "Start with a lowercase letter, and use only lowercase letters, digits, dashes and underscores, up to 64 characters.",
   "@pluginsCustomInvalidName": {
@@ -2267,16 +2269,6 @@
   "@settingsSystemColor": {
     "description": "Derive the colors from the accent color of the desktop."
   },
-  "settingsColorOption": "Accent color {index}",
-  "@settingsColorOption": {
-    "description": "Accessibility label of a color swatch.",
-    "placeholders": {
-      "index": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "colorOrange": "Orange",
   "@colorOrange": {
     "description": "Name of an accent colour of the settings."
@@ -2537,10 +2529,6 @@
   "@settingsEnvironment": {
     "description": "Extra environment variables for vfox."
   },
-  "settingsEnvironmentHelp": "Passed to vfox and its plugins.",
-  "@settingsEnvironmentHelp": {
-    "description": "Help text of the environment variables field."
-  },
   "settingsEnvironmentInvalid": "{count, plural, =1{Line {lines} is not KEY=VALUE.} other{Lines {lines} are not KEY=VALUE.}}",
   "@settingsEnvironmentInvalid": {
     "description": "Validation error of the environment variables field.",
@@ -2567,10 +2555,6 @@
   "settingsVfoxConfig": "vfox configuration",
   "@settingsVfoxConfig": {
     "description": "Heading of the settings stored by vfox."
-  },
-  "settingsVfoxConfigHelp": "Shared with the vfox command line.",
-  "@settingsVfoxConfigHelp": {
-    "description": "Explains where the vfox configuration lives."
   },
   "settingsVfoxConfigError": "Could not read the vfox configuration.",
   "@settingsVfoxConfigError": {
@@ -2785,7 +2769,6 @@
   "updateNoAsset": "No package for this system",
   "openLinkRefused": "This address is not a web address, so it is not opened.",
   "updateMirror": "Update mirror",
-  "updateMirrorHelp": "Empty means direct.",
   "@updateCurrent": {
     "description": "Current version of vfox-plus.",
     "placeholders": {

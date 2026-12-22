@@ -30,9 +30,13 @@ import (
 // pageStates is what the pages remember while the user moves between them: signals of the window, which the pages
 // follow and their handlers write, and where the lists are scrolled to.
 type pageStates struct {
-	sdksQuery *mui.Signal[string]
-	sdksList  *mui.ScrollState
-	detail    *detailState
+	// projectsQuery is what the search of the projects holds, and readyOpen whether the list of the projects shows those that
+	// miss nothing.
+	projectsQuery *mui.Signal[string]
+	readyOpen     *mui.Signal[bool]
+	sdksQuery     *mui.Signal[string]
+	sdksList      *mui.ScrollState
+	detail        *detailState
 
 	pluginsRequested bool
 	pluginsQuery     *mui.Signal[string]
@@ -155,6 +159,7 @@ type updateState struct {
 func newPageStates() pageStates {
 	return pageStates{
 		sdksQuery: mui.NewSignal(""), sdksList: mui.NewScrollState(),
+		projectsQuery: mui.NewSignal(""), readyOpen: mui.NewSignal(false),
 		pluginsQuery: mui.NewSignal(""), planPicked: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
 		tasksList: mui.NewScrollState(), openTasks: map[int]*mui.Signal[bool]{}, sshDetails: mui.NewSignal(""),
 		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), ignoredOpen: mui.NewSignal(false),
@@ -180,6 +185,8 @@ func (a *App) resetEnvironmentPages() {
 	}
 	p := &a.pages
 	p.sdksQuery.Set("")
+	p.projectsQuery.Set("")
+	p.readyOpen.Set(false)
 	p.sdksList = mui.NewScrollState()
 	a.shell.selectedProject.Set("")
 	p.pluginsRequested = false

@@ -65,9 +65,8 @@ func pythonScenario(s *appsession.Session) {
 	// installed is found by its name in the filter, as the fake scenario does, so that one row is left.
 	s.ClickButton("Add version")
 	s.ClickButton("GraalPy Community")
-	s.WaitForText("19 versions")
 	s.Fill("Filter versions", "graalpy3.13-community-25.5.5", false)
-	s.WaitForText("1 version")
+	s.WaitForText("graalpy3.13-community-25.5.5")
 	s.ClickButtonNear("graalpy3.13-community-25.5.5", "Install")
 	s.WaitForTask("Install python@graalpy3.13-community-25.5.5")
 	s.Step("installed")

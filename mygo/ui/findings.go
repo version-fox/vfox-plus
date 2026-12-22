@@ -76,19 +76,20 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 	case vfox.ActionAdopt:
 		return a.T("doctorAdopt"), run
 	case vfox.ActionUnlink:
-		return a.T("findingUnlink"), ask(confirmation{
-			Icon: "link", Title: a.says("findingUnlinkTitle", "name", subject), Body: a.says("findingUnlinkBody"),
-			ConfirmLabel: a.says("findingUnlink"), Destructive: true,
-		})
+		// A link whose directory is gone points at nothing: taking it away loses nothing that a question would protect, and
+		// there is no directory for an Undo to link to. It is done, and the task says so.
+		return a.T("findingUnlink"), run
 	case vfox.ActionInstall:
 		return a.T("overviewInstall"), run
 	case vfox.ActionAddPlugin:
 		return a.T("systemAddPlugin"), run
 	case vfox.ActionUnsetAlias:
-		return a.T("findingUnsetAlias"), ask(confirmation{
-			Icon: "alias", Title: a.says("findingUnsetAliasTitle", "name", finding.AliasName()), Body: a.says("findingUnsetAliasBody"),
-			ConfirmLabel: a.says("findingUnsetAlias"), Destructive: true,
-		})
+		// Done at once, as the alias is unset from the options of its plugin: Undo writes back what it stood for.
+		return a.T("findingUnsetAlias"), func() {
+			alias := finding.AliasName()
+			command, err := model.Cli.FixCommand(finding)
+			a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", alias), "", aliasTarget(model, finding.Sdk, alias))
+		}
 	}
 	return "", nil
 }

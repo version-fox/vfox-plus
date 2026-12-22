@@ -31,9 +31,9 @@ func freshScenario(s *appsession.Session) {
 	s.ClickItem("nodejs")
 	s.WaitForText("Node.js runtime environment.")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	s.Fill("Filter versions", "24.11.0", false)
-	s.WaitForText("1 version")
+	s.WaitForText("24.11.0")
 	s.ClickButtonNear("24.11.0", "Install")
 	s.WaitForTask("Install nodejs@24.11.0")
 	s.OpenTasks()
@@ -60,9 +60,9 @@ func fakeScenario(s *appsession.Session) {
 
 	// Install a version from the ones to download.
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	s.Fill("Filter versions", "24.11.0", false)
-	s.WaitForText("1 version")
+	s.WaitForText("24.11.0")
 	s.ClickButtonNear("24.11.0", "Install")
 	s.WaitForTask("Install nodejs@24.11.0")
 

@@ -179,6 +179,19 @@ person to understand, to judge or to act; what the layout already says is not sa
   control says, at most three.
 - **An icon tells rows apart.** Rows that start with the same icon have an icon that
   says nothing; the rows of a settings list each have their own.
+- **A note that is not needed to act is a tip.** The path of a project, why an SDK was left
+  out, what the lightweight mode does and how a notice gets into its group are the tip of a
+  row or of an icon, and not a line under it. A mark that has no text has a tip, which names
+  it for assistive technology. A row that holds what is the same as its neighbours (a plugin
+  version that is the one in use, a time under a minute) says nothing.
+- **What is not needed yet is folded, on a spring.** The projects that are fine, the resolved
+  notices, the advanced settings and the details of an installation are one row with a
+  chevron that turns. Nothing is disabled with a sentence: a row that cannot apply is hidden
+  (the colour of the accent while the colour of the desktop is used).
+- **An action that can be put back has no question, but an Undo.** Unsetting an alias does;
+  uninstalling, reinstalling and removing a plugin ask, as undoing them would download them again.
+- **The keys are in the tips.** Alt+N adds a plugin, Alt+V a version, Alt+R marks every notice
+  as read; the tip of the button says so.
 - **A row has one action.** The others are in its menu: a split button, or the overflow
   button. The segments of a segmented control are one action.
 - **Sizes are the ones of the type scale** (11, 12, 14, 16, 22, 24, 28, 32, 36, 45 and

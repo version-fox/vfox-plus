@@ -435,7 +435,7 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	s.WaitForText("Node.js runtime environment.")
 	c.shot(s, "toolchain")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	c.shot(s, "download")
 
 	s.Navigate(appsession.Settings)
@@ -450,7 +450,7 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	choose(s, "nodejs")
 	s.WaitForText("Node.js runtime environment.")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	c.shot(s, "dark-download")
 }
 
@@ -685,7 +685,7 @@ func installing(s *appsession.Session, c shooter) {
 	s.WaitForTask("Use nodejs@22.21.0")
 	s.WaitForTextGone("Use nodejs@22.21.0: done")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	s.ClickButtonNear("26.12.0", "Install")
 	s.WaitUntil("the download to start", 30*time.Second, func(t automation.Tree) bool {
 		percent, _ := t.Downloading()
@@ -695,11 +695,11 @@ func installing(s *appsession.Session, c shooter) {
 	// Others wait behind it: another release of Node.js, one of Python, and what the project that asks for every plugin
 	// misses and only installing puts right. The overview names the next two and counts the rest.
 	s.Fill("Filter versions", "24.11.0", false)
-	s.WaitForText("1 version")
+	s.WaitForText("24.11.0")
 	s.ClickButtonNear("24.11.0", "Install")
 	choose(s, "python")
 	s.ClickButton("Add version")
-	s.WaitForText("999 versions")
+	s.WaitForText("3.15.1")
 	s.ClickButtonNear("3.15.1", "Install")
 	s.Navigate(appsession.Overview)
 	s.PressKey("install:" + demoFolder("polyglot-monorepo"))
@@ -784,6 +784,7 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("Install vfox")
 	s.WaitForTextContaining("goes to")
 	c.shot(s, "install-vfox")
+	s.ClickButton("Details")
 	s.ClickButton("More ways, which need an administrator")
 	s.WaitForTextContaining("its packages are not signed")
 	c.shot(s, "install-vfox-more")

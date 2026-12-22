@@ -711,3 +711,19 @@ func saveSnapshot(t *testing.T, dir, name string, img image.Image) {
 		t.Fatal(err)
 	}
 }
+
+// mustNamed fails unless something on the screen is named name for assistive technology: a mark that has no text, and a tip.
+func (ta *testApp) mustNamed(name string) {
+	ta.t.Helper()
+	if _, ok := ta.tester.AccessNamed(name); !ok {
+		ta.t.Fatalf("nothing is named %q; the screen says %q", name, ta.texts())
+	}
+}
+
+// mustButton fails unless the screen has a button named name.
+func (ta *testApp) mustButton(name string) {
+	ta.t.Helper()
+	if _, ok := ta.find(kit.RoleButton, name); !ok {
+		ta.t.Fatalf("no button %q; the screen says %q", name, ta.texts())
+	}
+}

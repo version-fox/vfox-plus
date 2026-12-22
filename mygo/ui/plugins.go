@@ -251,7 +251,10 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 							kit.Tip(k, kit.Icon(k, "verified", 18, cs.Primary, 1), func() string { return a.T("pluginsOfficial") })
 						})
 					})
-					kit.Line(k, func() string { return sourceOf(plugin().Homepage) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+					// The repository of a plugin of the community says whose it is; the official ones say it by their mark.
+					mui.Show(func() bool { return !plugin().Official }, func() {
+						kit.Line(k, func() string { return sourceOf(plugin().Homepage) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+					})
 				})
 			})
 			mui.Spacer()
@@ -287,16 +290,17 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 							return kit.LoadingSpec{ID: "adding", Size: 40, Label: a.T("loading")}
 						})
 					case 2:
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID: "added", Kind: kit.TextButton, Icon: "check", Label: a.T("pluginsAdded"),
+						// A check, which says that it is there; a press opens it.
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID: "added", Icon: "check", Tooltip: a.T("pluginsAdded"),
 								OnClick: func() { a.showSdk(name) },
 							}
 						})
 					default:
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID: "add", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAdd"), Disabled: a.readOnly(model),
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{
+								ID: "add", Icon: "add", Tooltip: a.T("pluginsAdd"), Disabled: a.readOnly(model),
 								OnClick: func() { a.queueIn(model)(model.Cli.AddPlugin(name, "", "")) },
 							}
 						})

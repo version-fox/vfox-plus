@@ -104,7 +104,7 @@ func TestTheSDKsOfTheSystemAreLinkedOneOrSeveralAtOnce(t *testing.T) {
 	ta.openSystem()
 	for _, text := range []string{
 		"SDKs on this computer", "flutter 3.38.5", "golang 1.26.4", "nodejs 18.20.4", "Plugins that cannot look", "mvn2",
-		"Left out", "Linked as system already · /opt/flutter", "3.47.7-x64 is installed already",
+		"Left out", "flutter 3.47.7",
 	} {
 		ta.mustText(text)
 	}
@@ -187,8 +187,7 @@ func TestTheFindingsOfTheDoctorSayWhatCanBeDone(t *testing.T) {
 	runner.On("uninstall java@11-system", core.ProcessOutput{Stdout: "Uninstalled.\n"})
 	ta := systemApp(t, runner)
 	ta.until("the report", func() bool { return ta.text("java@11-system lost its folder") })
-	ta.button("Unlink")
-	ta.mustText("Unlink java@11-system?")
+	// Its folder is gone, so there is nothing to put back and nothing to ask: unlinking runs at once.
 	ta.button("Unlink")
 	ta.until("the unlink", func() bool { return ta.ran("uninstall java@11-system") })
 	ta.item("flutter@system changed")
@@ -258,7 +257,7 @@ func TestTheSDKsOfOtherToolsAreListedBySDKAndLinked(t *testing.T) {
 	ta.openFound()
 	for _, text := range []string{
 		"clang · Plugin not added", "/home/u/.sdkman/candidates/gradle/8.11.1 · SDKMAN!", "Gradle Wrapper", "nvm", "System",
-		"Shared folders hold other programs", "/usr · apt · Shared folder",
+		"/usr · apt · Shared folder",
 	} {
 		ta.mustContain(text)
 	}
@@ -403,7 +402,7 @@ func TestAMachineWithoutOtherSDKsSaysWhereItLooks(t *testing.T) {
 	ta := systemApp(t, runner)
 	ta.app.showSystem()
 	ta.until("what is found", func() bool { return !ta.app.model().System.Snapshot().Scanning && ta.text("No other SDKs found") })
-	ta.mustContain("nvm, SDKMAN!, pyenv, Homebrew, apt and Scoop")
+
 	ta.mustText("Add plugin")
 }
 

@@ -150,7 +150,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 	kit.GroupHeader(k, func() string { return a.T("settingsAppearance") }, nil)
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		wrap := a.wideSettingsWrap()
-		return []kit.ListItemSpec{
+		items := []kit.ListItemSpec{
 			{
 				ID: "theme", Title: a.T("settingsTheme"), Leading: icon(k, "darkMode"), Wrap: wrap,
 				Trailing: func() {
@@ -190,7 +190,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 			{
-				ID: "system-color", Title: a.T("settingsSystemColor"), Leading: icon(k, "palette"),
+				ID: "system-color", Title: a.T("settingsSystemColor"), Leading: icon(k, "systemMode"),
 				Trailing: func() {
 					kit.Switch(k, func() kit.SwitchSpec {
 						return kit.SwitchSpec{
@@ -204,7 +204,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 			{
-				ID: "color", Title: a.T("settingsColor"), Leading: blank(k),
+				ID: "color", Title: a.T("settingsColor"), Leading: icon(k, "palette"),
 				SubtitleWidget: func(func() kit.Color) {
 					mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
 						for i, seed := range seedColors {
@@ -243,7 +243,12 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 		}
-	})
+		// The colours are there while the colour of the desktop is not the one in use: with it they have nothing to choose.
+		if current.Get().UseSystemColor {
+			items = slices.DeleteFunc(items, func(item kit.ListItemSpec) bool { return item.ID == "color" })
+		}
+		return items
+	}, kit.CollapseRows())
 }
 
 // settingsPageWidth is the width in dp of the content of the settings, at most 840, and settingsItemWidth the width of an
@@ -337,7 +342,6 @@ func mergeEnvironment(text string, before, after map[string]string) string {
 }
 
 func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
-	cs := k.Colors()
 	em := a.mirror.env(model)
 	a.followEnvironment(model)
 	kit.GroupHeader(k, func() string {
@@ -416,7 +420,6 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 					// line did.
 					mui.Column().Style(s.Width(func() float32 { return min(scaled(k, environmentWidth), a.settingsContentWidth()) }),
 						s.Margin(gapS, 0, 0, 0)).Children(func() {
-						kit.Label(k, func() string { return a.T("settingsEnvironmentHelp") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
 						kit.TextField(k, func() kit.TextFieldSpec {
 							return kit.TextFieldSpec{
 								ID: "environment", Text: a.pages.environmentText, Lines: 3, MaxLines: 8, Monospace: true,
@@ -470,7 +473,7 @@ func (a *App) updateSection(k kit.Ctx) {
 		if path := update.Get().path; path != "" {
 			items = append(items, kit.ListItemSpec{
 				ID: "update-path", Title: a.T("updateDownloaded", "path", path),
-				Leading: blank(k), Wrap: wrap,
+				Leading: icon(k, "folder"), Wrap: wrap,
 				Trailing: func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
@@ -482,8 +485,8 @@ func (a *App) updateSection(k kit.Ctx) {
 			})
 		}
 		return append(items, kit.ListItemSpec{
-			ID: "update-mirror", Title: a.T("updateMirror"), Subtitle: a.T("updateMirrorHelp"),
-			Leading: blank(k), Wrap: wrap,
+			ID: "update-mirror", Title: a.T("updateMirror"),
+			Leading: icon(k, "mirror"), Wrap: wrap,
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					spec := kit.TextFieldSpec{
@@ -660,11 +663,8 @@ func (a *App) strategyChoices() []kit.Choice {
 
 // configSection edits the configuration of vfox, key by key.
 func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
-	cs := k.Colors()
 	em := a.mirror.env(model)
 	kit.GroupHeader(k, func() string { return a.T("settingsVfoxConfig") }, nil)
-	kit.Label(k, func() string { return a.T("settingsVfoxConfigHelp") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant).
-		Style(s.Margin(0, 0, gapM, gapL))
 	type shape int
 	const (
 		unusable shape = iota
@@ -704,9 +704,9 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
 					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.says("configLegacyEnable"), ""),
-					a.configChoice(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices),
-					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore"), a.T("configGitignoreHelp")),
-					a.configChoice(k, model, keyPathMode, a.T("configPathMode"), func() []kit.Choice {
+					a.configChoice(k, model, keyLegacyStrategy, "versionFile", a.T("configLegacyStrategy"), a.strategyChoices),
+					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore"), ""),
+					a.configChoice(k, model, keyPathMode, "environment", a.T("configPathMode"), func() []kit.Choice {
 						return []kit.Choice{
 							{Value: "legacy", Label: a.T("pathModeLegacy")},
 							{Value: "baseline", Label: a.T("pathModeBaseline")},
@@ -725,47 +725,61 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 func (a *App) advancedConfig(k kit.Ctx, model *state.EnvModel) {
 	em := a.mirror.env(model)
 	open := a.pages.advancedOpen
-	mui.Row().Style(s.Margin(gapM, 0, gapS, 0)).Children(func() {
-		button := kit.Button(k, func() kit.ButtonSpec {
-			icon := "expandMore"
-			if open.Get() {
-				icon = "expandLess"
-			}
-			return kit.ButtonSpec{
-				ID: "advanced-config", Kind: kit.TextButton, Icon: icon, Label: a.T("settingsAdvanced"),
-				OnClick: func() { open.Set(!open.Peek()) },
-			}
-		})
-		kit.Discloses(button, open.Get, nil)
-	})
-	mui.Show(open.Get, func() {
-		kit.ListGroup(k, func() []kit.ListItemSpec {
-			return []kit.ListItemSpec{
-				a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "", a.T("configPathPreserveHelp"), literal(`["/opt/corp/bin"]`)),
-				a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), a.T("configDiagnosticsOnUseHelp")),
-				a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "", "", literal(`["sdk.drift:flutter@3.47.0"]`)),
-			}
-		}).Style(s.Margin(0, 0, gapL, 0))
-		kit.ListGroup(k, func() []kit.ListItemSpec {
-			return []kit.ListItemSpec{
-				a.configText(k, model, keyCache, a.says("configCache"), "cache", a.T("configCacheHelp"), literal("12h")),
-				a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", a.T("configTimeoutHelp"), literal("30s")),
-				a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "", a.T("configTimeoutHelp"), literal("30m")),
-			}
-		})
-		other := func() []kit.ListItemSpec {
-			var other []kit.ListItemSpec
-			for _, entry := range em.config.Get().Value {
-				if !knownConfigKeys[entry.Key] {
-					other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "", "", literal("")))
-				}
-			}
-			return other
+	cs := k.Colors()
+	turn := k.Animate(func() float32 { return 180 * kit.Flag(open.Get()) }, kit.FastSpatial)
+	// The title is a row that opens the rest, with a chevron that turns and the room growing on the spring.
+	kit.Discloses(kit.ListItem(k, func() kit.ListItemSpec {
+		position := kit.PosSingle
+		if open.Get() {
+			position = kit.PosFirst
 		}
-		mui.Show(func() bool { return len(other()) > 0 }, func() {
-			kit.GroupHeader(k, func() string { return a.T("configOther") }, nil)
-			kit.ListGroup(k, other)
+		return kit.ListItemSpec{
+			ID: "advanced-config", Title: a.T("settingsAdvanced"), Leading: icon(k, "advanced"), Position: position,
+			OnClick: func() { open.Set(!open.Peek()) },
+			Trailing: func() {
+				kit.Icon(k, "expandMore", 24, cs.OnSurfaceVariant, 0).Style(mui.LivePose(mui.AnimatedPose{Rotate: turn}))
+			},
+		}
+	}), open.Get, nil).Style(s.Margin(gapM, 0, 0, 0))
+	kit.Collapsible(k, "advanced", open, func() {
+		mui.Column().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+			a.advancedList(k, model, em)
 		})
+	})
+}
+
+// advancedList is what the row of the advanced settings opens.
+func (a *App) advancedList(k kit.Ctx, model *state.EnvModel, em *envMirror) {
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		var items []kit.ListItemSpec
+		// What is kept in the PATH has a meaning with the modes that rebuild it: with the other it is not there.
+		if a.chosenValue(em.config, keyPathMode) != "legacy" && a.chosenValue(em.config, keyPathMode) != "" {
+			items = append(items, a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "folder", "", literal(`["/opt/corp/bin"]`)))
+		}
+		return append(items,
+			a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), ""),
+			a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "ignoreFinding", "", literal(`["sdk.drift:flutter@3.47.0"]`)),
+		)
+	}, kit.CollapseRows()).Style(s.Margin(0, 0, gapL, 0))
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		return []kit.ListItemSpec{
+			a.configText(k, model, keyCache, a.says("configCache"), "cache", "", literal("12h")),
+			a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", "", literal("30s")),
+			a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "install", "", literal("30m")),
+		}
+	})
+	other := func() []kit.ListItemSpec {
+		var other []kit.ListItemSpec
+		for _, entry := range em.config.Get().Value {
+			if !knownConfigKeys[entry.Key] {
+				other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "vfoxConfig", "", literal("")))
+			}
+		}
+		return other
+	}
+	mui.Show(func() bool { return len(other()) > 0 }, func() {
+		kit.GroupHeader(k, func() string { return a.T("configOther") }, nil)
+		kit.ListGroup(k, other)
 	})
 }
 
@@ -900,8 +914,8 @@ func boolText(value bool) string {
 }
 
 // configChoice is a dropdown for a value of the vfox configuration that is one of choices. A binding makes it.
-func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, choices func() []kit.Choice) kit.ListItemSpec {
-	return a.configChoiceUnless(k, model, key, title, choices, nil)
+func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, iconName, title string, choices func() []kit.Choice) kit.ListItemSpec {
+	return a.configChoiceUnless(k, model, key, iconName, title, choices, nil)
 }
 
 // configOn tells whether a switch of the vfox configuration is on, which a binding follows.
@@ -910,12 +924,12 @@ func (a *App) configOn(model *state.EnvModel, key string) bool {
 }
 
 // configChoiceUnless is configChoice, disabled while off says so: a choice that has no meaning for now is not offered.
-func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, title string, choices func() []kit.Choice, off func() bool) kit.ListItemSpec {
+func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, iconName, title string, choices func() []kit.Choice, off func() bool) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	return kit.ListItemSpec{
 		ID: key, Title: title, Wrap: a.wideSettingsWrap(),
-		Leading: blank(k),
+		Leading: configLeading(k, iconName), Unavailable: off != nil && off(),
 		Trailing: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
 				return kit.DropdownSpec{
@@ -1093,29 +1107,33 @@ func (a *App) configList(k kit.Ctx, model *state.EnvModel, key, title, iconName 
 }
 
 func (a *App) aboutSection(k kit.Ctx) {
-	cs := k.Colors()
-	open := func(link string) func() { return func() { a.openURL(link) } }
-	external := func() { kit.Icon(k, "openInNew", 24, cs.OnSurfaceVariant, 0) }
 	kit.GroupHeader(k, func() string { return a.T("settingsAbout") }, nil)
+	// One row: the name with its version beside it, and the places that say more as icons at its end.
 	kit.ListGroup(k, func() []kit.ListItemSpec {
-		return []kit.ListItemSpec{
-			{
-				ID: "about", Title: a.T("appTitle"), Subtitle: a.T("aboutVersion", "version", Version) + " · " + a.T("aboutLicense"),
-				Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: "vfox+", Icon: "sdks", Size: 40}) },
+		return []kit.ListItemSpec{{
+			ID: "about", Title: a.T("appTitle"), Name: a.T("appTitle") + ", " + a.T("aboutVersion", "version", Version), Wrap: a.wideSettingsWrap(),
+			Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: "vfox+", Icon: "sdks", Size: 40}) },
+			TitleWidget: func(foreground func() kit.Color) {
+				titleWithTags(k, func() string { return a.T("appTitle") }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
+					return []kit.TagSpec{{Label: Version}}
+				})
 			},
-			{
-				ID: "source", Title: a.T("aboutSource"), Subtitle: linkRepository, Leading: icon(k, "sourceCode"), Trailing: external,
-				OnClick: open(linkRepository),
+			Trailing: func() {
+				mui.Row().Style(s.Gap(gapXS), s.Wrap(true)).Children(func() {
+					for _, link := range []struct{ id, icon, name, url string }{
+						{"source", "sourceCode", "aboutSource", linkRepository},
+						{"docs", "docs", "aboutDocs", linkVfoxDocs},
+					} {
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{ID: link.id, Icon: link.icon, Tooltip: a.T(link.name), OnClick: func() { a.openURL(link.url) }}
+						})
+					}
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{ID: "licenses", Icon: "license", Tooltip: a.T("aboutLicenses"), OnClick: a.showLicenses}
+					})
+				})
 			},
-			{
-				ID: "docs", Title: a.T("aboutDocs"), Subtitle: linkVfoxDocs, Leading: icon(k, "docs"), Trailing: external,
-				OnClick: open(linkVfoxDocs),
-			},
-			{
-				ID: "licenses", Title: a.T("aboutLicenses"), Leading: icon(k, "license"),
-				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }, OnClick: a.showLicenses,
-			},
-		}
+		}}
 	})
 }
 

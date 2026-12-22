@@ -52,7 +52,7 @@ func TestAGlobalVersionThatIsMissingIsTaggedAndInstalledFromItsPage(t *testing.T
 func TestTheOverviewInstallsTheGlobalVersionsThatAreMissing(t *testing.T) {
 	ta := globalMissingApp(t)
 	ta.until("the notice", func() bool { return ta.text("A global version is not installed") })
-	ta.mustText("maven 9.9.9\nNew terminals have no version of these SDKs.")
+	ta.mustText("maven 9.9.9")
 	if _, ok := ta.listItem("A global version is not installed, maven 9.9.9"); !ok {
 		t.Fatalf("no row of the notice: %q", ta.texts())
 	}

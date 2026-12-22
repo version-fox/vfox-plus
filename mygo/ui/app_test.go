@@ -146,8 +146,8 @@ func TestTheOverviewShowsWhatIsInUseAndItsShells(t *testing.T) {
 	for _, text := range []string{"Overview", "In use", "maven", "nodejs"} {
 		ta.mustText(text)
 	}
-	if !ta.text("vfox 1.1.1 · /usr/bin/vfox") {
-		t.Errorf("the subtitle names the version and the executable: %q", ta.texts())
+	if ta.text("vfox 1.1.1 · /usr/bin/vfox") {
+		t.Errorf("the page has no subtitle that names the version and the executable: %q", ta.texts())
 	}
 	// The counts of what the lists hold, and the shortcuts to what the navigation reaches, are not on the page.
 	for _, text := range []string{"Installed versions", "Add more SDKs", "vfox documentation"} {
@@ -410,21 +410,27 @@ func TestTheDockShowsTheWorkUntilAFailureIsSeen(t *testing.T) {
 func TestTheSdkPageSearchesAndShowsTheVersionsOfThePluginThatWasChosen(t *testing.T) {
 	ta := defaultApp(t)
 	ta.button("Toolchain")
-	for _, text := range []string{"maven", "mvn2", "nodejs", "In use: 24.11.1\n2 versions installed", "No version in use\nNo version installed"} {
+	for _, text := range []string{"maven", "mvn2", "nodejs", "24.11.1", "—"} {
 		ta.mustText(text)
 	}
 	ta.snapshot("toolchain-list")
 	ta.item("nodejs")
 	ta.until("the plugin information", func() bool { _, ok := ta.app.detailFor("nodejs").controller.Info.Value(); return ok })
 	ta.settle()
-	for _, text := range []string{"Node.js runtime environment.", "Versions (2)", "24.11.1", "22.21.0", "Global", "Plugin 0.5.6"} {
+	for _, text := range []string{"Versions (2)", "24.11.1", "22.21.0"} {
 		ta.mustText(text)
+	}
+	// What the plugin says of itself is not repeated under its name, and the global version is a mark, named by its tip.
+	for _, text := range []string{"Node.js runtime environment.", "Global", "Plugin 0.5.6"} {
+		if ta.text(text) {
+			t.Errorf("the header of the plugin says %q", text)
+		}
 	}
 	ta.snapshot("toolchain")
 	// The search narrows the list of plugins.
 	ta.app.pages.sdksQuery.Set("mvn")
 	ta.settle()
-	if ta.text("In use: 24.11.1\n2 versions installed") && ta.app.shell.selectedSdk.Peek() == "" {
+	if ta.text("24.11.1") && ta.app.shell.selectedSdk.Peek() == "" {
 		t.Error("the search hides the other plugins")
 	}
 	ta.app.pages.sdksQuery.Set("zzz")
@@ -451,12 +457,12 @@ func TestTheVersionsThatCanBeInstalledAreFilteredAndInstalled(t *testing.T) {
 	ta.button("Add version")
 	ta.until("the versions", func() bool { return ta.app.detailFor("nodejs").controller.Versions.HasValue() })
 	ta.settle()
-	ta.mustText("885 versions")
+	ta.mustText("26.15.0")
 	ta.snapshot("available")
 	d := ta.app.detailFor("nodejs")
 	d.controller.SetQuery("24.11.0")
 	ta.settle()
-	ta.mustText("1 version")
+	ta.mustText("24.11.0")
 	ta.button("Installed")
 	if d.controller.Filter() != state.VersionFilterInstalled {
 		t.Errorf("got %v", d.controller.Filter())
@@ -485,7 +491,7 @@ func TestTheFilterFieldOfTheVersionsTakesTheTextTheUserTypes(t *testing.T) {
 		t.Fatalf("no filter field: %q", ta.texts())
 	}
 	ta.fill(field, "22.21.0", false)
-	ta.mustText("1 version")
+	ta.mustText("22.21.0")
 	if got := ta.app.detailFor("nodejs").controller.Query(); got != "22.21.0" {
 		t.Errorf("got %q", got)
 	}
@@ -593,7 +599,11 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
 	ta.settle()
 	ta.mustText("dotnet")
-	ta.mustText("version-fox/vfox-dotnet")
+	// The repository is said of a plugin of the community only: the official ones say it by their mark.
+	if ta.text("version-fox/vfox-dotnet") {
+		t.Errorf("an official plugin says its repository: %q", ta.texts())
+	}
+	ta.mustText("yanecc/vfox-crystal")
 	ta.snapshot("plugins")
 	// The filter and the search narrow the grid.
 	ta.button("Community")
@@ -765,8 +775,12 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 	ta.button("Settings")
 	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.settle()
-	for _, text := range []string{"Appearance", "vfox", "vfox configuration", "Plugin registry", "About", "Source code", "Open-source licenses"} {
+	for _, text := range []string{"Appearance", "vfox", "vfox configuration", "Plugin registry", "About"} {
 		ta.mustText(text)
+	}
+	// What the About row leads to is its icons, named by their tips.
+	for _, name := range []string{"Source code", "Open-source licenses"} {
+		ta.mustButton(name)
 	}
 	ta.snapshot("settings")
 	ta.button("Dark")
@@ -777,6 +791,8 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 		t.Error("the colours follow the theme")
 	}
 	ta.snapshot("settings-dark")
+	ta.updateSettings(func(s *settings.AppSettings) { s.UseSystemColor = false })
+	ta.settle()
 	ta.button("Pink")
 	current := ta.app.workspace.Settings.Settings()
 	if current.UseSystemColor || current.SeedColor != seedColors[2] {
@@ -813,11 +829,11 @@ func TestSettingsChangeTheAppearanceTheLanguageAndTheEnvironment(t *testing.T) {
 	ta.click(kit.RoleSwitch, "Download through a proxy")
 	ta.until("the switch to be saved", func() bool { return len(ta.runner.Calls("config proxy.enable")) >= 1 })
 	// The licenses open in a dialog.
-	ta.item("Open-source licenses")
+	ta.button("Open-source licenses")
 	ta.mustText("Open-source licenses")
 	ta.button("Close")
 	ta.settle()
-	ta.item("Source code")
+	ta.button("Source code")
 	if len(ta.desktop.opened) != 1 || ta.desktop.opened[0] != linkRepository {
 		t.Errorf("got %q", ta.desktop.opened)
 	}
@@ -874,11 +890,11 @@ func TestCompactWindowsGetTheBottomBarAndOnePaneAtATime(t *testing.T) {
 	ta.mustText("nodejs")
 	ta.item("nodejs")
 	ta.settle()
-	ta.mustText("Node.js runtime environment.")
+	ta.mustText("Versions (2)")
 	ta.snapshot("compact-detail")
 	// The back button leads to the list again.
 	ta.button("Back")
-	ta.mustText("In use: 24.11.1\n2 versions installed")
+	ta.mustText("24.11.1")
 	if !ta.app.env.Compact.Peek() {
 		t.Error("snack bars stay above the navigation bar")
 	}
@@ -1167,7 +1183,7 @@ func TestTheOverviewShowsHealthAndChecksAgain(t *testing.T) {
 	ta.mustText("Needs attention")
 	ta.until("the doctor", func() bool { return len(ta.runner.Calls("doctor --json")) >= 1 })
 	ta.settle()
-	ta.mustText("Nothing needs attention.")
+	ta.mustNamed("Nothing needs attention.")
 	ta.button("Check health")
 	ta.until("the doctor again", func() bool { return len(ta.runner.Calls("doctor --json")) >= 2 })
 }
@@ -1193,7 +1209,7 @@ func TestTheHealthCheckAsksForAFrameWhenItEnds(t *testing.T) {
 		t.Fatal("the check ended without asking for a frame")
 	}
 	ta.tester.Frame()
-	ta.mustText("Nothing needs attention.")
+	ta.mustNamed("Nothing needs attention.")
 }
 
 func TestALinkedVersionIsNotOfferedAReinstall(t *testing.T) {
@@ -1377,6 +1393,8 @@ func TestAWindowThatIsFocusedAgainReadsWhatIsOld(t *testing.T) {
 // The swatches of the accent colour are named by their colours, which says what each is without seeing it.
 func TestTheAccentColoursAreNamed(t *testing.T) {
 	ta := defaultApp(t)
+	// The swatches are there while the colour of the desktop is not the one in use.
+	ta.updateSettings(func(s *settings.AppSettings) { s.UseSystemColor = false })
 	ta.openSettings()
 	for _, name := range []string{"Orange", "Red", "Pink", "Purple", "Blue", "Teal", "Green", "Olive"} {
 		if _, ok := ta.tester.AccessNamed(name); !ok {

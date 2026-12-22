@@ -84,7 +84,7 @@ func pluginsScenario(s *appsession.Session) {
 	s.ClickItem("zig")
 	s.ClickButton("Add version")
 	s.Fill("Filter versions", "0.17.1", false)
-	s.WaitForText("1 version")
+	s.WaitForText("0.17.1")
 	s.ClickButtonNear("0.17.1", "Install")
 	s.WaitForTask("Install zig@0.17.1")
 	s.Step("installed")

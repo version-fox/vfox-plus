@@ -176,7 +176,7 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil)
 		kit.StatusMessage(k, func() kit.StatusSpec {
 			return kit.StatusSpec{
-				Icon: "projects", Shape: shapes.ShapeFlower, Title: a.T("projectsEmptyTitle"), Body: a.T("projectsEmptyBody"),
+				Icon: "projects", Shape: shapes.ShapeFlower, Title: a.T("projectsEmptyTitle"),
 				Actions: []func(){func() {
 					a.keepOpener(openerProject, kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
@@ -213,17 +213,70 @@ func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() stri
 			}))
 		})
 		mui.Column().Style(s.Padding(0, gapL, gapL, gapL)).Children(func() {
-			kit.ListGroup(k, func() []kit.ListItemSpec {
-				var items []kit.ListItemSpec
-				for _, view := range a.projectViews(model) {
-					items = append(items, a.projectItem(k, model, view, selected, chevrons))
-				}
-				return items
+			// A few projects are a list; many are a list that is searched.
+			mui.Show(func() bool {
+				return len(a.projectViews(model)) >= projectsSearched || a.pages.projectsQuery.Get() != ""
+			}, func() {
+				kit.SearchBar(k, func() kit.SearchBarSpec {
+					return kit.SearchBarSpec{
+						ID: "projects-search", Hint: a.T("projectsSearchHint"), Text: a.pages.projectsQuery, ClearTooltip: a.T("actionClose"),
+						Ready: func(input mui.Element) { a.keepSearch(&a.pages.listSearch, input) },
+					}
+				}).Style(s.Margin(0, 0, gapM, 0))
 			})
+			kit.ListGroup(k, func() []kit.ListItemSpec { return a.projectItems(k, model, selected, chevrons) }, kit.CollapseRows())
 			a.groupSection(k, model)
 			a.suggestionGroup(k, model)
 		})
 	})
+}
+
+// projectsSearched is how many projects there have to be for the list to have a search.
+const projectsSearched = 4
+
+// needsLook tells whether a project is one to look at: it could not be read, or it misses versions.
+func (v projectView) needsLook() bool { return v.err != nil || v.project.Missing() > 0 }
+
+// projectItems are the rows of the list of the projects: those that need a look first, under the search, and those that miss
+// nothing after them, folded under one row that counts them while the search is empty. A binding makes them.
+func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) []kit.ListItemSpec {
+	needle := strings.ToLower(strings.TrimSpace(a.pages.projectsQuery.Get()))
+	var look, ready []projectView
+	for _, view := range a.projectViews(model) {
+		if needle != "" && !strings.Contains(strings.ToLower(view.ref.Name()), needle) && !strings.Contains(strings.ToLower(view.ref.Path), needle) {
+			continue
+		}
+		if view.needsLook() {
+			look = append(look, view)
+		} else {
+			ready = append(ready, view)
+		}
+	}
+	var items []kit.ListItemSpec
+	for _, view := range look {
+		items = append(items, a.projectItem(k, model, view, selected, chevrons))
+	}
+	// What is ready is folded under a row that says how many, as long as there is something else to look at; the one that is
+	// opened, or looked for, is shown.
+	folded := len(look) > 0 && needle == "" && len(ready) > 0
+	if folded {
+		open := a.pages.readyOpen.Get()
+		items = append(items, kit.ListItemSpec{
+			ID: "projects-ready", Title: a.T("projectsReady", "count", len(ready)), OnClick: func() { a.pages.readyOpen.Set(!a.pages.readyOpen.Peek()) },
+			Leading: icon(k, "current"),
+			Trailing: func() {
+				kit.Discloses(kit.Icon(k, "expandMore", 24, k.Colors().OnSurfaceVariant, 0), a.pages.readyOpen.Get, nil)
+			},
+			Selected: false, Name: a.T("projectsReady", "count", len(ready)),
+		})
+		if !open {
+			return items
+		}
+	}
+	for _, view := range ready {
+		items = append(items, a.projectItem(k, model, view, selected, chevrons))
+	}
+	return items
 }
 
 // projectState says how a project is, in the colour of errors when something is
@@ -248,28 +301,22 @@ func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, se
 	cs := k.Colors()
 	path := view.ref.Path
 	text, _ := a.projectState(view)
+	now := func() projectView { return a.projectOf(model, path) }
 	item := kit.ListItemSpec{
 		ID: "project:" + path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected() == path,
+		// The folder is the tip of the row, and what a project misses a badge on its name: the rest is on its page.
+		Tip:     path,
 		Leading: func(func() kit.Color) { projectTile(k, view.ref.Name(), 40) },
-		SubtitleWidget: func(secondary func() kit.Color) {
-			now := func() projectView { return a.projectOf(model, path) }
-			mui.Column().Children(func() {
-				kit.Label(k, path, kit.Type(kit.BodySmall), secondary, kit.Lines(1))
-				kit.Label(k, func() string { text, _ := a.projectState(now()); return text }, kit.Type(kit.BodyMedium), func() kit.Color {
-					// The highlighted row says it in its own colour, whether it was chosen or shows beside the list by itself.
-					if _, wrong := a.projectState(now()); wrong && selected() != path {
-						return cs.Error
-					}
-					return secondary()
-				}, kit.Lines(2), kit.Breakable())
-				mui.Row().Style(s.Margin(gapXS, 0, 0, 0), s.Gap(gapXS)).Children(func() {
-					if view.ref.Source == state.ProjectContainer {
-						kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"} })
-					}
-					mui.Show(func() bool { return a.groupOfProject(model, path) != "" }, func() {
-						kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.groupOfProject(model, path), Icon: "group"} })
-					})
-				})
+		TitleWidget: func(foreground func() kit.Color) {
+			titleWithTags(k, func() string { return view.ref.Name() }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
+				var tags []kit.TagSpec
+				switch missing := now().project.Missing(); {
+				case now().err != nil:
+					tags = append(tags, kit.TagSpec{Icon: "error", Emphasized: true})
+				case missing > 0:
+					tags = append(tags, kit.TagSpec{Icon: "missingVersion", Label: itoa(missing), Emphasized: true})
+				}
+				return tags
 			})
 		},
 		// What is chosen in the list is not what was opened from elsewhere.
@@ -512,7 +559,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 		case noFile:
 			kit.StatusMessage(k, func() kit.StatusSpec {
 				return kit.StatusSpec{
-					Icon: "toolchain", Shape: shapes.ShapePill, Title: a.T("projectsNoFileTitle"), Body: a.T("projectsNoFileBody"),
+					Icon: "toolchain", Shape: shapes.ShapePill, Title: a.T("projectsNoFileTitle"),
 					Actions: []func(){func() { addTool(kit.FilledButton) }},
 				}
 			}).Style(s.MinHeight(320))
@@ -537,7 +584,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 			})
 			// The rows are drawn as the phone draws them (pages.ToolList); the buttons of a row go
 			// under its text in a pane that is too narrow for both.
-			pages.ToolList(k, a.T, projectRows{app: a, model: model}, folder, func() []pages.Tool { return project().Tools }, a.itemWraps)
+			pages.ToolList(k, a.T, projectRows{app: a, model: model}, folder, func() []pages.Tool { return project().Tools }, a.itemWraps, pages.Quiet())
 			mui.Row().Style(s.Margin(gapM, 0, 0, 0)).Children(func() { addTool(kit.TonalButton) })
 		}
 	})

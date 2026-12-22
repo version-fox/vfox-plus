@@ -96,7 +96,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 
 	ta.addProject(folder)
 	for _, text := range []string{
-		"my-app", folder, "golang 1.27.0", "Plugin not added", "maven 3.9.16", "Uses 3.9.16", "nodejs 22", "Installed: 22.21.0",
+		"my-app", "golang 1.27.0", "Plugin not added", "maven 3.9.16", "nodejs 22", "Installed: 22.21.0",
 	} {
 		ta.mustText(text)
 	}
@@ -221,8 +221,8 @@ func TestANarrowWindowShowsOneProjectAtATime(t *testing.T) {
 	ta.addProject(folder)
 	ta.mustText("maven 3.9.16")
 	ta.button("Back")
-	ta.mustText("1 tool")
-	ta.item("my-app, 1 tool")
+	ta.mustText("my-app")
+	ta.item("my-app")
 	ta.mustText("maven 3.9.16")
 }
 
@@ -242,7 +242,7 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 	if text := ta.text("Found in development containers"); text {
 		t.Errorf("a listed folder is suggested: %q", ta.texts())
 	}
-	for _, text := range []string{"my-app", folder} {
+	for _, text := range []string{"my-app"} {
 		if !strings.Contains(strings.Join(ta.texts(), "\n"), text) {
 			t.Errorf("no %q: %q", text, ta.texts())
 		}
@@ -469,7 +469,7 @@ func TestTheProjectBesideTheListLooksTheSameChosenOrNot(t *testing.T) {
 	ta.settle()
 	colour := func() (string, bool) {
 		for _, n := range ta.nodes() {
-			if n.Role == kit.RoleText && n.Text == "1 missing" {
+			if n.Role == kit.RoleText && n.Text == "my-app" {
 				return fmt.Sprintf("%+v", n.Color), true
 			}
 		}
@@ -515,8 +515,7 @@ func TestAProjectOfVersionFilesAloneListsItsTools(t *testing.T) {
 	ta.app.showProject(folder)
 	ta.until("the tools", func() bool { return ta.text("maven 3.9.16") })
 	ta.mustText("nodejs 99.0.0")
-	ta.mustText("1 missing")
-	ta.mustText("Uses 3.9.16\nFrom a version file such as .nvmrc")
+	ta.mustText("Not installed\nFrom a version file such as .nvmrc")
 	if ta.text("No .vfox.toml yet") || ta.text("This folder has no .vfox.toml yet") {
 		t.Errorf("the project is said to have no file: %q", ta.texts())
 	}
