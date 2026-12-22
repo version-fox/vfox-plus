@@ -448,8 +448,8 @@ error instead of a diagram that it cannot parse.
 ### Screenshots
 
 The images of the documentation are not committed: they are hosted on
-[basepic.com](https://basepic.com), a free image host that needs no account and
-no key, and linked.
+[freeimage.host](https://freeimage.host), a free image host that needs no account (it
+takes uploads with the key that it publishes for everyone), and linked.
 
 **The desktop application.** `vfxtool sandbox screenshots` renders the pictures
 into `dist/sandbox/mygo/screenshots/`, reproducibly, as Ubuntu 26.04 draws a window: in
@@ -850,24 +850,27 @@ labels in English and in Simplified Chinese: when the app changes a label, the t
 **Uploading.** Upload a new image with
 
 ```sh
-curl -s -F image=@dist/sandbox/mygo/screenshots/overview.png -F filename=overview.png \
-  https://basepic.com/api/v1/images | jq -r '.image_url'
+curl -s -F key=6d207e02198a847aa98d0a2a901485a5 -F action=upload -F format=json \
+  -F source=@dist/sandbox/mygo/screenshots/overview.png https://freeimage.host/api/1/upload | jq -r '.image.url'
 ```
 
-which prints its URL (`https://basepic.com/ID/overview.png`: the picture itself, with no page or redirect in
-between, which GitHub shows through its image proxy), and replace the link in the documentation. The host takes the text
-chunks out of a PNG (the time and the program of a screenshot) and leaves the picture as it was. The answer has a
-`delete_key` too, which deletes the image (`curl -X DELETE https://basepic.com/api/v1/images/ID -H 'X-Delete-Key: KEY'`):
-keep it with the link until you are sure of the picture, and upload nothing that must not stay public. The host needs no
-key, and takes 1,000 uploads an hour from one address. An image stays until it is deleted, but the host only promises to
-work to keep its files ([its terms](https://basepic.com/terms)): the pictures can be taken again with the commands
-of this section, and a link that breaks is replaced by the link of a new upload.
+which prints its URL (`https://iili.io/EW4KyCDZ.png`: the picture itself, with no page or redirect in between, which
+GitHub shows through its image proxy), and replace the link in the documentation. The key is the one that the host
+publishes for anonymous uploads, and is no secret. The host gives no key to delete an image with, so upload nothing that
+must not stay public. An image stays until the host removes it, which its terms allow: the pictures can be taken again
+with the commands of this section, and a link that breaks is replaced by the link of a new upload.
+
+basepic.com, which the guides used before, took a free upload with `curl -F image=@FILE https://basepic.com/api/v1/images`
+(and `image_url` in the answer), until in December 2026 it answered every form upload with a 500 and cut every other upload
+over some 16 KB: it took the pictures of this section from nothing but small ones. A host that needs a login is no host for
+this: the pictures are taken again by whoever maintains the guides, and an account is one more thing to hand over.
 
 Upload each picture once, and read the answer before you send the next: a host may answer a computer that sends many
-pictures with uploads that it takes and does not serve, and then with a refusal of every upload. freeimage.host, which the
-guides used before, did both to one computer that sent about 200 pictures in an hour and a half, because a script repeated
-each upload when it could not read the answer (`jq` was not installed). Check that `jq` is installed before a script of
-yours depends on it, and open the link of one picture before you upload the rest.
+pictures with uploads that it takes and does not serve, and then with a refusal of every upload. freeimage.host did both to
+one computer that sent about 200 pictures in an hour and a half, because a script repeated each upload when it could not read
+the answer (`jq` was not installed). Check that `jq` is installed before a script of yours depends on it, and open the link of
+one picture before you upload the rest; after the upload of the pictures of the guides, request each of the links once and
+look at its status and content type (`200 image/png`).
 
 ### Auditing the interface
 

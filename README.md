@@ -31,47 +31,47 @@ what it does, [install](docs/en/user/install.md), [use](docs/en/user/using.md),
 
 ## Screenshots
 
-![vfox+ overview: what needs attention, and the map of what is in use](https://basepic.com/QUAGBLxi/overview.png)
+![vfox+ overview: what needs attention, and the map of what is in use](https://iili.io/EW4KyCDZ.png)
 
 | Projects, with what their `.vfox.toml` asks for | The overview in the dark theme |
 | --- | --- |
-| ![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png) | ![The overview in the dark theme](https://basepic.com/tdfA6A7c/dark-overview.png) |
+| ![The projects, and the versions that one of them asks for](https://iili.io/TifwduRb.png) | ![The overview in the dark theme](https://iili.io/c2bC7yaF.png) |
 
 | WSL distributions and development containers | The conveyor of the installations |
 | --- | --- |
-| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/hrNx9nCL/environments.png) | ![An installation on the conveyor, with another one waiting](https://basepic.com/K3MPWW74/conveyor.png) |
+| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/wRada2Dj.png) | ![An installation on the conveyor, with another one waiting](https://iili.io/8uqrRx4Q.png) |
 
 | Installed versions of an SDK | Available versions, dark theme |
 | --- | --- |
-| ![Installed versions of nodejs](https://basepic.com/3Sqr2NTd/toolchain.png) | ![Available versions of nodejs, dark theme](https://basepic.com/PJxDML3T/dark-download.png) |
+| ![Installed versions of nodejs](https://iili.io/KfLEfCFf.png) | ![Available versions of nodejs, dark theme](https://iili.io/sGPMYuyC.png) |
 
 | An installation in progress | Tasks, which can be followed and cancelled |
 | --- | --- |
-| ![Installing a version of nodejs](https://basepic.com/ZhM2wnK3/installing.png) | ![Tasks](https://basepic.com/XA4uAmex/tasks.png) |
+| ![Installing a version of nodejs](https://iili.io/CovssdGf.png) | ![Tasks](https://iili.io/VFh767jD.png) |
 
 | The plugin registry | Settings |
 | --- | --- |
-| ![Plugins](https://basepic.com/qkTLsJgr/plugins.png) | ![Settings](https://basepic.com/kGkw2kqy/settings.png) |
+| ![Plugins](https://iili.io/yJrKjtW2.png) | ![Settings](https://iili.io/nmBQ7XLV.png) |
 
 | The overview in a compact window | An SDK in a compact window |
 | --- | --- |
-| ![The overview in a compact window](https://basepic.com/xrM3KFEU/compact-overview.png) | ![An SDK in a compact window](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![The overview in a compact window](https://iili.io/nZ585xgk.png) | ![An SDK in a compact window](https://iili.io/z8ej5M1z.png) |
 
 | The distribution of Java to list | Temurin, with the chip for long-term support |
 | --- | --- |
-| ![The distributions of Java](https://basepic.com/mb9AFheW/java-choose.png) | ![Temurin releases with long-term support](https://basepic.com/v9HRHtdA/java-temurin.png) |
+| ![The distributions of Java](https://iili.io/USnpCmxm.png) | ![Temurin releases with long-term support](https://iili.io/jsLtxw1m.png) |
 
 | Flutter, with its channels and architectures | The options of Node.js |
 | --- | --- |
-| ![Flutter versions of the stable channel](https://basepic.com/2WWYrmsk/flutter-available.png) | ![The options of Node.js](https://basepic.com/6jHH7rPc/options.png) |
+| ![Flutter versions of the stable channel](https://iili.io/4YAUkLJp.png) | ![The options of Node.js](https://iili.io/J5XeRxSG.png) |
 
 | The web interface in a browser |
 | --- |
-| ![The overview of the web interface in a wide window](https://basepic.com/7pHLfCBW/web-wide-overview.png) |
+| ![The overview of the web interface in a wide window](https://iili.io/cQ6MPW5f.png) |
 
 | The web interface, on a phone | A project in the web interface | Java in the web interface |
 | --- | --- | --- |
-| ![The overview of the web interface on a phone](https://basepic.com/jn47rtXb/webapp-en.png) | ![A project in the web interface on a phone](https://basepic.com/Jw4XLAqr/web-phone-project.png) | ![Temurin releases with long-term support in the web interface](https://basepic.com/GQWfuiTx/web-phone-java-temurin.png) |
+| ![The overview of the web interface on a phone](https://iili.io/qofLVeJs.png) | ![A project in the web interface on a phone](https://iili.io/vFHhKvpP.png) | ![Temurin releases with long-term support in the web interface](https://iili.io/LPC9Juir.png) |
 
 | The Android app | Its projects | A plugin |
 | --- | --- | --- |

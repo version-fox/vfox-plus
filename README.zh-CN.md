@@ -29,47 +29,47 @@
 
 ## 截图
 
-![vfox+ 总览：需要处理的事项与在用版本地图](https://basepic.com/AdZJystZ/zh-overview.png)
+![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/Ywr2PeCG.png)
 
 | 项目与它的 `.vfox.toml` 要求的版本 | 深色主题的总览 |
 | --- | --- |
-| ![项目列表与其中一个项目要求的版本](https://basepic.com/JWQxSpnQ/zh-projects.png) | ![深色主题的总览](https://basepic.com/tdfA6A7c/dark-overview.png) |
+| ![项目列表与其中一个项目要求的版本](https://iili.io/BM8q7xfn.png) | ![深色主题的总览](https://iili.io/c2bC7yaF.png) |
 
 | WSL 发行版与开发容器 | 安装的传送带 |
 | --- | --- |
-| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://basepic.com/hrNx9nCL/environments.png) | ![传送带上正在安装的版本与排队的另一个](https://basepic.com/K3MPWW74/conveyor.png) |
+| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/wRada2Dj.png) | ![传送带上正在安装的版本与排队的另一个](https://iili.io/8uqrRx4Q.png) |
 
 | 某 SDK 的已安装版本 | 可安装版本（深色主题） |
 | --- | --- |
-| ![已安装的 nodejs 版本](https://basepic.com/3Sqr2NTd/toolchain.png) | ![可安装的 nodejs 版本，深色主题](https://basepic.com/PJxDML3T/dark-download.png) |
+| ![已安装的 nodejs 版本](https://iili.io/KfLEfCFf.png) | ![可安装的 nodejs 版本，深色主题](https://iili.io/sGPMYuyC.png) |
 
 | 正在安装 | 可跟随、可取消的任务 |
 | --- | --- |
-| ![正在安装 nodejs 版本](https://basepic.com/ZhM2wnK3/installing.png) | ![任务](https://basepic.com/XA4uAmex/tasks.png) |
+| ![正在安装 nodejs 版本](https://iili.io/CovssdGf.png) | ![任务](https://iili.io/VFh767jD.png) |
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://basepic.com/qkTLsJgr/plugins.png) | ![设置](https://basepic.com/Luy2WE2k/zh-settings.png) |
+| ![插件](https://iili.io/yJrKjtW2.png) | ![设置](https://iili.io/Pds7Sxri.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |
-| ![窄窗口的总览](https://basepic.com/xrM3KFEU/compact-overview.png) | ![窄窗口 SDK 页](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![窄窗口的总览](https://iili.io/nZ585xgk.png) | ![窄窗口 SDK 页](https://iili.io/z8ej5M1z.png) |
 
 | 选择要列出的 Java 发行版 | Temurin，用 Chip 筛选长期支持版 |
 | --- | --- |
-| ![Java 的发行版](https://basepic.com/mb9AFheW/java-choose.png) | ![Temurin 的长期支持版](https://basepic.com/v9HRHtdA/java-temurin.png) |
+| ![Java 的发行版](https://iili.io/USnpCmxm.png) | ![Temurin 的长期支持版](https://iili.io/jsLtxw1m.png) |
 
 | Flutter 的通道与架构 | Node.js 的选项 |
 | --- | --- |
-| ![稳定通道的 Flutter 版本](https://basepic.com/2WWYrmsk/flutter-available.png) | ![Node.js 的选项](https://basepic.com/6jHH7rPc/options.png) |
+| ![稳定通道的 Flutter 版本](https://iili.io/4YAUkLJp.png) | ![Node.js 的选项](https://iili.io/J5XeRxSG.png) |
 
 | 浏览器里的网页界面 |
 | --- |
-| ![宽窗口里网页界面的总览](https://basepic.com/7pHLfCBW/web-wide-overview.png) |
+| ![宽窗口里网页界面的总览](https://iili.io/cQ6MPW5f.png) |
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
-| ![手机上网页界面的总览](https://basepic.com/XbNMSGCM/webapp-zh.png) | ![手机上网页界面里的项目](https://basepic.com/KUQictzh/web-phone-zh-project.png) | ![网页界面里的 Temurin 长期支持版](https://basepic.com/TvBzifGf/web-phone-zh-java-temurin.png) |
+| ![手机上网页界面的总览](https://iili.io/pJAJDvh8.png) | ![手机上网页界面里的项目](https://iili.io/wEsMjRrq.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/oeGuAa19.png) |
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |

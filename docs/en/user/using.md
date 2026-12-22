@@ -9,7 +9,7 @@ says what they do.
 
 ## Environments
 
-![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/hrNx9nCL/environments.png)
+![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/wRada2Dj.png)
 
 vfox-plus manages vfox on your computer and, besides it, in every distribution of
 the Windows Subsystem for Linux and every development container that it finds:
@@ -122,7 +122,7 @@ the marks are kept when the application closes.
 
 ## SDKs of this computer
 
-![The SDKs that other tools installed on the computer, by SDK](https://basepic.com/pM367V3w/system.png)
+![The SDKs that other tools installed on the computer, by SDK](https://iili.io/2JVhPgpk.png)
 
 **SDKs on this computer**, which **View** on the overview and the globe-and-magnifier icon of the toolchain
 open, lists by SDK what the computer has besides the versions of vfox: the installs that other tools made, such
@@ -143,7 +143,7 @@ Scoop and the installers of Windows and macOS, found in the places that each plu
 
 ## Projects
 
-![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png)
+![The projects, and the versions that one of them asks for](https://iili.io/TifwduRb.png)
 
 Add the folder of a project to see the versions that its `.vfox.toml` asks for, and which
 of them vfox can use there. The folders of the projects of your development containers are
@@ -236,7 +236,7 @@ made from:
 
 | Install by name | A download mirror |
 | --- | --- |
-| ![The dialog that installs a version by its name](https://basepic.com/MgTSKKr8/java-install-name.png) | ![Choosing the download mirror of Node.js](https://basepic.com/6vQYmTE9/options-mirror.png) |
+| ![The dialog that installs a version by its name](https://iili.io/LwGTT66p.png) | ![Choosing the download mirror of Node.js](https://iili.io/2bKtt6yM.png) |
 
 The **Options** tab holds what is particular to the plugin:
 
@@ -628,6 +628,6 @@ machine. Then activate vfox in your shell under
 calls vfox by its whole path. The web interface and the phone app
 offer the same, where the computer's vfox+ is new enough to.
 
-![What installing vfox does, with the command of the package manager](https://basepic.com/5LQAqdPi/install-vfox.png)
+![What installing vfox does, with the command of the package manager](https://iili.io/w137SwcW.png)
 
-![The same dialog with Advanced opened: the field for the version to install](https://basepic.com/VC98cWDy/install-vfox-advanced.png)
+![The same dialog with Advanced opened: the field for the version to install](https://iili.io/nHVya8fG.png)
