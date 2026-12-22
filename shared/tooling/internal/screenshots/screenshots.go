@@ -808,6 +808,7 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("安装 vfox")
 	s.WaitForTextContaining("安装到")
 	c.shot(s, "zh-install-vfox")
+	s.ClickButton("详情")
 	s.ClickButton("高级")
 	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
 		for _, node := range t.Nodes {
@@ -842,7 +843,7 @@ func environments(s *appsession.Session, c shooter) {
 // installation by name, the options of Node.js, and its aliases and the link of an SDK.
 func profiles(s *appsession.Session, c shooter) {
 	choose(s, "java")
-	s.WaitForText("Support for multiple JDK distributions, such as: Oracle, Graalvm, Eclipse & more.")
+	s.WaitForText("Options")
 	s.WaitForText("Liberica · JavaFX")
 	c.shot(s, "java-installed")
 	s.ClickButton("Add version")
@@ -864,6 +865,8 @@ func profiles(s *appsession.Session, c shooter) {
 	s.WaitForText("The newest Temurin 21")
 	c.shot(s, "java-install-name")
 	s.TapDialog(false)
+	s.ClickButton("Add version")
+	waitForVersions(s)
 	s.ClickButton("Distribution: Temurin")
 	s.WaitForText("Distribution")
 	before = versionsNow(s)
@@ -879,9 +882,10 @@ func profiles(s *appsession.Session, c shooter) {
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
-	before = waitForVersionsOtherThan(s, "")
+	waitForVersions(s)
 	s.ClickButton("stable")
-	waitForVersionsOtherThan(s, before)
+	// The newest versions are stable ones already, so the rows on the screen do not change: let the filter be drawn.
+	s.Pause(time.Second)
 	c.shot(s, "flutter-available")
 
 	choose(s, "nodejs")
@@ -942,7 +946,7 @@ func compactPages(s *appsession.Session, c shooter) {
 // builds, and the options in the dark theme, which the settings switch.
 func pythonPages(s *appsession.Session, c shooter) {
 	choose(s, "python")
-	s.WaitForText("Python language support for CPython and GraalPy, https://www.python.org")
+	s.WaitForText("Options")
 	s.ClickButton("Options")
 	s.WaitForText("Version used from legacy files")
 	c.shot(s, "python-options")
