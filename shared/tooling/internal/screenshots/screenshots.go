@@ -31,7 +31,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -986,46 +985,34 @@ func compactProfiles(s *appsession.Session, c shooter) {
 	c.shot(s, "compact-java")
 }
 
-// versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
-var versionCount = regexp.MustCompile(`^[\d,]+ (versions|个版本)$`)
+// versionList is what the list of the versions to download is now: its rows that are on the screen, as one text, "" where it
+// has none. The list says no count of itself; two lists differ in their first rows.
+func versionList(t automation.Tree) string { return strings.Join(t.VersionRows(), "\n") }
 
-// waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
-// plugin is the released one, whose versions are those of the day, so no count is written here.
+// waitForVersions waits until the list of the versions of Java has rows, whatever the registry lists that day: the
+// plugin is the released one, whose versions are those of the day, so none is written here.
 func waitForVersions(s *appsession.Session) {
-	s.WaitUntil("the count of the versions", 60*time.Second, func(t automation.Tree) bool {
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) {
-				return true
-			}
-		}
-		return false
-	})
+	s.WaitUntil("the versions to download", 60*time.Second, func(t automation.Tree) bool { return versionList(t) != "" })
 }
 
-// versionsNow is the count that the list of versions says now, "" where it says none.
+// versionsNow is the list that is on the screen now, "" where there is none.
 func versionsNow(s *appsession.Session) string {
 	var found string
-	s.WaitUntil("a look at the count of the versions", 5*time.Second, func(t automation.Tree) bool {
-		found = ""
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) {
-				found = node.Label
-			}
-		}
+	s.WaitUntil("a look at the list of the versions", 5*time.Second, func(t automation.Tree) bool {
+		found = versionList(t)
 		return true
 	})
 	return found
 }
 
-// waitForVersionsOtherThan waits until the list says a count other than before, and returns it.
+// waitForVersionsOtherThan waits until the list is another than before, and returns it.
 func waitForVersionsOtherThan(s *appsession.Session, before string) string {
 	var found string
-	s.WaitUntil("a count of the versions other than "+before, 60*time.Second, func(t automation.Tree) bool {
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) && node.Label != before {
-				found = node.Label
-				return true
-			}
+	s.WaitUntil("a list of the versions other than the one before", 60*time.Second, func(t automation.Tree) bool {
+		now := versionList(t)
+		if now != "" && now != before {
+			found = now
+			return true
 		}
 		return false
 	})
