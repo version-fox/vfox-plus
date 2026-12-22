@@ -52,7 +52,7 @@ colour.
 
 | The Android app | Its projects | A plugin |
 | --- | --- | --- |
-| ![The overview of the Android app](https://basepic.com/V7BAzcWd/android-overview.png) | ![The projects in the Android app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The page of a plugin in the Android app](https://basepic.com/iKak42wr/android-sdk.png) |
+| ![The overview of the Android app](https://iili.io/CM18BCrb.png) | ![The projects in the Android app](https://iili.io/D9TDo3cF.png) | ![The page of a plugin in the Android app](https://iili.io/CxNF6jy6.png) |
 
 ## What it does
 
