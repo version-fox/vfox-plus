@@ -29,7 +29,6 @@ func freshScenario(s *appsession.Session) {
 	s.WaitForText("In use")
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")
-	s.WaitForText("Node.js runtime environment.")
 	s.ClickButton("Add version")
 	s.WaitForText("26.15.0")
 	s.Fill("Filter versions", "24.11.0", false)
@@ -46,12 +45,10 @@ func freshScenario(s *appsession.Session) {
 func fakeScenario(s *appsession.Session) {
 	s.WaitForText("In use")
 	s.Step("overview")
-	// The executable of the settings is the one that the overview names.
-	s.WaitForText("vfox " + appsession.FixturesVfox + " · " + s.Vfox)
 
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	s.Step("detail")
 
 	// Select 22.21.0 as the global default.

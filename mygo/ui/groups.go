@@ -415,15 +415,15 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 		}
 		check()
 		mui.Watch(func() int { return len(a.groupsOf(model)) }, func(int, int) { check() })
-		group := func() (settings.ProjectGroup, bool) {
+		group := func() settings.ProjectGroup {
 			groups := a.groupsOf(model)
 			index := settings.GroupNamed(groups, current.Get())
 			if index < 0 {
-				return settings.ProjectGroup{}, false
+				return settings.ProjectGroup{}
 			}
-			return groups[index], true
+			return groups[index]
 		}
-		members := func() []string { found, _ := group(); return found.Projects }
+		members := func() []string { return group().Projects }
 		free := func() []kit.MenuItem {
 			var items []kit.MenuItem
 			for _, view := range a.projectViews(model) {
@@ -484,7 +484,7 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 							return items
 						})
 						kit.ListGroup(k, func() []kit.ListItemSpec {
-							held, _ := group()
+							held := group()
 							var items []kit.ListItemSpec
 							for _, sdk := range sortedKeys(held.Versions) {
 								version := held.Versions[sdk]

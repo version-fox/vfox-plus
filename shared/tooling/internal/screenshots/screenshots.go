@@ -432,7 +432,7 @@ func DemoProjects(args []string) error {
 // the navigation, and the versions of Java, in the light theme and in the dark.
 func toolchainPages(s *appsession.Session, c shooter) {
 	choose(s, "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	c.shot(s, "toolchain")
 	s.ClickButton("Add version")
 	s.WaitForText("26.15.0")
@@ -448,7 +448,7 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	s.WaitForText("17-system")
 	c.shot(s, "dark-toolchain")
 	choose(s, "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	s.ClickButton("Add version")
 	s.WaitForText("26.15.0")
 	c.shot(s, "dark-download")
@@ -934,7 +934,7 @@ func compactPages(s *appsession.Session, c shooter) {
 	// The versions in use on the overview lead to their plugin, in the list that shows what the map does.
 	s.ClickButton("List")
 	s.PressKey(pluginRow + "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	c.shot(s, "compact-detail")
 }
 
