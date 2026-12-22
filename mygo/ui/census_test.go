@@ -588,6 +588,46 @@ var censusScenes = []censusScene{
 		ta.reveal(kit.RoleButton, "Add tool")
 		ta.button("Add tool")
 	}},
+	// The dialog that names a group of projects, and the dialog of a group with a project in it.
+	{name: "group-new", projects: true, modal: true, reach: func(ta *testApp) {
+		if _, err := ta.app.model().Projects.Add(censusProject(ta.t)); err != nil {
+			ta.t.Fatal(err)
+		}
+		ta.button("Projects")
+		ta.button("New group")
+	}},
+	{name: "group", projects: true, modal: true, reach: func(ta *testApp) {
+		folder := censusProject(ta.t)
+		model := ta.app.model()
+		if _, err := model.Projects.Add(folder); err != nil {
+			ta.t.Fatal(err)
+		}
+		ta.button("Projects")
+		if err := model.CreateGroup("web"); err != nil {
+			ta.t.Fatal(err)
+		}
+		if _, err := model.AddToGroup("web", folder); err != nil {
+			ta.t.Fatal(err)
+		}
+		ta.settle()
+		ta.item("web")
+	}},
+	// The plan, where plugins and versions are typed, and what it shows once it is worked out.
+	{name: "plan", modal: true, reach: func(ta *testApp) {
+		ta.openRegistry()
+		ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
+		ta.settle()
+		ta.button("Plan")
+	}},
+	{name: "plan-preview", modal: true, reach: func(ta *testApp) {
+		ta.openRegistry()
+		ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
+		ta.settle()
+		ta.button("Plan")
+		field, _ := ta.find(kit.RoleTextField, "Plugins and versions")
+		ta.fill(field, "nodejs@22 java@21", false)
+		ta.button("Preview")
+	}},
 	{name: "settings", tall: true, reach: func(ta *testApp) { ta.button("Settings") }},
 	{name: "settings-web", tall: true, reach: func(ta *testApp) {
 		ta.updateSettings(func(s *settings.AppSettings) {

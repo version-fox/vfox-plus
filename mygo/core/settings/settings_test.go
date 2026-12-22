@@ -466,3 +466,68 @@ func TestAZeroSeedColorKeepsTheDefault(t *testing.T) {
 		t.Errorf("seed %#x, want the default", got.SeedColor)
 	}
 }
+
+// The groups of projects survive a round trip, a project is in one group, and a name is used once.
+func TestTheGroupsOfProjectsAreReadAndWritten(t *testing.T) {
+	text := `{"groups":[{"name":"web","projects":["/a","/b"],"versions":{"nodejs":"22"}},{"name":"Web","projects":["/c"]},{"name":"api","projects":["/b","/d"]},{"name":" "}],
+	"environments":{"wsl:x":{"groups":[{"name":"g","projects":["/p"]}]}}}`
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(text), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	parsed := settings.SettingsFromJSON(decoded)
+	want := []settings.ProjectGroup{
+		{Name: "web", Projects: []string{"/a", "/b"}, Versions: map[string]string{"nodejs": "22"}},
+		{Name: "api", Projects: []string{"/d"}},
+	}
+	if !settings.EqualGroups(parsed.Groups, want) {
+		t.Fatalf("%+v", parsed.Groups)
+	}
+	if _, unknown := parsed.Unknown["groups"]; unknown {
+		t.Error("groups is a key that is known")
+	}
+	if got := parsed.Environment("wsl:x").Groups; len(got) != 1 || got[0].Name != "g" {
+		t.Errorf("the groups of another environment: %+v", got)
+	}
+	written, err := json.Marshal(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again interface{}
+	_ = json.Unmarshal(written, &again)
+	back := settings.SettingsFromJSON(again)
+	if !back.Equal(parsed) {
+		t.Errorf("%s", written)
+	}
+	// What is changed in a copy does not reach the settings.
+	copied := parsed.Clone()
+	copied.Groups[0].Projects[0] = "/z"
+	if parsed.Groups[0].Projects[0] != "/a" || copied.Equal(parsed) {
+		t.Error("the copy shares the groups")
+	}
+}
+
+// The command of the editor is kept, and a settings file without it has none.
+func TestTheEditorCommandIsReadAndWritten(t *testing.T) {
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(`{"editor":"  code --new-window "}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	parsed := settings.SettingsFromJSON(decoded)
+	if parsed.Editor != "code --new-window" {
+		t.Fatalf("%q", parsed.Editor)
+	}
+	if _, unknown := parsed.Unknown["editor"]; unknown {
+		t.Error("editor is a key that is known")
+	}
+	written, _ := json.Marshal(parsed)
+	if !strings.Contains(string(written), `"editor":"code --new-window"`) {
+		t.Errorf("%s", written)
+	}
+	if parsed.Equal(settings.DefaultSettings()) {
+		t.Error("the editor is a setting")
+	}
+	if written, _ := json.Marshal(settings.DefaultSettings()); strings.Contains(string(written), "editor") {
+		t.Errorf("no editor, no key: %s", written)
+	}
+}

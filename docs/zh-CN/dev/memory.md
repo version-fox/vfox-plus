@@ -41,9 +41,12 @@ mygo 1.0 现在的读数低于 0.11.1，但不是因为少了那些库：它映�
 
 ## mygo 1.0.0-beta.14 的帧池
 
-从 mygo 1.0.0-beta.14 起，Linux 渲染器为它在内存中绘制的帧保留至多两个备用缓冲（egoist/mygo#3687、#3688），窗口停止绘制 2 秒后由
-`Surface.Idle` 释放。在 Home 页上，它比 beta.12 多占约 8 MB PSS。这一增长被接受为应用的新基线（跟踪于
-[#277](https://github.com/version-fox/vfox-plus/issues/277)，上游 egoist/mygo#4211）：CI 测得 Home 页为 46 MB，main 为 38 MB。
+从 mygo 1.0.0-beta.14 起，Linux 渲染器把它在内存中绘制的帧放进一个帧池（egoist/mygo#3687、#3688）：窗口动画时保留 GTK
+正在显示的一帧和一块备用缓冲（即双缓冲，1280 × 800 × 4 B，约 4 MB），窗口停止绘制 2 秒后由 `Surface.Idle` 释放备用缓冲。帧池没有任何设置，
+应用也够不到它（`Idle` 是 mygo 的内部接口）。在 Home 页上，它比 beta.12 多占约 8 MB PSS。这一增长被接受为应用的新基线（跟踪于
+[#277](https://github.com/version-fox/vfox-plus/issues/277)；上游 egoist/mygo#4211，已关闭）：CI 测得 Home 页为 46 MB，main 为 38 MB。
+Home 页在出现 3 秒后读取，约在地图水流静止之时，所以备用缓冲可能尚未释放。egoist/mygo#4212（beta.14 之后已合并，尚未发布）还会释放连续 20 帧无人取用的第二块备用缓冲；
+采用带有它的版本时请重新测量。
 
 样本取自 CI 的 `memory-mygo` 产物（Home PSS，MB）：`main` 上为 45、38、37、38、45、49（提交
 [`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1) 的运行）；beta.14 上为 45、45、46、48、49、46（#276 的运行，最后一次在

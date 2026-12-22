@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-import type { Device, DoctorReport, Environments, Installer, Inventory, Notices, Pairing, Projects, Shells, StorageFolder, SystemSDKs, Task, TaskStatus, WebState } from "./api";
+import type { Device, DoctorReport, Environments, Group, Installer, Inventory, Notices, Pairing, Projects, Shells, StorageFolder, SystemSDKs, Task, TaskStatus, WebState } from "./api";
 import type { Route } from "./route";
 import type { Pipeline, Scene } from "./scene";
 import { LOCAL } from "./scope";
@@ -98,6 +98,8 @@ export const state = {
   prevTasks: {} as Record<number, TaskStatus>,
   projects: null as Projects | null,
   projectsError: "",
+  /** The groups of the projects of the environment, or null before they are read. */
+  groups: null as Group[] | null,
   /** The folder of the project that the details showed last, which they keep while it is listed. */
   shownProject: null as string | null,
   /** The installations of the conveyor, those of every environment, as the scene said them last. */
@@ -146,6 +148,7 @@ export function forgetEnvironmentData(): void {
   state.inventoryError = "";
   state.projects = null;
   state.projectsError = "";
+  state.groups = null;
   state.shownProject = null;
   state.scene = null;
   state.sceneFailed = false;

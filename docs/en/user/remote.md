@@ -146,7 +146,7 @@ session lasts 24 hours unless it is renewed, and you can revoke a device at any 
 ## Lightweight mode
 
 Closing the window quits vfox-plus, and the connections of other devices with it. Turn on
-*Lightweight mode* (it needs other devices to be allowed) and closing the window leaves
+*Lightweight mode* (it works without other devices, too: it only keeps the tasks going) and closing the window leaves
 vfox-plus running without it. The gateway and the phones that use it stay connected, and
 the tasks that run go on.
 

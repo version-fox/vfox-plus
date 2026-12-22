@@ -94,7 +94,7 @@ func (l Local) resolve(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	rest, ok := strings.CutPrefix(filepath.ToSlash(file), trimSlash(filepath.ToSlash(root))+"/")
+	rest, ok := cutPrefix(filepath.ToSlash(file), trimSlash(filepath.ToSlash(root))+"/", l.Machine.OS == "windows")
 	if !ok {
 		return "", false
 	}
@@ -102,6 +102,15 @@ func (l Local) resolve(path string) (string, bool) {
 		return drive + ":/" + rest, true
 	}
 	return "/" + rest, true
+}
+
+// cutPrefix is strings.CutPrefix, taking the letters of both case for the same
+// when fold is set, as the paths of Windows do.
+func cutPrefix(path, prefix string, fold bool) (string, bool) {
+	if len(path) >= len(prefix) && (path[:len(prefix)] == prefix || fold && strings.EqualFold(path[:len(prefix)], prefix)) {
+		return path[len(prefix):], true
+	}
+	return "", false
 }
 
 // look reads the install of the query in match, if it holds one.

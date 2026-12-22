@@ -76,9 +76,11 @@ describe("a row of a list of notices", () => {
   });
 
   it("holds still where the person asks for less motion, as everything on the page does", () => {
-    const reduced = of("*", "@media (prefers-reduced-motion:reduce)");
+    const reduced = of(":root:not([data-motion-pref=full]) *", "@media (prefers-reduced-motion:reduce)");
     expect(reduced["animation-duration"]).toBe(".01ms!important");
     expect(reduced["transition-duration"]).toBe(".01ms!important");
+    // ... and where the settings of this browser ask for it, whatever the system asks.
+    expect(of(":root[data-motion-pref=reduced] *")["transition-duration"]).toBe(".01ms!important");
   });
 
   it("has the corners of a segmented list by its place in it, as the rows of any other list do", () => {

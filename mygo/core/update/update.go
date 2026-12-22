@@ -55,6 +55,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
@@ -88,12 +89,58 @@ type Release struct {
 	Name string
 	// Page of the release on github.com.
 	Page string
+	// Body is the text of the release notes, as GitHub holds it: markdown.
+	Body string
 	// Assets of the release.
 	Assets []Asset
 }
 
 // Version strips the leading v of the tag: v0.2.0 becomes 0.2.0.
 func (r Release) Version() string { return strings.TrimPrefix(r.Tag, "v") }
+
+// MaxNotes is the most characters of the notes of a release that the application shows; what is more is left to the page.
+const MaxNotes = 4000
+
+// Notes are the lines of the notes of the release, ready to show: the line ends of every system are the same, the comments of
+// HTML that GitHub keeps in a body are gone, so are the blank lines at the ends and every blank line after another, and what is
+// beyond MaxNotes characters is cut at a line, with a last line that says so (truncated). An empty body has none.
+func (r Release) Notes() (lines []string, truncated bool) {
+	text := strings.ReplaceAll(strings.ReplaceAll(r.Body, "\r\n", "\n"), "\r", "\n")
+	for {
+		start := strings.Index(text, "<!--")
+		if start < 0 {
+			break
+		}
+		end := strings.Index(text[start:], "-->")
+		if end < 0 {
+			text = text[:start]
+			break
+		}
+		text = text[:start] + text[start+end+3:]
+	}
+	size, blank := 0, true
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, " \t")
+		if line == "" {
+			if blank {
+				continue
+			}
+			blank = true
+		} else {
+			blank = false
+		}
+		size += utf8.RuneCountInString(line)
+		if size > MaxNotes {
+			truncated = true
+			break
+		}
+		lines = append(lines, line)
+	}
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines, truncated
+}
 
 // NewerThan reports whether the release is newer than current: by the numbers
 // of their versions (core.CompareVersions), and a release is newer than a
@@ -185,6 +232,7 @@ func Check(ctx context.Context, client *http.Client, apiURL string) (Release, er
 		TagName string `json:"tag_name"`
 		Name    string `json:"name"`
 		HTMLURL string `json:"html_url"`
+		Body    string `json:"body"`
 		Assets  []struct {
 			Name               string `json:"name"`
 			BrowserDownloadURL string `json:"browser_download_url"`
@@ -198,7 +246,7 @@ func Check(ctx context.Context, client *http.Client, apiURL string) (Release, er
 	if strings.TrimSpace(raw.TagName) == "" {
 		return Release{}, fmt.Errorf("github api: no tag_name")
 	}
-	release := Release{Tag: raw.TagName, Name: raw.Name, Page: raw.HTMLURL}
+	release := Release{Tag: raw.TagName, Name: raw.Name, Page: raw.HTMLURL, Body: raw.Body}
 	for _, asset := range raw.Assets {
 		if asset.Name == "" || asset.BrowserDownloadURL == "" {
 			continue

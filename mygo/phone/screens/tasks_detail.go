@@ -104,13 +104,13 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 		})
 	}
 	kit.Label(k, func() string { return task().CommandLine }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
-	ui.Show(func() bool { return task().DroppedLines > 0 }, func() {
+	kit.Collapsible(k, "droppedLines", func() bool { return task().DroppedLines > 0 }, func() {
 		kit.Label(k, func() string { return droppedLines(task().DroppedLines) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 	})
 	ui.Show(func() bool { return output.Get().output == "" }, func() {
-		kit.Label(k, msg("taskNoOutput"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+		kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("taskNoOutput")} })
 	}, func() {
-		ui.Show(func() bool { o := output.Get(); return o.shown < o.total }, func() {
+		kit.Collapsible(k, "outputTail", func() bool { o := output.Get(); return o.shown < o.total }, func() {
 			note := func() string {
 				o := output.Get()
 				return tr("phoneTaskLogTail", "shown", o.shown, "total", o.total)
@@ -126,7 +126,7 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 	// which is said where the button would be.
 	view := r.environments(k)
 	readOnly := func() bool { return view().outdated() && taskEnvironment(task()) == r.place.Get().Environment }
-	ui.Show(func() bool { return taskRetryable(task().Status) && readOnly() }, func() {
+	kit.Collapsible(k, "retryReadOnly", func() bool { return taskRetryable(task().Status) && readOnly() }, func() {
 		kit.Label(k, msg("phoneErrReadOnly"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 	})
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {

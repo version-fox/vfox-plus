@@ -20,7 +20,7 @@ import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
 import { state } from "./state";
-import { atEnd, atWork, clearFinished, dismissResults, followLogs, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
+import { atEnd, atWork, clearFinished, dismissResults, followLogs, installVersions, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
@@ -476,5 +476,46 @@ describe("clearing the finished tasks", () => {
   it("offers no Undo where the computer cannot give them back", async () => {
     const [message, action, undo] = await cleared();
     expect([message, action, undo]).toEqual(["2 tasks cleared", undefined, undefined]);
+  });
+});
+
+describe("installing the versions that are missing", () => {
+  const missing = [
+    { sdk: "java", required: "21" },
+    { sdk: "node", required: "22" },
+    { sdk: "go", required: "1.22" },
+  ];
+  const posted = () => vi.mocked(api).mock.calls.filter(([path]) => path === "/api/tasks").map(([, init]) => JSON.parse(String(init?.body)).sdk);
+
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    vi.mocked(showError).mockReset();
+    state.environment = "local";
+    state.tasks = [];
+  });
+
+  it("asks for each, one by one", async () => {
+    vi.mocked(api).mockResolvedValue({ id: 1 });
+    await installVersions(missing);
+    expect(posted()).toEqual(["java", "node", "go"]);
+    expect(showError).not.toHaveBeenCalled();
+  });
+
+  it("leaves the rest where another environment is shown meanwhile, and says so", async () => {
+    vi.mocked(api).mockImplementation(async () => {
+      state.environment = "wsl:Ubuntu";
+      return { id: 1 };
+    });
+    await installVersions(missing);
+    expect(posted()).toEqual(["java"]);
+    expect(showError).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith("You switched to another environment meanwhile, so the rest of this was left undone.");
+  });
+
+  it("stops at the first that the application refuses, and says its reason once", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("vfox is too old", 400));
+    await installVersions(missing);
+    expect(posted()).toEqual(["java"]);
+    expect(vi.mocked(showError).mock.calls).toEqual([["vfox is too old"]]);
   });
 });

@@ -86,6 +86,29 @@ export interface Projects {
   suggestions: string[];
 }
 
+/** A project of a group; `problem` says why it cannot take a version of its group: missing for a folder that is gone, readonly for one that cannot be written. */
+export interface GroupMember {
+  path: string;
+  name: string;
+  problem?: "missing" | "readonly" | string;
+}
+
+/** A group of projects that are kept on the same versions (GET /api/groups). */
+export interface Group {
+  name: string;
+  projects: GroupMember[];
+  /** The versions that the group holds, by the name of the plugin. */
+  versions: Record<string, string>;
+}
+
+/** What a change of a version of a group queued (POST /api/groups/use). */
+export interface GroupUse {
+  tasks: Task[];
+  skipped: GroupMember[];
+  /** What each project used before, by its folder, left out for one that used nothing. */
+  before: Record<string, string>;
+}
+
 /** An SDK on the computer that a plugin found and vfox can link. */
 export interface Detected {
   version: string;

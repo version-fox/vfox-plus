@@ -397,9 +397,8 @@ func (a *App) showWindow() {
 }
 
 // windowsClosed runs when the last window has been closed. The application
-// quits, unless the lightweight mode is on and other devices may connect, which
-// is what it would keep running for: then the application goes on without its
-// window, and the server for other devices and the tasks with it.
+// quits, unless the lightweight mode is on: then the application goes on without its
+// window, in the tray, with its tasks and the server for other devices, if they may connect.
 func (a *App) windowsClosed() {
 	// The field that had the focus is left with the window, which shows nothing
 	// more: what the person typed into it is saved as leaving it saves it, before the
@@ -414,7 +413,7 @@ func (a *App) windowsClosed() {
 
 // keepsRunning tells whether closing the window leaves the application running.
 func (a *App) keepsRunning() bool {
-	return a.workspace.Settings.Settings().Lightweight && a.web.Status().Remote
+	return a.workspace.Settings.Settings().Lightweight
 }
 
 // releaseWindow lets go of everything that the window held: its widgets, the

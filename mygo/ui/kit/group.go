@@ -306,6 +306,9 @@ type SplitButtonSpec struct {
 	Icon string
 	// OnClick runs the action.
 	OnClick func()
+	// Tooltip is the tip of the action: what it does with the key that does it, where it has one. The arrow that points down
+	// opens the menu from the action, with the keyboard.
+	Tooltip string
 	// MenuTooltip names the trailing button.
 	MenuTooltip string
 	// Items are the entries of the menu.
@@ -369,8 +372,16 @@ func SplitButton[B SplitButtonValue](k Ctx, spec B) ui.Element {
 	return pair.Children(func() {
 		lead, in, en := press(k, pressSpec{
 			id: "action", role: RoleButton,
-			name: func() string { return b().Label }, disabled: disabled,
+			name: func() string { return b().Label }, disabled: disabled, tooltip: func() string { return b().Tooltip },
 			onClick: func() func() { return peek(b).OnClick },
+		})
+		open := ui.NewSignal(false)
+		lead.OnKey(func(key ui.KeyEvent) bool {
+			if key.Key != ui.KeyDown || key.Mods != 0 || ui.Untrack(disabled) {
+				return false
+			}
+			open.Set(true)
+			return true
 		})
 		pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 		// The lead is as high as its label needs, as a button is: at 225 % the line of a label is 45 dp, and a fixed height of 40 cut it top
@@ -402,7 +413,6 @@ func SplitButton[B SplitButtonValue](k Ctx, spec B) ui.Element {
 			touchTarget(buttonHeight)
 		})
 
-		open := ui.NewSignal(false)
 		trail, tin, ten := press(k, pressSpec{
 			id: "menu", role: RoleButton,
 			name:     func() string { return b().MenuTooltip },

@@ -19,20 +19,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/plugins/imagepicker"
 	"github.com/egoist/mygo/plugins/permissionflow"
-	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
-// pairCamera is the camera that takes the photo of a pairing code, while its preview
-// shows.
+// pairCamera is the camera that reads the pairing code as it comes into the view of its
+// preview, and takes the photo of it where the person chooses to, while the preview shows.
 type pairCamera interface {
 	// preview makes the preview in the box that it is made in, which it fills.
 	preview()
@@ -42,11 +43,13 @@ type pairCamera interface {
 	Destroy()
 }
 
-// systemCamera is the camera of the phone, which mygo's plugin shows.
+// systemCamera is the camera of the phone, which mygo's plugin shows. The plugin reads the QR codes in the
+// frames of the camera (CameraX with ZXing on Android, AVFoundation on iOS) and tells each one as it
+// comes into view, which pairScanned takes.
 type systemCamera struct{ *camera.Camera }
 
-func (s systemCamera) preview() {
-	ui.WebView(s.Camera).Style(style.Width(style.Fill), style.Height(style.Fill))
+func (c systemCamera) preview() {
+	ui.WebView(c.Camera).Style(s.Width(s.Fill), s.Height(s.Fill))
 }
 
 // pairReading is what a pairing page keeps for reading a pairing code from a photo or
@@ -64,6 +67,12 @@ type pairReading struct {
 	camera pairCamera
 	shown  *ui.Signal[bool]
 }
+
+// The size of the preview of the camera, in dp, and of the frame that marks where the code goes.
+const (
+	pairPreviewHeight = 280
+	pairFrameSize     = 180
+)
 
 // idleReading returns the reads of a page that reads nothing yet.
 func idleReading() *pairReading {
@@ -191,32 +200,53 @@ func (r *Root) pairStartCamera(p *pairReading) {
 	}
 }
 
-// pairCameraPage shows the preview of the camera while it is open, and its shutter.
+// pairCameraPage shows the preview of the camera while it is open: the frame that the code goes in, the line that says what
+// to do (or why the last code was not taken), and the shutter, which is the way to read a code that the live reading does
+// not catch. The frame and the line sit over the preview, which fills the box.
 func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
+	cs := k.Colors()
 	ui.Show(p.shown.Get, func() {
 		cam := p.camera
-		ui.Box().Style(style.Height(240), style.NoShrink(true), style.Width(style.Fill)).Children(func() {
+		ui.Box().Key("viewfinder").Style(s.Height(pairPreviewHeight), s.NoShrink(true), s.Width(s.Fill),
+			s.Radius(kit.CornerExtraLarge), k.Background(cs.SurfaceContainerHighest)).Children(func() {
 			if cam != nil {
 				cam.preview()
 			}
-			ui.Row().Style(style.Position(style.Absolute), style.Left(8), style.Right(8), style.Bottom(8), style.Gap(8)).Children(func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{
-						ID:       "shoot",
-						Kind:     kit.FilledButton,
-						Label:    tr("phonePairShoot"),
-						Icon:     "qrCode",
-						Disabled: p.busy.Get(),
-						OnClick:  func() { r.pairTakePhoto(p) },
-					}
-				}).Style(style.Grow(1))
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{
-						ID:      "stopCamera",
-						Kind:    kit.TextButton,
-						Label:   tr("actionCancel"),
-						OnClick: func() { p.camOn.Set(false) },
-					}
+			// The frame is a mark and no control: it takes no touch, and TalkBack reads the line under it.
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Box().Key("viewfinderFrame").Style(s.Width(pairFrameSize), s.Height(pairFrameSize), s.Radius(kit.CornerLarge),
+					s.BorderWidth(3), s.BorderColor(k.Color(cs.Primary)))
+			})
+			ui.Column().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Gap(8)).Children(func() {
+				ui.Row().Style(s.Justify(s.Center)).Children(func() {
+					ui.Box().Style(s.Radius(kit.CornerFull), s.Padding(6, 12), k.Background(cs.SurfaceContainerHigh)).Children(func() {
+						kit.Label(k, func() string {
+							if note := p.note.Get(); note != "" {
+								return tr(note)
+							}
+							return tr("phonePairAim")
+						}, kit.Type(kit.LabelLarge), cs.OnSurface, kit.Breakable()).Role(ui.RoleStatus)
+					})
+				})
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:       "shoot",
+							Kind:     kit.TonalButton,
+							Label:    tr("phonePairShoot"),
+							Icon:     "qrCode",
+							Disabled: p.busy.Get(),
+							OnClick:  func() { r.pairTakePhoto(p) },
+						}
+					}).Style(s.Grow(1))
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID:      "stopCamera",
+							Kind:    kit.TonalButton,
+							Label:   tr("actionCancel"),
+							OnClick: func() { p.camOn.Set(false) },
+						}
+					})
 				})
 			})
 		})
@@ -226,7 +256,7 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 // pairOpenCamera makes the camera of a pairing page. It returns nil, and says so in
 // the note, when the phone has no camera to use.
 func (r *Root) pairOpenCamera(p *pairReading) pairCamera {
-	cam, err := r.openCamera()
+	cam, err := r.openCamera(func(text string) { r.pairScanned(p, text) })
 	if err != nil {
 		p.note.Set("phonePairCameraUnavailable")
 		return nil
@@ -237,17 +267,35 @@ func (r *Root) pairOpenCamera(p *pairReading) pairCamera {
 // errNoWindow is an app that has no window to show a camera in.
 var errNoWindow = errors.New("the app has no window")
 
-// openSystemCamera makes the preview of the camera in the window of the app.
-func openSystemCamera() (pairCamera, error) {
+// openSystemCamera makes the preview of the camera in the window of the app. onCode is called, on the main
+// thread, with each QR code that comes into the view of the camera.
+func openSystemCamera(onCode func(string)) (pairCamera, error) {
 	windows := mygo.Windows()
 	if len(windows) == 0 {
 		return nil, errNoWindow
 	}
-	cam, err := camera.New(windows[0], camera.Options{})
+	cam, err := camera.New(windows[0], camera.Options{OnCode: func(code camera.Code) { onCode(code.Text) }})
 	if err != nil {
 		return nil, err
 	}
 	return systemCamera{cam}, nil
+}
+
+// pairScanned takes the QR code that the camera reads live. A pairing link ends the scan as a photo does: the camera
+// is turned off, the link is put in the field, and the dialog that asks the user to confirm the computer opens
+// (the phone never pairs by itself). Any other code leaves the camera on, and says so, so that the person can aim
+// at the right one: the camera tells a code once while it stays in view. It runs on the main thread, and
+// ignores a code that comes while a read of a photo runs, or after the camera was turned off.
+func (r *Root) pairScanned(p *pairReading, text string) {
+	if p.camera == nil || !p.camOn.Peek() || p.busy.Peek() {
+		return
+	}
+	text = strings.TrimSpace(text)
+	if !pairFieldHoldsLink(text) {
+		p.note.Set("phonePairNotLink")
+		return
+	}
+	r.pairFinish(p, text, "")
 }
 
 // pairTakePhoto takes a photo with the camera, and reads the pairing code of it, in the
@@ -262,6 +310,13 @@ func (r *Root) pairTakePhoto(p *pairReading) {
 		var link, note string
 		if err != nil {
 			note = "phonePairPhotoFailed"
+			// A camera that could not start, as a phone with none that the app can use, takes no photo at all: the
+			// preview is of no use, and the picture is what is left.
+			var failure *mygo.NativeError
+			if errors.As(err, &failure) && failure.Code == "NoCamera" {
+				note = "phonePairCameraUnavailable"
+				r.later(func() { p.camOn.Set(false) })
+			}
 		} else {
 			link, note = pairReadCode(path)
 		}

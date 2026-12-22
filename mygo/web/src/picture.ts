@@ -26,6 +26,7 @@ import { Painter, type IconShape, type Resources } from "./paint";
 import { parseOutline, type Cubic } from "./shapes";
 import { Motions, SPRINGS } from "./spring";
 import { onThemeChange } from "./theme";
+import { lessMotion } from "./transition";
 import { CLICK_SLOP, Turn, type TurnLimits } from "./turn";
 
 /** The monospaced family of the text of the page, as the style sheet has it. */
@@ -102,7 +103,7 @@ export abstract class Picture extends HTMLElement {
 
   /** Whether nothing moves: the system asks for less motion. */
   get still(): boolean {
-    return this.reduced.matches;
+    return lessMotion();
   }
 
   /** The frames of what goes on by itself, in milliseconds apart: about thirty a second. */

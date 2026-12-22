@@ -148,6 +148,14 @@ const (
 	CodeNoSuchProject = "noSuchProject"
 	// CodeNoDirectory: the folder is not there: {path}.
 	CodeNoDirectory = "noDirectory"
+	// CodeGroupNameEmpty: a group needs a name.
+	CodeGroupNameEmpty = "groupNameEmpty"
+	// CodeGroupNameLong: the name of the group is too long.
+	CodeGroupNameLong = "groupNameLong"
+	// CodeGroupNameTaken: another group has the name.
+	CodeGroupNameTaken = "groupNameTaken"
+	// CodeNoSuchGroup: there is no such group.
+	CodeNoSuchGroup = "noSuchGroup"
 
 	// CodeInstallRunning: vfox is being installed already.
 	CodeInstallRunning = "installRunning"

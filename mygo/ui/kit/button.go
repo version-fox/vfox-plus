@@ -47,6 +47,8 @@ type ButtonSpec struct {
 	Name string
 	// Icon is the icon before the label, if any.
 	Icon string
+	// Tooltip is what a tip says beside the button: the key that presses it, where it has one. Empty for none.
+	Tooltip string
 	// OnClick runs when the button is clicked.
 	OnClick func()
 	// Disabled makes the button inert.
@@ -132,6 +134,7 @@ func Button[B ButtonValue](k Ctx, spec B) ui.Element {
 			}
 			return b().Label
 		},
+		tooltip:  func() string { return b().Tooltip },
 		disabled: func() bool { return b().Disabled },
 		onClick:  func() func() { return peek(b).OnClick },
 	})

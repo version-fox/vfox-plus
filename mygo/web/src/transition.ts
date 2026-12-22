@@ -19,6 +19,8 @@
 // springs. A browser without the API gets a plain animation of the new page, and
 // a person who asks for less motion gets none.
 
+import { motionChoice } from "./theme";
+
 /**
  * How a change of page moves: between destinations they fade through; from a
  * list to its details and back they share the horizontal axis, and the item that
@@ -55,8 +57,10 @@ export function takeOpening(): HTMLElement | null {
   return element?.isConnected ? element : null;
 }
 
-/** Whether the person asks for less motion: what moves then is in place at once. */
+/** Whether the person asks for less motion, of this browser or of the system: what moves then is in place at once. */
 export function lessMotion(): boolean {
+  const chosen = motionChoice();
+  if (chosen !== "system") return chosen === "reduced";
   return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 }
 

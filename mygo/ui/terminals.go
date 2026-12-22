@@ -333,6 +333,10 @@ func (a *App) terminalItem(k kit.Ctx, model *state.EnvModel, shell func() shells
 		sh := shell()
 		state := a.shellState(sh)
 		said := []string{name(), state}
+		// The button that activates says that it is not, and the check that it is: the line says what neither does.
+		if sh.CanActivate() || sh.State == shells.StateActive {
+			state = ""
+		}
 		for _, tag := range tags() {
 			said = append(said, tag.Label)
 		}

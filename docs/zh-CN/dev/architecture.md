@@ -228,7 +228,9 @@ GUI 自身设置存为 JSON：
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
 | `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |
 | `activityView` | string | 无 | 总览用哪种模式画进行中的安装（[进行中](design-system.md#图画)）：`conveyor`、`orbit`、`loom`、`locks` 或 `rhythm`。没有，或是这个版本不认识的模式，即为 `conveyor`。 |
-| `lightweight` | boolean | `false` | 其他设备可以连接时，关闭窗口后应用不退出，继续无窗口运行。 |
+| `groups` | list | `[]` | 项目分组：名称、项目文件夹与在其上设置的版本。 |
+| `editor` | string | `""` | 打开项目文件夹的命令（仅桌面端）。 |
+| `lightweight` | boolean | `false` | 关闭窗口后应用不退出，在托盘里继续无窗口运行，无论其他设备能否连接。 |
 | `webRemote` | boolean | `false` | 允许网络中的其他设备通过 HTTPS 连接：Docker 网关、手机与其他电脑。 |
 | `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供 Web 界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
 | `webPort` | integer | 无 | 其他设备连接的端口，1024 到 65535；无表示 8369。 |
@@ -485,11 +487,11 @@ config:
 ---
 stateDiagram-v2
     accTitle: 窗口与轻量模式
-    accDescr: 应用带着窗口启动。关闭窗口时应用退出，除非轻量模式开启且其他设备可以连接，此时它无窗口继续运行，释放窗口占用的东西，并在托盘里放一个图标。在图标的菜单里选打开，或再次启动应用，会重新打开窗口；从图标的菜单、设置、已配对的页面退出，或收到信号，应用结束。
+    accDescr: 应用带着窗口启动。关闭窗口时应用退出，除非轻量模式开启，此时它无窗口继续运行，释放窗口占用的东西，并在托盘里放一个图标。在图标的菜单里选打开，或再次启动应用，会重新打开窗口；从图标的菜单、设置、已配对的页面退出，或收到信号，应用结束。
     direction LR
     [*] --> window: 启动
-    window --> quit: 关闭窗口，<br/>轻量模式关闭<br/>或没有其他设备
-    window --> background: 关闭窗口，<br/>轻量模式开启且<br/>其他设备已允许
+    window --> quit: 关闭窗口，<br/>轻量模式关闭
+    window --> background: 关闭窗口，<br/>轻量模式开启
     background --> window: 托盘图标 ·<br/>再次启动
     background --> quit: 退出 · 信号
     window --> quit: 退出
@@ -502,8 +504,7 @@ stateDiagram-v2
     class quit stop
 ```
 
-关闭最后一个窗口（`OnWindowAllClosed`）会让应用退出，除非 `Settings.Lightweight` 开启且
-`Host.Status().Remote`。此时 `App.releaseWindow` 放掉窗口占用的全部东西（控件、页面、列表、任务上的监听、
+关闭最后一个窗口（`OnWindowAllClosed`）会让应用退出，除非 `Settings.Lightweight` 开启（它不需要其他设备：就是“最小化到托盘”选项）。此时 `App.releaseWindow` 放掉窗口占用的全部东西（控件、页面、列表、任务上的监听、
 本为窗口准备的工作），在托盘里放上图标（见[托盘](#托盘)），并把 Go 的内存还给系统，两秒后如果窗口仍关着，
 再告诉系统它暂时不要自己文件的页（`App.scheduleTrim`，见
 [内存页](memory.md#应用对文件页做了什么)）；之后打开的窗口从干净状态开始。任务、给其他设备的服务器及其会话继续，因为它们不属于窗口。mygo 的界面库（GTK 4 及其库）仍留在内存里，所以轻量模式

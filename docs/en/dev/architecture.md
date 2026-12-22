@@ -289,7 +289,9 @@ again saves it.
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
 | `activityView`     | string          | absent       | How the overview pictures the installations on their way ([the activity](design-system.md#pictures)): `conveyor`, `orbit`, `loom`, `locks` or `rhythm`. Absent, or a mode that this version does not know, means `conveyor`. |
-| `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, while other devices may connect. |
+| `groups`           | list            | `[]`         | Groups of projects, each a name, its project folders and the versions set on it. |
+| `editor`           | string          | `""`         | The command that opens a project folder (the desktop only). |
+| `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, in the tray, whether or not other devices may connect. |
 | `webRemote`        | boolean         | `false`      | Let other devices on the network connect, over HTTPS: the Docker gateway, phones and other computers. |
 | `webInterface`, `remoteAccess` | boolean | absent | Retired: the application serves no web interface on its computer. Read only, so that they are dropped from the file, and never written. |
 | `webPort`          | integer         | absent       | The port that other devices connect to, from 1024 to 65535; absent means 8369. |
@@ -653,11 +655,11 @@ config:
 ---
 stateDiagram-v2
     accTitle: The window and the lightweight mode
-    accDescr: The application starts with its window. When the window is closed it quits, unless the lightweight mode is on and other devices may connect, in which case it keeps running without a window, releasing what the window held and putting an icon in the tray. Choosing Open in the menu of the icon, or starting the application again, opens the window again; quitting from the menu of the icon, from the settings, from a paired page or by a signal ends it.
+    accDescr: The application starts with its window. When the window is closed it quits, unless the lightweight mode is on, in which case it keeps running without a window, releasing what the window held and putting an icon in the tray. Choosing Open in the menu of the icon, or starting the application again, opens the window again; quitting from the menu of the icon, from the settings, from a paired page or by a signal ends it.
     direction LR
     [*] --> window: start
-    window --> quit: window closed,<br/>lightweight off<br/>or no other devices
-    window --> background: window closed,<br/>lightweight on and<br/>other devices allowed
+    window --> quit: window closed,<br/>lightweight off
+    window --> background: window closed,<br/>lightweight on
     background --> window: tray icon ·<br/>started again
     background --> quit: Quit · signal
     window --> quit: Quit
@@ -671,7 +673,7 @@ stateDiagram-v2
 ```
 
 Closing the last window (`OnWindowAllClosed`) quits the application, unless
-`Settings.Lightweight` is on and `Host.Status().Remote`. Then `App.releaseWindow` lets go of
+`Settings.Lightweight` is on (it needs no other devices: it is the option to minimize to the tray). Then `App.releaseWindow` lets go of
 everything that the window held (the widgets, the page, the lists, the listeners on the tasks,
 the work that was meant for the window), puts the icon in the tray (see [The tray](#the-tray)), and
 returns the memory of Go to the system, and two seconds later, if the window is still closed, tells the

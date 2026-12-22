@@ -20,8 +20,8 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 | --- | --- |
 | `main.go` | The entry point. On Linux, `go run ./phone` (from `mygo/`) opens the app in a window of a phone's size, for development. |
 | `app/` | The model of the app: the pages, the tabs and the backend that the screens show. |
-| `screens/` | The screens, drawn by mygo: the pairing screen and the four tabs, Overview, Projects, Toolchain and Settings, with the pages above them. |
-| `pairing/` | The pairing link, the fingerprint of the certificate of the computer, and the reading of a QR code that carries a link, from a photo. |
+| `screens/` | The screens, drawn by mygo: the pairing screen and the four tabs, Overview, Projects, Toolchain and Settings, with the pages above them, and the command palette (`palette.go`, the matching of [`ui/palette`](../../../mygo/ui/palette) and the dialog of the kit). |
+| `pairing/` | The pairing link, the fingerprint of the certificate of the computer, and the reading of a QR code that carries a link, from a photo or a picture. The live reading of the camera is mygo's camera plugin (CameraX and ZXing, Apache-2.0), which the app has built in already: it tells each code that comes into view, and `screens/pairing_camera.go` takes it. |
 | `remote/` | The client of [the remote protocol](remote-protocol.md). |
 | `store/` | What the app keeps between launches. |
 | `i18n/` | The language of the screens, which say the messages of the catalogues of `shared/i18n` in English and Simplified Chinese ([Internationalisation](i18n.md)). |

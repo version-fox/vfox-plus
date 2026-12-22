@@ -705,7 +705,8 @@ the list at once; a search with arguments is not kept.
 | Command                                      | Why |
 | -------------------------------------------- | --- |
 | `vfox activate`, `vfox env`                  | Shell integration: they print shell code or a session environment. The GUI shows how to [activate a shell](#activating-a-shell) instead; only for Nushell, whose once command writes its own script, does it [run `vfox activate`](#activating-on-request), when a person asks for it. |
-| `vfox use --session`, `vfox exec`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox use --session`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox exec` | Runs a program and ends; the interface does not run it. A version offers its command to copy, `vfox exec <sdk>@<version> -- `, and on the desktop a terminal opened in that environment. |
 | `vfox upgrade`                               | Replaces the vfox executable, which a package manager or an installer usually owns; vfox is upgraded the way it was installed, or the latest release is [installed](#installing-vfox) into the folder of the user when a person asks for it. |
 
 ### Installing vfox

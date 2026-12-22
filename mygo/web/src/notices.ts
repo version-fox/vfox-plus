@@ -379,7 +379,7 @@ function pageBody() {
       actions: html`<button type="button" class="btn" id="noticesRetry" ?disabled=${store.loading} @click=${() => void loadNotices()}>${t("retry")}</button>`,
     });
   }
-  if (!notices.length) return stateBlock({ icon: "notifications", title: t("noticesEmptyTitle"), body: t("noticesEmptyBody") });
+  if (!notices.length) return stateBlock({ icon: "notifications", title: t("noticesEmptyTitle") });
   return groupList(notices);
 }
 

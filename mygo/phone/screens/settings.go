@@ -29,11 +29,12 @@ import (
 // through Do.
 func (r *Root) settingsTab(k kit.Ctx) {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		kit.PageHeader(k, func() string { return tabTitle(app.TabSettings) }, "", nil)
+		kit.PageHeader(k, func() string { return tabTitle(app.TabSettings) }, "", nil, func() { r.paletteButton(k) })
 		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(16)).Children(func() {
 				r.phoneGroup(k)
 				r.settingsConnectionSection(k)
+				r.settingsDevicesSection(k)
 				r.settingsAppSection(k)
 				r.settingsConfigSection(k)
 				r.settingsAboutSection(k)

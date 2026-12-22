@@ -53,11 +53,11 @@ func (a *App) errorView(k kit.Ctx, title func() string, err func() error, retry 
 // loadingView shows that something is loading, in the middle of the space, with label, or a
 // generic one where label says nothing.
 func (a *App) loadingView(k kit.Ctx, label func() string) {
-	kit.LoadingMessage(k, label, func() string {
-		if text := label(); text != "" {
-			return text
-		}
-		return a.T("loading")
+	// Where nothing is said, what loads is a list: its rows are drawn as blocks over a progress that has no end.
+	mui.Show(func() bool { return label() == "" }, func() {
+		kit.LoadingRows(k, func() string { return a.T("loading") })
+	}, func() {
+		kit.LoadingMessage(k, label, label)
 	})
 }
 

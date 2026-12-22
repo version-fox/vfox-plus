@@ -117,6 +117,12 @@
     "envSwitch": "unfold_more",
     "envStart": "play_arrow",
     "envConnect": "cable",
-    "edit": "edit"
+    "edit": "edit",
+    "group": "workspaces",
+    "addGroup": "group_add",
+    "plan": "checklist",
+    "exportFile": "upload_file",
+    "importFile": "file_open",
+    "editor": "edit_document"
   }
 }

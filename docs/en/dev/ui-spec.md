@@ -1033,9 +1033,8 @@ Grouped in segmented lists:
   computers connect (`settingsRemote`, a switch that asks for a confirmation first, since it opens
   the computer to the network; its subtitle says why it cannot, `webRemoteFailed`, when the port is
   taken). The application shows no web interface on its own computer, so there is no switch for one.
-  The lightweight mode (`settingsLightweight`, a switch that keeps the application running without
-  its window for the other devices; needs other devices, which its subtitle says when they are off,
-  `settingsNeedsOtherDevices`). While other devices are allowed, the list adds the port (`settingsWebPort`, a text field saved on Enter or when leaving the field,
+  The lightweight mode (`settingsLightweight`, a switch that keeps the application running in the tray without
+  its window; it works whether or not other devices are allowed). While other devices are allowed, the list adds the port (`settingsWebPort`, a text field saved on Enter or when leaving the field,
   and refused when it is not a port from 1024 to 65535; another port than the one that is set asks first while devices are
   paired, in a question of the destructive kind that says that every paired device has to pair again, `webPortConfirmTitle`
   and `webSessionsEndBody`, and the field holds the port that is set again however the question is closed; a port that the
@@ -1067,15 +1066,25 @@ Grouped in segmented lists:
   `webPortChanged`), with *Pair again* (`pairAgain`), which leads to the page of the gateway. A port that the computer
   cannot listen on is refused (409, `refusalPortUnavailable`) and saves nothing: the row of the port says why, in the
   words of the computer, and the field holds the port that is set again. The row of the device that the page is
-  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, says
-  that this browser's connection ends with it (`webDeviceRevokeThisBody`); afterwards the page says so
-  (`webDeviceRevoked`) as it does of the others. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
+  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, is the one of the
+  others (`webDeviceRevokeBody`, which says that devices it invited lose access too); afterwards the page says that its own connection
+  ended (`webDeviceRevoked`) as it does of the others. The button that revokes is in the colour of errors. While the lightweight mode is on, *Quit vfox+* (`webQuit`,
   a tonal button in every interface, since the confirmation that it asks is the one in the colour of errors)
   ends the application after that confirmation, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has
   *Open vfox+* (`trayOpen`) and *Quit vfox+* (`webQuit`, without a confirmation: there is no window
   to ask in). The icon is the fox of the application
-  icon without its plate; see [the architecture](architecture.md#the-tray).
+  icon without its plate; see [the architecture](architecture.md#the-tray). The lightweight mode needs no other devices, in the
+  web interface as on the desktop: its switch and *Quit vfox+* do not wait for them.
+- **Appearance**, in the web interface: the light, the dark or the system (`settingsTheme`) and the animation, in full, reduced or as
+  the system asks (`settingsMotion`), which the browser keeps; the computer's own are those of its application. **About** links the
+  source, the documentation and the licences. **Backup** writes the settings to a file of the browser (`GET /api/backup`) and reads one:
+  the changes that the file would make are listed first (`backupPreviewTitle`), and applying them has *Undo*
+  (`POST /api/backup/undo`).
+- **Groups of projects**, in the web interface as on the desktop: under the list of the projects (`projectGroups`), each group opens a
+  sheet to add and take out projects and to set a version for all of them (`POST /api/groups/use`, whose *Undo* has each project
+  use what it used before, or take the tool out); a project row shows its group, and the menu of a project adds it to a group or takes it
+  out. Deleting a group has *Undo*, which makes the group again with its projects (not the versions that it kept).
 - **SSH hosts**, on the desktop: the [hosts](#ssh-hosts) that the person adds, edits and removes.
 - **vfox**: the executable with its origin (`settingsExecutableDetected`,
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
@@ -1199,7 +1208,11 @@ in which the phone tries again, before the bar says so, so that a break of a mom
 The pairing page is shown when the phone has no computer, when it must pair again (*This phone must pair
 again*), when the computer's certificate changed (*The computer's certificate changed*), and as a page above
 the tabs for *Pair a new link*. It has a short explanation (*How to pair*) and a field for the pairing link,
-which three buttons fill: *Paste*, *Photo* (the camera reads the code) and *Picture* (an image of the code).
+which three buttons fill: *Paste*, *Photo* (the camera reads the code live in a viewfinder, with a shutter,
+*Take the photo*, as the way back to a photo; a code that is no pairing link is named and the camera goes on) and *Picture* (an image of the code).
+Each tab has a *Search* button in its header that opens the command palette, which the keyboard opens with Ctrl+K, and which
+lists the pages, the installed SDKs and their versions, the projects and the plugins of the registry of the computer
+shown, and reads the same words as the desktop (*use go 1.22*, *install java 21*, *add zig*).
 *Connect* checks the computer and opens the dialog *Trust this computer?*. The dialog shows
 *Checking the computer…* while the check runs, then the address that the link names (`host:port`) and the
 fingerprint of the certificate, each under its name, with *Cancel* and *Trust and pair*. A line in red warns
@@ -1256,6 +1269,18 @@ bind is answered with 409, nothing saved: the field says why in the computer's w
 and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
 forgets its session and shows the pairing page (*This phone must pair again*).
 
+Under the connections the group *Paired devices* (`webDevices`) lists the devices that the computer says are paired
+(`GET /api/devices`, see [Devices](remote-protocol.md#devices)), each with what it is, when it paired and was last seen, where it
+came from, who invited it, and *Revoke* (`DELETE /api/devices/<id>`), which asks first, since only pairing again takes it back.
+The device that is this phone is marked (`phoneDeviceThis`), and the question for it, and for a device that invited it, says that
+the connection of this phone ends with it (`phoneDeviceRevokeThisBody`): the phone then forgets its session and shows the
+pairing page. A computer with an older vfox+, which has no list, shows no group. The rows of the connections that depend on
+a switch (the port, the pairing) grow in and collapse out on a spring, as the notices do.
+
+*About* shows the version, *Source code* and *vfox documentation* (both open in the browser, as on the desktop) and
+*Open-source licenses*, which opens a dialog with a search (`phoneLicensesSearch`) over a list of the works, each folded under
+its name: a notice opens under its row on a spring, and a search opens the notices that have the words.
+
 *vfox executable* and *Environment variables* are cards that show what the computer has, which can be
 selected and copied: the path in monospace, or `settingsExecutableDetected` where none is chosen, and the
 variables a `KEY=value` line each, sorted by name, or `phoneEnvironmentNone`, each with
@@ -1292,6 +1317,10 @@ ignored, and without `moveStorage` no row sends the person to the computer to mo
 **Searches that find nothing** offer the next step: the installed plugins `phoneFindInRegistry`, which opens the registry
 searched for the same words; the registry `phoneAddFromSource`; the versions to download `phoneInstallNamed`, which opens
 the install by name with what was searched, where that can be a version and vfox is not read only.
+
+The places that say there is nothing say it the same way, with a status message (icon, title, and what to do next): the list of
+tasks (`phoneNoTasks`, `phoneNoTasksNext`), a task or a log with no output (`taskNoOutput`), and a registry search that finds
+nothing, which names the words searched for (`phoneNoPluginsFor`) and offers *Clear search* besides *Add from source*.
 
 **Back** gives up the selected installs of the SDKs of the system first, and leaves the page the next time.
 
@@ -1359,3 +1388,12 @@ in JSON, as the instance's do, and the manifest in plain text: they are read by 
 `invite`, `forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check`, `gateway-shots` and
 `web-check` read the pages by them, by the button of the page of a pairing link (`form[action^="/auth/connect/"] button`), and by the form of
 the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).
+
+## Groups, plan, backup and the smaller tools
+
+- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo.
+- **Plan** (Registry page, Alt+P): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo.
+- **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
+- **Backup** (Settings): Export writes the settings without secrets, devices or other environments; Import shows the changes first and adds, never removes, with an Undo.
+- **What's new** (Settings, update row) shows the notes of the release.
+- **Which**: where a shell would run another program than the version, the SDK page says which.

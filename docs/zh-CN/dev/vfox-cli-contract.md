@@ -516,7 +516,8 @@ Retargeted global, current project, and session links. In other projects, rerun 
 | 命令 | 原因 |
 | --- | --- |
 | `vfox activate`、`vfox env` | Shell 集成：打印 shell 代码或会话环境。GUI 只展示[激活 shell](#激活-shell) 的方法；只有 Nushell（它的一次性命令自己写脚本）会在用户要求时[运行 `vfox activate`](#按需激活)。 |
-| `vfox use --session`、`vfox exec`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox use --session`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox exec` | 运行程序后即结束，界面不运行它。版本提供可复制的命令 `vfox exec <sdk>@<version> -- `；桌面端还可在该环境中打开终端。 |
 | `vfox upgrade` | 替换 vfox 可执行文件，归包管理器或安装器管；vfox 按安装方式升级，或在用户要求时把最新版[安装](#安装-vfox)到用户目录。 |
 
 ### 安装 vfox

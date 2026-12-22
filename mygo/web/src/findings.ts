@@ -313,3 +313,13 @@ export function commandBox(command: string) {
     <button type="button" class="iconbtn sm" aria-label=${t("copy")} title=${t("copy")} @click=${() => copyText(command)}>${icon("content-copy", "sm")}</button>
   </div>`;
 }
+
+/** The program that a shell runs instead of the commands of the plugin, where `vfox doctor` says that one does (path.shadowed): the first such finding that is not ignored. */
+export function shadowing(sdk: string): { version: string; commands: string; winner: string } | null {
+  for (const finding of state.doctor.report?.findings ?? []) {
+    if (finding.id === "path.shadowed" && !finding.ignored && finding.sdk.toLowerCase() === sdk.toLowerCase() && finding.detail?.winner) {
+      return { version: finding.version, commands: finding.detail.commands ?? "", winner: finding.detail.winner };
+    }
+  }
+  return null;
+}

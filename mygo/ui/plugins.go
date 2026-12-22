@@ -17,6 +17,7 @@ package ui
 import (
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -94,6 +95,17 @@ func (a *App) pluginsPage(k kit.Ctx) {
 		kit.PageHeader(k, func() string { return a.T("pluginsTitle") }, "", back,
 			func() {
 				a.refreshButton(k, "refresh", func() bool { return em.registry.Get().Loading }, func() { model.Registry.Load() })
+			},
+			func() {
+				kit.Tip(k, kit.Button(k, func() kit.ButtonSpec {
+					label := a.T("planOpen")
+					if picked := len(a.planNames()); picked > 0 {
+						label = a.T("planOpenPicked", "count", picked)
+					}
+					return kit.ButtonSpec{ID: "plan", Kind: kit.TonalButton, Icon: "plan", Label: label, OnClick: func() { a.askPlan(model) }}
+				}), func() string {
+					return a.T("navShortcut", "label", a.T("planTitle"), "keys", keysText(planMods, planKey))
+				})
 			},
 			func() {
 				a.keepOpener(openerSource, kit.Button(k, func() kit.ButtonSpec {
@@ -249,6 +261,14 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 						ID: "homepage", Icon: "openInNew", Tooltip: a.T("actionOpenHomepage"), Disabled: plugin().Homepage == "",
 						OnClick: func() { a.openURL(plugin().Homepage) },
 					}
+				})
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					picked := slices.Contains(a.planNames(), name)
+					label := a.T("planPick")
+					if picked {
+						label = a.T("planUnpick")
+					}
+					return kit.IconButtonSpec{ID: "plan-pick", Icon: "plan", Tooltip: label, Name: label + " " + name, Selected: picked, OnClick: func() { a.togglePlan(name) }}
 				})
 				mui.Spacer()
 				type button int

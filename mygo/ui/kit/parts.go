@@ -158,6 +158,10 @@ func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOpt
 	}
 	return row.Children(func() {
 		heading := Label(k, title, style, cs.OnSurface, Breakable(), Heading()).Style(s.Grow(1), s.Shrink(1)).Role(ui.RoleHeading).Level(2)
+		if o.beside != nil {
+			// What stands beside the title leaves the room to the space after it, so that the controls stay at the end.
+			heading.Style(s.Grow(0))
+		}
 		if o.wrap {
 			// The title is what the controls give way to: it keeps the width that it needs, and they go under it when there is no
 			// room for both on a line.
@@ -166,6 +170,10 @@ func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOpt
 				w, _ := k.Measure(said(), style, k.TextScale(), 0)
 				return w
 			}))
+		}
+		if o.beside != nil {
+			o.beside()
+			ui.Box().Style(s.Grow(1))
 		}
 		if trailing != nil {
 			trailing()
@@ -176,7 +184,14 @@ func SectionHeader[T Text](k Ctx, title T, trailing func(), options ...HeaderOpt
 // HeaderOption changes how SectionHeader is laid out.
 type HeaderOption func(*headerOptions)
 
-type headerOptions struct{ wrap bool }
+type headerOptions struct {
+	wrap   bool
+	beside func()
+}
+
+// Beside puts a small mark right after the title of a section, such as the check of a section that has nothing to do: the layout
+// says it, and no sentence has to. The controls stay at the end of the header.
+func Beside(mark func()) HeaderOption { return func(o *headerOptions) { o.beside = mark } }
 
 // WrapTrailing has the controls at the end of the header go under its title, at the start of the next line, where the line has no room
 // for the title at the width that it needs and for them: the title is then never made narrower than its words.
@@ -288,4 +303,35 @@ func LoadingMessage[T, U Text](k Ctx, label T, accessibleLabel U) ui.Element {
 // differently, such as the output of a task, which hangs under its list item.
 func Panel(k Ctx, col Color, top, bottom float32, content func()) ui.Element {
 	return ui.Column().Style(k.Background(col), s.Radius(top, top, bottom, bottom)).Children(content)
+}
+
+// LoadingRows is what a list shows while it loads: the wavy progress that has no end, over the rows that will be there, as
+// blocks of the shape of a row, so that the page does not jump when they arrive. It says nothing in words: the progress is
+// named for assistive technology.
+func LoadingRows[T Text](k Ctx, accessibleLabel T) ui.Element {
+	cs := k.Colors()
+	name := textOf(accessibleLabel)
+	const rows = 3
+	return ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24), s.Gap(16)).Children(func() {
+		WavyProgress(k, func() WavySpec { return WavySpec{ID: "loading-rows", Indeterminate: true, Label: name()} }).
+			Style(s.Width(s.Fill))
+		ui.Column().Style(s.Gap(2)).Children(func() {
+			for i := range rows {
+				radii := Radii{CornerExtraSmall, CornerExtraSmall, CornerExtraSmall, CornerExtraSmall}
+				switch {
+				case i == 0:
+					radii = Radii{CornerLargeInc, CornerLargeInc, CornerExtraSmall, CornerExtraSmall}
+				case i == rows-1:
+					radii = Radii{CornerExtraSmall, CornerExtraSmall, CornerLargeInc, CornerLargeInc}
+				}
+				ui.Row().Style(k.Background(cs.SurfaceContainer), radii.Attr(), s.Padding(12, 16), s.Gap(16), s.Align(s.Center)).Children(func() {
+					ui.Box().Style(s.Width(40), s.Height(40), s.NoShrink(true), s.Radius(20), k.Background(cs.SurfaceContainerHighest))
+					ui.Column().Style(s.Grow(1), s.Gap(8)).Children(func() {
+						ui.Box().Style(s.Width(s.Percent(40)), s.Height(12), s.Radius(6), k.Background(cs.SurfaceContainerHighest))
+						ui.Box().Style(s.Width(s.Percent(65)), s.Height(10), s.Radius(5), k.Background(cs.SurfaceContainerHighest))
+					})
+				})
+			}
+		})
+	})
 }

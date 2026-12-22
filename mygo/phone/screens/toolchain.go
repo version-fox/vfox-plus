@@ -43,6 +43,7 @@ func (r *Root) toolchainTab(k kit.Ctx) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		kit.PageHeader(k, func() string { return tabTitle(app.TabToolchain) }, "", nil,
+			func() { r.paletteButton(k) },
 			func() {
 				kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{

@@ -98,7 +98,7 @@ describe("what Undo goes by", () => {
     await reloadInstalled();
     await reloadConfig();
     await reloadProjects();
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed", "/api/inventory?refresh=config", "/api/projects?refresh=true"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed", "/api/inventory?refresh=config", "/api/projects?refresh=true", "/api/groups"]);
   });
 });
 

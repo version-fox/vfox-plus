@@ -113,10 +113,23 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 		case registryNone:
 			// A plugin that the registry does not list can still be added from its source.
 			readOnly := r.readOnly(k)
+			// A search that finds nothing says what it searched for and offers to clear it.
 			kit.StatusMessage(k, func() kit.StatusSpec {
 				spec := kit.StatusSpec{Icon: "notFound", Title: tr("phoneNoPlugins")}
+				searched := strings.TrimSpace(st.query.Get())
+				if searched != "" {
+					spec.Title = tr("phoneNoPluginsFor", "query", searched)
+					spec.Actions = append(spec.Actions, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "clearSearch", Kind: kit.TonalButton, Icon: "close", Label: tr("phoneClearSearch"),
+								OnClick: func() { st.query.Set(""); st.limit.Set(availPageSize) },
+							}
+						})
+					})
+				}
 				if !readOnly() {
-					spec.Actions = []func(){func() {
+					spec.Actions = append(spec.Actions, func() {
 						env := k.Env
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
@@ -124,7 +137,7 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 								OnClick: func() { r.pluginsOpenAdd(env) },
 							}
 						})
-					}}
+					})
 				}
 				return spec
 			})
@@ -153,7 +166,7 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)
 				r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
 			})
-			ui.Show(func() bool { return rest() > 0 }, func() {
+			kit.Collapsible(k, "showMoreRow", func() bool { return rest() > 0 }, func() {
 				kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
 						ID:      "showMore",

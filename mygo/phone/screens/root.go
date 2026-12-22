@@ -159,7 +159,7 @@ type Root struct {
 
 	// openCamera makes the camera of the pairing page. It is a field so that the tests, which
 	// have no camera, count what the screens do with one; see openSystemCamera.
-	openCamera func() (pairCamera, error)
+	openCamera func(onCode func(string)) (pairCamera, error)
 	// camera is the pairing page whose camera is open, nil without one (see
 	// releaseHiddenCamera). Only the main thread uses it.
 	camera *pairReading
@@ -393,6 +393,8 @@ func (r *Root) window(content func(k kit.Ctx)) {
 	// than the overview tab, with no page above the tabs (see app.App.TakesBack). Pages
 	// take it through the router, and on the overview tab it is left to the system. A
 	// dialog takes it itself.
+	// Ctrl+K opens the command palette on a phone with a keyboard attached, as it does on the desktop.
+	ui.Shortcut(paletteMods, paletteKeyCode, r.OpenPalette)
 	ui.Show(r.takesBack, func() {
 		ui.Shortcut(0, ui.KeyBack, func() { r.app.Back() })
 	})

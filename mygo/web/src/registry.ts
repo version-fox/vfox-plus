@@ -182,7 +182,12 @@ function cards() {
   const status = sectionStatus(section, () => void reloadRegistry());
   if (status) return status;
   const list = matchingPlugins(section!.value ?? [], query, filter);
-  if (!list.length) return stateBlock({ icon: "search-off", title: t("noPlugins") });
+  if (!list.length) return stateBlock({
+      icon: "search-off",
+      title: t("noPlugins"),
+      // A plugin that the list lacks is added from its source: the way on from a search that found nothing.
+      actions: readOnly() ? undefined : html`<button type="button" class="btn tonal" id="noPluginsAdd" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`,
+    });
   return html`<div class="grid-cards" id="pluginList">${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
 }
 

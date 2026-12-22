@@ -19,7 +19,7 @@
 // The events of the application say what changed, and a burst of them reads each
 // once more, not once for each.
 
-import { api, ApiError, messageOf, showError, type DoctorReport, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
+import { api, ApiError, messageOf, showError, type DoctorReport, type Group, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
 import { normalizeNotices } from "./notices-model";
 import { update } from "./render";
 import type { Scene } from "./scene";
@@ -159,6 +159,7 @@ async function readProjects(query = ""): Promise<Projects | null> {
     projectsApplied = sent;
     state.projects = projects;
     state.projectsError = "";
+    void loadGroups();
   } catch (error) {
     if (environment !== state.environment || sent < projectsApplied) return null;
     projectsApplied = sent;
@@ -167,6 +168,21 @@ async function readProjects(query = ""): Promise<Projects | null> {
   update();
   return projects;
 }
+
+/** Reads the groups of the projects: a computer without them (an older vfox+) has none to show. */
+export const loadGroups = coalesced(async (): Promise<Group[] | null> => {
+  const environment = state.environment;
+  try {
+    const answer = (await api("/api/groups")) as { groups?: Group[] };
+    if (environment !== state.environment) return null;
+    state.groups = answer.groups ?? [];
+  } catch {
+    if (environment !== state.environment) return null;
+    state.groups ??= [];
+  }
+  update();
+  return state.groups;
+}, shownEnvironment);
 
 export const loadProjects = coalesced(() => readProjects(), shownEnvironment);
 /** Reads the projects anew, with what their .vfox.toml files say now: they change by hand, too. */

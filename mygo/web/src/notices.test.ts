@@ -481,7 +481,6 @@ describe("the page of the notices", () => {
     withNotices();
     const markup = page();
     expect(markup).toContain("Nothing has needed your attention yet");
-    expect(markup).toContain("Projects that miss versions, SDKs that vfox could take over and problems that vfox finds show up here, and stay for you to look back on.");
     expect(markup).toContain("#i-notifications");
     expect(markup).not.toContain("data-group");
     setLang("zh");

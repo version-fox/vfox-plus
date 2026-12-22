@@ -86,6 +86,7 @@ func TestTheListSaysSoWhenThereAreNoTasks(t *testing.T) {
 	f := tsNewFake(t)
 	_, tt := tasksWindow(t, f)
 	tsWaitText(t, tt, "No tasks yet.")
+	tsWaitText(t, tt, "Install, update or remove a version, and its task is listed here.")
 	tsShot(t, tt, "tasks-empty")
 }
 
@@ -166,14 +167,14 @@ func TestTheTaskPageShowsTheNewestLinesAndTheFullLog(t *testing.T) {
 	tsShot(t, tt, "log-page")
 }
 
-func TestAMissingFullLogSaysThatTheComputerKeptNone(t *testing.T) {
+func TestAMissingFullLogSaysThereIsNoOutput(t *testing.T) {
 	f := tsNewFake(t)
 	task := tsTask(3, "uninstall", "java", "21", remote.TaskFailed)
 	task.HasFullLog = true
 	f.tsSetTasks(task)
 	root, tt := tasksWindow(t, f)
 	root.App().Push(app.Page{Kind: app.PageLog, Name: "3"})
-	tsWaitText(t, tt, "The computer kept no complete log of this task.")
+	tsWaitText(t, tt, "No output yet.")
 }
 
 // TestAFinishedTaskIsAnnouncedOnAnyTab checks that the message of a task that ends is

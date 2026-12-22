@@ -92,49 +92,29 @@ func TestTheApplicationShowsNoWebInterfaceOnThisComputer(t *testing.T) {
 	}
 }
 
-// The two sentences of the lightweight mode's subtitle are written as each language writes them: with a space between
-// them in English, and none after the full stop of Chinese.
-func TestTheSubtitleOfTheLightweightModeJoinsItsSentences(t *testing.T) {
+// The lightweight mode is a setting of its own: it keeps the application in the tray whether or not other devices may
+// connect, so its subtitle is the one sentence and the switch is always there to use.
+func TestTheLightweightModeIsASettingOfItsOwn(t *testing.T) {
 	ta := defaultApp(t)
 	ta.openSettings()
-	ta.mustTextWith("Keeps running in the background when closed. Turn on other devices first.")
-	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
-	ta.mustTextWith("关闭窗口后在后台继续运行。请先允许其他设备连接。")
-}
-
-// The lightweight mode keeps the application running for other devices, so it needs them to be allowed.
-func TestTheLightweightModeNeedsOtherDevices(t *testing.T) {
-	ta := defaultApp(t)
-	ta.openSettings()
-	item, ok := ta.listItem("Lightweight mode")
-	if !ok {
-		t.Fatalf("no item %q: %q", "Lightweight mode", ta.texts())
-	}
-	if item.Enabled {
-		t.Error("the lightweight mode cannot be switched while other devices are not allowed")
-	}
-	if count := strings.Count(strings.Join(ta.texts(), "\n"), "Turn on other devices first."); count != 1 {
-		t.Errorf("it says what it needs, got %d: %q", count, ta.texts())
-	}
-
-	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
-	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
-	if item, _ := ta.listItem("Lightweight mode"); item == nil || !item.Enabled {
-		t.Error("the lightweight mode can be switched now")
-	}
+	ta.mustTextWith("Keeps running in the background when closed.")
 	if _, ok := ta.textWith("Turn on other devices first."); ok {
-		t.Error("the hint is gone with the reason for it")
+		t.Error("it needs no other devices")
+	}
+	if item, _ := ta.listItem("Lightweight mode"); item == nil || !item.Enabled {
+		t.Error("the lightweight mode can be switched at once")
+	}
+	if _, ok := ta.listItem("Quit vfox+"); ok {
+		t.Error("with the window as the application, there is nothing else to quit")
 	}
 	ta.item("Lightweight mode")
 	if !ta.app.workspace.Settings.Settings().Lightweight {
 		t.Error("the switch is the setting")
 	}
-	// The application stays while it has other devices to keep up for.
+	// The application stays in the tray, and there is its quit.
 	ta.mustText("Quit vfox+")
-	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote = false })
-	ta.waitFor("other devices to be shut out", func(status pair.Status) bool { return !status.Remote })
-	if _, ok := ta.listItem("Quit vfox+"); ok {
-		t.Error("with other devices shut out, closing the window quits, and there is nothing else to quit")
+	if ta.app.web.Status().Remote {
+		t.Error("it kept no other devices")
 	}
 }
 
@@ -151,21 +131,13 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	if ta.desktop.quits != 1 {
 		t.Fatalf("closing the window quits, got %d", ta.desktop.quits)
 	}
-	// So it does with the lightweight mode on and no device to keep up for.
+	// With the lightweight mode on, the application goes on without its window, whether or not other devices may connect.
 	ta.updateSettings(func(s *settings.AppSettings) { s.Lightweight = true })
-	a.windowsClosed()
-	if ta.desktop.quits != 2 || a.window() == nil {
-		t.Fatalf("without other devices there is nothing to keep running, got %d quits", ta.desktop.quits)
-	}
-
-	// With other devices allowed, the application goes on without its window.
-	ta.updateSettings(func(s *settings.AppSettings) { s.WebRemote, s.WebPort = true, testsupport.FreePort(t) })
-	ta.waitFor("other devices", func(status pair.Status) bool { return status.Remote })
 	a.navigate(destSettings)
 	a.pages.portText.Set("stale")
 	a.post(func() {})
 	a.windowsClosed()
-	if ta.desktop.quits != 2 {
+	if ta.desktop.quits != 1 {
 		t.Fatalf("the application keeps running, got %d quits", ta.desktop.quits)
 	}
 	if a.window() != nil || !a.released {
@@ -180,9 +152,6 @@ func TestClosingTheWindowQuitsUnlessTheLightweightModeKeepsTheApplicationRunning
 	}
 	if len(a.pending) != 0 {
 		t.Errorf("the work for a window that is gone was kept: %d", len(a.pending))
-	}
-	if !ta.web.Status().Remote {
-		t.Error("other devices are what the application kept running for")
 	}
 
 	// Starting the application again opens the window again, in the state of a new start.

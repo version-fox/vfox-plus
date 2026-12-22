@@ -33,6 +33,22 @@ describe("a refusal", () => {
     expect(refusalText({ message: "x", code: "pluginSourceRefused" })).toBe("只能从插件库或网址添加插件，不能使用电脑上的文件。");
   });
 
+  it("says why a group or a backup was refused, in both languages", () => {
+    const codes: [string, string, string][] = [
+      ["groupNameEmpty", "Give the group a name.", "请给分组起个名字。"],
+      ["groupNameLong", "The name is too long.", "名称太长。"],
+      ["groupNameTaken", "Another group has this name.", "已有同名分组。"],
+      ["noSuchGroup", "There is no such group.", "没有这个分组。"],
+      ["notExport", "This file is not an export of vfox+ settings.", "此文件不是 vfox+ 设置的导出文件。"],
+    ];
+    for (const [code, en, zh] of codes) {
+      expect(refusalText({ message: "x", code })).toBe(en);
+      setLang("zh");
+      expect(refusalText({ message: "x", code })).toBe(zh);
+      setLang("en");
+    }
+  });
+
   // A change of the settings that the computer uses and could not save says so, with why, and not that it was saved.
   it("says that the settings could not be saved, and why", () => {
     const unsaved = { message: "x", code: "settingsNotSaved", params: { reason: "permission denied" } };

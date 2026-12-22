@@ -275,6 +275,7 @@ a.btn{text-decoration:none}
 /* segmented lists: 20 outer / 4 inner, inner grows to 12 on hover */
 .list{display:flex;flex-direction:column;gap:2px}
 .list .item{--pad-y:12px;--pad-x:16px;display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--m3-surface-container);padding:var(--pad-y) var(--pad-x);color:var(--m3-on-surface);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.list a.item{text-decoration:none}
 .list .item:first-child{border-radius:20px 20px 4px 4px}
 .list .item:last-child{border-radius:4px 4px 20px 20px}
 .list .item:only-child{border-radius:20px}
@@ -518,8 +519,10 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
   .scrim .dialog{max-width:none;border-radius:28px 28px 0 0;padding:24px 24px calc(24px + var(--sai-bottom))}
 }
 @media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  :root:not([data-motion-pref=full]) *,:root:not([data-motion-pref=full]) *::before,:root:not([data-motion-pref=full]) *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+/* the person asks for less in the settings of this browser */
+:root[data-motion-pref=reduced] *,:root[data-motion-pref=reduced] *::before,:root[data-motion-pref=reduced] *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
 
 
 /* ---------- the desktop's layout, at web widths ---------- */
@@ -589,6 +592,8 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .selectmark .ic{animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
 @keyframes selectIn{from{transform:scale(.4)}}
 /* the SDKs that other tools installed: the chips of what installed them, whose labels go on as many lines as they need */
+/* a source that the button shows comes in on the effects spring, as the rows of a list arrive */
+#sourceChips .chip{animation:fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
 #sourceChips .chip{height:auto;min-height:32px;max-width:100%;padding-block:4px;text-align:left;overflow-wrap:anywhere}
 #sourceChips .chip>span:not(.ck){min-width:0}
 #sourceChips .chip>.ck{flex:none}

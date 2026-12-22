@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetRows } from "./row-memory";
 import { api, ApiError, showError, type WebState } from "./api";
 import { loadInventory } from "./data";
 import { allBound, bound, drawn } from "./fake-page";
@@ -45,6 +46,7 @@ const close = vi.fn();
 const view = () => sheet().body(close);
 
 beforeEach(() => {
+  forgetRows();
   vi.mocked(api).mockReset();
   vi.mocked(openSheet).mockReset();
   vi.mocked(openMenu).mockReset();
@@ -166,7 +168,9 @@ describe("the lightweight mode", () => {
 describe("the settings", () => {
   // Quit vfox+ was outlined text in the colour of errors on the web alone: the desktop and the phone have a tonal button, since the
   // confirmation that it asks is the one in the colour of errors.
-  it("have Quit vfox+ as a tonal button, as the desktop and the phone have", () => {
+  it("have Quit vfox+ as a tonal button, as the desktop and the phone have, while the lightweight mode is on", () => {
+    expect(drawn(settingsPage())).not.toContain('id="webQuit"');
+    state.web = { ...state.web!, lightweight: true };
     const page = drawn(settingsPage());
     expect(page).toContain('class="btn tonal" id="webQuit"');
     expect(page).not.toContain('class="btn danger" id="webQuit"');

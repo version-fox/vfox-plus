@@ -190,21 +190,21 @@ describe("the menus of the versions", () => {
   const item = (items: MenuItem[], label: string) => items.find((entry) => entry.label === label)!;
 
   it("offers the version in use to be used in a project, to be given up and to be copied, besides what the others have", () => {
-    expect(labels(menuOf("24.11.1"))).toEqual(["Use in a project…", "Stop using", "Copy installation path", "Install a copy…", "Reinstall", "Name alias", "Uninstall"]);
+    expect(labels(menuOf("24.11.1"))).toEqual(["Use in a project…", "Stop using", "Copy installation path", "Copy vfox exec command", "Install a copy…", "Reinstall", "Name alias", "Uninstall"]);
   });
 
   it("offers another version the copy of its directory, and no more of the use that its split button has", () => {
-    expect(labels(menuOf("26.13.0"))).toEqual(["Copy installation path", "Install a copy…", "Reinstall", "Name alias", "Uninstall"]);
+    expect(labels(menuOf("26.13.0"))).toEqual(["Copy installation path", "Copy vfox exec command", "Install a copy…", "Reinstall", "Name alias", "Uninstall"]);
   });
 
   it("offers a version that is linked no reinstall, which vfox does not own", () => {
-    expect(labels(menuOf("17-system"))).toEqual(["Copy installation path", "Name alias", "Uninstall"]);
+    expect(labels(menuOf("17-system"))).toEqual(["Copy installation path", "Copy vfox exec command", "Name alias", "Uninstall"]);
   });
 
   // An older vfox+ takes the request for a copy, installs the version under its own name, and says that it did.
   it("offers no second copy where the computer cannot make one", () => {
     delete state.inventory!.features;
-    expect(labels(menuOf("26.13.0"))).toEqual(["Copy installation path", "Reinstall", "Name alias", "Uninstall"]);
+    expect(labels(menuOf("26.13.0"))).toEqual(["Copy installation path", "Copy vfox exec command", "Reinstall", "Name alias", "Uninstall"]);
     expect(labels(menuOf("24.11.1"))).not.toContain("Install a copy…");
   });
 
@@ -526,5 +526,28 @@ describe("a version that goes", () => {
     installed(["24.11.1"]);
     expect(drawn(detailView({ ...detail0, profileRead: true }))).toMatch(/class=nrow leaving \?inert=true[^>]*>.*data-version=22\.21\.0/s);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("the commands of a version", () => {
+  it("copies the command that runs a program in a version, and says to type it after", async () => {
+    const written: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (text: string) => void written.push(text) } });
+    const { copyExec } = await import("./sdk-detail");
+    await copyExec("nodejs", "24.11.1");
+    expect(written).toEqual(["vfox exec nodejs@24.11.1 -- "]);
+    expect(snack).toHaveBeenLastCalledWith("Copied. Type the command after it.");
+    vi.unstubAllGlobals();
+  });
+
+  it("says which program a shell runs where one hides the commands of the plugin, and nothing else", async () => {
+    const { shadowing } = await import("./findings");
+    const finding = (change: object) => ({ id: "path.shadowed", sdk: "NodeJS", version: "24.11.1", detail: { commands: "node, npm", winner: "/usr/bin/node" }, ...change });
+    state.doctor.report = { ok: false, findings: [finding({ ignored: true }) as never] };
+    expect(shadowing("nodejs")).toBeNull();
+    state.doctor.report = { ok: false, findings: [finding({}) as never] };
+    expect(shadowing("nodejs")).toEqual({ version: "24.11.1", commands: "node, npm", winner: "/usr/bin/node" });
+    expect(shadowing("java")).toBeNull();
+    state.doctor.report = null;
   });
 });

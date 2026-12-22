@@ -90,6 +90,8 @@ type chooseOptions struct {
 	// FilterLabel and Extensions limit the files that are offered.
 	FilterLabel string
 	Extensions  []string
+	// Save asks where to write a file, which Initial names, instead of which to read.
+	Save bool
 }
 
 // choose lets the user choose a file or a directory, and runs onChosen with it

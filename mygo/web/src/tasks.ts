@@ -263,7 +263,12 @@ export function tasksPage() {
       ${icon("check-circle", "sm")}<span>${t("clear")}</span>
     </button>`,
   })}
-  ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({ icon: "pending-actions", title: t("noTasks") })}`;
+  ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({
+          icon: "pending-actions",
+          title: t("noTasks"),
+          // What fills the list: a plugin, whose versions are installed.
+          actions: readOnlyIn(state.environment) ? undefined : html`<button type="button" class="btn tonal" id="noTasksNext" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("registryBrowse")}</span></button>`,
+        })}`;
 }
 
 /** What Undo looks at of a task, or of one that is asked for. */
@@ -425,9 +430,20 @@ export function installingAll(versions: Missing[]): boolean {
   return versions.length > 0 && notInstalling(versions).length === 0;
 }
 
-/** Queues the installation of each of the versions that no task installs already. */
+/**
+ * Queues the installation of each of the versions that no task installs already, in the environment that was shown as it began.
+ * It stops, and says so, when another environment is shown meanwhile (the rest would be asked of the wrong one), and at the first
+ * that the application refuses, whose reason is said once.
+ */
 export async function installVersions(versions: Missing[]): Promise<void> {
-  for (const one of notInstalling(versions)) await runTask({ operation: "install", sdk: one.sdk, version: one.required });
+  const environment = state.environment;
+  for (const one of notInstalling(versions)) {
+    if (state.environment !== environment) {
+      showError(t("errPlaceChanged"));
+      return;
+    }
+    if (!(await runTask({ operation: "install", sdk: one.sdk, version: one.required }))) return;
+  }
 }
 
 async function change(path: string, method: "POST" | "DELETE"): Promise<void> {

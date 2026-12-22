@@ -338,7 +338,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(snack).mockClear();
     undo!();
     await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/projects?refresh=true"]);
+    expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/projects?refresh=true", "/api/groups"]);
   });
 
   // What a version file such as .nvmrc asks for is none of the project file, which the removal left without the tool.
@@ -426,7 +426,7 @@ describe("the focus once a project is removed", () => {
     vi.stubGlobal("document", { querySelector: (selector: string) => (asked.push(selector), row), activeElement: body, body });
     vi.mocked(api).mockReset().mockResolvedValue({ projects: [other], suggestions: [] });
     (allBound(projectsPage(), 'id="projectMenu"', "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
-    const [remove] = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    const remove = (vi.mocked(openMenu).mock.lastCall![1] as MenuItem[]).find((item) => item.id === "remove")!;
     remove.onclick!();
     await vi.waitFor(() => expect(row.focus).toHaveBeenCalled());
     expect(asked).toContain('#projectList [data-project="/work/web"] .rowopen');
@@ -443,7 +443,7 @@ describe("the focus that the person moved while a project was removed", () => {
     vi.stubGlobal("document", { querySelector: () => row, activeElement: {}, body: {} });
     vi.mocked(api).mockReset().mockResolvedValue({ projects: [other], suggestions: [] });
     (allBound(projectsPage(), 'id="projectMenu"', "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
-    const [remove] = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    const remove = (vi.mocked(openMenu).mock.lastCall![1] as MenuItem[]).find((item) => item.id === "remove")!;
     remove.onclick!();
     await vi.waitFor(() => expect(api).toHaveBeenCalled());
     await new Promise((resolve) => setTimeout(resolve, 0));

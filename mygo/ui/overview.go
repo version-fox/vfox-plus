@@ -59,15 +59,7 @@ func (a *App) overviewPage(k kit.Ctx) {
 	kit.Pane(k, func() {
 		mui.Show(has, func() {
 			mui.ScrollView().Style(s.Grow(1)).TrackScroll(a.pages.overviewScroll).Children(func() {
-				subtitle := func() string {
-					v := em.vfox.Get()
-					text := a.T("homeSubtitle", "version", orQuestionMark(v.Version, v.HasVersion))
-					if v.HasExecutable {
-						text += " · " + v.Executable
-					}
-					return text
-				}
-				kit.PageHeader(k, func() string { return a.T("navOverview") }, subtitle, nil, func() {
+				kit.PageHeader(k, func() string { return a.T("navOverview") }, "", nil, func() {
 					a.refreshButton(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { a.refreshOverview(model) })
 				})
 				kit.ContentWidth(k, 1080, func() {
@@ -426,31 +418,33 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 					})
 				},
 			})
-		default:
-			item := kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health")}
-			// A vfox that is too old to be asked for its health is not asked for it here either.
-			if ready() {
-				item.Trailing = func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID: "doctor-check", Kind: kit.TextButton, Label: a.T("doctorCheck"), OnClick: func() { model.Doctor.Load() },
-						}
-					})
-				}
-			}
-			items = append(items, item)
+		case list().Read > 0:
+			// What was read still needs it: the row says how many, and leads to them.
+			items = append(items, kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health"), OnClick: a.showNotices})
 		}
 		return items
 	}
 	// A vfox that is too old has no `doctor --json`: the section has a header of its own while something needs attention,
 	// new or read, which is where the page of the notices is reached from.
+	// Where nothing needs attention and nothing was read, the section is its title with a check beside it, and no row.
+	calm := func() bool {
+		l := list()
+		view := em.notices.Get()
+		return len(l.Shown) == 0 && l.Read == 0 && view.Loaded && !view.Failed && !em.doctor.Get().Loading && em.doctor.Get().Err == nil
+	}
 	mui.Show(func() bool { l := list(); return ready() || len(l.Shown) > 0 || l.Read > 0 }, func() {
 		// The title keeps its words whole, and the buttons go under it where the window is too narrow for both.
 		kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
 			a.attentionActions(k, model, ready, func() int { return list().Unread })
-		}, kit.WrapTrailing())
+		}, kit.WrapTrailing(), kit.Beside(func() {
+			mui.Show(calm, func() {
+				kit.Tip(k, kit.Icon(k, "current", 24, k.Colors().Primary, 1), func() string { return list().Empty(a.T) }).Key("attention-calm")
+			})
+		}))
 		// A notice that is marked collapses out of the list and the rows after it follow, and Undo has it grow back.
-		kit.ListGroup(k, items, kit.CollapseRows())
+		mui.Show(func() bool { return len(items()) > 0 }, func() {
+			kit.ListGroup(k, items, kit.CollapseRows())
+		})
 	})
 	mui.Show(func() bool { return list().Unread > pages.OverviewShown }, func() {
 		mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
@@ -484,7 +478,8 @@ func (a *App) attentionActions(k kit.Ctx, model *state.EnvModel, ready func() bo
 		mui.Show(func() bool { return unread() >= 2 }, func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
-					ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.T("noticesMarkAllRead"), OnClick: func() { a.markEvery(model) },
+					ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.shortcutTip(a.T("noticesMarkAllRead"), readAllMods, readAllKey),
+					Name: a.T("noticesMarkAllRead"), OnClick: func() { a.markEvery(model) },
 				}
 			})
 		})

@@ -244,6 +244,9 @@ func (c *ProjectsController) List() []ProjectRef {
 	return list
 }
 
+// Groups are the groups of the projects.
+func (c *ProjectsController) Groups() []settings.ProjectGroup { return c.model.Groups() }
+
 // Suggestions are the folders of the projects of the development containers that
 // the machine of the environment created and that are not listed: those of the
 // Docker of the computer for the computer, and of a distribution for it. None are
@@ -350,6 +353,7 @@ func (c *ProjectsController) Remove(folder string) {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
+	c.model.forgetInGroups(folder)
 	if added {
 		// What was removed may be put back for a while: the undo of a removal never asks.
 		c.forget(folder, index)

@@ -112,7 +112,7 @@ func (a *App) systemPage(k kit.Ctx) {
 					a.refreshButton(k, "system-refresh", func() bool { return false }, func() { model.System.Rescan() })
 				})
 			}
-			kit.PageHeader(k, func() string { return a.T("systemTitle") }, func() string { return a.T("systemSubtitle") }, back, scanning)
+			kit.PageHeader(k, func() string { return a.T("systemTitle") }, "", back, scanning)
 			kit.ContentWidth(k, 840, func() {
 				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() { a.systemBody(k, model) })
 			})
@@ -235,7 +235,7 @@ func (a *App) systemBody(k kit.Ctx, model *state.EnvModel) {
 		mui.Show(func() bool { snapshot := system.Get(); return len(snapshot.Outside) == 0 && !snapshot.Scanning }, func() {
 			none := func() bool { return len(system.Get().Plugins) == 0 }
 			kit.StatusMessage(k, func() kit.StatusSpec {
-				spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: a.T("systemNothing"), Body: a.T("systemWhere")}
+				spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: a.T("systemNothing")}
 				if none() {
 					spec.Actions = []func(){func() {
 						kit.Button(k, func() kit.ButtonSpec {
@@ -405,6 +405,15 @@ func (a *App) systemFound(k kit.Ctx, model *state.EnvModel) {
 	}, func() {
 		a.sourceFilter(k, model)
 		kit.GroupHeader(k, func() string { return a.T("systemFound") }, func() {
+			// Said once, for every SDK in such a folder, where it is looked for.
+			mui.Show(func() bool {
+				return slices.ContainsFunc(a.shownOutside(model), func(sdk state.OutsideSDK) bool {
+					return slices.ContainsFunc(sdk.Installs, func(install state.OutsideInstall) bool { return install.Shared })
+				})
+			}, func() {
+				kit.Tip(k, kit.Icon(k, "info", 24, k.Colors().OnSurfaceVariant, 0), func() string { return a.T("systemSharedNote") }).
+					Style(s.Margin(0, gapS, 0, 0))
+			})
 			mui.Show(func() bool { return len(linkable()) > 0 }, func() {
 				kit.Button(k, func() kit.ButtonSpec {
 					label := a.T("systemSelectAll")
@@ -419,15 +428,6 @@ func (a *App) systemFound(k kit.Ctx, model *state.EnvModel) {
 					}}
 				})
 			})
-		})
-		mui.Show(func() bool {
-			return slices.ContainsFunc(a.shownOutside(model), func(sdk state.OutsideSDK) bool {
-				return slices.ContainsFunc(sdk.Installs, func(install state.OutsideInstall) bool { return install.Shared })
-			})
-		}, func() {
-			// Said once for every SDK in such a folder.
-			kit.Label(k, func() string { return a.T("systemSharedNote") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).
-				Style(s.Margin(0, gapL, gapS, gapL))
 		})
 		plugins := func() []string {
 			var names []string
@@ -585,11 +585,17 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 		version = a.T("systemUnknownVersion")
 	}
 	title := f.plugin + " " + version
-	sources := make([]string, len(f.install.Sources))
-	for i, id := range f.install.Sources {
-		sources[i] = a.sourceName(id)
+	// The plugin that finds an install is the usual source and says nothing: the others are named.
+	var sources []string
+	for _, id := range f.install.Sources {
+		if id != installs.SourcePlugin {
+			sources = append(sources, a.sourceName(id))
+		}
 	}
-	parts := []string{f.install.Path, strings.Join(sources, ", ")}
+	parts := []string{f.install.Path}
+	if len(sources) > 0 {
+		parts = append(parts, strings.Join(sources, ", "))
+	}
 	if f.install.Note != "" {
 		parts = append(parts, f.install.Note)
 	}
@@ -768,35 +774,58 @@ func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel) {
 			switch wanted {
 			case state.DetectionUnsupported:
 				items = append(items, kit.ListItemSpec{
-					ID: "unsupported:" + name, Title: name, Subtitle: a.T("detectUnsupported"), Wrap: a.narrowPage(),
+					ID: "unsupported:" + name, Title: name, Wrap: a.narrowPage(),
 					Leading: func(func() kit.Color) { avatar(k, name, 40) }, Trailing: manual(name),
-				})
-			default:
-				items = append(items, kit.ListItemSpec{
-					ID: "failed:" + name, Title: name, Subtitle: a.vfoxDetectError(plugin.Err), SubtitleLines: 3, Wrap: true,
-					Leading: func(func() kit.Color) { avatar(k, name, 40) },
-					Trailing: func() {
-						mui.Row().Style(s.Wrap(true), s.Gap(gapS)).Children(func() {
-							manual(name)()
-							kit.IconButton(k, func() kit.IconButtonSpec {
-								return kit.IconButtonSpec{
-									ID: "retry:" + name, Icon: "refresh", Tooltip: a.T("actionRetry"),
-									OnClick: func() {
-										go func() { _, _ = model.System.Detect(name) }()
-									},
-								}
-							})
-						})
-					},
 				})
 			}
 		}
 		return items
 	}
-	failed := func() []kit.ListItemSpec { return items(state.DetectionFailed) }
+	// The plugins whose look failed are told together: one card for each message that they share, with the names under it, and one
+	// retry for all, as the same command that vfox could not run fails for all of them.
+	failedAll := func() []state.PluginDetection {
+		var failed []state.PluginDetection
+		for _, plugin := range system.Get().Plugins {
+			if plugin.State == state.DetectionFailed {
+				failed = append(failed, plugin)
+			}
+		}
+		return failed
+	}
+	failed := func() []kit.ListItemSpec {
+		var messages []string
+		names := map[string][]string{}
+		for _, plugin := range failedAll() {
+			message := a.vfoxDetectError(plugin.Err)
+			if _, seen := names[message]; !seen {
+				messages = append(messages, message)
+			}
+			names[message] = append(names[message], plugin.Plugin)
+		}
+		var items []kit.ListItemSpec
+		for _, message := range messages {
+			items = append(items, kit.ListItemSpec{
+				ID: "failed:" + message, Title: strings.Join(names[message], ", "), Subtitle: message, SubtitleLines: 3, Tone: kit.ToneError,
+				Leading: icon(k, "error"),
+			})
+		}
+		return items
+	}
 	unsupported := func() []kit.ListItemSpec { return items(state.DetectionUnsupported) }
 	mui.Show(func() bool { return len(failed()) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("systemFailed") }, nil)
+		kit.GroupHeader(k, func() string { return a.T("systemFailed") }, func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "retry-failed", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
+					OnClick: func() {
+						for _, plugin := range failedAll() {
+							name := plugin.Plugin
+							go func() { _, _ = model.System.Detect(name) }()
+						}
+					},
+				}
+			})
+		})
 		kit.ListGroup(k, failed)
 	})
 	mui.Show(func() bool { return len(unsupported()) > 0 }, func() {
@@ -834,13 +863,20 @@ func (a *App) skippedItem(k kit.Ctx, plugin string, skipped vfox.SkippedInstall)
 	case vfox.SkipAlias:
 		why = a.T("systemSkippedAlias", "version", skipped.Version)
 	}
-	if skipped.Path != "" {
-		why += " · " + skipped.Path
+	// Why is an icon on the row, which says it in words under the pointer, and what is left is where it is.
+	reason := "info"
+	switch skipped.Reason {
+	case vfox.SkipInstalled:
+		reason = "current"
+	case vfox.SkipLinked:
+		reason = "link"
+	case vfox.SkipAlias:
+		reason = "alias"
 	}
-	// Why is said whole, however long its version and its path are.
 	return kit.ListItemSpec{
-		ID: "skipped:" + plugin + "@" + skipped.Version + skipped.Path, Title: plugin + " " + skipped.Version, Subtitle: why,
-		Leading: func(func() kit.Color) { avatar(k, plugin, 40) },
+		ID: "skipped:" + plugin + "@" + skipped.Version + skipped.Path, Title: plugin + " " + skipped.Version, Subtitle: skipped.Path,
+		Name: plugin + " " + skipped.Version + ", " + why, Tip: why,
+		Leading: func(foreground func() kit.Color) { kit.Icon(k, reason, 24, foreground, 0) },
 	}
 }
 

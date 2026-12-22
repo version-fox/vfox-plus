@@ -22,6 +22,7 @@ import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
+import { backupSection } from "./backup";
 import { configSection } from "./config";
 import { loadStorage, refreshAll } from "./data";
 import { devicesSection, loadDevices } from "./devices";
@@ -32,9 +33,12 @@ import { setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
 import { renderNow, update } from "./render";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
 import { LOCAL } from "./scope";
 import { sessionEnded } from "./session";
 import { state } from "./state";
+import { chooseMotion, chooseTheme, motionChoice, themeChoice, type MotionChoice, type ThemeChoice } from "./theme";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
 
 /** The settings of the application that the page shows, as the computer has them, and the draft of the port that is typed into. */
@@ -197,7 +201,7 @@ async function toggleLight(web: WebState): Promise<void> {
 // again; once the computer has changed, the page says that it lost its connection, where it pairs again, instead of reconnecting.
 async function toggleRemote(web: WebState): Promise<void> {
   if (web.remote) {
-    if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRemoteOffBody"), t("webRemoteOffOk"), true))) return;
+    if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRepairBody"), t("webRemoteOffOk"), true))) return;
     const refusal = await changeWeb({ remote: false });
     if (refusal !== null) {
       showError(refusal);
@@ -214,7 +218,7 @@ async function toggleRemote(web: WebState): Promise<void> {
 
 /** Moves other devices to another port, once that is confirmed. A port that the computer cannot listen on is refused and saved nowhere: the settings say why. */
 async function changePort(port: number): Promise<void> {
-  if (!(await confirmDlg(tf("webPortTitle", { port }), t("webPortBody"), t("webPortOk"), true))) {
+  if (!(await confirmDlg(tf("webPortTitle", { port }), t("webRepairBody"), t("webPortOk"), true))) {
     update();
     return;
   }
@@ -236,6 +240,9 @@ async function quit(): Promise<void> {
     showError(messageOf(error));
   }
 }
+
+type WebItem = "remote" | "port" | "error" | "pair" | "light" | "quit";
+const webItemRows = new RowMemory<WebItem>(rowClock);
 
 function webRows(web: WebState) {
   const port = html`<input id="webPort" type="number" min="1024" max="65535" .value=${live(fields.port ?? String(web.port))} aria-label=${t("webPort")}
@@ -262,31 +269,34 @@ function webRows(web: WebState) {
       return changePort(chosen);
     }}>`;
   const pair = html`<button type="button" class="btn tonal" id="webPair" @click=${() => showPairing()}>${t("pairShowCode")}</button>`;
-  return html`${webRow({
-      icon: "devices",
-      title: t("webRemote"),
-      control: webSwitch("webRemote", web.remote, t("webRemote"), () => toggleRemote(web)),
-    })}
-    ${web.remote
-      ? html`${webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem })}
-          ${web.error
-            ? html`<div class="item"><span class="grow bad t-body">${webError(web.error)}</span></div>`
-            : web.listening
-              ? webRow({ icon: "hub", title: t("webPairBtn"), control: pair })
-              : nothing}`
-      : nothing}
-    ${webRow({
-      icon: "eco",
-      title: t("webLight"),
-      control: webSwitch("webLight", web.lightweight, t("webLight"), () => void toggleLight(web)),
-      help: t("webLightHelp"),
-    })}
-    ${webRow({
-      icon: "power-settings-new",
-      title: t("webQuit"),
-      // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
-      control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
-    })}`;
+  const rowOf = (item: WebItem) => {
+    switch (item) {
+      case "remote":
+        return webRow({ icon: "devices", title: t("webRemote"), control: webSwitch("webRemote", web.remote, t("webRemote"), () => toggleRemote(web)) });
+      case "port":
+        return webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem });
+      case "error":
+        return html`<div class="item"><span class="grow bad t-body">${webError(web.error ?? "")}</span></div>`;
+      case "pair":
+        return webRow({ icon: "hub", title: t("webPairBtn"), control: pair });
+      case "light":
+        return webRow({ icon: "eco", title: t("webLight"), control: webSwitch("webLight", web.lightweight, t("webLight"), () => void toggleLight(web)) });
+      case "quit":
+        // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
+        return webRow({
+          icon: "power-settings-new",
+          title: t("webQuit"),
+          control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
+        });
+    }
+  };
+  // The rows that the remote access brings fold in and away with it, as the rows of any list do.
+  const items: WebItem[] = ["remote"];
+  if (web.remote) items.push("port", ...(web.error ? (["error"] as const) : web.listening ? (["pair"] as const) : []));
+  // Quitting is offered while the lightweight mode keeps the application without its window, whether or not other devices may connect.
+  items.push("light");
+  if (web.lightweight) items.push("quit");
+  return foldingList(webItemRows, items, (item) => item, rowOf);
 }
 
 // Why other devices cannot connect.
@@ -394,10 +404,83 @@ function applicationLanguage(language: string): void {
     });
 }
 
-function segment(id: string, label: string, choices: [string, string][], chosen: string, choose: (value: string) => void) {
+interface Choice {
+  value: string;
+  label: string;
+  /** The icon that goes before the label, where the choice has one. */
+  icon?: string;
+}
+
+function segment(id: string, label: string, choices: Choice[], chosen: string, choose: (value: string) => void) {
   return html`<div class="seg" id=${id} role="group" aria-labelledby=${label}>${choices.map(
-    ([value, text]) => html`<button type="button" data-l=${value} aria-pressed=${chosen === value} @click=${() => choose(value)}>${text}</button>`,
+    (one) =>
+      html`<button type="button" data-l=${one.value} aria-pressed=${chosen === one.value} @click=${() => choose(one.value)}>${one.icon ? icon(one.icon, "sm") : nothing}${one.label}</button>`,
   )}</div>`;
+}
+
+// The look of this browser: the light or the dark, and how the page moves, which the browser keeps. The computer's own choices
+// are in the settings of the application on it.
+function appearanceSection() {
+  const theme: { value: ThemeChoice; label: string; icon: string }[] = [
+    { value: "system", label: t("themeSystem"), icon: "brightness-auto" },
+    { value: "light", label: t("themeLight"), icon: "light-mode" },
+    { value: "dark", label: t("themeDark"), icon: "dark-mode" },
+  ];
+  const motion: { value: MotionChoice; label: string }[] = [
+    { value: "system", label: t("motionSystem") },
+    { value: "full", label: t("motionFull") },
+    { value: "reduced", label: t("motionReduced") },
+  ];
+  return html`<section class="group" id="appearanceCard">
+    ${groupHeader(t("settingsAppearance"), undefined, "h-appearance")}
+    <div class="list" id="appearanceList">
+      <div class="item setting">
+        <span class="icon-tile">${icon("dark-mode")}</span>
+        <div class="grow stack">
+          <b id="l-theme">${t("settingsTheme")}</b>
+          ${segment("themeSeg", "l-theme", theme, themeChoice(), (value) => {
+            chooseTheme(value as ThemeChoice);
+            update();
+          })}
+        </div>
+      </div>
+      <div class="item setting">
+        <span class="icon-tile">${icon("animation")}</span>
+        <div class="grow stack">
+          <b id="l-motion">${t("settingsMotion")}</b>
+          ${segment("motionSeg", "l-motion", motion, motionChoice(), (value) => {
+            chooseMotion(value as MotionChoice);
+            update();
+          })}
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+const REPOSITORY = "https://github.com/version-fox/vfox-plus";
+const DOCS = "https://vfox.dev/";
+
+// What vfox+ is, and where to read more: the links open in a tab of their own, as on the desktop.
+function aboutSection() {
+  const link = (id: string, glyph: { icon: string }, title: string, address: string) =>
+    html`<a class="item setting" id=${id} href=${address} target="_blank" rel="noopener noreferrer">
+      <span class="icon-tile">${icon(glyph.icon)}</span>
+      <span class="grow"><b>${title}</b><span class="muted t-body">${address}</span></span>
+      ${icon("open-in-new", "muted")}
+    </a>`;
+  return html`<section class="group" id="aboutCard">
+    ${groupHeader(t("settingsAbout"), undefined, "h-about")}
+    <div class="list" id="aboutList">
+      <div class="item setting" id="aboutApp">
+        <span class="icon-tile">${icon("deployed-code")}</span>
+        <span class="grow"><b>vfox+</b><span class="muted t-body">${t("aboutLicense")}</span></span>
+      </div>
+      ${link("aboutSource", { icon: "code" }, t("aboutSource"), REPOSITORY)}
+      ${link("aboutDocs", { icon: "menu-book" }, t("aboutDocs"), DOCS)}
+      ${link("aboutLicenses", { icon: "gavel" }, t("aboutLicenses"), REPOSITORY + "/blob/main/LICENSE")}
+    </div>
+  </section>`;
 }
 
 // A setting that the computer changes and the page shows: its title, what the computer has, a line each, and where it is
@@ -452,9 +535,10 @@ export function settingsPage() {
   return html`${pageHeader({ title: t("settings") })}
     <section class="group" id="webCard">
       ${groupHeader(t("webH"), undefined, "h-web")}
-      <div class="list" id="webList">${state.web ? webRows(state.web) : spinner()}</div>
+      <div class="list nlist" id="webList">${state.web ? webRows(state.web) : spinner()}</div>
     </section>
     ${devicesSection()}
+    ${appearanceSection()}
     <section class="group">
       ${groupHeader(t("app"), undefined, "h-gui")}
       <div class="list" id="appList">
@@ -463,14 +547,14 @@ export function settingsPage() {
           <span class="icon-tile">${icon("translate")}</span>
           <div class="grow stack">
             <b id="l-lang">${t("applicationLanguage")}</b>
-            ${segment("langSeg", "l-lang", [["system", t("langSystem")], ["english", "English"], ["simplifiedChinese", "简体中文"]], fields.language, applicationLanguage)}
+            ${segment("langSeg", "l-lang", [{ value: "system", label: t("langSystem") }, { value: "english", label: "English" }, { value: "simplifiedChinese", label: "简体中文" }], fields.language, applicationLanguage)}
           </div>
         </div>
         <div class="item setting">
           <span class="icon-tile">${icon("language")}</span>
           <div class="grow stack">
             <b id="l-pageLang">${t("pageLang")}</b>
-            ${segment("pageLangSeg", "l-pageLang", [["system", t("langSystem")], ["en", "English"], ["zh", "简体中文"]], state.langMode, (value) => {
+            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: "English" }, { value: "zh", label: "简体中文" }], state.langMode, (value) => {
               setPageLang(value);
               update();
               void refreshAll();
@@ -480,5 +564,11 @@ export function settingsPage() {
         ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, onceRead(environmentValue))}
       </div>
     </section>
-    ${configSection()}`;
+    ${configSection()}
+    ${backupSection(() => {
+      settingsChanged();
+      void refreshAll();
+      update();
+    })}
+    ${aboutSection()}`;
 }

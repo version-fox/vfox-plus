@@ -62,11 +62,15 @@ method, so they are compared only with each other.
 
 ## The frame pool of mygo beta.14
 
-From mygo 1.0.0-beta.14 the Linux renderer keeps up to two spare buffers of the frames that it draws in memory
-(egoist/mygo#3687, #3688), which `Surface.Idle` frees once the window has drawn no frame for 2 seconds. On the Home
-page this read about 8 MB more PSS than with beta.12. The increase is accepted as the baseline of the application
-(tracked in [#277](https://github.com/version-fox/vfox-plus/issues/277), upstream egoist/mygo#4211): the Home
-page reads 46 MB in CI against 38 MB on main.
+From mygo 1.0.0-beta.14 the Linux renderer keeps the buffers of the frames that it draws in a pool (egoist/mygo#3687,
+#3688): while a window animates, the frame that GTK shows plus one spare, which is the double buffer (1280 × 800 × 4 B,
+about 4 MB), and `Surface.Idle` frees the spare once the window has drawn no frame for 2 seconds. The pool has no
+setting, and the application cannot reach it (`Idle` is internal to mygo). On the Home page this read about 8 MB more
+PSS than with beta.12. The increase is accepted as the baseline of the application (tracked in
+[#277](https://github.com/version-fox/vfox-plus/issues/277); upstream egoist/mygo#4211, closed): the Home page reads
+46 MB in CI against 38 MB on main. The Home page is read 3 seconds after it appears, about when the water of the map
+comes to rest, so the spare may not have been freed yet. egoist/mygo#4212, merged after beta.14 and not yet released,
+also frees a second spare that no frame took for 20 frames; re-measure when a release that has it is adopted.
 
 The samples are the `memory-mygo` artifacts of CI (Home PSS, MB): on `main`, 45, 38, 37, 38, 45 and 49 (the runs of
 [`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1)); on beta.14, 45, 45, 46, 48, 49 and 46 (the

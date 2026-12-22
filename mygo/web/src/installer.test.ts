@@ -707,10 +707,10 @@ describe("what the pages offer", () => {
       expect(block).not.toContain("Locate vfox");
       expect(block).toContain("data-install");
     }
-    expect(missing).toContain("Install vfox, or set where it is in the settings of vfox+ on the computer.");
+    expect(missing).toContain("Install vfox 1.1.1 or newer, or set its path in the settings of vfox+ on the computer.");
     expect(broken).toContain("To use another vfox, set its path in the settings of vfox+ on the computer.");
     setLang("zh");
-    expect(drawn(computerBlock(vfox(), () => {}))).toContain("请安装 vfox，或在电脑上的 vfox+ 设置中指定它的位置。");
+    expect(drawn(computerBlock(vfox(), () => {}))).toContain("请安装 vfox 1.1.1 或更新版本，或在电脑上的 vfox+ 设置中指定它的位置。");
     expect(drawn(computerBlock(vfox({ availability: "broken" }), () => {}))).toContain("要使用另一个 vfox，请在电脑上的 vfox+ 设置中填写它的路径。");
   });
 
@@ -741,7 +741,7 @@ describe("what the pages offer", () => {
     shown = build;
     state.environment = build.id;
     state.environments = { discovering: false, environments: [computer, build] };
-    expect(drawPages().into("envBlock")).toContain("The computer connects only when you ask");
+    expect(drawPages().into("envBlock")).toContain("enter it on the computer");
     const asked = requests();
     const connecting = startEnvironment(build.id);
     expect(drawPages().into("envBlock")).toContain("enter it on the computer");
@@ -785,12 +785,12 @@ describe("what the pages offer", () => {
     expect(before).toContain('class="btn primary"');
     expect(before).not.toContain("data-install");
     // Where it is not installed from here, its path is set on the computer, which the page says either way.
-    expect(before).toContain("or set its path in the settings of vfox+ on the computer, then try again.");
+    expect(before).toContain("or set its path in the settings of vfox+ on the computer.");
     state.installable = true;
     const offered = drawPages().into("envBlock");
     expect(offered).toContain("data-install");
     expect(offered).toContain('class="btn tonal"');
-    expect(offered).toContain("or set its path in the settings of vfox+ on the computer, then try again.");
+    expect(offered).toContain("or set its path in the settings of vfox+ on the computer.");
     // An environment that was not reached has nothing to install vfox in.
     state.environments = { discovering: false, environments: [computer, distribution({ vfox: vfox({ availability: "broken", error: "unreachable" }) })] };
     expect(drawPages().into("envBlock")).not.toContain("data-install");

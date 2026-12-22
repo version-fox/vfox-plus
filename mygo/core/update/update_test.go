@@ -702,3 +702,26 @@ func TestCheckReadsTheDigestOfEachAsset(t *testing.T) {
 		t.Fatalf("digest = %q, want %q", got, want)
 	}
 }
+
+func TestTheNotesOfAReleaseAreReadyToShow(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"tag_name":"v0.2.0","body":"\r\n## New\r\n\r\n\r\n- groups <!-- hidden\r\nmore -->of projects\r\n\r\n- plan  \r\n\r\n"}`))
+	}))
+	defer server.Close()
+	release, err := Check(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, truncated := release.Notes()
+	want := []string{"## New", "", "- groups of projects", "", "- plan"}
+	if truncated || strings.Join(lines, "|") != strings.Join(want, "|") {
+		t.Errorf("%q %v", lines, truncated)
+	}
+	long := Release{Body: strings.Repeat("a line of the notes\n", 400)}
+	if lines, truncated := long.Notes(); !truncated || len(lines) >= 400 || len(lines) == 0 {
+		t.Errorf("%d lines, truncated %v", len(lines), truncated)
+	}
+	if lines, truncated := (Release{}).Notes(); len(lines) != 0 || truncated {
+		t.Errorf("no notes: %q", lines)
+	}
+}

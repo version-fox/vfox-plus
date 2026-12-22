@@ -45,7 +45,7 @@ func (r *Root) projectsTab(k kit.Ctx) {
 		return loaded
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		kit.PageHeader(k, func() string { return tabTitle(app.TabProjects) }, "", nil, func() {
+		kit.PageHeader(k, func() string { return tabTitle(app.TabProjects) }, "", nil, func() { r.paletteButton(k) }, func() {
 			ui.Show(loaded, func() { r.addProjectButton(k, kit.TonalButton) })
 		})
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {

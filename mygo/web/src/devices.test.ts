@@ -18,6 +18,7 @@
 process.env.TZ = "UTC";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetRows } from "./row-memory";
 import { api, ApiError, confirmDlg, showError, type Device } from "./api";
 import { deviceLines, deviceName, devicesSection, deviceTime, endsThisConnection, loadDevices } from "./devices";
 import { allBound, bound, drawn } from "./fake-page";
@@ -45,6 +46,7 @@ const phone = device({ id: "ph", invitedBy: "gw" });
 const browser = device({ id: "br", kind: "browser", name: "Firefox · Windows", address: "192.168.1.30" });
 
 beforeEach(() => {
+  forgetRows();
   vi.mocked(api).mockReset();
   vi.mocked(confirmDlg).mockReset().mockResolvedValue(true);
   vi.mocked(showError).mockReset();
@@ -212,7 +214,7 @@ describe("revoking a device", () => {
     await revoke("ph");
     expect(confirmDlg).toHaveBeenCalledWith(
       "Revoke this device?",
-      "Phone · Pixel 9 loses access at once, and so does every device that it invited. It can pair again with a new link.",
+      "Phone · Pixel 9 loses access at once, and so does every device that it invited. Pair again with a new link to come back.",
       "Revoke",
       true,
     );
@@ -241,11 +243,11 @@ describe("revoking a device", () => {
   });
 
   // The device that the page is connected through: its next request answers 401, and the page said "Reconnecting…" for ever.
-  it("says in words, before it is done, that revoking the device of this page ends its connection", async () => {
+  it("asks the same of the device of this page, whose revoking ends its connection too, as of any other", async () => {
     vi.mocked(api).mockResolvedValue({ revoked: ["gw", "ph"] });
     await revoke("gw");
     expect(vi.mocked(confirmDlg).mock.calls[0][1]).toBe(
-      "Gateway loses access at once, and the connection of this browser ends with it, as does that of every device that it invited. Pair again with a new link to come back.",
+      "Gateway loses access at once, and so does every device that it invited. Pair again with a new link to come back.",
     );
   });
 
@@ -284,7 +286,7 @@ describe("revoking a device", () => {
     state.devices = [device({ id: "root", kind: "phone", name: "Pixel 9" }), device({ id: "me", kind: "gateway", name: undefined, invitedBy: "root", current: true })];
     vi.mocked(api).mockResolvedValue({ revoked: ["root", "me"] });
     await (allBound(devicesSection(), "data-revoke=", "@click=")[0] as () => Promise<void>)();
-    expect(vi.mocked(confirmDlg).mock.calls[0][1]).toContain("the connection of this browser ends with it");
+    expect(vi.mocked(confirmDlg).mock.calls[0][1]).toContain("and so does every device that it invited");
     expect(sessionEnded).toHaveBeenCalledTimes(1);
   });
 
@@ -313,7 +315,7 @@ describe("revoking a device", () => {
     await revoke("ph");
     expect(vi.mocked(confirmDlg).mock.calls[0].slice(0, 3)).toEqual([
       "撤销这台设备？",
-      "“手机 · Pixel 9”会立即失去访问权限，它邀请过的设备也一样。之后可以用新的链接重新配对。",
+      "“手机 · Pixel 9”会立即失去访问权限，它邀请过的设备也一样。需要用新链接重新配对才能回来。",
       "撤销",
     ]);
   });

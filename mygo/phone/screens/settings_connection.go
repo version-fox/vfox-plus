@@ -94,6 +94,8 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 			case webLoading:
 				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
 			default:
+				// The port, the pairing and the error grow in when the switch lets other devices in, and collapse out when it
+				// does not, on a spring (kit.CollapseRows).
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					w := web.Get()
 					items := []kit.ListItemSpec{r.settingsRemoteItem(k, web.Get, letIn)}
@@ -107,7 +109,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 						}
 					}
 					return append(items, r.settingsLightItem(k, web.Get, light), r.settingsQuitItem(k))
-				})
+				}, kit.CollapseRows())
 			}
 		})
 	})

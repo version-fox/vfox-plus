@@ -859,3 +859,10 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 **受邀的设备。** 网关的浏览器是网关自己的，实例并不认识它们。用经网关生成的链接（在网关提供的界面里点*配对手机*，即
 `POST /api/web/pairing`）配对的设备，会被记为由网关邀请，所以在实例那里撤销网关时，它也一并被撤销。
+
+## 分组、备份与预演
+
+- `GET /api/groups`、`POST /api/groups {name}`、`PUT /api/groups {name,newName}`、`DELETE /api/groups?name=`：环境的分组。`PUT /api/groups/members {name,path}` 把项目放入分组（会离开原分组），`DELETE /api/groups/members?path=` 将其移出。`POST /api/groups/use {name,sdk,version}` 返回 201 与 `{tasks,skipped,before}`：每个能接受该版本的项目一个 `vfox use --project` 任务、被跳过的项目及原因，以及各项目原先的版本（用于撤销）。
+- `GET /api/backup` 返回设置的导出；`POST /api/backup {bundle,apply}` 返回差异，`apply` 为 true 时应用；`POST /api/backup/undo` 在设置未再变化时撤销上次导入。
+- 拒绝码：`groupNameEmpty`、`groupNameLong`、`groupNameTaken`、`noSuchGroup`。
+- 预演由客户端用已有列表计算（`state.ComputePlan`），没有独立端点。

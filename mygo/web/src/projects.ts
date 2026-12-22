@@ -28,6 +28,7 @@ import { openMenu, openSheet } from "./overlay";
 import { adjacent, quoted } from "./dom";
 import { returnTo } from "./page-focus";
 import { notSending, sendRequest } from "./dialog-send";
+import { groupMenuItems, groupSection, groupsShown, groupTag, openNewGroup } from "./groups";
 import { addProject, installing, installMissing, installTool, isRetrying, openProject, removeProject, removeTool, requestProject, retryProject, useInProject, useRequest } from "./project-actions";
 import {
   defaultProject,
@@ -83,7 +84,7 @@ function listRow(project: Project, selected: boolean) {
       @click=${(event: Event) => openProject(project.path, event.currentTarget)}></button>
     ${projectTile(project.name)}
     <span class="grow">
-      <span class="titleline"><b>${project.name}</b>${containerTag(project)}</span>
+      <span class="titleline"><b>${project.name}</b>${containerTag(project)}${groupTag(project.path)}</span>
       <span class="muted t-label pathline" title=${project.path}>${project.path}</span>
       <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.text}</span>
     </span>
@@ -145,6 +146,12 @@ export function openAddProject(): void {
   void loadProjects();
 }
 
+// Where there are no groups yet, the page offers to make one; once there are, the group below the list does.
+const newGroupButton = () =>
+  readOnly() || groupsShown().length
+    ? nothing
+    : html`<button type="button" class="btn text" id="newGroupFirst" @click=${() => openNewGroup()}>${icon("workspaces", "sm")}<span>${t("projectGroupNew")}</span></button>`;
+
 const addButton = (id: string, kind: string) =>
   html`<button type="button" class=${"btn " + kind} id=${id} @click=${openAddProject}>${icon("create-new-folder", "sm")}<span>${t("addProject")}</span></button>`;
 
@@ -165,6 +172,7 @@ function list(shown: string | null) {
       ${suggestions(projects.suggestions)}`;
   }
   return html`<div class="list nlist" id="projectList">${foldingList(projectRows, projects.projects, (p) => p.path, (p) => listRow(p, p.path === shown))}</div>
+    ${groupSection()}
     ${suggestions(projects.suggestions)}`;
 }
 
@@ -365,8 +373,13 @@ function detail(path: string | null) {
   if (path === null) return nothing;
   const project = findProject(state.projects, path);
   if (!project) return state.projects ? nothing : spinner();
-  const menu = (event: Event) =>
-    openMenu(event.currentTarget as Element, [{ id: "remove", icon: "close", label: t("removeFromList"), danger: true, onclick: () => void removeFromList(project) }]);
+  const items = () => [
+    ...(readOnly() ? [] : groupMenuItems(project.path)),
+    ...(project.source === "added"
+      ? [{ id: "remove", icon: "close", label: t("removeFromList"), danger: true, onclick: () => void removeFromList(project) }]
+      : []),
+  ];
+  const menu = (event: Event) => openMenu(event.currentTarget as Element, items());
   return html`<div class="detail" id="projectDetail" data-path=${project.path}>
     <div class="detailhead">
       <button type="button" class="iconbtn back" id="projectBack" aria-label=${t("back")} title=${t("back")}
@@ -381,7 +394,7 @@ function detail(path: string | null) {
         ${reloading
           ? spinner(t("refresh"), true)
           : html`<button type="button" class="iconbtn" id="projectRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${() => void refreshProjects()}>${icon("refresh")}</button>`}
-        ${project.source === "added"
+        ${items().length
           ? html`<button type="button" class="iconbtn" id="projectMenu" aria-haspopup="menu" aria-label=${t("actions")} title=${t("actions")} @click=${menu}>${icon("more-vert")}</button>`
           : nothing}
       </div>
@@ -395,7 +408,7 @@ export function projectsPage() {
   const open = state.route.page === "projects" && state.route.project !== null;
   const empty = !!state.projects && !state.projects.projects.length;
   return html`<div class=${"listdetail" + (open ? " detail-open" : "") + (empty ? " none" : "")} id="projectsGrid">
-    <div class="listhead">${pageHeader({ title: t("projects"), actions: empty ? undefined : addButton("addProject", "tonal") })}</div>
+    <div class="listhead">${pageHeader({ title: t("projects"), actions: empty ? undefined : html`${newGroupButton()}${addButton("addProject", "tonal")}` })}</div>
     <div class="pane-list">${list(shown)}</div>
     <div class="pane-detail">${detail(shown)}</div>
   </div>`;

@@ -67,9 +67,17 @@ func TestASearchThatFindsNothingOffersTheNextStep(t *testing.T) {
 		root.App().SelectTab(app.TabToolchain)
 		root.App().Push(app.Page{Kind: app.PagePlugins, Search: "nothing-like-this"})
 		sdkSettle(tt)
-		sdkWaitText(t, tt, "No plugins match.")
+		sdkWaitText(t, tt, "No plugin matches “nothing-like-this”.")
 		if buttons(root, tt, "Add from source") != 2 {
 			t.Errorf("an empty search does not offer to add a plugin from its source; the frame shows %q", tt.Texts())
+		}
+		// The search is given back by a button, which lists the registry again.
+		if err := tt.Click("Clear search"); err != nil {
+			t.Fatalf("Click(Clear search): %v; the frame shows %q", err, tt.Texts())
+		}
+		sdkSettle(tt)
+		if hasText(tt, "No plugin matches “nothing-like-this”.") || !hasText(tt, "rust") {
+			t.Errorf("clearing the search does not list the registry again; the frame shows %q", tt.Texts())
 		}
 	})
 

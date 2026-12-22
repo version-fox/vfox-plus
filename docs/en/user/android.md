@@ -29,10 +29,15 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 4. On the phone, open vfox+. The pairing page has three ways to get the link, side by
    side.
 
-   **Photo** (拍照) takes a photo of the code with the camera. Android asks for the
-   camera once. If you refuse, the app says *Camera access is off* and offers
-   **Open settings** (打开设置), or a picture instead. Point the camera at the code and
-   tap **Take the photo** (拍摄).
+   **Photo** (拍照) opens the camera in a viewfinder and reads the code live: point the
+   camera at the code, inside the frame, and the app takes the link as soon as it sees
+   it, with no tap. Android asks for the camera once. If you refuse, the app says
+   *Camera access is off* and offers **Open settings** (打开设置), or a picture instead.
+   A code that is no vfox+ link, such as a Wi-Fi code, is named *That code is not a
+   pairing link.* and the camera goes on reading. If the code does not come into focus,
+   or the camera cannot read it, tap **Take the photo** (拍摄) to read a photo of it. A
+   phone without a camera that the app can use says *The camera is not available.*, and
+   the picture and the pasted link are what is left.
 
    **Picture** (相册) chooses a picture of the code from the library of the phone.
    Only PNG and JPEG pictures can be read.
@@ -41,8 +46,8 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
    also type or paste the link into the field *Pairing link* (配对链接) and tap
    **Connect**.
 
-   A photo or a picture needs no **Connect**: the app checks the PC as soon as it reads
-   the code.
+   The camera, a photo and a picture need no **Connect**: the app checks the PC as soon
+   as it reads the code.
 
 5. The app checks the PC and shows *Trust this computer?* (信任这台电脑吗？) with the
    address that the link names and the SHA-256 fingerprint of the certificate of the PC.
@@ -213,6 +218,17 @@ system's settings.
 | --- | --- |
 | ![The pairing page of the phone app in the dark theme](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![The overview of the phone app in the dark theme](https://basepic.com/MDPWJise/android-dark-overview.png) |
 
+## Search and commands
+
+The **Search** (搜索) button at the top of each destination opens the command palette, the one of
+the desktop application: type to find a page, an installed SDK, a project or a plugin of the
+registry, and tap the entry to go there. The words of a query ask for an action: *use go 1.22*
+switches the version in use, *install java 21* opens the versions of Java to download, searched
+for 21, *add zig* adds the plugin, and *open app* opens the project. The palette lists the SDKs,
+projects and plugins of the PC that the phone shows, and no *use* or *add* where its vfox is too
+old to change anything. With a keyboard attached to the phone, **Ctrl+K** opens and closes the
+palette, ↑ and ↓ choose an entry, **Enter** runs it and **Esc** closes it.
+
 ## When the phone cannot reach the PC
 
 If the phone loses the PC, the app keeps trying. A PC that refuses the connection, or whose
@@ -237,7 +253,6 @@ fingerprint in the settings of the PC, as in step 5.
 
 ## What differs from the desktop application
 
-- **The camera** takes a photo of the code. It does not scan the code live.
 - **Projects** are added on the computer, but for the folders of its development containers, and the
   phone cannot copy an install path.
 - **Terminals** are activated on the computer: the phone copies what activates them.

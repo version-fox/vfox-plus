@@ -20,10 +20,10 @@
 import { html, nothing } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { confirmDlg, openExternal, snack, type InstalledSdk } from "./api";
+import { confirmDlg, openExternal, showError, snack, type InstalledSdk } from "./api";
 import { loadTasks, readNow, reloadInstalled } from "./data";
 import { adjacent, quoted, rovingKeys } from "./dom";
-import { openFinding, severityText, versionFindings } from "./findings";
+import { openFinding, severityText, shadowing, versionFindings } from "./findings";
 import { getLang, t, tf, type Key } from "./i18n";
 import { openMenu } from "./overlay";
 import { update } from "./render";
@@ -144,6 +144,25 @@ function header(detail: DetailState, sdk: InstalledSdk | undefined) {
 }
 
 // The version that the settings ask for and that is not installed, with the button that installs it.
+/** Copies the command that runs a program in a version, to which the person types the program. */
+export async function copyExec(sdk: string, version: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(`vfox exec ${sdk}@${version} -- `);
+    snack(t("versionExecCopied"));
+  } catch {
+    showError(t("failed"));
+  }
+}
+
+// Which program a shell runs for the commands of the plugin where it is not the one of vfox, as `vfox doctor` found it
+// (path.shadowed): nothing where nothing hides them.
+function whichLine(name: string) {
+  const found = shadowing(name);
+  return found
+    ? html`<p class="t-body bad" id="sdkWhich" role="status">${tf("sdkWhichShadowed", { commands: found.commands, path: found.winner, version: found.version })}</p>`
+    : nothing;
+}
+
 function missingBanner(sdk: InstalledSdk | undefined) {
   const version = sdk?.Missing;
   if (!version) return nothing;
@@ -232,6 +251,7 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
           ]
         : []),
       { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
+      { icon: "terminal", label: t("versionCopyExec"), onclick: () => void copyExec(sdk.Name, version) },
       ...(detail.profile?.capabilities?.paths
         ? [
             { icon: "folder-code", label: t("versionCopyInclude"), onclick: () => void copyDirectory(sdk.Name, version, "include") },
@@ -323,7 +343,7 @@ export function detailView(detail: DetailState) {
   const sdk = installed && withPendingGlobal(installed, state.tasks, state.environment);
   const tab: Tab = detail.tab === "options" && detail.profile ? "options" : "versions";
   return html`<div class="detail" data-sdk-detail=${detail.name}>
-    ${header(detail, sdk)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
+    ${header(detail, sdk)} ${whichLine(detail.name)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
     <div id="detailBody">${keyed(
       tab,
       html`<div class=${detail.tabChanged ? "tabpane enter" : "tabpane"} role="tabpanel">${tab === "options" ? optionsTab(detail) : versionsTab(detail, sdk)}</div>`,

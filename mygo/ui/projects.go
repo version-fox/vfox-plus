@@ -198,6 +198,13 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) {
 	mui.ScrollView().Style(s.Grow(1)).Children(func() {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil, func() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "new-group", Icon: "addGroup", Name: a.T("projectGroupNew"),
+					Tooltip: a.T("navShortcut", "label", a.T("projectGroupNew"), "keys", keysText(groupMods, groupKey)),
+					OnClick: func() { a.newGroup(model) },
+				}
+			})
 			a.keepOpener(openerProject, kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
 					ID: "add-project", Kind: kit.TonalButton, Icon: "addProject", Label: a.T("projectsAdd"),
@@ -213,6 +220,7 @@ func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() stri
 				}
 				return items
 			})
+			a.groupSection(k, model)
 			a.suggestionGroup(k, model)
 		})
 	})
@@ -254,11 +262,14 @@ func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, se
 					}
 					return secondary()
 				}, kit.Lines(2), kit.Breakable())
-				if view.ref.Source == state.ProjectContainer {
-					mui.Row().Style(s.Margin(gapXS, 0, 0, 0)).Children(func() {
+				mui.Row().Style(s.Margin(gapXS, 0, 0, 0), s.Gap(gapXS)).Children(func() {
+					if view.ref.Source == state.ProjectContainer {
 						kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.T("projectsContainerTag"), Icon: "envContainer"} })
+					}
+					mui.Show(func() bool { return a.groupOfProject(model, path) != "" }, func() {
+						kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: a.groupOfProject(model, path), Icon: "group"} })
 					})
-				}
+				})
 			})
 		},
 		// What is chosen in the list is not what was opened from elsewhere.
@@ -386,11 +397,20 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 		// The first button of the details takes the keyboard as a project is added (addProject).
 		a.keepOpener(openerDetails(folder), a.refreshButton(k, "projectRefresh", func() bool { return a.projectOf(model, folder).loading },
 			func() { model.Projects.Status(folder).Load() }))
+		if model.Local() {
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "open-editor", Icon: "editor", Name: a.T("projectOpenEditor"),
+					Tooltip: a.T("navShortcut", "label", a.T("projectOpenEditor"), "keys", keysText(editorMods, editorKey)),
+					OnClick: func() { a.openInEditor(model, ref.Path) },
+				}
+			})
+		}
 		if ref.Source == state.ProjectAdded {
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
 					ID: "projectMenu", Icon: "more", Tooltip: a.T("sdkMoreActions"), MenuAlignEnd: true,
-					Menu: []kit.MenuItem{{Label: a.T("projectsRemove"), Icon: "removeProject", OnClick: func() { a.removeProject(model, ref) }}},
+					Menu: a.projectMenu(model, ref),
 				}
 			})
 		}
@@ -413,6 +433,25 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 			actions()
 		})
 	})
+}
+
+// projectMenu is the menu of a project: the groups that it may join or leave, and forgetting it.
+func (a *App) projectMenu(model *state.EnvModel, ref state.ProjectRef) []kit.MenuItem {
+	var menu []kit.MenuItem
+	in := a.groupOfProject(model, ref.Path)
+	for _, group := range a.groupsOf(model) {
+		name := group.Name
+		if name != in {
+			menu = append(menu, kit.MenuItem{Label: a.T("projectGroupMenuAdd", "name", name), Icon: "group", OnClick: func() { a.joinGroup(model, name, ref.Path) }})
+		}
+	}
+	if in != "" {
+		menu = append(menu, kit.MenuItem{Label: a.T("projectGroupMenuLeave", "name", in), Icon: "removeProject", OnClick: func() { a.leaveGroup(model, ref.Path) }})
+	}
+	if model.Local() {
+		menu = append(menu, kit.MenuItem{Label: a.T("projectOpenEditor"), Icon: "editor", OnClick: func() { a.openInEditor(model, ref.Path) }})
+	}
+	return append(menu, kit.MenuItem{Label: a.T("projectsRemove"), Icon: "removeProject", OnClick: func() { a.removeProject(model, ref) }})
 }
 
 // removeProject forgets the project of ref, whose files stay, and says so with the button that puts it back: removing it asks nothing, as

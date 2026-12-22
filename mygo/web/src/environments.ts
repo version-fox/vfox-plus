@@ -159,7 +159,7 @@ function sshBlock(e: Environment, availability: string) {
     return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("sshConnectingBody"), actions: connectButton(e) });
   }
   if (stopped && !e.failure) {
-    return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("envNotConnectedBody"), actions: connectButton(e) });
+    return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("sshConnectingBody"), actions: connectButton(e) });
   }
   if (!e.failure || (!stopped && availability !== "broken")) return null;
   const retry = html`<button type="button" class="btn primary" data-act @click=${() => void discover()}>${t("retry")}</button>`;
@@ -196,7 +196,7 @@ function blockContent(e: Environment, vfox: VfoxStatus | undefined, availability
     error: !missing,
     icon: missing ? "search-off" : "error",
     title: tf(missing ? "envNoVfoxTitle" : "envBrokenTitle", { name }),
-    body: missing ? t("envNoVfoxBody") : vfox?.error || "",
+    body: missing ? t("vfoxMissingBody") : vfox?.error || "",
     // Where vfox can be installed there, that comes first.
     actions: installOffered(vfox, e)
       ? html`${installButton(vfox!)}<button type="button" class="btn tonal" data-act @click=${retry}>${t("retry")}</button>`

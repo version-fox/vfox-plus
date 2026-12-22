@@ -150,6 +150,8 @@ type Server struct {
 	tls       bool
 	// refreshing is set while a look for the vfox of this computer runs, so that repeated requests start one.
 	refreshing atomic.Bool
+	// backup is what takes the last import of the settings back.
+	backup backupUndo
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
@@ -221,6 +223,8 @@ func NewServer(options Options) (result *Server, err error) {
 	mux.HandleFunc("/api/tasks/", server.serveTask)
 	mux.HandleFunc("/api/plugins", server.servePlugins)
 	mux.HandleFunc("/api/settings", server.serveSettings)
+	mux.HandleFunc("/api/backup", server.serveBackup)
+	mux.HandleFunc("/api/backup/undo", server.serveBackupUndo)
 	mux.HandleFunc("/api/web", server.serveWeb)
 	mux.HandleFunc("/api/web/pairing", server.serveWebPairing)
 	mux.HandleFunc("/api/quit", server.serveQuit)
@@ -228,6 +232,9 @@ func NewServer(options Options) (result *Server, err error) {
 	mux.HandleFunc("/api/storage", server.serveStorage)
 	mux.HandleFunc("/api/projects", server.serveProjects)
 	mux.HandleFunc("/api/projects/install", server.serveInstallProject)
+	mux.HandleFunc("/api/groups", server.serveGroups)
+	mux.HandleFunc("/api/groups/members", server.serveGroupMembers)
+	mux.HandleFunc("/api/groups/use", server.serveGroupUse)
 	mux.HandleFunc("/api/scene", server.serveScene)
 	mux.HandleFunc("/api/notices", server.serveNotices)
 	mux.HandleFunc("/api/system", server.serveSystem)

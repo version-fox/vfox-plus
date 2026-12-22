@@ -567,7 +567,8 @@ func (a *App) noticesPage(k kit.Ctx) {
 				mui.Show(func() bool { return em.notices.Get().Snapshot.Unread > 0 }, func() {
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{
-							ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.T("noticesMarkAllRead"),
+							ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.shortcutTip(a.T("noticesMarkAllRead"), readAllMods, readAllKey),
+							Name:    a.T("noticesMarkAllRead"),
 							OnClick: func() { a.markEvery(model) },
 						}
 					})

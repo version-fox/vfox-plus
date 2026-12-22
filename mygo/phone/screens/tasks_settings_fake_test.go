@@ -30,6 +30,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,8 +57,10 @@ type tsFake struct {
 	logs     map[int]string
 	settings remote.AppSettings
 	web      remote.WebState
-	config   []remote.ConfigEntry
-	calls    []string
+	// devices is the answer of GET /api/devices; nil answers 404, as a computer with an older vfox+ does.
+	devices []remote.Device
+	config  []remote.ConfigEntry
+	calls   []string
 	// storage is the answer of GET /api/storage; nil answers 404, as a computer with an older vfox+ does.
 	storage *remote.Storage
 	// configRefused is why the computer refuses to change the configuration, empty where it takes it.
@@ -400,6 +403,28 @@ func (f *tsFake) respond(w http.ResponseWriter, r *http.Request) {
 			f.web.Lightweight = *patch.Lightweight
 		}
 		tsWriteJSON(w, f.web)
+	case path == "/api/devices" && r.Method == http.MethodGet && f.devices != nil:
+		tsWriteJSON(w, map[string]any{"devices": f.devices})
+	case strings.HasPrefix(path, "/api/devices/") && r.Method == http.MethodDelete && f.devices != nil:
+		f.record(r, "")
+		id := strings.TrimPrefix(path, "/api/devices/")
+		revoked := []string{}
+		var kept []remote.Device
+		for _, device := range f.devices {
+			if device.ID == id || slices.Contains(revoked, device.InvitedBy) {
+				revoked = append(revoked, device.ID)
+			} else {
+				kept = append(kept, device)
+			}
+		}
+		if len(revoked) == 0 {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "no such device", "code": "noSuchDevice"})
+			return
+		}
+		f.devices = kept
+		tsWriteJSON(w, map[string]any{"revoked": revoked})
 	case path == "/api/web/pairing" && r.Method == http.MethodPost:
 		f.record(r, string(body))
 		if f.pairingRefused != "" {

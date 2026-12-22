@@ -160,11 +160,12 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 	mui.Show(func() bool { return len(a.installedSdks()) == 0 }, func() {
 		kit.StatusMessage(k, func() kit.StatusSpec {
 			return kit.StatusSpec{
-				Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"), Body: a.T("sdksEmptyBody"),
+				Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"),
 				Actions: []func(){func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add-plugin", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+							Tooltip: a.shortcutTip(a.T("navAddPlugin"), addPluginMods, addPluginKey),
 						}
 					})
 				}},
@@ -224,6 +225,7 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID: "add-plugin", Kind: kit.TonalButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+									Tooltip: a.shortcutTip(a.T("navAddPlugin"), addPluginMods, addPluginKey),
 								}
 							})
 						},
@@ -252,13 +254,14 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 					}
 					kit.ListItem(k, func() kit.ListItemSpec {
 						now := sdk(name)
-						subtitle := a.T("sdksNoCurrent")
+						// The one line is the version in use; a plugin that has none has a dash, which says so by being empty.
+						subtitle := "—"
 						if now.HasCurrent {
-							subtitle = a.T("sdksCurrent", "version", now.Current)
+							subtitle = now.Current
 						}
-						subtitle += "\n" + a.T("sdksVersionCount", "count", len(now.Versions))
 						item := kit.ListItemSpec{
-							ID: "sdk:" + name, Title: name, Subtitle: subtitle, SubtitleLines: 2,
+							ID: "sdk:" + name, Title: name, Subtitle: subtitle,
+							Name:     name + ", " + map[bool]string{true: now.Current, false: a.T("sdksNoCurrent")}[now.HasCurrent],
 							Position: position(), Selected: name == a.selectedSdk(),
 							Leading: func(func() kit.Color) { avatar(k, name, 40) },
 							// What is chosen in the list is not what was opened from elsewhere.

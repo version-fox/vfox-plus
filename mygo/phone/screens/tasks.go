@@ -92,9 +92,12 @@ func (r *Root) tasksPage(k kit.Ctx) {
 				case tasksLoading:
 					kit.LoadingMessage(k, "", msg("loading"))
 				case tasksNone:
-					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "tasks", Title: tr("phoneNoTasks")} })
+					kit.StatusMessage(k, func() kit.StatusSpec {
+						return kit.StatusSpec{Icon: "tasks", Title: tr("phoneNoTasks"), Body: tr("phoneNoTasksNext")}
+					})
 				default:
-					ui.Show(func() bool { return listing.Get().cut > 0 }, func() {
+					// The note that older tasks are left out grows in as it comes, on a spring.
+					kit.Collapsible(k, "taskListCapped", func() bool { return listing.Get().cut > 0 }, func() {
 						note := func() string { return tr("phoneTaskListCapped", "count", len(listing.Get().ids)) }
 						kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Style(s.Margin(0, 16, 8, 16))
 					})

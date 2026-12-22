@@ -233,7 +233,10 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 		list := []detailRow{{kind: rowHeader}}
 		switch {
 		case d.browsing.Get():
-			list = append(list, detailRow{kind: rowDownload}, detailRow{kind: rowActions})
+			list = append(list, detailRow{kind: rowDownload})
+			if view.HasProfile && view.Profile.Search != nil {
+				list = append(list, detailRow{kind: rowActions})
+			}
 			switch shown := visible.Get(); {
 			case !view.Versions.Has:
 				// The buttons stay: the user may choose another search while this one loads, or when it fails.
@@ -336,8 +339,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			case rowToolbar:
 				a.availableToolbar(k, d, visible.Get)
 			case rowNoneMatching:
-				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("availableEmpty")} }).
-					Style(s.Height(320))
+				a.noMatchingVersion(k, d)
 			case rowAvailable:
 				version := func() core.AvailableVersion {
 					for _, version := range visible.Get() {
@@ -356,6 +358,29 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			}
 		})
 	}).Style(s.Grow(1)).TrackScroll(d.scroll))
+}
+
+// noMatchingVersion is what the versions to download say where none matches the search: that, and, for a name that was typed,
+// the way to install it as it is, which a version that the list does not show may be.
+func (a *App) noMatchingVersion(k kit.Ctx, d *detailState) {
+	query := func() string { return strings.TrimSpace(d.view.Get().Query) }
+	kit.StatusMessage(k, func() kit.StatusSpec {
+		spec := kit.StatusSpec{Icon: "notFound", Title: a.T("availableEmpty")}
+		if name := query(); name != "" && !a.readOnly(d.model) {
+			spec.Actions = []func(){func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "install-by-name", Kind: kit.TonalButton, Icon: "install", Label: a.T("availableInstallNamed", "name", query()),
+						OnClick: func() {
+							known, hasKnown := d.controller.Profile()
+							a.askInstallName(d.name, known, hasKnown, query())
+						},
+					}
+				})
+			}}
+		}
+		return spec
+	}).Style(s.Height(320))
 }
 
 // detailTabs are the tabs of the details: the versions, and the options.
@@ -391,6 +416,7 @@ func (a *App) addVersionButton(k kit.Ctx, d *detailState, browse func()) {
 	kit.SplitButton(k, func() kit.SplitButtonSpec {
 		return kit.SplitButtonSpec{
 			ID: "add-version", Label: a.T("toolchainAddVersion"), Icon: "add", Filled: true, Wrap: true, OnClick: browse,
+			Tooltip:     a.shortcutTip(a.T("toolchainAddVersion"), addVersionMods, addVersionKey),
 			MenuTooltip: a.T("availableMoreWays"),
 			Items: []kit.MenuItem{
 				{Label: a.T("toolchainDownload"), Icon: "install", OnClick: browse},
@@ -407,7 +433,6 @@ func (a *App) addVersionButton(k kit.Ctx, d *detailState, browse func()) {
 // downloadHeader leads back from the versions to download to the versions of
 // the plugin.
 func (a *App) downloadHeader(k kit.Ctx, d *detailState) {
-	cs := k.Colors()
 	mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Align(s.Center), s.Margin(0, gapXL, gapM, gapL)).Children(func() {
 		kit.Button(k, func() kit.ButtonSpec {
 			return kit.ButtonSpec{
@@ -415,7 +440,6 @@ func (a *App) downloadHeader(k kit.Ctx, d *detailState) {
 				OnClick: func() { a.showTab(d, tabInstalled) },
 			}
 		})
-		kit.Label(k, func() string { return a.T("toolchainDownloadTitle") }, kit.Emph(kit.TitleLarge), cs.OnSurface, kit.Heading())
 	})
 }
 
@@ -450,12 +474,8 @@ func (a *App) versionsStatus(k kit.Ctx, d *detailState) {
 			a.errorView(k, func() string { return a.T("availableError", "name", d.name) }, func() error { return d.view.Get().Versions.Err },
 				func() { d.controller.Versions.Load() })
 		}, func() {
-			a.loadingView(k, func() string {
-				if a.searchesEverything(d) {
-					return a.T("availableLoadingEverything")
-				}
-				return a.T("availableLoading")
-			})
+			// The rows that load are blocks under a progress: what a search of every distribution takes is shown by the wave, not said.
+			a.loadingView(k, func() string { return "" })
 		})
 	})
 }
@@ -463,7 +483,6 @@ func (a *App) versionsStatus(k kit.Ctx, d *detailState) {
 // availableToolbar is what narrows the versions to download: a field that searches them, the filters, the count of those
 // that show, and the chips of the facets.
 func (a *App) availableToolbar(k kit.Ctx, d *detailState, visible func() []core.AvailableVersion) {
-	cs := k.Colors()
 	controller := d.controller
 	mui.Column().Children(func() {
 		mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Margin(0, gapXL, gapM, gapXL)).Children(func() {
@@ -486,7 +505,6 @@ func (a *App) availableToolbar(k kit.Ctx, d *detailState, visible func() []core.
 					MaxWidth: a.detailWidth() - 2*gapXL, Collapse: true,
 				}
 			})
-			kit.Label(k, func() string { return a.T("availableCount", "count", len(visible())) }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
 		})
 		a.facetRow(k, d)
 	})
@@ -515,20 +533,11 @@ func (a *App) detailHeader(k kit.Ctx, d *detailState, onBack func()) {
 					if sdk.HasCurrent {
 						tags = []kit.TagSpec{{Label: a.T("sdksCurrent", "version", sdk.Current), Icon: "current", Emphasized: true}}
 					}
-					if plugin, ok := info(); ok && plugin.Version != "" {
-						tags = append(tags, kit.TagSpec{Label: a.T("sdkPluginVersion", "version", plugin.Version)})
-					}
 					return tags
 				})
 			})
+			a.whichLine(k, d)
 			a.missingBanner(k, d, func() string { return a.sdkOf(d).Missing })
-			description := func() string { plugin, _ := info(); return plugin.Description }
-			mui.Show(func() bool { return description() != "" }, func() {
-				// The description may hold an address, a word that has no space to break at: it goes on as many lines as it needs, as the name does,
-				// or the widest word would make the column of the header wider than the window.
-				kit.Label(k, description, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Lines(3), kit.Breakable()).
-					Style(s.Margin(gapS, 0, 0, 0))
-			})
 		})
 	}
 	updating := func() bool { return a.activeTask(d.model.ID(), vfox.OperationUpdatePlugin, name, "") != nil }
@@ -656,9 +665,6 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 	marks := func() core.VersionMarks { return a.sdkOf(d).Marks[version] }
 	tags := func() []kit.TagSpec {
 		var tags []kit.TagSpec
-		if current() {
-			tags = append(tags, kit.TagSpec{Label: a.T("versionGlobal"), Icon: "globalScope", Emphasized: true})
-		}
 		for _, project := range a.projectsUsing(model, name, version) {
 			tags = append(tags, kit.TagSpec{Label: a.T("versionInProject", "name", project), Icon: "projects"})
 		}
@@ -698,6 +704,10 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 		}
 		menu = append(menu, a.findingMenu(model, name, version)...)
 		menu = append(menu, kit.MenuItem{Label: a.T("versionCopyPath"), Icon: "copy", OnClick: func() { a.copyInstallPath(model, name, version) }})
+		menu = append(menu, kit.MenuItem{Label: a.T("versionCopyExec"), Icon: "terminal", OnClick: func() { a.copyExecCommand(model, name, version) }})
+		if model.Local() {
+			menu = append(menu, kit.MenuItem{Label: a.T("versionOpenTerminal"), Icon: "terminal", OnClick: func() { a.openTerminal(model, name, version) }})
+		}
 		// Where the plugin says where the headers and the libraries of a version are, each is copied.
 		if a.reportsDirectories(d) {
 			menu = append(menu,
@@ -781,6 +791,9 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 			titleStyle = kit.Emph(kit.BodyLarge)
 		}
 		said := version
+		if inUse {
+			said += ", " + a.T("versionGlobal")
+		}
 		for _, tag := range tags() {
 			said += ", " + tag.Label
 		}
@@ -792,7 +805,8 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 			// say nothing of them.
 			Leading: func(func() kit.Color) {
 				mui.Show(current, func() {
-					kit.Icon(k, "current", 24, cs.Primary, 1)
+					// The mark is the global version, as its tip says: no tag repeats it in words.
+					kit.Tip(k, kit.Icon(k, "current", 24, cs.Primary, 1), func() string { return a.T("versionGlobal") })
 				}, func() {
 					mui.Box().Style(s.Width(24), s.Height(24), s.NoShrink(true))
 				})
@@ -876,13 +890,22 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 					}
 					a.runIn(model, command, nil)
 				}
-				kit.SplitButton(k, func() kit.SplitButtonSpec {
-					return kit.SplitButtonSpec{
-						ID: "install", Label: a.T("versionInstall"), Icon: "install", MenuTooltip: a.T("versionInstallOptions"),
-						Disabled: a.readOnly(model),
-						OnClick:  func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
-						Items:    []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
-					}
+				// Two icon buttons: the installation, and the menu with the one that uses the version once it is installed.
+				mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "install", Icon: "install", Tooltip: a.T("versionInstall"), Disabled: a.readOnly(model),
+							Name:    a.T("versionInstall") + " " + version().Version,
+							OnClick: func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
+						}
+					})
+					kit.IconButton(k, func() kit.IconButtonSpec {
+						return kit.IconButtonSpec{
+							ID: "install-options", Icon: "more", Tooltip: a.T("versionInstallOptions"), Disabled: a.readOnly(model),
+							Menu:         []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
+							MenuAlignEnd: true,
+						}
+					})
 				})
 			}
 		})
@@ -895,7 +918,8 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 		}
 		return kit.ListItemSpec{
 			ID: availableKey(first), Position: position(), Wrap: a.itemWraps(), Padding: []float32{gapS, gapL}, Trailing: trailing,
-			Name: now.Version, Subtitle: strings.Join(additions, " · "),
+			// What a version adds, as the checksum or the npm version, is there for those who look: under the pointer or the keyboard.
+			Name: now.Version, Tip: strings.Join(additions, " · "),
 			TitleWidget: func(foreground func() kit.Color) {
 				titleWithTags(k, func() string { return version().Version }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
 					var tags []kit.TagSpec

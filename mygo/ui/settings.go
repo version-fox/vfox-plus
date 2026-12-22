@@ -106,6 +106,8 @@ func (a *App) settingsPage(k kit.Ctx) {
 					a.webSection(k)
 					a.sshSection(k)
 					a.vfoxSection(k, model)
+					a.editorSection(k)
+					a.backupSection(k)
 					a.updateSection(k)
 					a.configSection(k, model)
 					a.aboutSection(k)
@@ -595,7 +597,14 @@ func (a *App) updateAction(k kit.Ctx) {
 			})
 		case updateNewer:
 			release := mui.Untrack(update.Get).release
-			mui.Row().Style(s.Gap(gapXS)).Children(func() {
+			mui.Row().Style(s.Gap(gapXS), s.Wrap(true)).Children(func() {
+				if lines, _ := release.Notes(); len(lines) > 0 {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{
+							ID: "update-notes", Kind: kit.TextButton, Label: a.T("updateNotes"), OnClick: func() { a.showReleaseNotes(release) },
+						}
+					})
+				}
 				if _, ok := platformAsset(release); ok {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
@@ -892,6 +901,16 @@ func boolText(value bool) string {
 
 // configChoice is a dropdown for a value of the vfox configuration that is one of choices. A binding makes it.
 func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, choices func() []kit.Choice) kit.ListItemSpec {
+	return a.configChoiceUnless(k, model, key, title, choices, nil)
+}
+
+// configOn tells whether a switch of the vfox configuration is on, which a binding follows.
+func (a *App) configOn(model *state.EnvModel, key string) bool {
+	return a.chosenValue(a.mirror.env(model).config, key) == "true"
+}
+
+// configChoiceUnless is configChoice, disabled while off says so: a choice that has no meaning for now is not offered.
+func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, title string, choices func() []kit.Choice, off func() bool) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	return kit.ListItemSpec{
@@ -900,7 +919,7 @@ func (a *App) configChoice(k kit.Ctx, model *state.EnvModel, key, title string, 
 		Trailing: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
 				return kit.DropdownSpec{
-					ID: key + ".dropdown", Value: a.chosenValue(store, key), Choices: choices(), Disabled: a.readOnly(model),
+					ID: key + ".dropdown", Value: a.chosenValue(store, key), Choices: choices(), Disabled: a.readOnly(model) || off != nil && off(),
 					OnSelect: func(selection string) {
 						if !store.Peek().Saving[key] {
 							a.chooseConfig(store, config, key, selection)
@@ -1097,5 +1116,41 @@ func (a *App) aboutSection(k kit.Ctx) {
 				Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }, OnClick: a.showLicenses,
 			},
 		}
+	})
+}
+
+// editorSection is the command that opens a project in the editor of the person, on this computer.
+func (a *App) editorSection(k kit.Ctx) {
+	mui.Watch(func() string { return a.mirror.settings.Get().Editor }, func(stored, _ string) {
+		p := &a.pages
+		if !p.editorReady || stored != p.editorSeen {
+			p.editorReady, p.editorSeen = true, stored
+			p.editorText.Set(stored)
+		}
+	})
+	keep := func(text string) {
+		value := strings.TrimSpace(text)
+		if _, err := editorLaunch(value, "."); err != nil && value != "" {
+			a.pages.editorText.Set(value)
+			a.mustSee(a.T("editorFailed", "reason", err.Error()))
+			return
+		}
+		if value != a.workspace.Settings.Settings().Editor || a.workspace.Settings.SaveError() != nil {
+			a.pages.editorText.Set(value)
+			a.updateSettings(func(s *settings.AppSettings) { s.Editor = value })
+		}
+	}
+	kit.GroupHeader(k, func() string { return a.T("settingsEditorTitle") }, nil)
+	kit.ListGroup(k, func() []kit.ListItemSpec {
+		return []kit.ListItemSpec{{
+			ID: "editor", Title: a.T("settingsEditor"), Subtitle: a.T("settingsEditorHelp"), Leading: icon(k, "editor"), Wrap: a.wideSettingsWrap(),
+			Trailing: func() {
+				kit.TextField(k, func() kit.TextFieldSpec {
+					return kit.TextFieldSpec{
+						ID: "editor-field", Hint: "code", Text: a.pages.editorText, Monospace: true, OnSubmit: keep, OnBlur: keep,
+					}
+				}).Style(s.Width(func() float32 { return min(scaled(k, 300), a.settingsContentWidth()) }))
+			},
+		}}
 	})
 }

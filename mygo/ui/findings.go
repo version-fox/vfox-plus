@@ -196,3 +196,15 @@ func (a *App) findingMenu(model *state.EnvModel, sdk, version string) []kit.Menu
 	}
 	return []kit.MenuItem{{Label: a.T("findingDetails"), Icon: "health", OnClick: func() { a.showFinding(model, finding) }}}
 }
+
+// whichLine says which program a shell runs for the commands of the plugin where it is not the one of vfox: the file that is first
+// on the PATH, as `vfox doctor` found it (path.shadowed). It is nothing where nothing hides them.
+func (a *App) whichLine(k kit.Ctx, d *detailState) {
+	shadow := func() (vfox.Shadow, bool) { return a.mirror.env(d.model).doctor.Get().Value.Shadowing(d.name) }
+	mui.Show(func() bool { _, ok := shadow(); return ok }, func() {
+		kit.Label(k, func() string {
+			found, _ := shadow()
+			return a.T("sdkWhichShadowed", "commands", found.Commands, "path", found.Winner, "version", found.Version)
+		}, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable(), kit.Selectable()).Style(s.Margin(gapS, 0, 0, 0))
+	})
+}

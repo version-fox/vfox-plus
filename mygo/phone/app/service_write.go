@@ -589,6 +589,44 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 	return state, nil
 }
 
+// Devices lists the devices that are paired with the computer. A computer with an older vfox+
+// has no list, and answers remote.ErrNotFound.
+func (s *Service) Devices(ctx context.Context) ([]remote.Device, error) {
+	var devices []remote.Device
+	err := s.call(func(c *remote.Client) (err error) {
+		devices, err = c.Devices(ctx)
+		return err
+	})
+	return devices, err
+}
+
+// RevokeDevice revokes the device with id, and the devices that it invited, and returns the IDs
+// of those that ended. current is the ID of the device that the phone is, as the list of the devices
+// says it; where it is among those that ended, the phone forgets its session and must pair again,
+// as after a change of the port (PutWeb).
+func (s *Service) RevokeDevice(ctx context.Context, id, current string) ([]string, error) {
+	computer, _ := s.webOfNow()
+	var revoked []string
+	err := s.call(func(c *remote.Client) (err error) {
+		revoked, err = c.RevokeDevice(ctx, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	if current != "" && slices.Contains(revoked, current) && s.Place().Computer == computer {
+		s.storeMu.Lock()
+		_ = s.sessions.Forget()
+		s.storeMu.Unlock()
+		s.touch(func() {
+			if s.computer == computer {
+				s.dropLocked(NeedsPairing, remote.ErrUnpaired)
+			}
+		})
+	}
+	return revoked, nil
+}
+
 // WebPairing makes a pairing link and its QR code for another device. host names
 // the address to use; empty lets the computer choose.
 func (s *Service) WebPairing(ctx context.Context, host string) (remote.PairingCode, error) {

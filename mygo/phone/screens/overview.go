@@ -138,7 +138,7 @@ func (r *Root) overviewHeader(k kit.Ctx, data overviewData, down func() bool) {
 		}
 		return versionLine(data.inventory())
 	}
-	kit.PageHeader(k, func() string { return tabTitle(app.TabOverview) }, version, nil, func() {
+	kit.PageHeader(k, func() string { return tabTitle(app.TabOverview) }, version, nil, func() { r.paletteButton(k) }, func() {
 		kit.IconButton(k, func() kit.IconButtonSpec {
 			return kit.IconButtonSpec{
 				ID:      "refresh",

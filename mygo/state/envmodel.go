@@ -334,6 +334,7 @@ func (m *EnvModel) UpdatePreference(change func(settings.EnvironmentSettings) se
 		preference.ExtraEnvironment = maps.Clone(preference.ExtraEnvironment)
 		preference.Projects = slices.Clone(preference.Projects)
 		preference.IgnoredFindings = slices.Clone(preference.IgnoredFindings)
+		preference.Groups = settings.CloneGroups(preference.Groups)
 		if preference.ExtraEnvironment == nil {
 			preference.ExtraEnvironment = map[string]string{}
 		}

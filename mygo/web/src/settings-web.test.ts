@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetRows } from "./row-memory";
 import { api, ApiError, confirmDlg, showError, type Device, type WebState } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
@@ -49,6 +50,7 @@ const puts = () => vi.mocked(api).mock.calls.filter(([path, init]) => path === "
 const asked = () => vi.mocked(confirmDlg).mock.calls[0];
 
 beforeEach(() => {
+  forgetRows();
   vi.mocked(api)
     .mockReset()
     .mockImplementation(async (path: string, init?: RequestInit) => (path === "/api/web" && init?.method === "PUT" ? { ...state.web, ...JSON.parse(String(init.body)) } : {}));
@@ -70,7 +72,7 @@ describe("turning other devices off", () => {
     await switches()[0]();
     expect(asked()).toEqual([
       "Stop other devices?",
-      "Other devices lose their connection, and this browser with them. This browser and every paired device must pair again to come back.",
+      "This browser and every paired device lose their connection, and must pair again with a new link.",
       "Stop",
       true,
     ]);
@@ -89,7 +91,7 @@ describe("turning other devices off", () => {
     expect(puts()).toEqual([{ remote: false }]);
     expect(state.web?.remote).toBe(false);
     expect(sessionEnded).toHaveBeenCalledWith(
-      "Other devices are off, and this browser has lost its connection. Turn them on again on the computer, then pair this browser with a new link.",
+      "Other devices are off, and this browser has lost its connection.",
     );
   });
 
@@ -106,7 +108,7 @@ describe("turning other devices off", () => {
     await switches()[0]();
     expect(asked().slice(0, 3)).toEqual([
       "停止其他设备的访问？",
-      "其他设备会断开连接，这个浏览器也一样。这个浏览器和所有已配对的设备都需要重新配对才能再次连接。",
+      "这个浏览器和所有已配对的设备都会断开连接，需要用新链接重新配对。",
       "停止",
     ]);
   });
@@ -139,7 +141,7 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(asked()).toEqual([
       "Use port 9444?",
-      "Other devices lose their connection, and this browser with them. This browser and every paired device must pair again, with a new link.",
+      "This browser and every paired device lose their connection, and must pair again with a new link.",
       "Change port",
       true,
     ]);
@@ -208,7 +210,7 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(asked().slice(0, 3)).toEqual([
       "改用端口 9444？",
-      "其他设备会断开连接，这个浏览器也一样。这个浏览器和所有已配对的设备都需要用新链接重新配对。",
+      "这个浏览器和所有已配对的设备都会断开连接，需要用新链接重新配对。",
       "更改端口",
     ]);
   });

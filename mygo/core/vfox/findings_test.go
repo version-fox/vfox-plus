@@ -144,3 +144,22 @@ func TestChangesOfAFactThatCannotBeRead(t *testing.T) {
 		t.Error("only drift has changes")
 	}
 }
+
+// The program that a shell runs instead of the commands of a version is what vfox says it is, unless the finding is ignored.
+func TestTheProgramThatShadowsAVersion(t *testing.T) {
+	report := vfox.DoctorReport{Findings: []vfox.DoctorFinding{
+		{ID: "sdk.drift", Sdk: "java", Version: "21"},
+		{ID: "path.shadowed", Sdk: "java", Version: "21.0.12", Detail: map[string]string{"directory": "/usr/bin", "commands": "java, javac", "winner": "/usr/bin/java"}},
+	}}
+	want := vfox.Shadow{Version: "21.0.12", Commands: "java, javac", Winner: "/usr/bin/java", Directory: "/usr/bin"}
+	if got, ok := report.Shadowing("JAVA"); !ok || got != want {
+		t.Errorf("%+v %v", got, ok)
+	}
+	if _, ok := report.Shadowing("nodejs"); ok {
+		t.Error("nothing hides nodejs")
+	}
+	report.Findings[1].Ignored = true
+	if _, ok := report.Shadowing("java"); ok {
+		t.Error("an ignored finding hides nothing")
+	}
+}

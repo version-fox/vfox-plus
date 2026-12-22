@@ -1169,3 +1169,10 @@ seconds of waking.
 **Invited devices.** The browsers of the gateway are the gateway's, and the instance does not know them. A device that
 pairs with a link that was made through the gateway (*Pair a phone* in the interface that it shows, which is `POST
 /api/web/pairing`) is recorded as invited by the gateway, so that revoking the gateway at the instance revokes it too.
+
+## Groups, backup and plan
+
+- `GET /api/groups`, `POST /api/groups {name}`, `PUT /api/groups {name,newName}`, `DELETE /api/groups?name=`: the groups of the environment. `PUT /api/groups/members {name,path}` puts a project in a group (it leaves its former group), `DELETE /api/groups/members?path=` takes it out. `POST /api/groups/use {name,sdk,version}` answers 201 with `{tasks,skipped,before}`: one `vfox use --project` task per project that can take it, the projects that were left out with the reason, and the version each had before, to undo with.
+- `GET /api/backup` answers the export of the settings; `POST /api/backup {bundle,apply}` answers the differences, and applies them when `apply` is true; `POST /api/backup/undo` takes the last import back while the settings are unchanged since.
+- Refusal codes: `groupNameEmpty`, `groupNameLong`, `groupNameTaken`, `noSuchGroup`.
+- The plan is computed in the client from the lists it holds (`state.ComputePlan`); it has no endpoint of its own.

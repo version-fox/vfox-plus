@@ -124,6 +124,9 @@ type ListItemSpec struct {
 	Wrap bool
 	// Name names the item for assistive technology; the title by default.
 	Name string
+	// Tip is what a tooltip says while the pointer rests on the item or the keyboard is on it: the detail that is there for those
+	// who look for it, and does not take a line of every row.
+	Tip string
 }
 
 // ListItemValue is what ListItem takes: a ListItemSpec, which it reads once, or a function giving one, which it follows.
@@ -241,6 +244,7 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 			inert:       func() bool { return it().OnClick == nil },
 			onClick:     func() func() { return peek(it).OnClick },
 			unavailable: func() bool { return it().Unavailable },
+			tooltip:     func() string { return it().Tip },
 		})
 		if changes[ListItemSpec](spec) {
 			ui.Effect(func() { el.TabStop(!it().Unavailable) })
@@ -261,6 +265,7 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 			el.Key(first.ID)
 		}
 		en = k.register(el, Node{Role: RoleListItem}, liveNode{name: name, selected: func() bool { return it().Selected }})
+		tooltipOf(k, el, func() string { return it().Tip })
 	}
 	if en != nil {
 		en.node.PadLeft, en.node.PadRight = sidePadding(first.pad())
