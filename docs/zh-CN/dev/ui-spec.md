@@ -122,7 +122,7 @@ vfox 运行在电脑上和它的[运行环境](environments.md)中。页面一�
 ## vfox 不可用
 
 定位 vfox 时各页（设置除外）显示加载指示器与 `vfoxCheckingTitle`。找不到可执行文件
-显示 `vfoxMissingTitle` / `vfoxMissingBody`，四个动作：`installVfox`（[安装器](#安装-vfox)）、
+显示 `vfoxMissingTitle`（网页界面另有 `vfoxMissingBody`），四个动作：`installVfox`（[安装器](#安装-vfox)）、
 选择可执行文件（`vfoxLocate`）、重试、打开安装指南（<https://vfox.dev/guides/quick-start.html>）。
 可执行文件报不出版本显示 `vfoxBrokenTitle` / `vfoxBrokenBody`，动作相同。
 设置页始终可达。以上是电脑本身的 vfox；其他环境显示[各自的状态](#运行环境)，低于 1.1.1 的 vfox 只读。
@@ -148,7 +148,8 @@ vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健�
 
 - 查找版本时：`installVfoxLooking` 配加载指示器；
 - 之后说明装什么、装到哪里（`installVfoxPlan`，适用时加 `installVfoxReplaces`、`installVfoxInsteadOf`），
-  `installVfoxOrTerminal` 下是安装 vfox 的其他[方式](vfox-cli-contract.md#安装-vfox)，每种有名称（vfox 的安装脚本用
+  `installVfoxOrTerminal` 下是安装 vfox 的其他[方式](vfox-cli-contract.md#安装-vfox)（桌面端里，这些、版本框与 `installVfoxRelease` 折叠在
+  `installVfoxDetails` 下，点它展开，箭头转动；它之前是安装计划与执行它的按钮），每种有名称（vfox 的安装脚本用
   `installVfoxScript`，包管理器用它的名称，仓库不签名的加 `installVfoxUnsigned`）、说明（脚本：`installVfoxNoteScript`，
   更新镜像提供它时再加 `installVfoxNoteMirror`；脚本因更新镜像不是 `https://` 地址而不经由它时，在其下单独一行
   `installVfoxNoteMirrorLeftOut`）与复制按钮：先是 `installVfoxNoAdministrator` 与不需要管理员的方式，
@@ -254,8 +255,8 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 应用能为一项结果做什么，各界面一致（[`vfox.DoctorFinding.Action`](vfox-cli-contract.md#健康别名与链接版本)）：已安装版本
 变化或缺命令时 `versionReinstall`，没有记录时 `doctorAdopt`，链接目录消失时 `findingUnlink`，安装未完成时
 `overviewInstall`，缺插件时 `systemAddPlugin`，别名失效时 `findingUnsetAlias`，其余（包括变化了的链接版本）什么也不做。会
-删除东西的操作先询问：重装（`findingReinstallTitle`、`findingReinstallBody`：vfox 先删掉旧副本，下载失败会让版本消失）、
-取消链接（`findingUnlinkTitle`）与删除别名（`findingUnsetAliasTitle`）。
+删除版本的操作先询问：重装（`findingReinstallTitle`、`findingReinstallBody`：vfox 先删掉旧副本，下载失败会让版本消失）。
+取消链接指向的是一个不存在的目录，没有什么值得用一个问题去护着，直接做；删除别名也直接做，桌面端带*撤销*。
 
 结果详情是标题为 `<插件>@<版本>`、图标 `health` 的对话框：vfox 的消息，版本变化时的 `findingChanges`（每个事实原来与现在
 的值，如 Flutter 检出的提交：`findingChange`），以及带建议和可复制命令的 `findingHints`；应用能做的操作按钮在
@@ -310,18 +311,19 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
 列表-详情布局，与[工具链](#工具链)一样从 840 dp 起并排，更窄时一次一个窗格，详情带返回按钮。
 
 - **列表**：页眉 `navProjects` 带 `projectsAdd`；每个项目一项：它的方块标记（名称前两个词的首字母，圆角方块，
-  取头像的一组颜色，让项目彼此区分）、名称、单行路径与状态：错误色的
-  `projectsMissing`、`projectsTools`、`projectsNoFile`、`projectsChecking` 或错误信息。开发容器的项目带
-  `projectsContainerTag` 标记。列表下方是 `projectsSuggestions`：电脑创建的开发容器（对发行版则是它的 Docker 创建的）
+  取头像的一组颜色，让项目彼此区分）与名称，名称旁有一个标记，写缺的版本数，或表示出错；路径是该行的提示，
+  状态（`projectsMissing`、`projectsTools`、`projectsNoFile`、`projectsChecking` 或错误信息）读给辅助技术听，并写在项目页上。
+  需要看一眼的项目在前；什么都不缺的项目，在还有别的要看且搜索为空时，折叠在一行（`projectsReady`）下。项目有四个起，列表带搜索
+  （`projectsSearchHint`，匹配名称与路径）。开发容器的项目在详情里带 `projectsContainerTag` 标记。列表下方是 `projectsSuggestions`：电脑创建的开发容器（对发行版则是它的 Docker 创建的）
   中尚未列出的项目文件夹，各带 `projectsAddSuggestion`。容器没有建议。
-- **空**：花形上的 `projectsEmptyTitle` / `projectsEmptyBody` 配 `projectsAdd`，下方是建议。
+- **空**：花形上的 `projectsEmptyTitle`（手机端另有 `projectsEmptyBody`）配 `projectsAdd`，下方是建议。
 - **详情**：方块标记、名称、路径（可选中、等宽）、刷新按钮；手动添加的项目有菜单 `projectsRemove`（文件保留），点它不问：提示条说 `projectsRemoved` 并带 `actionUndo`，撤销就把项目放回来（电脑把它记十分钟，所以
   手机和网页界面也能撤销）。电脑无法保存设置时项目仍已移除，网页界面照样提供撤销；撤销后照样打开项目，并说明为何没能保存。它能同时显示
   多条提示条，所以另有项目同名时，用文件夹路径称呼要移除的项目。安装能补上
   缺失时，填充按钮 `projectsInstallMissing` 为每个这样的工具排队 `vfox install --yes <插件>@<版本>`；缺的插件 vfox 会自己添加。
   不可交给 vfox 的工具（如版本是路径，见 [CLI 契约](vfox-cli-contract.md#进程)）从不安装：该项显示
   `projectsRefusedPath` 或 `projectsRefusedName`，不提供任何可运行的操作，`projectsInstallMissing` 与总览也不计入它。
-  然后是工具的分段列表：头像、`<插件> <版本>`，以及 `projectsUses`、`projectsNotInstalled`、`projectsPluginMissing` 或
+  然后是工具的分段列表：头像、`<插件> <版本>`，以及 `projectsUses`（桌面端没有，行尾的标记已经说了）、`projectsNotInstalled`、`projectsPluginMissing` 或
   `projectsCandidates`（部分版本号或别名对应的已安装版本，以 `listSeparator` 相连）。项尾：一切正常时是填充的标记
   `succeeded`，有任务时显示它的进度（波浪进度条，下面是与任务条同样的 `taskStatusQueued`、`taskDownloading` 或
   `taskRunning`，以及图标按钮 `actionCancel`），带图标 `install` 的 `projectsInstall`，或使用候选版本、带图标 `check` 的
@@ -333,7 +335,7 @@ Web 界面与手机端应用用同样的文字列出同样的终端，但没有 
   排队在项目中使用。缺失的版本写明实际使用哪个（`projectToolFallback`）。由版本文件要求的版本写 `projectToolLegacy`，没有“从项目移除”；只有版本
   文件、没有项目文件的目录照样列出其工具并计缺失，也列在 `overviewInUse`。路径单行显示、中间省略，旁边可复制。移除版本已安装的
   工具不问，带“撤销”；版本未安装的先问。
-  项目文件和版本文件都没有时：`projectsNoFileTitle` / `projectsNoFileBody` 配 `projectsAddTool`。读不了的文件夹：
+  项目文件和版本文件都没有时：`projectsNoFileTitle` 配 `projectsAddTool`。读不了的文件夹：
   `projectsError`、原因与重试。
 - **添加项目**（`projectsAddTitle`）：字段 `projectsPath`，填该环境中文件夹的完整路径（`projectsPathAbsolute`、
   `useProjectInvalid`），环境能弹出选择器时带浏览按钮，另为每个建议提供一个筛选 Chip。网页界面与手机端应用只能添加建议的
@@ -352,14 +354,13 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 页眉 `navToolchain`，带刷新按钮、*更新全部插件*（`pluginsUpdateAll`，运行时是加载指示器）、打开
   [系统里的 SDK](#系统里的-sdk) 的图标按钮 `systemTitle`（图标 `detect`）与打开[插件仓库](#插件仓库)的 `navAddPlugin`，以及按
   名过滤的搜索栏（`sdksSearchHint`）。
-- 已安装插件分段列表：头像、名称、当前版本（`sdksCurrent` 或 `sdksNoCurrent`）与已安装
-  版本数（`sdksVersionCount`）。选中项高亮。
+- 已安装插件分段列表：头像、名称、当前版本（`sdksCurrent`，没有时是一条短横线）。选中项高亮。
 - 全局版本未安装的插件带警告色标签标出该版本（`missingVersion`）。
-- 空：`sdksEmptyTitle` / `sdksEmptyBody` 配 `navAddPlugin`。
+- 空：`sdksEmptyTitle` 配 `navAddPlugin`。
 
 ### 详情
 
-- 页眉：72 dp 头像、名称、当前版本标签与插件版本标签（`sdkPluginVersion`）、插件描述。
+- 页眉：72 dp 头像、名称与当前版本标签（插件版本 `sdkPluginVersion` 是选项页的第一行）。
   动作：更新插件（`sdkUpdatePlugin`，运行时变加载指示器）与菜单
   `actionOpenHomepage`、`sdkRemovePlugin`。窄面板动作移至头像上行。
 - 主操作是填充的拆分按钮 `toolchainAddVersion`：按下显示[可下载的版本](#下载版本)，菜单里有 `toolchainDownload`、
@@ -396,13 +397,15 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - **搜索按钮** `availableChoiceButton`（“发行版：Temurin”；选择项的标签来自档案，图标 `registry`）。
   档案里有这样的搜索时（`java`），它会打开[选择对话框](#选择与名称)来决定搜索列出什么；所选值成为
   `vfox search` 的参数，按插件保存在设置里（`searches`），所以重启后仍在，Web 界面里也一样，之前选择的列表立即消失；
-- `availableInstallByName`，打开[按名称安装对话框](#选择与名称)，用于列表里没有的版本。
+- Web 界面与手机端里还有 `availableInstallByName`，打开[按名称安装对话框](#选择与名称)，用于列表里没有的版本。
+  桌面应用把它放在 `toolchainAddVersion` 的菜单里；搜索没有匹配的版本且输入过名称时，`availableEmpty` 下的
+  `availableInstallNamed` 按原样安装该名称。
 
-列表加载中或失败时这一行仍在，方便改选，也方便安装列表里没有的版本。随后是：
+列表加载中或失败时这一行仍在，方便改选。随后是：
 
 - 过滤框（`availableSearchHint`，匹配版本与备注）、连接按钮组
   `availableFilterAll` / `availableFilterTagged`（有备注如 LTS）/
-  `availableFilterInstalled`，与版本数（`availableCount`）。
+  `availableFilterInstalled`。
 - **筛选 Chip**：档案里每个维度只要有一个已列出的版本具有其值，就占一行，行首是维度标签
   （`Support`：LTS、JavaFX；`Channel`：stable、beta、dev、OpenHarmony；`Architecture`：x64、arm64），
   有 Chip 开启时显示 `availableClearFilters`。Chip 是 Material 3 的筛选 Chip
@@ -443,7 +446,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 ### 确认与对话框
 
-不能撤回的事，以及会让电脑向他人敞开的事，要先问：移除插件、卸载或重装版本、修复或取消链接健康检查找到的问题、批量链接系统 SDK、
+不能撤回的事，以及会让电脑向他人敞开的事，要先问：移除插件、卸载或重装版本、批量链接系统 SDK、
 撤销已配对的设备、允许其他设备、公网隧道、退出。能撤回的事什么也不问：直接做，告诉结果的消息条带有*撤销*（`actionUndo`），
 把通知标为已读或未读、取消全局版本、删除别名、从项目移除版本已安装的工具、把项目从列表里移除（电脑会记住被移除的项目十分钟，
 设备因此能把它放回去）、忽略健康结果、把配置恢复默认、清除已完成任务都是这样。移除版本未安装的工具（撤销放不回去）和恢复列表型
@@ -510,8 +513,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 - 页眉：`pluginsTitle`；动作：刷新、`pluginsAddCustom`。
 - 搜索栏（`pluginsSearchHint`，匹配名称与主页）与连接按钮组
   `pluginsFilterAll` / `pluginsFilterOfficial` / `pluginsFilterCommunity`。
-- 响应式网格卡：头像、名称、官方 `verified` 图标（tooltip `pluginsOfficial`）、仓库路径、
-  打开主页按钮、`pluginsAdd`——已安装显示 `pluginsAdded`，点击在工具链中打开该插件。网页界面里每列至少宽 15 rem，
+- 响应式网格卡：头像、名称、官方 `verified` 图标（tooltip `pluginsOfficial`）、仓库路径（桌面端仅社区插件有，官方插件由标记说明）、
+  打开主页按钮、`pluginsAdd`（桌面端是图标按钮，文字是它的提示）——已安装显示 `pluginsAdded`（桌面端是对勾），点击在工具链中打开该插件。网页界面里每列至少宽 15 rem，
   字号更大时一行放得下的卡片更少。
 - `pluginsAddCustom` 要来源（URL 或 `.zip` / `.lua` 文件路径，文件选择器限类型，
   标签 `pluginsCustomFileType`）与可选别名。vfox 会搬走本地 `.lua` 文件，故应用传
@@ -543,7 +546,8 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   头像，让大量安装的行彼此区分（与插件无关的用 `succeeded` 或 `cancel`）；
 - 标题（`taskInstall`、`taskUse` 等）与状态文本，电脑有多个运行环境时状态文本前带环境名；失败的任务在其后用错误色显示 vfox
   的错误信息，最多两行（网页端在展开的行里，于输出上方完整显示）；
-- 安装中显示波浪进度；
+- 运行中的任务显示波浪进度（桌面端不论任务是什么，其余界面只有安装）；
+- 桌面端有一个不展开就复制输出的按钮（`taskCopyOutput`）；
 - 取消（排队或运行中）、重试（失败或取消；任务所在环境的 vfox [只读](#运行环境)时，桌面端改为提示 `environmentReadOnly`，
   电脑以 `vfoxOutdated` 拒绝）与展开输出开关：命令行与等宽可选输出
   块，配复制按钮；新的输出行到达时，输出块跟随到末尾，除非用户已把它从末尾向上滚动（滚回末尾后再次跟随）。已完成任务只保留最新 500 行，
@@ -593,19 +597,19 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 ### 通知页
 
-一个独立的页面，由总览的 `noticesAll` 打开，返回按钮与[任务](#任务)的相同：返回打开它的那个页面，不改变导航。页面有标题 `noticesTitle` 与一行
-`noticesSubtitle`，有通知未读时页眉里还有图标按钮 `noticesMarkAllRead`。下面是 `noticesGroupNew`、`noticesGroupRead` 与 `noticesGroupResolved` 各组，
-每组有标题与通知个数，后两组的标题下有说明（`noticesNoteRead`、`noticesNoteResolved`），各自是一个分段列表。没有通知的组不出现。
+一个独立的页面，由总览的 `noticesAll` 打开，返回按钮与[任务](#任务)的相同：返回打开它的那个页面，不改变导航。页面有标题 `noticesTitle`（网页界面与手机端另有一行
+`noticesSubtitle`），有通知未读时页眉里还有图标按钮 `noticesMarkAllRead`。下面是 `noticesGroupNew`、`noticesGroupRead` 与 `noticesGroupResolved` 各组，
+每组有标题与通知个数，后两组有说明（`noticesNoteRead`、`noticesNoteResolved`；网页界面与手机端在标题下，桌面端在标题旁的信息图标后面），各自是一个分段列表。没有通知的组不出现。
 **已解决的在别的组存在时折叠在它的标题下**，像未安装的 shell 那样（点按标题展开，箭头转动），单独存在时则是展开的：该做的事在前，
 历史在后，点一下就能看到。桌面端与网页界面里，展开过的组在离开页面后仍然展开，从某条通知打开的内容返回时能回到它那一行；
 选择另一个运行环境后重新折叠，切回来时也是折叠的。
 
 一条通知是一行，同总览里的那样，已读或已解决的更安静（不用错误配色；已解决的带 `succeeded` 标记）：所讲之物的头像或方块标记、`pages.Title`
-（`overviewMissing`、`systemOverview`、检查结果的说明），下面一行是它说的内容（缺的版本、检查结果有多严重）与从何时起：`noticesSeen`、
-`noticesReadAt` 或 `noticesResolvedAt`，用文字写出多久以前（`noticesAgoNow`、`noticesAgoMinutes`、`noticesAgoHours`、`noticesAgoDays`），页面打开期间
+（`overviewMissing`、`systemOverview`、检查结果的说明），下面一行是它说的内容（缺的版本；检查结果有多严重，桌面端交给行上的标记）与从何时起：`noticesSeen`、
+`noticesReadAt` 或 `noticesResolvedAt`，用文字写出多久以前（`noticesAgoNow`、`noticesAgoMinutes`、`noticesAgoHours`、`noticesAgoDays`；桌面端对不到一分钟的不作说明），页面打开期间
 随着时间过去会重新表述。未读行的末尾是 `noticesMarkRead`，已读行的末尾是 `noticesMarkUnread`（图标 `markUnread`），已解决的行没有按钮。点击
 打开它所讲的东西，同总览（项目、系统里的 SDK 的页面、检查结果的详情）；它所讲的东西已不在时，如项目已被移除，则不可点击；已解决的检查结果在其插件已安装时打开该插件的页面。没有任何通知时，页面在
-一个图标下写 `noticesEmptyTitle` 与 `noticesEmptyBody`。取不到列表时写 `noticesLoadError` 与 `actionRetry`；向电脑发问的手机和网页界面，遇到比自己旧的电脑时
+一个图标下写 `noticesEmptyTitle`（手机端另有 `noticesEmptyBody`）。取不到列表时写 `noticesLoadError` 与 `actionRetry`；向电脑发问的手机和网页界面，遇到比自己旧的电脑时
 说 `phoneNoticesOld` 及其网页对应文字，并且不显示通知。
 
 ### 标记
@@ -624,12 +628,12 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
 
 - **外观**：主题（`themeSystem` / `themeLight` / `themeDark` 连接按钮组）、动画（`settingsMotion`：
   `motionSystem` / `motionFull` / `motionReduced` 连接按钮组，见[动效](design-system.md#动效)）、
-  `settingsSystemColor`（开关）、8 个颜色 swatch（选其一即关桌面色；选中 swatch 变成
+  `settingsSystemColor`（开关）、8 个颜色 swatch（桌面色开着时不显示，那时无可选；选其一即关桌面色；选中 swatch 变成
   花形）与语言（`languageSystem` / `English` / `简体中文`；语言名永远用本语言书写）。
 - **其他设备**：一个分区，其第一项开关让 Docker 网关、手机与其他电脑连接（`settingsRemote`，开关，先要求确认，
   因为它把电脑开放给网络；端口被占用时副标题会说明原因，`webRemoteFailed`）。应用不在自己的电脑上提供
-  网页界面，所以没有给它的开关。轻量模式（`settingsLightweight`，让应用在没有窗口时为其他设备继续运行的开关；
-  需要其他设备，关闭时副标题会这么说，`settingsNeedsOtherDevices`）。允许其他设备时，列表增加端口（`settingsWebPort`，文本框，按 Enter 或离开文本框时保存，
+  网页界面，所以没有给它的开关。轻量模式（`settingsLightweight`，让应用关掉窗口后留在托盘里继续运行的开关；
+  不论是否允许其他设备都能用）。允许其他设备时，列表增加端口（`settingsWebPort`，文本框，按 Enter 或离开文本框时保存，
   不是 1024 到 65535 的端口会被拒绝；换成与当前不同的端口时，有设备配对就先询问，这是破坏性的询问，说明所有已配对的设备都需要重新配对，
   `webPortConfirmTitle` 与 `webSessionsEndBody`，询问无论怎样关闭，文本框都会重新显示设置里的端口；电脑无法监听的端口会连同原因一起被拒绝，
   `webPortRefused`，什么也不保存：服务器带着原来的端口和设备继续运行；再次保存设置里已有的端口，会让没能监听它的服务器重试）、公网地址（`settingsWebPublicAddress`，文本框：反向代理、隧道或网关发布

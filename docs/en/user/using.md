@@ -161,6 +161,26 @@ suggested folders only.
 - **Add tool** has the project use an installed version of a plugin. **Remove from
   project**, in the menu of a tool, takes it out of the project's `.vfox.toml` again.
 - **Remove from list** forgets a project, at once and without asking; its files stay, and **Undo** in the message that follows puts it back.
+- **Open in editor** (the editor icon of the project, or Alt+E, and in its menu) opens the folder of the project in the
+  editor that you set in [the settings](#settings). It works for the projects of this computer only, not for those of
+  another environment. Without an editor command, a message says so and leads to the settings.
+
+### Groups
+
+A group keeps projects on the same versions. A project is in one group at most; groups are listed under the projects, and
+none shows until you make one.
+
+- **New group** (Alt+G, or the icon in the header of the projects) asks for a name of up to 48 characters, which no other
+  group has. A group opens in a dialog: **Add project** (the projects that are in none, or in another, which it takes the
+  project from), **Set version**, **Rename** and **Delete group**. **Remove from group** takes one project out.
+- **Set version** picks a plugin and one of its installed versions; **Use in the group** queues `vfox use --project` for
+  each project that can take it, as a task each, with **Cancel** in the message while they wait, and **Undo** once they
+  have run. A project whose folder is missing or cannot be written is left out, and the message names it with the reason.
+  The version stays with the group, and **Use again in every project** on its row uses it once more.
+- The menu of a project that you added has **Add to group** and **Leave group**, with the name of the group. Joining,
+  leaving and deleting a group, which never deletes a project, have **Undo**.
+- Groups are part of [the backup](#settings), and the web interface has them too (see
+  [Settings and groups](remote.md#the-web-interface)); the phone app has none.
 
 ## Toolchain
 
@@ -182,6 +202,19 @@ link only. A version that the health check finds wrong is tagged, such as **Chan
 menu has **Details**.
 Aliases work wherever a version does; the **Options** tab lists, names and removes them.
 Removing the plugin itself deletes all its versions, after a confirmation.
+
+The menu of a version also runs a command in the environment of that version, which is what `vfox exec` does:
+
+- **Copy vfox exec command** copies `vfox exec nodejs@22.21.0 --`, to which you type the command to run. It is there in
+  every environment, and in the web interface; the phone app has no such command.
+- **Open terminal here** opens a terminal whose shell runs in that environment: Command Prompt on Windows, Terminal on
+  macOS, and on Linux the first terminal that it finds of `x-terminal-emulator`, GNOME Terminal, Konsole, Xfce Terminal, kitty,
+  Alacritty and xterm, with your `$SHELL`. It is offered for the computer only; where no terminal opens, the command is
+  copied instead, and the message says so.
+
+Where another program on your `PATH` would run instead of the version of vfox in a shell, such as a system `node` that comes
+first, the page of the plugin says so in red, with the command, the file that runs and the version that vfox has, as
+`vfox doctor` found it. The web interface says the same; the phone app does not show it.
 
 **Add version** shows the versions you can download: filter by text, show
 only versions with a note (such as LTS) or only installed ones. Installing
@@ -552,6 +585,23 @@ its arguments on unchanged.
 - Installed plugins offer update and remove on their page, and the toolchain updates all of
   them at once.
 
+### Plan
+
+**Plan** in the header of the registry (Alt+P, on this page only) previews what a set of plugins and versions would do, and
+runs nothing until you apply it. It is in the desktop application only: the web interface and the phone app have no plan.
+
+- The icon on a plugin card, **Add to plan** (**Remove from plan**), picks it, and the button says **Plan (2)**. In **Preview a
+  plan**, the field *Plugins and versions* takes `plugin` or `plugin@version`, one per line or several on a line separated by
+  spaces or commas; a line that starts with `#` is left out.
+- The choice below the field is **Only install**, **Use globally** or **Use in** a project. It applies to the entries that
+  have a version; one without a version is only installed.
+- **Preview** lists, in this order, *Plugins*, *Versions*, *In effect*, *Environment* (the variables that change),
+  *May stand in the way* (a program that comes first on the `PATH`, or a version that is a link), *Cannot be done* and *Commands*,
+  and skips what is added or installed already. **Back** returns to the field.
+- **Apply** queues the commands as one run: the message says *Queued 3 commands.* with **Cancel** for those that have not
+  run, and, once it has run, *3 commands done.* with **Undo**. It is off for an environment whose vfox is too old to change
+  anything, and when there is nothing to do.
+
 ## Tasks
 
 Every install (including install and use, reinstall, link and link detect, alias set and unset, doctor adopt), uninstall, switch, add, remove and update becomes a task. While tasks run or wait, a dock at the bottom of the pages shows the running
@@ -571,14 +621,28 @@ cleared. When a task finishes while you look at another page, a message reports 
   takes the least memory); use the desktop accent colour or pick one of the
   swatches; the language (English or 简体中文).
 - **Other devices**: whether phones, the gateway and other computers on the network may
-  connect, over HTTPS, and whether vfox-plus keeps running without its window for them
-  (lightweight mode). See [Other devices and the lightweight mode](remote.md).
+  connect, over HTTPS, and whether vfox-plus keeps running without its window
+  (lightweight mode, whose icon in the tray needs no other devices). See
+  [Other devices and the lightweight mode](remote.md).
 - **SSH hosts**: add machines that you reach over SSH (see [SSH hosts](#ssh-hosts)).
 - **vfox**: which executable is used (detected automatically, or pick your
   own) and extra environment variables such as download mirrors.
+- **Editor**: the **Editor command** that **Open in editor** runs, such as `code`. The folder of the project is its last
+  argument; spaces separate the words and quotes keep one together, and no shell reads it. A command that cannot be read, such
+  as one with an open quote, is refused. It is the computer's: the other environments have no editor.
+- **Backup**: **Export** writes the settings to a file, `vfox-plus-settings.json` by default, and **Import** reads one.
+  The file holds the preferences (theme, colour, animation, language, lightweight mode, editor, update mirror), the
+  projects, their groups, the findings that you ignored and the extra environment variables, except those whose names look
+  like secrets (token, password, key…). It holds nothing of this computer: not the vfox executable, other devices and their
+  certificate, SSH hosts or other environments, and no paired device. **Import** shows what would change in **Import these
+  changes?** and does it only with **Apply**, then says *Settings imported.* with **Undo**, which works while the settings
+  are as the import left them. An import replaces the preferences that the file names, adds the projects, ignored findings
+  and variables that you lack, and sets the groups of its names; it removes nothing. A file of more than 1 MiB, or one that is
+  no export of vfox+, is refused. The web interface has the same (see [the web interface](remote.md#the-web-interface)).
 - **Application updates**: the version of vfox-plus. It looks for a newer release
   on GitHub when it starts, and when you choose **Check for updates**; for a newer
-  one, **Download** fetches the package for your system, keeps it only when it
+  one, **What's new** (when the release has notes) opens *What's new in* that version, with the notes, cut short for a long
+  one (*The page of the release has the rest.*, and **Open releases**), and **Download** fetches the package for your system, keeps it only when it
   matches the SHA-256 that GitHub publishes, and shows where it is: vfox-plus does
   not install it itself. **Open releases** opens the page of the release. The
   **Update mirror** is a prefix for the downloads from GitHub, such as

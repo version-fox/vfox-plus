@@ -201,8 +201,8 @@ person to understand, to judge or to act; what the layout already says is not sa
 
 The census of a screen is taken by `webheap -audit` for the web interface, and by `TestTheScreensAreWithinTheBudgets` for the desktop application
 ([how to take them](contributing.md#auditing-the-interface)). CI holds the web interface to the budgets with `vfxtool web-check`: the
-six pages of its navigation and eight scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
-wide and high, in both languages and both colour schemes, 280 screens. It measures the rows of the table below but the four that
+seven pages (the four of its navigation, the registry of the plugins, the tasks and the notices) and eight scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
+wide and high, in both languages and both colour schemes, 300 screens. It measures the rows of the table below but the four that
 only the desktop has (the texts drawn over one another or beyond their control, the dialogs and the menus that a person cannot
 reach, and the icons), and counts a page whole, below its fold too. Every page and every scene is held to every budget in English,
 and to those of the layout in Chinese (below). The test draws every scene of

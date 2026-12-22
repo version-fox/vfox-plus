@@ -95,6 +95,10 @@ colour.
   aliases for versions, moves the installed versions to another folder, and checks
   the health of vfox and the installed SDKs, where findings that do not matter to
   you can be ignored.
+- Keeps projects on the same versions in [groups](using.md#groups), previews what a set of plugins and versions would do
+  before it installs them ([plan](using.md#plan), desktop only), copies a `vfox exec` command or opens a terminal in the
+  environment of a version, opens a project in your editor, and exports and imports the settings
+  ([settings](using.md#settings)). The web interface has the groups, the backup and the copied command; the phone app has none of these.
 - Lets phones, the gateway and other computers on your network connect over HTTPS, if you
   allow it, and keeps running without its window for them, see
   [Other devices and the lightweight mode](remote.md).

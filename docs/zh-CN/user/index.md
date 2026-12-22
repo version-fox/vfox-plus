@@ -6,11 +6,11 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 [Material 3 Expressive](https://m3.material.io/) 设计语言，支持英文与简体中文，
 跟随桌面主题与强调色。
 
-![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/Ywr2PeCG.png)
+![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/EW4KyCDZ.png)
 
 | 项目与它的 `.vfox.toml` 要求的版本 | 深色主题的总览 |
 | --- | --- |
-| ![项目列表与其中一个项目要求的版本](https://iili.io/BM8q7xfn.png) | ![深色主题的总览](https://iili.io/c2bC7yaF.png) |
+| ![项目列表与其中一个项目要求的版本](https://iili.io/TifwduRb.png) | ![深色主题的总览](https://iili.io/c2bC7yaF.png) |
 
 | WSL 发行版与开发容器 | 安装的传送带 |
 | --- | --- |
@@ -26,7 +26,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://iili.io/yJrKjtW2.png) | ![设置](https://iili.io/Pds7Sxri.png) |
+| ![插件](https://iili.io/yJrKjtW2.png) | ![设置](https://iili.io/nmBQ7XLV.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |
@@ -46,7 +46,7 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
-| ![手机上网页界面的总览](https://iili.io/pJAJDvh8.png) | ![手机上网页界面里的项目](https://iili.io/wEsMjRrq.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/oeGuAa19.png) |
+| ![手机上网页界面的总览](https://iili.io/qofLVeJs.png) | ![手机上网页界面里的项目](https://iili.io/vFHhKvpP.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/LPC9Juir.png) |
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |
@@ -72,6 +72,8 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
   [Java、Node.js、Flutter、Gradle、Go 与 Python](using.md#javanodejsfluttergradlego-与-python)。vfox-erlang、vfox-clang、vfox-etcd、vfox-deno、vfox-groovy、vfox-scala、vfox-zig 与 vfox-elixir 各有一节：[Erlang 与 Clang](using.md#erlang-与-clang)、[Elixir](using.md#elixir) 与 [etcd、Deno、Groovy、Scala 与 Zig](using.md#etcddenogroovyscala-与-zig)。
 - 一步安装并使用某个版本、以自己起的名称再装一份同一版本、把机器上已有的 SDK 链接进来、给版本起别名、
   把已安装版本移到别的文件夹，检查 vfox 与已安装 SDK 的健康状况，并忽略与你无关的发现。
+- 用[分组](using.md#分组)让项目保持同样的版本，在安装前预览一组插件与版本会做什么（[预演](using.md#预演)，仅桌面应用），复制 `vfox exec` 命令
+  或在某个版本的环境里打开终端，用你的编辑器打开项目，并导出、导入设置（[设置](using.md#设置)）。网页界面有分组、备份和复制命令；手机端 App 都没有。
 - 你允许的话，同一网络里的手机、网关和其他电脑可以连接它（走 HTTPS）；还可以不留窗口地在后台
   运行，见[其他设备与轻量模式](remote.md)。
 

@@ -146,8 +146,8 @@ session lasts 24 hours unless it is renewed, and you can revoke a device at any 
 ## Lightweight mode
 
 Closing the window quits vfox-plus, and the connections of other devices with it. Turn on
-*Lightweight mode* (it works without other devices, too: it only keeps the tasks going) and closing the window leaves
-vfox-plus running without it. The gateway and the phones that use it stay connected, and
+*Lightweight mode* (it works without other devices, too: it only keeps the tasks going, and its switch and its icon in the tray
+do not wait for *Other devices*) and closing the window leaves vfox-plus running without it. The gateway and the phones that use it stay connected, and
 the tasks that run go on.
 
 - **Bring the window back** from the icon that vfox-plus puts in the tray while it has no
@@ -177,3 +177,22 @@ Other desktops are not supported. KDE Plasma and the desktops whose tray is of t
 no icon that vfox-plus promises: use GNOME. Where there is no icon, nothing else changes:
 vfox-plus runs without its window as before, and you bring the window back by starting
 vfox-plus again.
+
+## The web interface
+
+The interface that the [gateway](gateway.md) shows to a paired browser has the screens of the desktop application, with these
+in its settings, from the top:
+
+- **Appearance**: **Theme** (**System**, **Light**, **Dark**) and **Animation** (**System**, **Full**, **Reduced**). They
+  change this browser only.
+- **Backup**: **Export settings** (**Export**) saves the settings of the computer as `vfox-plus-settings.json` through the
+  browser, and **Import settings** (**Import**) reads such a file, lists the changes in **Import these changes?** and applies
+  them with **Apply**, with **Undo** afterwards. What the file holds, and what it leaves out, is as on the
+  [desktop](using.md#settings). The settings are the computer's, whichever environment is shown.
+- **About**: the license, **Source code**, **vfox documentation** and **Open-source licenses**, which opens the license
+  file on GitHub in a tab of its own; the list of every library is in the desktop application and the phone app.
+- **Groups** are on the page of the projects: **New group** while there is none, then the list under the projects, with the
+  dialog, the menu entries and the **Undo** of [the desktop](using.md#groups).
+
+It has no plan, no editor and no **Open terminal here**; it has **Copy vfox exec command** and the line that says which
+program on the `PATH` runs instead of a version.

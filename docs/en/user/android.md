@@ -164,6 +164,12 @@ refuses without a dialog says why in a message, in the same way. A dialog also c
 the environment that it was opened for is gone, when the phone pairs with another PC, or when
 the PC stops accepting the phone.
 
+Most changes that can be taken back do not ask first: they happen at once and the message that follows has **Undo**
+(撤销), for as long as what they changed is as they left it. This holds for **Mark as read**, **Remove from list**,
+**Remove alias** (删除别名), **Remove from project** where a version of the tool is in effect, giving up the global version
+of a plugin, ignoring a finding of the health check and **Reset** (重置) of a vfox config value that had one. Nothing that
+deletes files is among them.
+
 Uninstalling a version and removing a plugin ask first, and name what goes: the plugin, with
 its version for an uninstall, which says that the files are deleted, or, for the version in use, that vfox
 switches to another installed version, if there is one; and for a plugin, how many installed versions
@@ -195,6 +201,13 @@ button that cancels it.
   the port. A port that the PC cannot use, such as one that another program holds, is
   refused: the field says why and holds the port of the PC again. The range of the ports,
   1024 to 65535, is said only when what you typed is not one.
+- **Paired devices** (已配对设备): the devices that are paired with the PC, each with where it paired from, when it paired
+  and was last seen, and the device that invited it; this phone is marked *This phone* (这台手机). **Revoke** (撤销) asks
+  *Revoke this device?* (撤销这台设备？) first, ends that device at once and every device that it invited, and says
+  *… was revoked.* Revoking this phone, or a device that invited it, ends the connection of this phone: pair again with a
+  new link. The section is left out while the list is read, and where the vfox+ of the PC is too old to have one; if the
+  list cannot be read, it says so with **Retry** (重试). It is the same list as
+  [on the PC](remote.md#paired-devices).
 - **Application** (应用): **vfox executable** (vfox 可执行文件), **Application language**
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
@@ -209,7 +222,9 @@ button that cancels it.
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 - **About** (关于): **Open-source licenses** (开源许可) opens the licenses of what the app is built
   from: the Go modules and the standard library, the ported code, the icons, and the Java and
-  Kotlin libraries of Android, such as AndroidX, CameraX and ZXing.
+  Kotlin libraries of Android, such as AndroidX, CameraX and ZXing. The field *Search licenses* (搜索许可证) finds the
+  notices that have the word, in their title or their text, and opens them; without a match it says *Nothing matches “…”.*
+  Tap a work to open or close its notice.
 
 The app follows the dark theme of the phone, and its text size and motion follow the
 system's settings.
@@ -256,6 +271,9 @@ fingerprint in the settings of the PC, as in step 5.
 - **Projects** are added on the computer, but for the folders of its development containers, and the
   phone cannot copy an install path.
 - **Terminals** are activated on the computer: the phone copies what activates them.
+- **Groups of projects, the install plan, the editor, `vfox exec` and the backup of the settings** are in the desktop
+  application. The web interface has them too, except the plan, the editor and **Open terminal here**. The phone app has
+  none of them, and no *What's new* for an update.
 - **SSH hosts** are added, edited and removed on the PC; the phone connects to them. If OpenSSH
   needs a password or verification code, the prompt appears on the PC; the answer is not sent to
   the phone.

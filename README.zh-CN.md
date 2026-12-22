@@ -29,11 +29,11 @@
 
 ## 截图
 
-![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/Ywr2PeCG.png)
+![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/EW4KyCDZ.png)
 
 | 项目与它的 `.vfox.toml` 要求的版本 | 深色主题的总览 |
 | --- | --- |
-| ![项目列表与其中一个项目要求的版本](https://iili.io/BM8q7xfn.png) | ![深色主题的总览](https://iili.io/c2bC7yaF.png) |
+| ![项目列表与其中一个项目要求的版本](https://iili.io/TifwduRb.png) | ![深色主题的总览](https://iili.io/c2bC7yaF.png) |
 
 | WSL 发行版与开发容器 | 安装的传送带 |
 | --- | --- |
@@ -49,7 +49,7 @@
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://iili.io/yJrKjtW2.png) | ![设置](https://iili.io/Pds7Sxri.png) |
+| ![插件](https://iili.io/yJrKjtW2.png) | ![设置](https://iili.io/nmBQ7XLV.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |
@@ -69,7 +69,7 @@
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
-| ![手机上网页界面的总览](https://iili.io/pJAJDvh8.png) | ![手机上网页界面里的项目](https://iili.io/wEsMjRrq.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/oeGuAa19.png) |
+| ![手机上网页界面的总览](https://iili.io/qofLVeJs.png) | ![手机上网页界面里的项目](https://iili.io/vFHhKvpP.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/LPC9Juir.png) |
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |

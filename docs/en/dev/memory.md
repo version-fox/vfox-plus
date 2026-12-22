@@ -621,8 +621,8 @@ project on the map of what is in use, and fails unless its page opens: a finger 
 screen as it lifts, which only a device shows. With `--check-back-after-recreation` it then opens the
 plugin registry and has Android make the activity again, with the bold text of the accessibility, as a new
 colour of the wallpaper would: the registry must still show, not the dialog of the pairing link opened once more,
-and the key back must then lead to the toolchain with the app in front, neither of which mygo alone keeps
-(`mygo/phone/internal/androidrecreate`). With `--check-restore` it ends by starting the paired app again,
+and the key back must then lead to the toolchain with the app in front, which mygo itself keeps, and this check
+keeps it so. With `--check-restore` it ends by starting the paired app again,
 which must be paired still, having the system back it up (with the local transport of `bmgr`), clearing its
 data, which takes its keys of the keystore, and restoring the backup, as on a new phone: the app must then ask
 to pair again, as a backup of it must hold nothing that signs in (`mygo/phone/store`). It then wipes that

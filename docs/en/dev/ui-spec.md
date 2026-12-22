@@ -218,7 +218,7 @@ interface and the phone app list them and connect to them.
 
 While vfox is being located, every page except Settings shows the loading
 indicator with `vfoxCheckingTitle`. If no executable is found it shows
-`vfoxMissingTitle` / `vfoxMissingBody` with four actions: `installVfox` (the
+`vfoxMissingTitle` (the web interface adds `vfoxMissingBody`) with four actions: `installVfox` (the
 [installer](#installing-vfox)), choose the executable (`vfoxLocate`), retry and open
 the installation guide (<https://vfox.dev/guides/quick-start.html>). If the executable
 does not report a version it shows `vfoxBrokenTitle` / `vfoxBrokenBody` with the same
@@ -256,7 +256,9 @@ has the computer check it again.
 - `installVfoxLooking` with a loading indicator while the release is looked for;
 - then what is installed where (`installVfoxPlan`, with `installVfoxReplaces` and
   `installVfoxInsteadOf` where they apply), and under `installVfoxOrTerminal` the other
-  [ways to install vfox](vfox-cli-contract.md#installing-vfox), each with its name (`installVfoxScript` for
+  [ways to install vfox](vfox-cli-contract.md#installing-vfox) (on the desktop, these, the version field and
+  `installVfoxRelease` are folded under `installVfoxDetails`, which opens them with a turning chevron; before it are the
+  plan and the button that carries it out), each with its name (`installVfoxScript` for
   the install script of vfox, the name of the package manager otherwise, `installVfoxUnsigned` for a repository
   that signs nothing), what to know of it (the script: `installVfoxNoteScript`, and `installVfoxNoteMirror` where
   the update mirror serves it, or, on a line of its own under it, `installVfoxNoteMirrorLeftOut` where the script leaves
@@ -438,10 +440,11 @@ What the application can do about a finding, the same in every interface
 for one without a record, `findingUnlink` for a link whose folder is gone, `overviewInstall`
 for an installation that did not finish, `systemAddPlugin` for versions whose plugin is
 missing, `findingUnsetAlias` for an alias that names nothing, and nothing for the rest, a
-linked SDK that changed among them. What removes something asks first: reinstalling
+linked SDK that changed among them. What removes a version asks first: reinstalling
 (`findingReinstallTitle`, `findingReinstallBody`: vfox removes the old copy first, so a
-download that fails leaves no version), unlinking (`findingUnlinkTitle`) and removing an
-alias (`findingUnsetAliasTitle`).
+download that fails leaves no version). Unlinking, which loses nothing that a question would
+protect, as the link points at nothing, is done at once, and so is removing an alias, which has
+*Undo* on the desktop.
 
 The details of a finding, a dialog titled `<plugin>@<version>` with the icon `health`, show
 vfox's message, for a version that changed `findingChanges` (each fact, such as the commit
@@ -521,14 +524,17 @@ pane at a time below, where the detail has a back button.
 
 - **List**: the header `navProjects` with `projectsAdd`; an item for each project with its
   tile (the first letters of the first two words of its name on a rounded square, in one of
-  the colour pairs of the avatars, which tells projects apart), its name, its path in one
-  line and how it is: `projectsMissing` in the error
-  colour, `projectsTools`, `projectsNoFile`, `projectsChecking` or the error. The project
-  of a development container is tagged `projectsContainerTag`. Under the list,
+  the colour pairs of the avatars, which tells projects apart) and its name, with a badge
+  with the number of versions that it misses, or one of an error; its path is the tip of the row, and how it is
+  (`projectsMissing`, `projectsTools`, `projectsNoFile`, `projectsChecking` or the error) is said to assistive
+  technology and on its page. The projects that need a look come first; those that miss nothing
+  are folded under one row (`projectsReady`) while there is something else to look at and the search is empty. From
+  four projects on the list has a search (`projectsSearchHint`, matching name and path). The project
+  of a development container is tagged `projectsContainerTag` in its details. Under the list,
   `projectsSuggestions`: the folders of the projects of the development containers that the
   computer made (for a distribution, those that its Docker made) and that are not listed,
   each with `projectsAddSuggestion`. A container has no suggestions.
-- **Empty**: `projectsEmptyTitle` / `projectsEmptyBody` on a flower shape with
+- **Empty**: `projectsEmptyTitle` (and, in the phone app, `projectsEmptyBody`) on a flower shape with
   `projectsAdd`, and the suggestions under it.
 - **Detail**: its tile, the name, the path (selectable, monospaced), a refresh button
   and, for an added project, a menu with `projectsRemove` (the files stay), which asks nothing: a snack bar says
@@ -543,7 +549,7 @@ pane at a time below, where the detail has a back button.
   [the CLI contract](vfox-cli-contract.md#process)), is never installed: its item says
   `projectsRefusedPath` or `projectsRefusedName` and offers nothing to run, and neither
   `projectsInstallMissing` nor the overview counts it. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
-  `projectsUses`, `projectsNotInstalled`, `projectsPluginMissing` or
+  `projectsUses` (not on the desktop, where the mark at the end says it), `projectsNotInstalled`, `projectsPluginMissing` or
   `projectsCandidates` (installed versions that a version written in part, or an alias,
   names, joined by `listSeparator`). At the end of an item: the filled mark `succeeded` when
   all is well, the progress of its task (a wavy bar over `taskStatusQueued`, `taskDownloading`
@@ -564,7 +570,7 @@ pane at a time below, where the detail has a back button.
   (and counts what it misses), and is in `overviewInUse` too. The path is one line whose middle gives way, with a button
   that copies it. Removing an installed tool from a project asks nothing and has *Undo*; one that is not installed asks
   first.
-  Without a project file or version files: `projectsNoFileTitle` / `projectsNoFileBody` with
+  Without a project file or version files: `projectsNoFileTitle` with
   `projectsAddTool`. A folder that cannot be read: `projectsError`, the reason and a retry.
 - **Add a project** (`projectsAddTitle`): the field `projectsPath`, which takes the full
   path of a folder of the environment (`projectsPathAbsolute`, `useProjectInvalid`), a
@@ -594,15 +600,14 @@ has a back button.
   [plugin registry](#plugin-registry), and a search bar (`sdksSearchHint`) that filters
   by name.
 - A segmented list of the installed plugins: avatar, name, current version
-  (`sdksCurrent` or `sdksNoCurrent`) and number of installed versions
-  (`sdksVersionCount`). The selected plugin is highlighted.
+  (`sdksCurrent`, or a dash where there is none). The selected plugin is highlighted.
 - A plugin whose global version is not installed is tagged with it, in the colour of warnings (`missingVersion`).
-- Empty: `sdksEmptyTitle` / `sdksEmptyBody` with `navAddPlugin`.
+- Empty: `sdksEmptyTitle` with `navAddPlugin`.
 
 ### Detail
 
-- Header: a 72 dp avatar, the name, a tag with the current version and one with
-  the plugin version (`sdkPluginVersion`), and the plugin description. Actions:
+- Header: a 72 dp avatar, the name and a tag with the current version (the plugin
+  version, `sdkPluginVersion`, is the first line of the options). Actions:
   update the plugin (`sdkUpdatePlugin`; replaced by a loading indicator while it
   runs) and a menu with `actionOpenHomepage` and `sdkRemovePlugin`. On narrow
   panes the actions move to a row above the avatar.
@@ -667,16 +672,17 @@ The first row holds:
   `vfox search` and is kept in the settings (`searches`) per plugin, so that it
   survives a restart and is the same in the web interface, and the list of the earlier
   choice goes away at once;
-- `availableInstallByName`, which opens the [install by name dialog](#choices-and-names),
-  for a version that the list does not show.
+- in the web interface and the phone app, `availableInstallByName`, which opens the
+  [install by name dialog](#choices-and-names), for a version that the list does not
+  show. The desktop application has it in the menu of `toolchainAddVersion`, and where a
+  search matches no version and a name was typed, as `availableInstallNamed` under
+  `availableEmpty`, which installs that name as it is.
 
-The row stays while the list loads or fails, so that another choice can be made, and
-a version that the list does not have can be installed. Then:
+The row stays while the list loads or fails, so that another choice can be made. Then:
 
 - A filter field (`availableSearchHint`) matching versions and notes, a
   connected button group `availableFilterAll` / `availableFilterTagged`
-  (versions with a note such as LTS) / `availableFilterInstalled`, and the
-  number of listed versions (`availableCount`).
+  (versions with a note such as LTS) / `availableFilterInstalled`.
 - **Filter chips**, one row per facet of the profile that at least one listed
   version has a value of, with the label of the facet in front (`Support`:
   LTS, JavaFX; `Channel`: stable, beta, dev, OpenHarmony; `Architecture`: x64,
@@ -742,7 +748,7 @@ are its chips):
 ### Confirmations and dialogs
 
 A question is asked of what cannot be taken back, and of what opens the computer to others: removing a plugin, uninstalling
-or reinstalling a version, fixing or unlinking what the health check found, linking a batch of the SDKs of the system,
+or reinstalling a version, linking a batch of the SDKs of the system,
 revoking a paired device, allowing other devices, the public tunnel, and quitting. What can be taken back asks nothing: it is
 done at once, and the snack bar that tells it has *Undo* (`actionUndo`): marking notices as read or as unread, giving up the
 global version, removing an alias, removing from a project a tool whose version is installed, removing a project from the
@@ -849,8 +855,9 @@ toolchain in the navigation, return to the installed plugins.
   connected button group `pluginsFilterAll` / `pluginsFilterOfficial` /
   `pluginsFilterCommunity`.
 - A responsive grid of cards: avatar, name, a `verified` icon for official
-  plugins (tooltip `pluginsOfficial`), the repository path, a button that opens
-  the homepage, and `pluginsAdd` — or `pluginsAdded` for installed plugins,
+  plugins (tooltip `pluginsOfficial`), the repository path (on the desktop, of the plugins of the
+  community only: the mark says it of the official ones), a button that opens
+  the homepage, and `pluginsAdd` (on the desktop an icon button, with the text as its tooltip) — or `pluginsAdded` (a check on the desktop) for installed plugins,
   which opens the plugin in the toolchain. In the web interface a column is at least 15 rem wide,
   so that larger text puts fewer cards in a row.
 - `pluginsAddCustom` asks for a source (URL or path of a `.zip` archive or a
@@ -901,7 +908,8 @@ while it ran is finished once its process has ended: until then it stays in the 
   name of its environment on a computer with more than one; failed tasks show
   vfox's error message after it, in the colour of errors and in two lines at most (the
   web interface says it whole above the output of the row that is open);
-- for running installations, the wavy progress indicator;
+- for a running task, the wavy progress indicator (on the desktop, whatever the task is; elsewhere installations);
+- on the desktop, a button that copies its output without opening it (`taskCopyOutput`);
 - cancel (queued or running), retry (failed or cancelled; where the vfox of the environment of the task is
   [read only](#environments), the desktop says `environmentReadOnly` instead and the computer refuses it with
   `vfoxOutdated`) and a toggle that
@@ -978,10 +986,11 @@ project, the same check of the same plugin and version, the SDKs of the system. 
 ### Page of the notices
 
 A page of its own, which `noticesAll` of the overview opens, with the back button of [the tasks](#tasks): it returns to
-the page that it was opened from, and does not change the navigation. It has the title `noticesTitle` and the line
-`noticesSubtitle`, and, while a notice is new, the icon button `noticesMarkAllRead` in its header. Under it, the groups of
+the page that it was opened from, and does not change the navigation. It has the title `noticesTitle` (the web interface and the phone app add the line
+`noticesSubtitle`), and, while a notice is new, the icon button `noticesMarkAllRead` in its header. Under it, the groups of
 `noticesGroupNew`, `noticesGroupRead` and `noticesGroupResolved`, each with its title and the number of its notices, and
-under the title of the last two its note (`noticesNoteRead`, `noticesNoteResolved`), in a segmented list each. A group that has
+for the last two its note (`noticesNoteRead`, `noticesNoteResolved`; under the title in the web interface and the phone app,
+behind an info icon beside it on the desktop), in a segmented list each. A group that has
 no notice is not there. **The resolved are folded under their title while another group exists**, as the shells that are not
 installed are (a press on the title opens them, the chevron turns), and are open where they are alone: what is history
 comes after what is to be done, and is one press away. In the window and in the web interface, a group that was opened
@@ -990,14 +999,15 @@ another environment is chosen, also on coming back.
 
 A notice is a row as it is on the overview, quieter where it is read or resolved (not in the error colours; a resolved one has
 the mark `succeeded`): the avatar or tile of what it is about, `pages.Title` (`overviewMissing`, `systemOverview`, the title of
-the finding) and under it the line of what it says (the missing versions, how bad a finding is) and since when:
+the finding) and under it the line of what it says (the missing versions; how bad a finding is, which the desktop leaves to the badge of the row) and since when:
 `noticesSeen`, `noticesReadAt` or `noticesResolvedAt`, with how long ago in words (`noticesAgoNow`, `noticesAgoMinutes`,
-`noticesAgoHours`, `noticesAgoDays`), which are said again as the minutes pass while the page is open. At the end of a new row
+`noticesAgoHours`, `noticesAgoDays`; the desktop says nothing of what is less than a minute old), which are said again as
+the minutes pass while the page is open. At the end of a new row
 is `noticesMarkRead`, at the end of a read row `noticesMarkUnread` (the icon `markUnread`), and a resolved row has none. A
 press opens what it is about, as on the overview (the project, the page of the SDKs of the system, the details of the finding);
 a notice whose subject is gone, such as a project that was removed, is not pressable, and a finding that is resolved opens the
 page of its plugin where that is installed. Without any notice, the page says
-`noticesEmptyTitle` and `noticesEmptyBody` under an icon. Where the list could not be had, it says `noticesLoadError`
+`noticesEmptyTitle` under an icon (the phone app adds `noticesEmptyBody`). Where the list could not be had, it says `noticesLoadError`
 with `actionRetry`; the phone and the web interface, which ask a computer, say `phoneNoticesOld` and its twin for one that
 is older than they are, and show no notice.
 
@@ -1026,8 +1036,8 @@ Grouped in segmented lists:
   connected button group), the animation (`settingsMotion`: `motionSystem` /
   `motionFull` / `motionReduced` as a connected button group; see
   [motion](design-system.md#motion)), `settingsSystemColor` (switch), eight colour swatches
-  (choosing one turns the desktop colour off; the selected swatch morphs into a
-  flower shape), and the language (`languageSystem` / `English` / `简体中文`;
+  (there only while the desktop colour is off, as it has nothing to choose from while it is on; choosing one turns it
+  off; the selected swatch morphs into a flower shape), and the language (`languageSystem` / `English` / `简体中文`;
   language names are always written in their own language).
 - **Other devices**: a section whose first switch lets the Docker gateway, phones and other
   computers connect (`settingsRemote`, a switch that asks for a confirmation first, since it opens
