@@ -62,8 +62,8 @@ method, so they are compared only with each other.
 
 ## The frame pool of mygo beta.14
 
-From mygo 1.0.0-beta.14 the Linux renderer keeps the buffers of the frames that it draws in a pool (egoist/mygo#3687,
-#3688): while a window animates, the frame that GTK shows plus one spare, which is the double buffer (1280 × 800 × 4 B,
+From mygo 1.0.0-beta.14 the Linux renderer keeps the buffers of the frames that it draws in a pool (egoist/mygo#3687 and
+egoist/mygo#3688): while a window animates, the frame that GTK shows plus one spare, which is the double buffer (1280 × 800 × 4 B,
 about 4 MB), and `Surface.Idle` frees the spare once the window has drawn no frame for 2 seconds. The pool has no
 setting, and the application cannot reach it (`Idle` is internal to mygo). On the Home page this read about 8 MB more
 PSS than with beta.12. The increase is accepted as the baseline of the application (tracked in
