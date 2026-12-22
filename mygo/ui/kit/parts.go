@@ -318,10 +318,10 @@ func LoadingRows[T Text](k Ctx, accessibleLabel T) ui.Element {
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			for i := range rows {
 				radii := Radii{CornerExtraSmall, CornerExtraSmall, CornerExtraSmall, CornerExtraSmall}
-				switch {
-				case i == 0:
+				switch i {
+				case 0:
 					radii = Radii{CornerLargeInc, CornerLargeInc, CornerExtraSmall, CornerExtraSmall}
-				case i == rows-1:
+				case rows - 1:
 					radii = Radii{CornerExtraSmall, CornerExtraSmall, CornerLargeInc, CornerLargeInc}
 				}
 				ui.Row().Style(k.Background(cs.SurfaceContainer), radii.Attr(), s.Padding(12, 16), s.Gap(16), s.Align(s.Center)).Children(func() {

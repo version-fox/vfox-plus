@@ -449,7 +449,7 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 				return kit.IconButtonSpec{
 					ID: "open-editor", Icon: "editor", Name: a.T("projectOpenEditor"),
 					Tooltip: a.T("navShortcut", "label", a.T("projectOpenEditor"), "keys", keysText(editorMods, editorKey)),
-					OnClick: func() { a.openInEditor(model, ref.Path) },
+					OnClick: func() { a.openInEditor(ref.Path) },
 				}
 			})
 		}
@@ -496,7 +496,7 @@ func (a *App) projectMenu(model *state.EnvModel, ref state.ProjectRef) []kit.Men
 		menu = append(menu, kit.MenuItem{Label: a.T("projectGroupMenuLeave", "name", in), Icon: "removeProject", OnClick: func() { a.leaveGroup(model, ref.Path) }})
 	}
 	if model.Local() {
-		menu = append(menu, kit.MenuItem{Label: a.T("projectOpenEditor"), Icon: "editor", OnClick: func() { a.openInEditor(model, ref.Path) }})
+		menu = append(menu, kit.MenuItem{Label: a.T("projectOpenEditor"), Icon: "editor", OnClick: func() { a.openInEditor(ref.Path) }})
 	}
 	return append(menu, kit.MenuItem{Label: a.T("projectsRemove"), Icon: "removeProject", OnClick: func() { a.removeProject(model, ref) }})
 }

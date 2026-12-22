@@ -25,10 +25,10 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 )
 
-// CodeNotExport: the file is no export of the settings of vfox-plus, or one that this version cannot read.
+// CodeNotExport means that the file is no export of the settings of vfox-plus, or one that this version cannot read.
 const CodeNotExport = "notExport"
 
-// CodeNothingToUndo: no import was applied, or the settings changed since it.
+// CodeNothingToUndo means that no import was applied, or the settings changed since it.
 const CodeNothingToUndo = "nothingToUndo"
 
 // backupUndo is what takes the last import back: the settings as they were, and as the import made them.

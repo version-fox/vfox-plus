@@ -691,21 +691,21 @@ func (a *App) configSection(k kit.Ctx, model *state.EnvModel) {
 			// Where vfox downloads and installs. The address of the proxy shows while downloads go through it.
 			proxied := mui.NewMemo(func() bool { return a.chosenValue(em.config, keyProxyEnable) == "true" })
 			kit.ListGroup(k, func() []kit.ListItemSpec {
-				items := []kit.ListItemSpec{a.configSwitch(k, model, keyProxyEnable, "proxy", a.says("configProxyEnable"), "")}
+				items := []kit.ListItemSpec{a.configSwitch(k, model, keyProxyEnable, "proxy", a.says("configProxyEnable"))}
 				if proxied.Get() {
-					items = append(items, a.configText(k, model, keyProxyURL, a.says("configProxyUrl"), "", "", literal("http://127.0.0.1:7890")))
+					items = append(items, a.configText(k, model, keyProxyURL, a.says("configProxyUrl"), "", literal("http://127.0.0.1:7890")))
 				}
 				return append(items,
-					a.configText(k, model, keyRegistry, a.says("configRegistry"), "registry", "", a.says("configRegistryHint")),
+					a.configText(k, model, keyRegistry, a.says("configRegistry"), "registry", a.says("configRegistryHint")),
 					a.githubItem(k, model),
 					a.storageItem(k, model),
 				)
 			}).Style(s.Margin(0, 0, gapL, 0))
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				return []kit.ListItemSpec{
-					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.says("configLegacyEnable"), ""),
+					a.configSwitch(k, model, keyLegacyEnable, "legacyFiles", a.says("configLegacyEnable")),
 					a.configChoice(k, model, keyLegacyStrategy, "versionFile", a.T("configLegacyStrategy"), a.strategyChoices),
-					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore"), ""),
+					a.configSwitch(k, model, keyGitignore, "gitignore", a.says("configGitignore")),
 					a.configChoice(k, model, keyPathMode, "environment", a.T("configPathMode"), func() []kit.Choice {
 						return []kit.Choice{
 							{Value: "legacy", Label: a.T("pathModeLegacy")},
@@ -754,25 +754,25 @@ func (a *App) advancedList(k kit.Ctx, model *state.EnvModel, em *envMirror) {
 		var items []kit.ListItemSpec
 		// What is kept in the PATH has a meaning with the modes that rebuild it: with the other it is not there.
 		if a.chosenValue(em.config, keyPathMode) != "legacy" && a.chosenValue(em.config, keyPathMode) != "" {
-			items = append(items, a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "folder", "", literal(`["/opt/corp/bin"]`)))
+			items = append(items, a.configText(k, model, keyPathPreserve, a.says("configPathPreserve"), "folder", literal(`["/opt/corp/bin"]`)))
 		}
 		return append(items,
-			a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse"), ""),
-			a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "ignoreFinding", "", literal(`["sdk.drift:flutter@3.47.0"]`)),
+			a.configSwitch(k, model, keyDiagnosticsOnUse, "diagnostics", a.says("configDiagnosticsOnUse")),
+			a.configText(k, model, keyDiagnosticsIgnore, a.says("configDiagnosticsIgnore"), "ignoreFinding", literal(`["sdk.drift:flutter@3.47.0"]`)),
 		)
 	}, kit.CollapseRows()).Style(s.Margin(0, 0, gapL, 0))
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		return []kit.ListItemSpec{
-			a.configText(k, model, keyCache, a.says("configCache"), "cache", "", literal("12h")),
-			a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", "", literal("30s")),
-			a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "install", "", literal("30m")),
+			a.configText(k, model, keyCache, a.says("configCache"), "cache", literal("12h")),
+			a.configText(k, model, keyHTTPTimeout, a.says("configHttpTimeout"), "timeout", literal("30s")),
+			a.configText(k, model, keyDownloadTimeout, a.says("configDownloadTimeout"), "install", literal("30m")),
 		}
 	})
 	other := func() []kit.ListItemSpec {
 		var other []kit.ListItemSpec
 		for _, entry := range em.config.Get().Value {
 			if !knownConfigKeys[entry.Key] {
-				other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "vfoxConfig", "", literal("")))
+				other = append(other, a.configText(k, model, entry.Key, literal(entry.Key), "vfoxConfig", literal("")))
 			}
 		}
 		return other
@@ -881,7 +881,7 @@ func literal(text string) func() string { return func() string { return text } }
 
 // configSwitch is a switch for a value of the vfox configuration that is true or false. A binding makes it, and title is
 // what names it, which the switch, made once, follows.
-func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName string, title func() string, subtitle string) kit.ListItemSpec {
+func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName string, title func() string) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	on := func() bool { return a.chosenValue(store, key) == "true" }
@@ -894,7 +894,7 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName strin
 		a.chooseConfig(store, config, key, boolText(!mui.Untrack(on)))
 	}
 	return kit.ListItemSpec{
-		ID: key, Title: title(), Subtitle: subtitle, Leading: configLeading(k, iconName),
+		ID: key, Title: title(), Leading: configLeading(k, iconName),
 		OnClick: toggle, Unavailable: a.readOnly(model),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
@@ -972,7 +972,7 @@ func (a *App) configFor(key string) *configField {
 // user presses Enter or leaves the field; an empty field resets the key. A binding makes it; title names it and hint is
 // what the field says while it is empty, which the field and its buttons, made once, follow.
 func (a *App) configText(
-	k kit.Ctx, model *state.EnvModel, key string, title func() string, iconName, help string, hint func() string,
+	k kit.Ctx, model *state.EnvModel, key string, title func() string, iconName string, hint func() string,
 ) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
@@ -1016,7 +1016,7 @@ func (a *App) configText(
 	// The input of the field, which the button that resets the value hands the keyboard to, as it goes with the value.
 	var input mui.Element
 	return kit.ListItemSpec{
-		ID: key, Title: title(), Subtitle: help, Wrap: a.wideSettingsWrap(),
+		ID: key, Title: title(), Wrap: a.wideSettingsWrap(),
 		Leading: configLeading(k, iconName),
 		Trailing: func() {
 			if memory.text == nil {

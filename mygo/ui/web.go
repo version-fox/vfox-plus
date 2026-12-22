@@ -97,7 +97,7 @@ func (a *App) webSection(k kit.Ctx) {
 				items = append(items, a.pairItem(k, status), a.certificateItem(k))
 			}
 		}
-		items = append(items, a.lightweightItem(k, settings))
+		items = append(items, a.lightweightItem(k))
 		if settings.Lightweight {
 			items = append(items, a.quitItem(k))
 		}
@@ -228,7 +228,7 @@ func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, en
 	}
 }
 
-func (a *App) lightweightItem(k kit.Ctx, current settings.AppSettings) kit.ListItemSpec {
+func (a *App) lightweightItem(k kit.Ctx) kit.ListItemSpec {
 	settingsNow := a.mirror.settings
 	item := a.switchItem(k, "lightweight", a.T("settingsLightweight"), "", "lightweight",
 		func() bool { return settingsNow.Get().Lightweight }, func() bool { return true },

@@ -187,14 +187,6 @@ func (a *App) errorText(err error) string {
 // itoa formats a number.
 func itoa(value int) string { return strconv.Itoa(value) }
 
-// orQuestionMark is the text of a value that may be unknown.
-func orQuestionMark(text string, known bool) string {
-	if known {
-		return text
-	}
-	return "?"
-}
-
 // icon is the leading icon of an item of a list, in the colour of the content of the item.
 func icon(k kit.Ctx, name string) func(func() kit.Color) {
 	return func(foreground func() kit.Color) { kit.Icon(k, name, 24, foreground, 0) }

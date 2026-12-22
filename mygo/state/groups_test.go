@@ -111,10 +111,10 @@ func TestAMemberWithoutAFolderOrAWritableOneIsSaid(t *testing.T) {
 		}
 	}
 	if runtime.GOOS != "windows" && os.Getuid() != 0 {
-		if err := os.Chmod(locked, 0o500); err != nil {
+		if err := os.Chmod(locked, 0o500); err != nil { //nolint:gosec // a folder that is not writable, for the test
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o700) }) //nolint:gosec // put back so that the folder can be removed
 	}
 	got := map[string]state.GroupProblem{}
 	for _, member := range model.Members("g") {

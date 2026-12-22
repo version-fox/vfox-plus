@@ -337,7 +337,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			case rowStatus:
 				a.versionsStatus(k, d)
 			case rowToolbar:
-				a.availableToolbar(k, d, visible.Get)
+				a.availableToolbar(k, d)
 			case rowNoneMatching:
 				a.noMatchingVersion(k, d)
 			case rowAvailable:
@@ -482,7 +482,7 @@ func (a *App) versionsStatus(k kit.Ctx, d *detailState) {
 
 // availableToolbar is what narrows the versions to download: a field that searches them, the filters, the count of those
 // that show, and the chips of the facets.
-func (a *App) availableToolbar(k kit.Ctx, d *detailState, visible func() []core.AvailableVersion) {
+func (a *App) availableToolbar(k kit.Ctx, d *detailState) {
 	controller := d.controller
 	mui.Column().Children(func() {
 		mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Margin(0, gapXL, gapM, gapXL)).Children(func() {

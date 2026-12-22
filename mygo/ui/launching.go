@@ -21,9 +21,10 @@ package ui
 import (
 	"errors"
 
-	mui "github.com/egoist/mygo/ui"
 	"runtime"
 	"strings"
+
+	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -60,7 +61,7 @@ func (a *App) openTerminal(model *state.EnvModel, sdk, version string) {
 }
 
 // openInEditor opens the folder of a project in the editor of the settings, or says where to set one.
-func (a *App) openInEditor(model *state.EnvModel, folder string) {
+func (a *App) openInEditor(folder string) {
 	command := a.workspace.Settings.Settings().Editor
 	if strings.TrimSpace(command) == "" {
 		a.env.ShowSnackbar(kit.Snack{Text: a.T("editorNotSet"), Action: a.T("navSettings"), OnAction: func() { a.navigate(destSettings) }})
@@ -82,7 +83,7 @@ func (a *App) openInEditor(model *state.EnvModel, folder string) {
 func (a *App) openSelectedInEditor() {
 	model := a.model()
 	if folder := a.shell.selectedProject.Peek(); folder != "" && model.Local() && a.shell.destination.Peek() == destProjects {
-		a.openInEditor(model, folder)
+		a.openInEditor(folder)
 	}
 }
 

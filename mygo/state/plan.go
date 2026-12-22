@@ -42,7 +42,7 @@ type PlanEntry struct {
 	Project string
 }
 
-// PlanStep is what the plan does with a plugin.
+// PlanPlugin is what the plan does with a plugin.
 type PlanPlugin struct {
 	Name string
 	// Source is the address that the plugin comes from: its homepage in the registry, or the source that was asked for. Empty
@@ -345,7 +345,7 @@ func (r *PlanRun) Cancel(m *EnvModel) {
 	}
 }
 
-// Undo queues what puts back what the tasks of the run that succeeded did, the last first: the versions in effect before, the
+// UndoPlan queues what puts back what the tasks of the run that succeeded did, the last first: the versions in effect before, the
 // versions that were installed, and the plugins that were added. It returns the tasks, and an error for the commands that could
 // not be made.
 func (m *EnvModel) UndoPlan(run *PlanRun) ([]*VfoxTask, error) {

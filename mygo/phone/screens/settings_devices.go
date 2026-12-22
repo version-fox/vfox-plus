@@ -117,10 +117,9 @@ func endsThisConnection(device remote.Device, devices []remote.Device) bool {
 // list, an older vfox+, and while it is read.
 func (r *Root) settingsDevicesSection(k kit.Ctx) {
 	list := ui.NewSignalFunc(deviceList{}, func(a, b deviceList) bool {
-		return a.state == b.state && slices.Equal(a.devices, b.devices) && a.err == b.err
+		return a.state == b.state && slices.Equal(a.devices, b.devices) && errors.Is(a.err, b.err)
 	})
-	var load func()
-	load = func() {
+	load := func() {
 		r.Do(func(ctx context.Context) error {
 			devices, err := r.service.Devices(ctx)
 			r.later(func() {
