@@ -172,6 +172,8 @@ export function openPlan(): void {
     title: () => t("planTitle"),
     icon: "checklist",
     onClose: () => (sheet.sending.closed = true),
+    // The preview comes from the end, and the field again from the start (overlay.ts).
+    step: () => (sheet.view === "edit" ? 0 : 1),
     body: (close) => (sheet.view === "edit" ? editView(sheet, close) : previewView(sheet, close)),
   });
 }

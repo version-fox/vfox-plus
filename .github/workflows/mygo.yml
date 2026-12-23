@@ -1242,10 +1242,17 @@ jobs:
         # program of the gateway, and drives the page in the headless Chrome of the runner, as a person does: it pairs on
         # the pages of the gateway, installs a version, answers an installation with the page of HTML of a proxy and reads
         # the error in the words of the page, and ends the session from another tab, after which the page has to go
-        # where it pairs again. Between the last two, it takes the census of the six pages of the navigation and of
-        # eight scenes in five windows (360x800, 412x915, 915x412, 740x360, 1280x800), in both languages and both colour
-        # schemes, and holds each of the 280 screens to the budgets of the design system. An error in the console of the
-        # browser fails it too. It keeps Chrome's sandbox, which the runner lets it have.
+        # where it pairs again. After the installation it drives what the pages got last, by the words and the labels
+        # that a person reads: the plan (from the registry and from the command palette), the notes of a newer release
+        # (shown as text, whatever markup they hold) and the settings where GitHub cannot be reached, the groups of
+        # projects (a group that is deleted comes back whole, in its place) and the backup (the preview of an import, and
+        # its undo). Before the groups it records, frame by frame, the sheets that change step and the rows that come and
+        # go: each has to be seen between its start and its end, to move one way, to overshoot by no more than its spring
+        # does and to stop; with reduced motion none of them is seen on its way. Between the last two steps, it takes
+        # the census of the seven pages and of thirteen scenes in five windows (360x800, 412x915, 915x412, 740x360,
+        # 1280x800), in both languages and both colour schemes, and holds each of the 400 screens to the budgets of the
+        # design system. An error in the console of the browser fails it too. It keeps Chrome's sandbox, which the
+        # runner lets it have.
         run: |
           go -C mygo build -o "$RUNNER_TEMP/vfox-plus-gateway" ./cmd/vfox-plus-gateway
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \

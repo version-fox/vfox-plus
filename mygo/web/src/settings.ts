@@ -473,7 +473,7 @@ function aboutSection() {
     </a>`;
   return html`<section class="group" id="aboutCard">
     ${groupHeader(t("settingsAbout"), undefined, "h-about")}
-    <div class="list" id="aboutList">
+    <div class="list nlist" id="aboutList">
       <div class="item setting" id="aboutApp">
         <span class="icon-tile">${icon("deployed-code")}</span>
         <span class="grow"><b>vfox+</b><span class="muted t-body">${t("aboutLicense")}</span></span>

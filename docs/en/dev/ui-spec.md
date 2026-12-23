@@ -785,7 +785,11 @@ task has not run yet is queued after it.
   and asks for one of them, with `useProjectConfirm` (`useProjectNone` while there is none);
   the only project that there is, is chosen.
 
-Dialogs scale in on a spring.
+Dialogs scale in on a spring. One that has more than one step (the plan: its field, then its preview; the web interface's
+group that is made: its name, then the group) moves between them as a shared axis does ([motion](design-system.md#motion)): the
+step that is further on comes in from the end and fades in, a step back comes in from the start, and the step that the dialog
+opens with does not move, since the dialog itself arrives. The buttons of the desktop's and the phone's dialog change at once.
+With reduced motion a step is in its place at once.
 
 A dialog that sends what a person typed or picked in it (the install by name, the link, the alias, the plugin
 source or file, a value of a variable, the choice of what a search lists, the tool of a project, a folder that
@@ -1095,7 +1099,9 @@ Grouped in segmented lists:
 - **Groups of projects**, in the web interface as on the desktop: under the list of the projects (`projectGroups`), each group opens a
   sheet to add and take out projects and to set a version for all of them (`POST /api/groups/use`, whose *Undo* has each project
   use what it used before, or take the tool out); a project row shows its group, and the menu of a project adds it to a group or takes it
-  out. Deleting a group has *Undo*, which puts the group back whole in one request (`POST /api/groups` with `projects`, `versions` and `index`): its projects in their order, the versions that it kept and its place among the groups; a project that joined another group meanwhile stays there.
+  out. The section that holds the groups grows in with the first group and folds away with the last; a group of the list and,
+  in the sheet, a project, a version and the line that says that there is no project fold in and out as the rows of the notices do;
+  and a group that is made goes from asking its name to its sheet as a step does. Deleting a group has *Undo*, which puts the group back whole in one request (`POST /api/groups` with `projects`, `versions` and `index`): its projects in their order, the versions that it kept and its place among the groups; a project that joined another group meanwhile stays there.
 - **SSH hosts**, on the desktop: the [hosts](#ssh-hosts) that the person adds, edits and removes.
 - **vfox**: the executable with its origin (`settingsExecutableDetected`,
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
@@ -1286,11 +1292,13 @@ came from, who invited it, and *Revoke* (`DELETE /api/devices/<id>`), which asks
 The device that is this phone is marked (`phoneDeviceThis`), and the question for it, and for a device that invited it, says that
 the connection of this phone ends with it (`phoneDeviceRevokeThisBody`): the phone then forgets its session and shows the
 pairing page. A computer with an older vfox+, which has no list, shows no group. The rows of the connections that depend on
-a switch (the port, the pairing) grow in and collapse out on a spring, as the notices do.
+a switch (the port, the pairing) grow in and collapse out on a spring, as the notices do, and so does the group *Paired devices* itself with its first
+device and its last.
 
 *About* shows the version, *Source code* and *vfox documentation* (both open in the browser, as on the desktop) and
 *Open-source licenses*, which opens a dialog with a search (`phoneLicensesSearch`) over a list of the works, each folded under
-its name: a notice opens under its row on a spring, and a search opens the notices that have the words.
+its name: a notice opens under its row on a spring, and a search opens the notices that have the words, with the line that says that none has them
+growing in as the list empties and collapsing out as it fills (the rows of the list go at once, as those of a virtual list do).
 
 *vfox executable* and *Environment variables* are cards that show what the computer has, which can be
 selected and copied: the path in monospace, or `settingsExecutableDetected` where none is chosen, and the
@@ -1402,9 +1410,9 @@ the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with
 
 ## Groups, plan, backup and the smaller tools
 
-- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo.
-- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog, and the phone asks the computer every two seconds whether the run has ended to say *N commands done.* with Undo.
+- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). The section grows in as the first group is made and collapses out as the last is deleted; a group of the list, and in the dialog a project that joins or leaves, a version that the group keeps and the line that says that it has no project, grow in and collapse out too, on the springs of the [motion](design-system.md#motion). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo.
+- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and the phone asks the computer every two seconds whether the run has ended to say *N commands done.* with Undo.
 - **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
 - **Backup** (Settings): Export writes the settings without secrets, devices or other environments; Import shows the changes first and adds, never removes, with an Undo.
-- **What's new** (Settings, update row; in the web interface the version row of *About*) shows the notes of the release.
+- **What's new** (Settings, update row; in the web interface the version row of *About*, which grows in where the answer of the computer comes after the page was shown) shows the notes of the release.
 - **Which**: where a shell would run another program than the version, the SDK page says which.

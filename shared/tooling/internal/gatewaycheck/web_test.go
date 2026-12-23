@@ -115,6 +115,12 @@ func TestTheFlowsReadThePageInItsOwnWords(t *testing.T) {
 		if language == "en" && entry(catalog, "statusDone") != statusDone {
 			t.Errorf("the list of the tasks says %q of a task that succeeded, and the flow looks for %q", entry(catalog, "statusDone"), statusDone)
 		}
+		// What the flows of webflows.go read and press: the plan, the notes of an update, the groups and the backup.
+		for key, want := range words[language] {
+			if got := entry(catalog, key); got != want {
+				t.Errorf("the page says %q for %s in %s, and the flows look for %q", got, key, language, want)
+			}
+		}
 	}
 }
 
@@ -124,6 +130,12 @@ func TestTheFlowsUseWhatThePagesHave(t *testing.T) {
 	for _, word := range []string{
 		`id="pages"`, `id="error"`, `id="offline"`, "inUseList", "vfox-atlas", "sdkList", "data-sdk", "sdkDetail", "t-title-l",
 		"addVersionButton", "vSearch", "vList", "vrow", "data-install", "taskList", "taskrow", "data-open", "tstatus", "loader",
+		// The command palette, the sheets, the menu and the snack bars that the flows of webflows.go press and read.
+		"paletteRail", "paletteTop", "paletteBody", "paletteInput", `id="sheet"`, "sheetTitle", `id="menu"`, `id="snacks"`, "snackclose",
+		// The plan, the notes of an update, the groups of projects and the backup.
+		"pluginList", "pcard", "planText", "planScope", "planPreview", "planBody", "aboutCard", "aboutList", "aboutRelease", "releaseNotes",
+		"noteline", "notegap", "groupName", "groupPlugin", "groupVersion", "groupList", "rowopen", "groupMembers", "groupVersions",
+		"backupCard", "backupFile", "backupDifferences",
 	} {
 		if !bytes.Contains(app, []byte(word)) {
 			t.Errorf("the flows look for %q, which webapp.html does not have", word)
@@ -290,5 +302,64 @@ func TestTheFlowsChooseTheLanguageWhereThePagesKeepIt(t *testing.T) {
 		if string(found[1]) != languageCookie {
 			t.Errorf("%s keeps the language in the cookie %q, and the flows write %q", filepath.Join(source.path...), found[1], languageCookie)
 		}
+	}
+}
+
+// A page whose text fades in, as a row of a list does as it arrives: while it does, its text is as faint as the fade, and the
+// census counts the opacity of what a text stands under. The page has the markup that the check waits for (the page of the
+// navigation that is shown).
+func fadingPage(fade string) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<!doctype html><title>census</title><link rel="icon" href="data:,">
+<style>
+  body { margin: 0; background: #fff; color: #000; font: 16px/24px sans-serif; }
+  @keyframes arrive { from { opacity: 0.3; } to { opacity: 1; } }
+  #row { padding: 8px 16px; ` + fade + ` }
+</style>
+<div id="pages"><div class="page active" id="page-overview"><p id="row">A row that comes in, and what it says</p></div></div>`))
+	})
+	return mux
+}
+
+// A screen that is over a budget because its page still moves when it is measured is measured again once it stands still, and
+// holds then: the text that fades in is no text that cannot be read.
+func TestAScreenThatStillMovedIsMeasuredAgainOnceItStandsStill(t *testing.T) {
+	tab, base := browserFor(t, fadingPage("animation: arrive 3s linear;"))
+	if err := chromedp.Do(tab, chromedp.Navigate(base+"/")); err != nil {
+		t.Fatal(err)
+	}
+	shot := screen{page: "overview", language: "en", window: window{width: 800, height: 600}}
+	// What the census says of the page while it fades in: this is what the second measure is for.
+	census, _, err := webheap.TakeCensus(tab)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if over := budgetsOver(shot, census); len(over) == 0 {
+		t.Fatalf("the page was not over a budget while its text faded in (%+v): the test measures nothing", census.Contrast)
+	}
+	w := &webCheck{}
+	if over := w.take(tab, shot, nil); over {
+		t.Errorf("the screen is over a budget, with %q, where its page stands still", w.problems)
+	}
+	if len(w.problems) != 0 {
+		t.Errorf("the screen noted the problems %q, where its page stands still", w.problems)
+	}
+}
+
+// A screen that is over a budget while its page stands still fails, with what it is over; the second measure does not let it
+// off.
+func TestAScreenThatIsOverABudgetWhereItsPageStandsStillFails(t *testing.T) {
+	tab, base := browserFor(t, fadingPage("opacity: 0.1;"))
+	if err := chromedp.Do(tab, chromedp.Navigate(base+"/")); err != nil {
+		t.Fatal(err)
+	}
+	shot := screen{page: "overview", language: "en", window: window{width: 800, height: 600}}
+	w := &webCheck{}
+	if over := w.take(tab, shot, nil); !over {
+		t.Fatal("the screen holds the budgets, with a text that is almost as light as the page")
+	}
+	if len(w.problems) != 1 || !strings.Contains(w.problems[0], "overview-en-light-800x600: 1 texts under the contrast of WCAG AA") {
+		t.Errorf("the screen noted %q, want the one text under the contrast, with the name of the screen", w.problems)
 	}
 }

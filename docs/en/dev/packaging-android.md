@@ -303,6 +303,44 @@ workflow itself:
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
   `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand
   makes: it is where the guide takes them from.
+- The flows that need a camera or a keyboard run after the memory run, on an emulator of its own and against a
+  computer of its own (`phone-desktop.sh profiles flows`), as
+  [`shared/scripts/phone-flows.sh`](../../../shared/scripts/phone-flows.sh) runs them, so that the memory run keeps
+  its emulator, its options (`-camera-back none`) and with them the memory that the report compares. This emulator
+  is started with `-camera-back imagefile:FILE`, which shows the picture in `FILE` as its back camera, and reads the
+  file again each time that a camera opens. The step before it writes a white picture of 1280 by 960 pixels there (the
+  emulator reads the file when it starts) and asks the emulator whether `-help-camera-back` lists `imagefile`: the
+  emulator 37.3 does and 36.5 did not, and one that does not know it would not start. `vfxtool measure-apk` then
+  runs with `--check-live-scan FILE`, `--check-plan` and `--check-palette`, which come after everything else that it
+  measures and checks. Each says `START` and `PASS` at the start of a line of its log (`live scan:`, `plan:`,
+  `palette:`): the script prints those lines again, makes a `warning:` line an annotation of the run, lists the three
+  checks in the summary of the run, and fails the step where one of them never said `PASS`. Where the step fails, the screens, the
+  dumps, the log of the app and the report on the camera of the run are in `shots-of-the-flows` of the artifact
+  `phone-e2e-android`, with the log of the tool (`flows-measure-apk.log`) and what the emulator answered about its
+  back camera (`camera-help.txt`, `emulator-version.txt`). The screenshots of the camera show the code of a pairing
+  link, which works once and for five minutes, at an address that only that emulator reaches. The step takes about ten
+  minutes, three or four of them for the boot of the emulator; it is skipped where the probe of the step before it
+  fails, which fails the job.
+- What the three checks do. `--check-live-scan FILE` pairs the phone through its camera in the place of the deep
+  link, which fills the link in with no camera. For each try the tool asks the computer for a pairing link and for
+  the code of it that the web interface draws (an SVG), draws the code in a picture of 1280 by 960 pixels (in the
+  middle, a whole number of pixels to a module, with a quiet zone), writes the picture over `FILE` (a new file
+  renamed, so that the emulator never reads half of one), grants the camera to the app (`pm grant`; the dialog of the
+  system is answered where that fails), taps *Photo*, and waits for the app to read the code as it comes into view,
+  fill in the link and ask whether to trust the computer. The dialog must name the address of the link, and the
+  fingerprint that it shows must be the one that the app logs when it has paired. Where no dialog comes within 45 s, the
+  tool tries again with a new code, three tries in all, and keeps what the emulator says of its cameras
+  (`live-scan-camera.txt`). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
+  previews it (it must say that it adds `deno` and show the command that does), applies it, waits until its task is
+  done, and taps *Undo* in the message that offers it, which stays for eight seconds: the list of tasks must then show
+  the task that removes `deno`. `--check-palette` presses Ctrl+K on the overview
+  (`adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_K`; where that opens nothing within 10 s, the tool opens the
+  palette with the button of the header and says so in a warning, which does not prove the shortcut), types
+  `install java 21`, which must offer *Install java@21 by name*, then switches the language of the screens of the app
+  to Chinese in its settings (the *Interface language* group, not the application language, which the computer keeps),
+  opens the palette and types `plan`, which must offer *预演安装计划* and not *Preview a plan*, and switches the
+  language back, also where the check fails. `adb shell input text` types ASCII only, which is why the Chinese
+  half types the word that the entry holds in English and not its Chinese title.
 - The `signing` job rehearses the signing of the release on a Windows runner, with the script
   of the release and a key that it makes ([Signing status](#signing-status)). It runs when
   `shared/scripts/sign-apk.ps1` changes too.
@@ -328,7 +366,14 @@ reports the memory of a pull request when `mygo` or `phone` ends
   toolchain, of the registry and of the dialog that adds a plugin (*Add plugin*, *Add from source* and
   *Cancel*), for the button of the overview that installs what a project misses (*Install*) and the one
   that opens the list of tasks (*All tasks*), and for the names of the tasks that update the plugin and
-  install a version (`pictures.go`, beside it). Change them in the
+  install a version (`pictures.go`, beside it). The flows of `phone-flows.sh` look for more: the *Photo* button of the
+  pairing page, the hint, the note and the buttons of its viewfinder, the title, the *Address* and *Fingerprint* lines
+  and the buttons of the dialog of the trust, and the dialogs about the camera (`--check-live-scan`, `livescan.go`);
+  the buttons *Add to plan* and *Remove from plan* with the name of the plugin, *Plan (N)*, *Preview* and *Apply*, the texts
+  of the preview, the names of the tasks (*Add plugin deno*, *Remove plugin deno*) and the message *1 command done.* with its
+  *Undo* (`--check-plan`, `plancheck.go`); and the title *Command palette*, the entries *Install java@21 by name* and
+  *预演安装计划* (found by the word `plan` that it holds in English), the *Search* button of the header and the *Interface
+  language* group of the settings with its *简体中文* button (`--check-palette`, `palettecheck.go`). Change them in the
   app and in those files in one commit, or the measurement fails.
 - `mygo/phone/versions.env` and `mygo/go.mod` pin the same mygo version. `JAVA_VERSION` follows
   the Gradle that mygo runs for the project: raise it only together with a mygo that runs a

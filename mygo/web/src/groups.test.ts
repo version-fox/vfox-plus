@@ -19,6 +19,7 @@ import { api, ApiError, showError, snack, type Group, type Task } from "./api";
 import { drawn } from "./fake-page";
 import { createGroup, deleteGroup, groupMenuItems, groupOfProject, groupSection, groupSummary, joinGroup, leaveGroup, problemText, useInGroup } from "./groups";
 import { setLang } from "./i18n";
+import { forgetRows } from "./row-memory";
 import { state } from "./state";
 import { runTask } from "./tasks";
 
@@ -60,6 +61,8 @@ describe("what the page says of a group", () => {
 
   it("is listed under the projects, and not at all where there are none", () => {
     expect(drawn(groupSection())).toContain("2 projects · node 22");
+    // A page that is shown with none: the section that was there folds away where the last group goes (groups-fold.test.ts).
+    forgetRows();
     state.groups = [];
     expect(drawn(groupSection())).toBe("");
   });
@@ -120,6 +123,47 @@ describe("changing the groups", () => {
     expect(path).toBe("/api/groups");
     expect(init?.method).toBe("POST");
     expect(JSON.parse(init!.body as string)).toEqual({ name: "web", projects: ["/work/a", "/work/b"], versions: web.versions, index: 0 });
+  });
+
+  // Forgets the group, as the computer answers with the groups that are left, presses Undo, and gives the request that it makes.
+  const putBack = async (name: string, left: Group[]): Promise<Record<string, unknown>> => {
+    answer(left);
+    await deleteGroup(name);
+    vi.mocked(api).mockClear().mockResolvedValue({ groups: [] });
+    undoOf()();
+    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    const [path, init] = vi.mocked(api).mock.calls[0];
+    expect(path).toBe("/api/groups");
+    expect(init?.method).toBe("POST");
+    return JSON.parse(init!.body as string) as Record<string, unknown>;
+  };
+  const other = (name: string): Group => ({ name, projects: [], versions: {} });
+
+  it("puts back a group that was first and held nothing by its place, 0, which is all that says that it is put back", async () => {
+    state.groups = [other("empty"), web];
+    const request = await putBack("empty", [web]);
+    // No project and no version: the computer tells a group that is put back from one that is made by the place alone, and it is
+    // there, in the request, although it is 0.
+    expect(request).toHaveProperty("index", 0);
+    expect(request).toEqual({ name: "empty", projects: [], versions: {}, index: 0 });
+  });
+
+  it("puts back a group where it was among the others: first, in the middle and last", async () => {
+    const [first, last] = [other("first"), other("last")];
+    for (const [places, index] of [
+      [[web, first, last], 0],
+      [[first, web, last], 1],
+      [[first, last, web], 2],
+    ] as const) {
+      state.groups = [...places];
+      const request = await putBack("web", places.filter((one) => one !== web));
+      expect(request).toEqual({ name: "web", projects: ["/work/a", "/work/b"], versions: web.versions, index });
+    }
+  });
+
+  it("puts back a group that the page did not know last, and not first, which is what a place of 0 says", async () => {
+    state.groups = [web];
+    expect(await putBack("ghost", [web])).toEqual({ name: "ghost", projects: [], versions: {}, index: 1 });
   });
 });
 

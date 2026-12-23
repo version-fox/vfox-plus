@@ -834,7 +834,9 @@ What the icon costs in memory is in [Memory](memory.md#the-tray-icon). It is tes
   handler of the links, records none), and quits from the menu (the application ends with
   the code 0, and its item leaves the bus). The host also leaves the bus and comes up again, as a shell does when it restarts: the icon takes
   its place with the new host. Then the application runs where no host has come up yet, and a host that comes up
-  after the window has closed takes the icon (`tray-late`).
+  after the window has closed takes the icon (`tray-late`). Last, the mode that keeps the application in the tray is tried on its own, with other
+  devices not allowed (`lightweight`): the person turns it on in the settings, closing the window leaves the application running with its icon,
+  the icon brings the window back, and with the mode off again closing the window ends the application.
 - **The shell** by a real GNOME Shell. `vfxtool gnome-session` runs a command inside Ubuntu's GNOME Shell 50
   without a screen (mutter serves Wayland without a GPU) with the AppIndicator extension enabled, in the container
   of `shared/sandbox/gnome.Dockerfile`, and `vfxtool e2e-run tray-gnome`, which the `tray-gnome` job runs, is the
@@ -856,7 +858,8 @@ What the icon costs in memory is in [Memory](memory.md#the-tray-icon). It is tes
   icon is judged against it. On the runner for Windows 11 on ARM the shell takes no icon of any program (the
   call refuses even the plain one, with `explorer.exe` and its taskbar on the same desktop, session and user as
   the test), so there the place of the icon is not checked: the scenario says so in a note and checks what it
-  can, the window and the application. The first line of the scenario says which Windows it runs on.
+  can, the window and the application. The first line of the scenario says which Windows it runs on. The scenario `lightweight` follows it on
+  the same desktop (the lightweight mode on its own, as above), and its icon is judged in the same way.
 
 The control file is `VFOX_PLUS_E2E_CONTROL` of the end-to-end build: the tool writes `close`, `show` or `quit`
 into it, and the application does what the user does with the close button and with the two entries of the

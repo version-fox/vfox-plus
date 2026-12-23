@@ -125,14 +125,28 @@ func (a *App) askPlan(model *state.EnvModel) {
 		}
 		preview := func() {
 			mui.ScrollView().Style(s.Grow(1)).Children(func() {
-				mui.Column().Style(s.Gap(gapXS)).Children(func() { a.planBody(k, plan.Get) })
+				mui.Column().Style(s.Gap(gapXS)).Children(func() { a.planBody(k, plan.Peek()) })
 			})
 		}
 		return kit.DialogSpec{
 			Icon: "plan", TitleFunc: func() string { return a.T("planTitle") }, MaxWidth: 680, Tall: true,
 			Content: func() {
-				mui.Show(func() bool { return !stage.Get() }, edit)
-				mui.Show(stage.Get, preview)
+				// The field and what the plan comes to are the two steps of one flow: the preview comes in from the end, and the field again from
+				// the start, on the spring of a view that gives way to the details of its list (kit.SwitchView; docs/en/dev/design-system.md#motion).
+				// The dialog does not clip what moves in it, so the view does.
+				side := func() float32 {
+					if stage.Get() {
+						return 1
+					}
+					return -1
+				}
+				kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
+					if previewing {
+						preview()
+						return
+					}
+					edit()
+				}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
 			},
 			Actions: []func(){
 				func() {
@@ -174,58 +188,65 @@ func (a *App) askPlan(model *state.EnvModel) {
 }
 
 // planBody shows what the plan would do, in the order that it does it: the plugins, the versions, what is put in effect, the
-// variables that change, what may stand in the way, what cannot be done, and the commands that it queues.
-func (a *App) planBody(k kit.Ctx, now func() state.Plan) {
+// variables that change, what may stand in the way, what cannot be done, and the commands that it queues. The plan is the one that was
+// worked out, which does not change while it is shown (the view is made for it, kit.SwitchView); what is said of it follows the language.
+func (a *App) planBody(k kit.Ctx, plan state.Plan) {
 	cs := k.Colors()
-	line := func(id, text string, color kit.Color) {
+	line := func(id string, text func() string, color kit.Color) {
 		kit.Label(k, text, kit.Type(kit.BodyMedium), color, kit.Breakable(), kit.Selectable()).Key(id).Style(s.Margin(0, gapL, 0, gapL))
 	}
 	section := func(title string) { kit.GroupHeader(k, func() string { return a.T(title) }, nil) }
-	plan := now()
 	if len(plan.Plugins) > 0 {
 		section("planPlugins")
 		for _, one := range plan.Plugins {
-			text := a.T("planPluginAdd", "name", one.Name, "source", cmpOr(sourceOf(one.Source), a.T("planRegistry")))
-			if one.Added {
-				text = a.T("planPluginHave", "name", one.Name)
-			}
-			line("plugin:"+one.Name, text, cs.OnSurface)
+			line("plugin:"+one.Name, func() string {
+				if one.Added {
+					return a.T("planPluginHave", "name", one.Name)
+				}
+				return a.T("planPluginAdd", "name", one.Name, "source", cmpOr(sourceOf(one.Source), a.T("planRegistry")))
+			}, cs.OnSurface)
 		}
 	}
 	if len(plan.Versions) > 0 {
 		section("planVersions")
 		for _, one := range plan.Versions {
 			name := one.Sdk + "@" + one.Version
-			text := a.T("planVersionInstall", "name", name)
-			switch {
-			case one.Alias != "":
-				text = a.T("planVersionAlias", "name", name, "version", one.Alias)
-			case one.Installed:
-				text = a.T("planVersionHave", "name", name)
-			}
-			if len(one.UsedBy) > 0 {
-				names := make([]string, len(one.UsedBy))
-				for i, path := range one.UsedBy {
-					names[i] = state.ProjectRef{Path: path}.Name()
+			line("version:"+name, func() string {
+				text := a.T("planVersionInstall", "name", name)
+				switch {
+				case one.Alias != "":
+					text = a.T("planVersionAlias", "name", name, "version", one.Alias)
+				case one.Installed:
+					text = a.T("planVersionHave", "name", name)
 				}
-				text += " " + a.T("planUsedBy", "projects", strings.Join(names, ", "))
-			}
-			line("version:"+name, text, cs.OnSurface)
+				if len(one.UsedBy) > 0 {
+					names := make([]string, len(one.UsedBy))
+					for i, path := range one.UsedBy {
+						names[i] = state.ProjectRef{Path: path}.Name()
+					}
+					text += " " + a.T("planUsedBy", "projects", strings.Join(names, ", "))
+				}
+				return text
+			}, cs.OnSurface)
 		}
 	}
 	if len(plan.Uses) > 0 {
 		section("planUses")
 		for _, one := range plan.Uses {
-			where := a.T("planScopeGlobal")
-			if one.Scope == core.UseScopeProject {
-				where = a.T("planScopeProject", "name", state.ProjectRef{Path: one.Project}.Name())
+			color := cs.OnSurface
+			if one.Same {
+				color = cs.OnSurfaceVariant
 			}
-			switch {
-			case one.Same:
-				line("use:"+one.Command, a.T("planUseSame", "sdk", one.Sdk, "where", where, "version", one.Version), cs.OnSurfaceVariant)
-			default:
-				line("use:"+one.Command, a.T("planUseChange", "sdk", one.Sdk, "where", where, "was", dash(one.Was), "now", one.Version), cs.OnSurface)
-			}
+			line("use:"+one.Command, func() string {
+				where := a.T("planScopeGlobal")
+				if one.Scope == core.UseScopeProject {
+					where = a.T("planScopeProject", "name", state.ProjectRef{Path: one.Project}.Name())
+				}
+				if one.Same {
+					return a.T("planUseSame", "sdk", one.Sdk, "where", where, "version", one.Version)
+				}
+				return a.T("planUseChange", "sdk", one.Sdk, "where", where, "was", dash(one.Was), "now", one.Version)
+			}, color)
 		}
 	}
 	if len(plan.Env) > 0 {
@@ -239,29 +260,30 @@ func (a *App) planBody(k kit.Ctx, now func() state.Plan) {
 			bySdk[one.Sdk] = append(bySdk[one.Sdk], one.Variable)
 		}
 		for _, sdk := range order {
-			line("env:"+sdk, a.T("planEnv", "sdk", sdk, "variables", strings.Join(bySdk[sdk], ", ")), cs.OnSurface)
+			line("env:"+sdk, func() string { return a.T("planEnv", "sdk", sdk, "variables", strings.Join(bySdk[sdk], ", ")) }, cs.OnSurface)
 		}
 	}
 	if len(plan.Conflicts) > 0 {
 		section("planConflicts")
 		for i, one := range plan.Conflicts {
 			key := map[string]string{"shadowed": "planConflictShadowed", "system": "planConflictSystem", "linked": "planConflictLinked"}[one.Kind]
-			line("conflict"+itoa(i), a.T(key, "sdk", one.Sdk, "path", one.Path, "version", one.Version), cs.Error)
+			line("conflict"+itoa(i), func() string { return a.T(key, "sdk", one.Sdk, "path", one.Path, "version", one.Version) }, cs.Error)
 		}
 	}
 	if len(plan.Problems) > 0 {
 		section("planProblems")
 		for i, one := range plan.Problems {
-			text := one.Reason
-			if one.Unknown {
-				text = a.T("planUnknownPlugin", "name", one.Entry.Sdk)
-			}
-			line("problem"+itoa(i), one.Entry.Sdk+": "+text, cs.Error)
+			line("problem"+itoa(i), func() string {
+				if one.Unknown {
+					return one.Entry.Sdk + ": " + a.T("planUnknownPlugin", "name", one.Entry.Sdk)
+				}
+				return one.Entry.Sdk + ": " + one.Reason
+			}, cs.Error)
 		}
 	}
 	section("planCommands")
 	if plan.Empty() {
-		line("none", a.T("planNothing"), cs.OnSurfaceVariant)
+		line("none", func() string { return a.T("planNothing") }, cs.OnSurfaceVariant)
 		return
 	}
 	for i, command := range plan.Commands {

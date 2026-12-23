@@ -27,7 +27,7 @@ import { closeOnScrim, focusInto, syncModality } from "./modal";
 import { giveBack } from "./page-focus";
 import { update } from "./render";
 import { state } from "./state";
-import { leaveCopy } from "./transition";
+import { leaveCopy, lessMotion } from "./transition";
 import { icon } from "./ui";
 
 export interface MenuItem {
@@ -145,10 +145,30 @@ export interface Sheet {
   icon?: string;
   /** What the sheet shows; it is drawn again with the page. */
   body: (close: () => void) => unknown;
+  /**
+   * Which step of a flow the sheet shows, where it has more than one (the field that asks, and then what that asked for): the body
+   * of a step that comes moves in from the end where the step is further on than the one before it, and from the start where it is
+   * a step back, as a page that opens over another does (`.sheetstep` of the style sheet). The step that the sheet opens with does
+   * not move: the sheet itself comes in.
+   */
+  step?: () => number;
   onClose?: () => void;
 }
 
-let current: { sheet: Sheet; key: number } | null = null;
+/** From which side the body of a step arrives: none for the first. */
+export type StepWay = "" | "forward" | "back";
+
+/**
+ * The way that the body of the step arrives, where `before` is the step that was shown last (none for the first drawing) and `way`
+ * is the way of the last change: the step that is further on comes forward, one that is behind it comes back, and the same step
+ * keeps the way that it came, which its element still plays (a drawing again does not make the element again).
+ */
+export function stepWay(before: number | undefined, step: number, way: StepWay): StepWay {
+  if (before === undefined || step === before) return way;
+  return step > before ? "forward" : "back";
+}
+
+let current: { sheet: Sheet; key: number; step?: number; way: StepWay } | null = null;
 let opened = 0;
 // What had the focus before the sheet opened.
 let before: HTMLElement | null = null;
@@ -166,7 +186,7 @@ export function openSheet(sheet: Sheet): () => void {
   if (!current) before = document.activeElement as HTMLElement | null;
   current?.sheet.onClose?.();
   const key = ++opened;
-  current = { sheet, key };
+  current = { sheet, key, way: "" };
   element.classList.add("open");
   closeOnScrim(element, closeSheet);
   document.addEventListener("keydown", onEscape);
@@ -227,5 +247,17 @@ export function renderSheet(): void {
   render(sheet.icon ? icon(sheet.icon) : nothing, mark);
   // A sheet that sends a request closes when the computer accepts it, which may be after another sheet took its place: the
   // close that it is given closes it alone.
-  render(keyed(key, sheet.body(() => (current?.key === key ? closeSheet() : undefined))), box);
+  const body = sheet.body(() => (current?.key === key ? closeSheet() : undefined));
+  if (!sheet.step) {
+    render(keyed(key, body), box);
+    return;
+  }
+  // A step is its own element, made as the step changes, which plays the way that it came by: the style sheet moves it. For a person
+  // who asks for less motion it has no way to play, and is there at once: the style sheet would have it start from where it comes
+  // for a frame.
+  const step = sheet.step();
+  current.way = stepWay(current.step, step, current.way);
+  current.step = step;
+  const way = lessMotion() ? "" : current.way;
+  render(keyed(key, keyed(step, html`<div class=${("sheetstep " + way).trim()}>${body}</div>`)), box);
 }

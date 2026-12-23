@@ -162,7 +162,9 @@ func (r *Root) settingsDevicesSection(k kit.Ctx) {
 		if !show {
 			return
 		}
-		ui.Column().Style(s.Gap(2)).Children(func() {
+		// The group is there once the computer has answered, which is after the page was shown: it grows in under the groups above
+		// it, on a spring, and the groups below follow.
+		ui.Column().Style(s.Gap(2), kit.CollapseRoom(k)).Children(func() {
 			kit.GroupHeader(k, msg("webDevices"), nil)
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				now := list.Get()

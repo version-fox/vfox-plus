@@ -367,6 +367,9 @@ the build.
   theme, the weight of the text, and with `--check-restore` the backups and their
   transport) is put back as it was when the run ends, also when it is interrupted with
   Ctrl-C or SIGTERM; a second Ctrl-C ends it at once, with what is not put back yet.
+  `--check-live-scan FILE` writes pictures over the file that the emulator was started to read as its back camera
+  (`-camera-back imagefile:FILE`, see [the packaging page](packaging-android.md#continuous-integration)), and
+  `--check-palette` switches the language of the screens of the app to Chinese and back.
 
 ### An emulator of your own
 

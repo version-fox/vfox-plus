@@ -105,7 +105,7 @@ emulator, which take a lot of a computer, can stay in CI.
 | [`memory.yml`](../../../.github/workflows/memory.yml) | the end of the `mygo` or `phone` workflow, on pull requests | One comment on the pull request with the memory of the application, and the difference from `main` (see [Memory in pull requests](memory.md#memory-in-pull-requests)) |
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), and the sign-in of the SSH clients of Windows and macOS, the installation of vfox from the installed Windows package, and of the latest vfox from GitHub with the SDKs that other tools installed found on runners of Linux, macOS and Windows, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, and built on an ARM machine, the web interface driven in a headless Chrome against the application and the gateway, through its flows and the census of its pages ([Auditing the interface](#auditing-the-interface)), the memory measurement, the application against the fake vfox on Windows and its icon in the tray there and on GNOME, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
-| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)), and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
+| [`phone.yml`](../../../.github/workflows/phone.yml) | `mygo/`, `shared/`, `.github/actions/` | Builds the APK and the AAB of the [phone app](#the-phone-app) for the x86_64 emulator, signed with the debug key, and drives it on an emulator against the fake vfox: it pairs the app with the desktop application through the deep link, visits its four tabs, checks that a restored backup of it asks to pair again, and measures it cold (the median of five starts) and paired (see [The phone app](memory.md#the-phone-app)); on a second emulator, whose back camera shows the pairing code of the computer, it has the app read that code and pair, and picks, previews, applies and undoes a plan and searches its command palette in English and in Chinese (see [Continuous integration](packaging-android.md#continuous-integration)); and in a run started by hand takes the pictures of its guide, against a machine with every official plugin ([Screenshots](#screenshots)). A job on a Windows runner rehearses the signing of the APK of the release ([Signing status](packaging-android.md#signing-status)) |
 | [`devcontainer.yml`](../../../.github/workflows/devcontainer.yml) | `.devcontainer/`, `.github/devcontainer-cli/`, `mygo/versions.env`, `mygo/phone/versions.env`, `shared/scripts/android-build.sh`, `shared/scripts/maven-central-mirror.gradle` | Builds the [dev container](environment.md#the-dev-container), starts it the way an editor does and uses it: the tools against the pinned versions, lint, the end-to-end scenarios in the virtual display, the build of the phone app, and the checks that use Docker |
 | [`settings.yml`](../../../.github/workflows/settings.yml) | every Monday, and by hand | The settings of the repository on GitHub that the release relies on, against [The settings of the repository](repository-settings.md) (`vfxtool check-settings`) |
 | [`release.yml`](../../../.github/workflows/release.yml) | by hand, from `main`, or a `v*` tag; a pull request that changes what it builds with, as a rehearsal ([Release](#release)) | Sets the version and commits it to `main`, tags `v<version>`, packages and publishes the GitHub release that the self-update check reads, with the phone app's APK and the Linux arm64 packages |
@@ -534,6 +534,30 @@ of the pictures are in `vfox-plus-demo` in the temporary directory, so that the 
 every run; the command refuses to start while that folder is there already, and removes it when it ends, also when
 a Ctrl-C or a SIGTERM interrupts it.
 
+The scenarios of `vfxtool e2e-run` use the same build, and they need to see and to answer what the application does
+outside of its window, which the elements of the window do not show. The end-to-end build has a variable for each,
+and none of them does anything in the other builds: `VFOX_PLUS_E2E_CLIPBOARD` names a file that the application
+writes what it copies to, as the clipboard gives it back (a runner has no program that reads the clipboard of its
+desktop); `VFOX_PLUS_E2E_CHOOSER` names a directory in which the application asks, where it would open the file chooser
+of the desktop (a window of its own, which no tool answers): it writes the options of the chooser to `question.json`
+there (its title, where it starts, whether it saves a file or chooses a folder, the filter), and waits for a file
+`answer` with the path that the person chooses, or an empty one for a chooser that is closed, and removes both once it
+has the answer; `VFOX_PLUS_E2E_UPDATE_API` names the address that it asks for the newest release, which answers as the
+API of GitHub does, where the other builds ask GitHub ([`mygo/ui/e2e.go`](../../../mygo/ui/e2e.go) and
+[`mygo/ui/update_e2e.go`](../../../mygo/ui/update_e2e.go) for the window, and
+[`mygo/updates_e2e.go`](../../../mygo/updates_e2e.go) for the web interface that the application serves, which
+`vfxtool web-check` gives a stand-in of GitHub to). The programs that the application starts on the computer are
+copies of `vfxtool` as well: run under any name but its own with `VFOX_PLUS_FAKE_LAUNCH_LOG` naming a file, it appends
+the name it was started under, its arguments and its folder to that file as one line of JSON, and ends with 0, which is
+how a scenario sees the terminal that *Open terminal here* starts (`x-terminal-emulator`, the first that the application
+tries on Linux) and the editor of the settings; and `VFOX_PLUS_FAKE_LOG` names the file that the
+[fake vfox](fixtures.md#the-fake-vfox) appends each command it is asked for to, with the folder it ran in. A scenario
+that needs them gives `appsession.Config` a `Stage`
+([`shared/tooling/internal/appsession/stage.go`](../../../shared/tooling/internal/appsession/stage.go)), which makes
+the stand-ins and the files in the sandbox of the session, sets these variables, and reads what they hold
+(`s.Calls()`, `s.Launches()`, `s.Clipboard()`, `s.AwaitChooser()` and `s.Answer(path)`); the report of a failed
+scenario lists what they hold. The scenario `features` of `e2e-run fake` is the one that uses them.
+
 To take another picture, add a `c.shot(s, "name")` to the function of the run in
 `shared/tooling/internal/screenshots/screenshots.go` (`toolchainPages`, `settingsPages`, `installing`,
 `projects`, `findings`, `installingVfox`, `environments`, `profiles`, `pythonPages`, `compactPages`, `compactProfiles` or
@@ -572,7 +596,11 @@ shows under what needs attention), `project`, `connections`, `connections-pair`,
 `options-legacy`, `settings-languages`, `alias-set`, `link-manual`, `python-options`, `python-available`, and,
 on a machine with SDKs of its own, such as that of every official plugin, `system` (the SDKs of the computer),
 `finding` (what a version that changed says), `terminals` (Windows PowerShell opened when the computer has it,
-and else its first shell) and `terminals-more` (the shells that the computer lacks, opened) (see
+and else its first shell) and `terminals-more` (the shells that the computer lacks, opened), and the sheets of what the
+pages got last: `plan-preview` (a plugin of the registry and a link in the plan, with what may stand in the way),
+`palette-plan` (the command palette asked for the plan), `backup-preview` (what importing a file of an export would
+change), `release-notes` (the notes of a newer release, for which the application has to be told one, see below) and
+`group-sheet` (the first group of projects, which has to exist) (see
 `shared/tooling/internal/webheap/scenes.go`, whose test checks
 the elements that the scenes click against `mygo/gateway/webapp.html`). A scene ends by waiting for the page to fit its
 window, so a layout that overflows fails the shot instead of making a picture. Every picture gets
@@ -765,8 +793,10 @@ cold, and pairs it through the deep link `vfoxplus://pair?link=…`: it taps *Tr
 and keeps a screenshot and a dump of the accessibility tree of each. Once the pairing succeeds, the app writes the
 line `vfoxplus: paired host=… fingerprint=…` to its log, and `measure-apk` waits for that line. The first
 screen is the artifact `screenshot-android`. The screenshots and dumps of the tabs, those of
-the pictures of a run started by hand (in `shots-of-the-pictures`), the logs of the desktop application, the log of the app and the
-memory after pairing are the artifact `phone-e2e-android`.
+the pictures of a run started by hand (in `shots-of-the-pictures`), those of the flows that need a camera or a keyboard (in
+`shots-of-the-flows`: the pairing by the camera, the plan and the command palette, which run on an emulator of their own between
+the memory run and the pictures, see [Continuous integration](packaging-android.md#continuous-integration)), the logs of the desktop
+application, the log of the app and the memory after pairing are the artifact `phone-e2e-android`.
 
 The pictures are taken on the way, the dark ones in the dark theme of the system, which the tool gives
 back when it ends. Those of the pairing and of the three tabs below come before the tool reads the memory of the
@@ -888,23 +918,65 @@ screen, as on the desktop. The budgets that a screen is held to are in [the desi
 CI holds the web interface to them with `vfxtool web-check`, in the `gateway` job of `mygo.yml`. It starts the
 end-to-end build on the machine of every official plugin of the fake vfox, with the SDKs of other tools and the five
 projects of the pictures, and the program of the gateway, and drives the page in a headless Chrome. It takes the
-census of the seven pages (the four of the navigation, the registry of the plugins, the list of the tasks and the notices) and of eight scenes (`project`, `java-choose`, `options`, `alias-set`,
-`connections-pair`, `finding`, `system`, `terminals`) in five windows, 360 by 800, 412 by 915, 915 by 412, 740 by 360
-and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 300 screens, each from the page
-loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of its own.
-A screen over a budget fails the job, with what it is over; every page and every scene is held to every budget, and in
-Chinese to those of the layout. Before the census it pairs as a person does, on the pages of the gateway; installs a
-version of Node.js and waits for the task to be done in the list of the tasks; and answers the request of an
-installation with the page of HTML of a proxy (a 502 of nginx), in English and in Chinese, where the page has to say
-*Request failed (502).* in its own words. After it, it makes the
+census of the seven pages (the four of the navigation, the registry of the plugins, the list of the tasks and the notices) and of thirteen scenes (`project`, `java-choose`, `options`, `alias-set`,
+`connections-pair`, `finding`, `system`, `terminals`, and the sheets of what the pages got last: `plan-preview`,
+`palette-plan`, `release-notes`, `group-sheet` and `backup-preview`) in five windows, 360 by 800, 412 by 915, 915 by 412,
+740 by 360 and 1280 by 800, in English and in Chinese and in the light and the dark scheme: 400 screens, each from the
+page loaded anew in its window, and the four blocks of a language and a scheme at once, each in a browser context of
+its own. A screen over a budget fails the job, with what it is over; every page and every scene is held to every
+budget, and in Chinese to those of the layout. A screen that reads as over a budget is measured once more after its
+page has stood still for a second, and the second measure counts (the text of a row that is still fading in is as
+faint as the fade); the run says which screens that let off. Before the census it pairs as a person does, on the pages of the
+gateway; installs a version of Node.js and waits for the task to be done in the list of the tasks; and answers the
+request of an installation with the page of HTML of a proxy (a 502 of nginx), in English and in Chinese, where the page
+has to say *Request failed (502).* in its own words. It then drives what the pages got last, as a person does, by the
+words and the labels that a person reads and not by the structure of the page, so that a renamed button fails the
+step that presses it with what the page showed
+([`webflows.go`](../../../shared/tooling/internal/gatewaycheck/webflows.go)):
+
+- **The command palette** offers *Preview a plan* (*预演安装计划*) when it is asked for it, in each language, and the
+  entry opens the sheet of the plan over the registry.
+- **The plan.** It adds a plugin from the registry to the plan, opens the plan, which counts it, writes
+  `nodejs@22.20.0` and `flutter@system` (a link on this machine) in it, to be used globally, and previews it: the
+  preview lists what is installed, what is put in effect, what may stand in the way (the link) and the commands. It
+  applies it, waits for the commands to end, and undoes them with the *Undo* of the snack bar, after which the uninstall
+  is in the list of the tasks.
+- **The newest release.** The application is told the address of a stand-in of GitHub
+  (`VFOX_PLUS_E2E_UPDATE_API`, which only the end-to-end build reads). While the stand-in cuts the connection, as an
+  offline computer finds GitHub, the application answers the page with 200 and no version, the *About* group of the
+  settings has no row of a version, and the console has no failed request. Once the stand-in publishes a release whose
+  notes are `<script>`, `<img onerror>`, `<svg onload>` and a link of `javascript:`, the sheet of the notes shows each
+  line as the text that was written, nothing of it runs, and no element is made of it.
+- **The motion** ([`webmotion.go`](../../../shared/tooling/internal/gatewaycheck/webmotion.go)). It records what the page
+  draws in every frame that follows a click, and holds it to the springs of the [motion](design-system.md#motion): on the
+  registry, the sheet of the plan goes from its field to its preview and back; on the page of the projects, where there is no
+  group yet, a group is made (the section that holds the groups grows in, and the sheet goes from asking for the name to the
+  group), a project is added to it and taken out, a second group is made, and the first and then the last are deleted (a row
+  folds away, and then the section). Each part is seen in several frames between where it began and where it came to rest,
+  going one way, past its end by no more than a spring that overshoots does, and the page runs no more animations afterwards
+  than before; the run says what it saw, frame by frame. With the browser made to ask for less motion (`prefers-reduced-motion`)
+  the same steps are seen in no frame on their way, and a part that arrives is in its place in the first frame that has it (a
+  step that began from its start offset for one frame, as the style sheet would have made it, fails). The plan is only previewed,
+  and no group is left.
+- **The groups of projects.** It first makes a group that holds nothing, which stands first, deletes it and presses
+  *Undo* (it has no project and no version to say that it is put back, so only its place does: it stands first again),
+  and removes it for good. Then it makes two groups, adds a project to one and sets a version, deletes it and presses
+  *Undo*; the projects of the group, its version and its place in the list are those of before, in what the
+  application keeps and in the list of the page.
+- **The backup.** It exports the settings, changes a group, and imports the file: the preview names the one difference
+  and nothing changes until it is applied; applying it brings the group back, and *Undo* brings the change back.
+
+The groups and the release that these leave are what the scenes `group-sheet` and `release-notes` open in the census
+that follows. After the census, it makes the
 gateway forget the application from another tab, and the page, which shows the interface, has to go to the page of the
 gateway within 20 seconds. An error in the console of the browser fails it too: a call of `console.error`, an
 exception that nothing caught, an error that the browser writes for the page, and a request of the page that failed or
 that its server refused, which the console of DevTools shows, but for those that a step causes on purpose. With
 `--output DIR` it writes the census of every screen, the pictures of the screens over a budget and of a step that
-failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On a computer of 16 cores
-the run took 134 seconds, of which the census took 129, its four blocks of two minutes each at once (one after the
-other they took nine minutes). Run it as the job does, in the locale of the job, since the lines that the budgets
+failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On four cores, as a runner of
+CI has them (`taskset -c 0-3`), the run took 264 to 305 seconds before the motion was recorded (which adds about 20 seconds,
+as measured on sixteen cores), of which the census took 241 to 278, its four blocks at once: most of what they do is wait for the pages, so that sixteen cores took about as long as four. Run it as the
+job does, in the locale of the job, since the lines that the budgets
 count depend on the fonts that it chooses (the build of the application and of the gateway as in
 [Screenshots](#screenshots)):
 

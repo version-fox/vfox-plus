@@ -92,8 +92,9 @@ func refuseGroup(writer http.ResponseWriter, err error) bool {
 	return true
 }
 
-// serveGroups lists the groups (GET), makes one (POST {name}, or puts back a forgotten one with {projects, versions, index}), renames one (PUT {name, newName}) and forgets one (DELETE
-// ?name=); its projects stay projects.
+// serveGroups lists the groups (GET), makes one (POST {name}, or puts back a forgotten one with {projects, versions, index}: any
+// of the three does, an index of 0 too), renames one (PUT {name, newName}) and forgets one (DELETE ?name=); its projects stay
+// projects.
 func (s *Server) serveGroups(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -112,23 +113,31 @@ func (s *Server) serveGroups(writer http.ResponseWriter, request *http.Request) 
 			Name    string `json:"name"`
 			NewName string `json:"newName"`
 			// Projects, Versions and Index are what puts back a group that was forgotten (POST only): its listed projects
-			// in their order, the versions that it held, and its place among the groups.
+			// in their order, the versions that it held, and its place among the groups. Index is a pointer so that a request
+			// that has it, 0 included, is told from one that has none: a group that held nothing has no project and no version
+			// to say that it is put back, and its place is all that does, also where it is the first.
 			Projects []string          `json:"projects"`
 			Versions map[string]string `json:"versions"`
-			Index    int               `json:"index"`
+			Index    *int              `json:"index"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
 			refuseBody(writer, err, CodeMissingFields, "A name is required.")
 			return
 		}
-		if request.Method == http.MethodPost && (len(req.Projects) > 0 || len(req.Versions) > 0 || req.Index > 0) {
+		if request.Method == http.MethodPost && (req.Index != nil || len(req.Projects) > 0 || len(req.Versions) > 0) {
 			back := settings.ProjectGroup{Name: req.Name, Versions: req.Versions}
 			for _, path := range req.Projects {
 				if folder, ok := listed(model, path); ok {
 					back.Projects = append(back.Projects, folder)
 				}
 			}
-			err = model.RestoreGroup(back, req.Index)
+			// With projects or versions and no place, the group has always been put back first; RestoreGroup keeps a place
+			// within the list (the end where there are fewer groups).
+			at := 0
+			if req.Index != nil {
+				at = *req.Index
+			}
+			err = model.RestoreGroup(back, at)
 		} else if request.Method == http.MethodPost {
 			err = model.CreateGroup(req.Name)
 		} else {

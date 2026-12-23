@@ -92,6 +92,14 @@ export class RowMemory<T> {
     return result;
   }
 
+  /**
+   * Whether the last drawing has a row, one that is leaving included: what holds the rows (a list that is left out where it is empty)
+   * stays for as long as the last row folds away.
+   */
+  get drawing(): boolean {
+    return (this.shown?.length ?? 0) > 0;
+  }
+
   // Starts the end of a row: once its fold is over it is not kept any more.
   private leave(key: string): void {
     const episode = ++this.count;

@@ -61,22 +61,25 @@ func (a *App) groupSummary(group settings.ProjectGroup) string {
 	return text
 }
 
-// groupSection lists the groups under the projects, and nothing where there are none.
+// groupSection lists the groups under the projects, and nothing where there are none: the section grows in as the first group is
+// made and collapses out as the last one goes, and a group in it does the same (docs/en/dev/ui-spec.md#groups-of-projects).
 func (a *App) groupSection(k kit.Ctx, model *state.EnvModel) {
 	mui.Show(func() bool { return len(a.groupsOf(model)) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("projectGroups") }, nil)
-		kit.ListGroup(k, func() []kit.ListItemSpec {
-			var items []kit.ListItemSpec
-			for _, group := range a.groupsOf(model) {
-				name := group.Name
-				items = append(items, kit.ListItemSpec{
-					ID: "group:" + name, Title: name, Subtitle: a.groupSummary(group), SubtitleLines: 2, Wrap: a.itemWraps(),
-					Leading:  func(func() kit.Color) { kit.Icon(k, "group", 24, k.Colors().OnSurfaceVariant, 0) },
-					OnClick:  func() { a.showGroup(model, name) },
-					Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },
-				})
-			}
-			return items
+		mui.Column().Style(kit.CollapseRoom(k)).Children(func() {
+			kit.GroupHeader(k, func() string { return a.T("projectGroups") }, nil)
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				var items []kit.ListItemSpec
+				for _, group := range a.groupsOf(model) {
+					name := group.Name
+					items = append(items, kit.ListItemSpec{
+						ID: "group:" + name, Title: name, Subtitle: a.groupSummary(group), SubtitleLines: 2, Wrap: a.itemWraps(),
+						Leading:  func(func() kit.Color) { kit.Icon(k, "group", 24, k.Colors().OnSurfaceVariant, 0) },
+						OnClick:  func() { a.showGroup(model, name) },
+						Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },
+					})
+				}
+				return items
+			}, kit.CollapseRows())
 		})
 	})
 }
@@ -459,29 +462,35 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 								}
 							})
 						})
-						mui.Show(func() bool { return len(members()) == 0 }, func() {
-							kit.Label(k, func() string { return a.T("projectGroupEmpty") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
-						})
-						kit.ListGroup(k, func() []kit.ListItemSpec {
-							var items []kit.ListItemSpec
-							for _, path := range members() {
-								ref := state.ProjectRef{Path: path}
-								problem := a.problemText(problems.Get()[path])
-								subtitle := path
-								if problem != "" {
-									subtitle = problem + " " + path
+						// The line that says there is no project and the projects are one part of the column, which has no gap of its own:
+						// the line has the room of the gap below it in itself, so that as it collapses out the first project grows in
+						// where it was, and the column does not jump as the line goes.
+						mui.Column().Children(func() {
+							mui.Show(func() bool { return len(members()) == 0 }, func() {
+								kit.Label(k, func() string { return a.T("projectGroupEmpty") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).
+									Style(s.Padding(0, 0, gapM, 0), kit.CollapseRoom(k))
+							})
+							kit.ListGroup(k, func() []kit.ListItemSpec {
+								var items []kit.ListItemSpec
+								for _, path := range members() {
+									ref := state.ProjectRef{Path: path}
+									problem := a.problemText(problems.Get()[path])
+									subtitle := path
+									if problem != "" {
+										subtitle = problem + " " + path
+									}
+									items = append(items, kit.ListItemSpec{
+										ID: "member:" + path, Title: ref.Name(), Subtitle: subtitle, SubtitleLines: 2, Wrap: a.itemWraps(),
+										Leading: func(func() kit.Color) { projectTile(k, ref.Name(), 40) },
+										Trailing: func() {
+											kit.IconButton(k, func() kit.IconButtonSpec {
+												return kit.IconButtonSpec{ID: "leave:" + path, Icon: "removeProject", Tooltip: a.T("projectGroupRemoveMember"), OnClick: func() { a.leaveGroup(model, path) }}
+											})
+										},
+									})
 								}
-								items = append(items, kit.ListItemSpec{
-									ID: "member:" + path, Title: ref.Name(), Subtitle: subtitle, SubtitleLines: 2, Wrap: a.itemWraps(),
-									Leading: func(func() kit.Color) { projectTile(k, ref.Name(), 40) },
-									Trailing: func() {
-										kit.IconButton(k, func() kit.IconButtonSpec {
-											return kit.IconButtonSpec{ID: "leave:" + path, Icon: "removeProject", Tooltip: a.T("projectGroupRemoveMember"), OnClick: func() { a.leaveGroup(model, path) }}
-										})
-									},
-								})
-							}
-							return items
+								return items
+							}, kit.CollapseRows())
 						})
 						kit.ListGroup(k, func() []kit.ListItemSpec {
 							held := group()
@@ -502,7 +511,7 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 								})
 							}
 							return items
-						})
+						}, kit.CollapseRows())
 					})
 				})
 			},

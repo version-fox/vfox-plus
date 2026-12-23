@@ -650,6 +650,20 @@ without its WiFi, which drops every few seconds on some emulators; the cold star
 starts with. A device that adb reaches over the network, as a phone with wireless debugging, keeps its WiFi, which
 adb's connection goes through.
 
+Three more checks need what the memory run does not give the emulator, and CI runs them on an emulator of its own
+(`shared/scripts/phone-flows.sh`, see [the packaging page](packaging-android.md#continuous-integration)):
+`--check-live-scan CAMERA_FILE`, `--check-plan` and `--check-palette`. They come last, after the memory of the paired
+session is read and every check above is done, so they change none of the numbers. `--check-live-scan` pairs the
+phone through its camera in the place of the deep link: it needs `--loopback-link-file` and `--link-host`, as it asks
+the computer for a new pairing code for each try, and an emulator started with `-camera-back imagefile:CAMERA_FILE`
+(`emulator -help-camera-back` lists `imagefile` from the emulator 37.3 on) with a picture in the file, which the tool
+replaces with the code and grants the camera to the app. `--check-plan` has the computer install the plugin `deno`
+and take it away again, so it needs a computer that does not have it, such as the fake vfox of CI. `--check-palette`
+presses Ctrl+K, types, and switches the language of the screens of the app to Chinese and back (the setting of the
+app, not that of the computer); it needs the Android of the emulator to know `input keycombination` (Android 12 on),
+or it opens the palette with the button of the header and says so in a warning. Each check says `START` and `PASS` at
+the start of a line of the output (`live scan:`, `plan:`, `palette:`).
+
 The tool acts on the one emulator that `adb devices` lists, and names it in every command of adb, so that a device
 that is attached meanwhile is not the one that it changes; another device, a phone among them, only where
 `--device SERIAL` names it. What a run switches of the system, the WiFi and the mobile data (`--mobile-network`), the

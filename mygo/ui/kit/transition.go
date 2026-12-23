@@ -85,10 +85,21 @@ func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key f
 	})
 }
 
+// CollapseRoom is the style of a part that comes to a column, or goes from it, after the window was shown, such as a section that
+// is there while there is something to list in it, or the line that says there is nothing: the room that it takes grows from
+// nothing as it comes and collapses to nothing as it goes, on the default spatial spring, its siblings following and its content
+// clipped to that room. It is what CollapseRows has the rows of a list do, and draws no layer, as that does not (the theme draws
+// no transitions, Theme.Transitions, whose layers cost memory: docs/en/dev/memory.md#motion-and-memory; a test holds this to
+// none), which a part that Collapsible shows does not have where the theme draws none: it is there while its section is open. It is
+// used in the builder of what shows the part (ui.Show, ui.DynamicOn), on the element that is made for it, which is gone, with the
+// room that it took, once it has collapsed out. What the window is made with does not move: the page that has it arrives as a
+// whole. Where the theme moves nothing (Theme.ReducedMotion), or the desktop asks for less motion, it comes and goes at once.
+func CollapseRoom(k Ctx) s.Attr { return rowCollapse(k.Env) }
+
 // Collapsible shows what build makes while open is true (a bool, or a function, signal or memo of one, which it follows),
 // so that content appears and disappears by growing where the theme draws transitions: under a height that follows a
-// spring. Where it draws none, the content is there while the section is open, and not while it is shut. id names it for
-// the automation of the end-to-end tests.
+// spring. Where it draws none, the content is there while the section is open, and not while it is shut (CollapseRoom is what
+// has a part that comes and goes grow and collapse there). id names it for the automation of the end-to-end tests.
 func Collapsible[V ui.BoolValue](k Ctx, id string, open V, build func()) ui.Element {
 	env := k.Env
 	el := ui.Column().Style(s.Overflow(s.ClipY))

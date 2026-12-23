@@ -201,8 +201,8 @@ person to understand, to judge or to act; what the layout already says is not sa
 
 The census of a screen is taken by `webheap -audit` for the web interface, and by `TestTheScreensAreWithinTheBudgets` for the desktop application
 ([how to take them](contributing.md#auditing-the-interface)). CI holds the web interface to the budgets with `vfxtool web-check`: the
-seven pages (the four of its navigation, the registry of the plugins, the tasks and the notices) and eight scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
-wide and high, in both languages and both colour schemes, 300 screens. It measures the rows of the table below but the four that
+seven pages (the four of its navigation, the registry of the plugins, the tasks and the notices) and thirteen scenes, in a real Chrome, 360 by 800, 412 by 915, 915 by 412, 740 by 360 and 1280 by 800 px
+wide and high, in both languages and both colour schemes, 400 screens. It measures the rows of the table below but the four that
 only the desktop has (the texts drawn over one another or beyond their control, the dialogs and the menus that a person cannot
 reach, and the icons), and counts a page whole, below its fold too. Every page and every scene is held to every budget in English,
 and to those of the layout in Chinese (below). The test draws every scene of
@@ -353,8 +353,9 @@ vfox-plus uses the **expressive** scheme:
 | Navigation indicator growing, icon fill              | fast spatial / fast effects |
 | Dialogs scaling in                                   | default spatial (scale), default effects (fade) |
 | Page transitions (fade through, shared axis)         | web: slow effects to fade through, default spatial along an axis; desktop and phone app: default spatial, as the new view arrives |
+| The step of a dialog or a sheet that has more than one (the plan, a group that is made) | web: default spatial along the axis, default effects to fade in; desktop and phone app: default spatial, as the new view arrives |
 | Progress of the wavy indicator, wave amplitude        | default spatial / default effects |
-| A row that comes to a list or goes from it, as a notice that is marked | default spatial (the room that it takes), default effects (web: it fades) |
+| A row that comes to a list or goes from it, and a part that comes to a page or goes from it (a section, a line), as a notice that is marked | default spatial (the room that it takes), default effects (web: it fades) |
 | Loading indicator morph                              | 0.6 / 200, every 650 ms, plus a 4666 ms rotation |
 
 A spring keeps its velocity when its target changes mid-flight, so interrupted
@@ -389,6 +390,38 @@ counts them), and the desktop and the phone have it with their transitions off. 
 notices on the desktop changes in place and arrives as the other pages do. The web interface folds its rows the same way,
 on the default spatial spring while they fade on the default effects spring, and as its page is no virtual list it moves a
 notice that changes its group, and a group that comes or goes, too.
+
+A part that is no row of a list, but comes to a page or goes from it as what the page holds changes, moves the same way: the
+section of the [groups of projects](ui-spec.md#groups-plan-backup-and-the-smaller-tools) that is there while there is a group,
+the line that says that a group has no project, the group of the paired devices of the phone, the notice of a licence that
+opens under its name and the line that says that no licence has the words that were searched. On the desktop and the phone they
+have `kit.CollapseRoom` (the room that `kit.CollapseRows` has a row collapse, for a part of any shape): put on the element
+that is built for the part inside `ui.Show` or `ui.DynamicOn`, it has the room of the element grow from nothing as it arrives and
+collapse to nothing as it leaves, clipped to that room, and draws no layer (a test of the kit counts them). A column keeps its gap
+until the element that leaves has been taken out, so that the gap would jump at the end: the element carries the space below
+it in its own padding or margin, and it goes with it. `kit.Collapsible`, which opens and closes a part at the choice of the
+person, grows only where the theme draws transitions, which the desktop and the phone do not (above): a part that is to move
+there is built with `CollapseRoom`, and the content of a `Collapsible` there is shown and hidden at once. The page that a window
+is made with does not move: it arrives as a whole. The web interface folds the same parts as the rows of its lists, with `.nrow`.
+
+A dialog or a sheet that has more than one step moves from one to the next as pages that share an axis do (the shared axis of the
+[transitions](#transitions) below): the plan has its field and then its preview, and a group that is made asks for its name and
+then shows the group. The step that is further on comes in from the end and fades in, and a step back comes in from the start;
+the first step, which the dialog opens with, does not move, since the dialog itself arrives. The web interface moves a step by
+40 px with `.sheetstep` (`Sheet.step` of `overlay.ts` says where a step lies in its flow, and the style sheet runs `vtFromEnd` or
+`vtFromStart` with `fadeIn`, on the default springs of space and of effects), the desktop and the phone with `kit.SwitchView`,
+as a pose of 30 dp that draws no layer, and the buttons of their dialog (*Back*, *Preview*, *Apply*) change at once. Where less
+motion is asked for, a step is in its place at once.
+
+These are held to the springs by tests that look at the frames and not at the end. `vfxtool web-check` records, in every frame
+that Chrome draws after a click, where the parts that are to move are and how opaque they are (`getBoundingClientRect`,
+`getComputedStyle` and `getAnimations`, in `shared/tooling/internal/chrome/motioncheck.go`), and fails unless the frames saw a
+part between where it began and where it came to rest, in several frames, going one way and past its end by no more than a spring
+that overshoots does, and the page runs no more animations afterwards than before; with the browser made to ask for less motion
+(`prefers-reduced-motion`), no frame may see the part on its way, and a part that arrives is in its place in the first frame that has it
+([the flows](contributing.md#auditing-the-interface)). The tests of the desktop and the phone step the clock of the window a
+frame at a time and look, in some frames, at a position, a height or an opacity between its start and its target; at the target
+once the spring has settled, with nothing still animating; and, where the window moves less, at the target at once.
 
 The web interface is such an API: CSS has durations and curves, no springs. Its
 `--sp-*` variables are the six springs, each as `--sp-NAME-t`, the milliseconds
@@ -426,7 +459,13 @@ the layers of a transition cost (see above).
 - From a list to one of its items on narrow windows, a plugin or a project: **shared axis**, horizontal.
 - Between plugins or projects in the detail pane: **fade through**.
 - The [task dock](#task-dock) collapses into and out of the page.
+- Between the steps of a dialog or a sheet that has more than one (the plan, a group that is made): **shared axis**,
+  horizontal; the step that is further on comes from the end, one that goes back from the start, and the first does not move
+  (see above).
 - A row of a list of notices that is marked collapses out, and those after it follow (see above).
+- A part that comes to a page or goes from it as what the page holds changes (the section of the groups of projects, the
+  line that says that a group has no project, the paired devices of the phone, the notice of a licence): the room that it
+  takes **collapses** and grows, as that of a row does (see above).
 - Pages opened from the application's own routes (licenses): **fade forwards**.
 
 ### Refresh rate

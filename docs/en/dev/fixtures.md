@@ -227,7 +227,10 @@ itself to a file named `vfox`: executed under that name, it answers vfox
 commands instead of running a subcommand (see `cmd/vfxtool`). It also checks
 what the CLI contract requires of the caller:
 `NO_COLOR=1`, no `__VFOX_PID` of an activated shell and the working directory
-`/` for commands that are not about a project. It keeps no state.
+`/` for commands that are not about a project. It keeps no state, so `VFOX_PLUS_FAKE_LOG` names a file that it
+appends a line of JSON to for each command it is asked for (`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`,
+see [`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)): that is how an end-to-end scenario sees what the
+application asked it to change, and in which folder, which nothing else records.
 The end-to-end tests use it to try the application without touching a real vfox
 installation, in end-to-end tests and in
 `vfxtool measure`.

@@ -179,4 +179,7 @@ flutter 与 maven 的 `link --detect` 回放上一节那台机器的捕获，对
 `link --detect` 找不到任何新东西。端到端工具把 vfxtool 二进制复制为 `vfox` 文件安装：
 以该文件名执行即回答 vfox 命令而非跑子命令（见 `cmd/vfxtool`）。它还检查 CLI 契约
 对调用者的要求：`NO_COLOR=1`、无激活 shell 的 `__VFOX_PID`、非项目命令工作目录 `/`。
-无状态。端到端测试用它不碰真实 vfox 试应用，端到端测试与 `vfxtool measure` 都用。
+无状态，所以 `VFOX_PLUS_FAKE_LOG` 指定一个文件，它为每条被问到的命令往里追加一行 JSON
+（`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`，见
+[`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)）：端到端场景靠它看到应用要求它改了什么、
+在哪个文件夹里改，别处都没有这个记录。端到端测试用它不碰真实 vfox 试应用，端到端测试与 `vfxtool measure` 都用。

@@ -172,8 +172,10 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   (the ones it gives screen readers, with the keys that the components set), to press them, to
   fill the fields, to send keys and to capture the window. The scenarios are in
   [`shared/tooling`](../../../shared/tooling) (`internal/e2erun`); the application has no code for
-  them, except the profile of the offline test plugin and the size of the window of the compact
-  layout (`VFOX_PLUS_E2E_WINDOW`, as `WIDTHxHEIGHT`):
+  them, except the profile of the offline test plugin, the size of the window of the compact
+  layout (`VFOX_PLUS_E2E_WINDOW`, as `WIDTHxHEIGHT`), and what lets a scenario see and answer what the
+  application does outside of its window: its clipboard, its file chooser and the release that it asks for
+  ([the variables](contributing.md#screenshots)):
 
   ```sh
   vfxtool build --e2e build/vfox-plus-e2e
@@ -186,13 +188,19 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   ```
 
   `fake` runs against the fake vfox of the fixtures, first on a computer where the application has never run,
-  whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, and then on one that has its
-  settings; `python` against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
+  whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, then on one that has its
+  settings, and last (`features`) on one that has projects, where it does what reaches beyond its window: it makes a group of projects, sets a
+  version for the group (`vfox use --project` runs in the folder of each project, which the log of the fake vfox says) and undoes it; it previews a
+  plan, applies it and undoes it, the last command first; it copies `vfox exec` and opens a terminal on Linux, and opens a project in the editor of
+  the settings, which are stand-ins that note how they were started; it exports its settings to the file that the scenario
+  chooses, imports them after changes, and undoes that; and it shows the notes of a newer release, which the scenario serves. `python` runs against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
   test plugin and its server. `tray` is the icon in the tray: on Linux against a stand-in for the host
   of the tray icons that needs the session bus that `dbus-run-session` gives
   (see [The tray](architecture.md#the-tray)), on Windows against the taskbar of the machine. On Linux `tray` also
   restarts the host of the tray icons, and `tray-late` brings the host up after the window has closed; the icon follows
-  the host both times.
+  the host both times. `lightweight` is the lightweight mode on its own, with other devices not allowed: the window closes
+  and the application runs on with its icon only once the mode is on, the icon brings the window back, and with the mode
+  off again the application ends with its window.
   `tray-gnome` is the same icon against a real GNOME Shell with no screen, which the container of
   `shared/sandbox/gnome.Dockerfile` has (Docker; the build is mounted in):
 
@@ -241,7 +249,10 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   headless Chrome of the runner, with `vfxtool web-check`. It starts the end-to-end build with other devices allowed,
   on the machine of every official plugin of the fake vfox, and the program of the gateway, and is the person at
   the browser again: it pairs on the pages of the gateway, installs a version of Node.js, answers the request of an
-  installation with the page of HTML of a proxy and reads what the page says of it, takes the census of the pages
+  installation with the page of HTML of a proxy and reads what the page says of it, drives what the pages got last
+  (the plan, the notes of a newer release that a stand-in of GitHub publishes, the groups of projects and the backup),
+  records the frames that follow a click to see that the steps of a sheet and the folds of its rows move on the springs,
+  and not at all where less motion is asked for ([Motion](design-system.md#motion)), takes the census of the pages
   in five windows, in both languages and both colour schemes, held to [the budgets of the design
   system](design-system.md#budgets), and makes the gateway forget the application from another tab, after which the
   page has to go where the browser pairs again. An error in the console of the browser fails it, but for the failed

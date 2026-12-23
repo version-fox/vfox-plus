@@ -180,3 +180,29 @@ describe("a list that changes in place", () => {
     expect(line(other.draw(rows("y")))).toBe("y");
   });
 });
+
+// What holds the rows of a list (the list of the projects of a group in its sheet) is left out where there is none, and stays for as long as
+// the last row folds away.
+describe("whether a list draws a row", () => {
+  it("is not before the first drawing, nor for a list that holds none", () => {
+    expect(memory.drawing).toBe(false);
+    memory.draw([]);
+    expect(memory.drawing).toBe(false);
+  });
+
+  it("is for the rows that it holds, and for the last one that folds away, until its fold is over", () => {
+    memory.draw(rows("a"));
+    expect(memory.drawing).toBe(true);
+    memory.draw([]);
+    expect(line(memory.draw([]))).toBe("-a");
+    expect(memory.drawing).toBe(true);
+    test.clock.advance(487);
+    expect(memory.drawing).toBe(false);
+  });
+
+  it("is not for a list that was forgotten", () => {
+    memory.draw(rows("a"));
+    memory.forget();
+    expect(memory.drawing).toBe(false);
+  });
+});

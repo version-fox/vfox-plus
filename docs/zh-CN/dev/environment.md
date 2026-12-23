@@ -284,7 +284,8 @@ Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面�
   `--check-restore` 会清掉它的数据，`--mobile-network` 会暂时关掉它的 WiFi。adb 经网络连上的设备（`HOST:PORT`，或无线调试
   广播的名字）则保留 WiFi：关掉它会断开 adb 的连接，运行就再也打不开它了。运行切换过的东西（WiFi 与移动数据、主题、文字
   粗细，以及 `--check-restore` 时的备份开关与传输方式）在运行结束时恢复原样，被 Ctrl-C 或 SIGTERM 中断时也一样；再按一次
-  Ctrl-C 立即退出，尚未恢复的就保持原样。
+  Ctrl-C 立即退出，尚未恢复的就保持原样。`--check-live-scan 文件` 会把图片写到模拟器启动时当作后置相机来读的那个文件里
+  （`-camera-back imagefile:文件`，见[打包页](packaging-android.md#持续集成)），`--check-palette` 会把应用的屏幕语言切到中文再切回来。
 
 ### 自己的模拟器
 

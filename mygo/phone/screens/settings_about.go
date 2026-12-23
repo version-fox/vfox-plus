@@ -161,16 +161,18 @@ func (r *Root) showLicenses() {
 		return kit.DialogSpec{
 			TitleFunc: msg("aboutLicenses"), Tall: true,
 			Content: func() {
-				ui.Column().Style(s.Grow(1), s.Shrink(1), s.Gap(8)).Children(func() {
+				// The column has no gap: the bar and the line that says nothing matches have the 8 dp below them in themselves, so
+				// that the line collapses out with the room that it took, and the list does not jump as it goes.
+				ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 					kit.SearchBar(k, func() kit.SearchBarSpec {
 						return kit.SearchBarSpec{
 							ID: "licenseSearch", Hint: tr("phoneLicensesSearch"), Text: query, ClearTooltip: tr("phoneClearSearch"),
 							OnChange: func(string) { open.Set(nil) },
 						}
-					})
+					}).Style(s.Margin(0, 0, 8, 0))
 					ui.Show(func() bool { return len(found.Get()) == 0 }, func() {
 						kit.Label(k, func() string { return tr("phoneLicensesNone", "query", strings.TrimSpace(query.Get())) },
-							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable())
+							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Padding(0, 0, 8, 0), kit.CollapseRoom(k))
 					})
 					ui.List(func() []int { return found.Get() }, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 						ui.Column().Children(func() {
@@ -185,9 +187,11 @@ func (r *Root) showLicenses() {
 									OnClick:  func() { toggle(i) },
 								}}
 							}), func() bool { return isOpen(i) }, expandedWords)
-							kit.Collapsible(k, "licenseText/"+strconv.Itoa(i), func() bool { return isOpen(i) }, func() {
+							// The notice grows under its name as it opens and collapses into it as it shuts (kit.Collapsible would show it at
+							// once: the phone draws no transition, whose layers cost memory), and the works after it follow.
+							ui.Show(func() bool { return isOpen(i) }, func() {
 								kit.Label(k, entries[i].text, style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable()).
-									Style(s.Padding(8, 16, 8, 16))
+									Style(s.Padding(8, 16, 8, 16), kit.CollapseRoom(k))
 							})
 						})
 					}).Style(s.Grow(1))

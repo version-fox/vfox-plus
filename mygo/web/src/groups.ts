@@ -113,14 +113,19 @@ export async function joinGroup(name: string, path: string): Promise<void> {
 
 /** Forgets a group, whose projects stay, and says so with the button that puts it back as it was. */
 export async function deleteGroup(name: string): Promise<void> {
-  const index = groupsShown().findIndex((one) => one.name === name);
-  const group = groupsShown()[index];
+  const shown = groupsShown();
+  const index = shown.findIndex((one) => one.name === name);
+  const group = shown[index];
+  // Its place, counted from 0, is always in the request that puts it back, the first place too: a group that held no project and no
+  // version has nothing else to tell the computer that this puts a group back, and the place is what does. A group that this page
+  // did not know has no place to go back to: it goes last, as one that is made does, and not first.
+  const place = index >= 0 ? index : shown.length;
   if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE"))) return;
   snack(
     tf("projectGroupDeleted", { name }),
     t("actionUndo"),
     // One request puts it back whole: its projects in their order, the versions that it held, and its place.
-    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: Math.max(index, 0) }).then(say),
+    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: place }).then(say),
     false,
     true,
   );
@@ -219,6 +224,8 @@ async function undoGroupUse(one: Pending, paths: string[]): Promise<void> {
 interface Sheeted {
   name: string;
   view: "group" | "name" | "version";
+  /** The view that the sheet opened with, which is its first step: a group that is made asks for its name first. */
+  home: "group" | "name";
   /** The group that is renamed, "" where one is made. */
   from: string;
   text: string;
@@ -229,31 +236,52 @@ interface Sheeted {
   sending: ReturnType<typeof notSending>;
 }
 
+// What the lists of the groups drew last, so that a row that goes folds away and one that comes grows in (rows.ts): on the page of the
+// projects the groups, and the section that holds them, which is a row of its own; in the sheet of a group its projects, the versions
+// that it keeps, and the line that says it holds no project.
+const sectionRows = new RowMemory<Group[]>(rowClock);
+const groupRows = new RowMemory<Group>(rowClock);
 const memberRows = new RowMemory<GroupMember>(rowClock);
+const versionRows = new RowMemory<string>(rowClock);
+const emptyRows = new RowMemory<string>(rowClock);
 
-/** The groups under the list of the projects, nothing where there are none. */
+/** Has the lists of a sheet forget what they drew: what the sheet shows then is no arrival, and no row of another group leaves in it. */
+function forgetSheetRows(): void {
+  memberRows.forget();
+  versionRows.forget();
+  emptyRows.forget();
+}
+
+// A group of the page of the projects: it opens its sheet.
+const groupRow = (group: Group) => html`<div class="item linkrow" data-group=${group.name}>
+  <button type="button" class="rowopen" aria-label=${group.name + ", " + groupSummary(group)} @click=${() => openGroup(group.name)}></button>
+  <span class="icon-tile">${icon("workspaces")}</span>
+  <span class="grow"><b>${group.name}</b><span class="muted t-body">${groupSummary(group)}</span></span>
+  ${icon("chevron-right", "sm muted chevron")}
+</div>`;
+
+const groupsCard = (groups: Group[]) => html`<section class="group" id="groupsCard">
+  ${groupHeader(
+    t("projectGroups"),
+    html`<button type="button" class="btn text" id="newGroup" @click=${() => openNewGroup()}>${icon("add", "sm")}<span>${t("projectGroupNew")}</span></button>`,
+    "h-groups",
+  )}
+  <div class="list nlist" id="groupList">${foldingList(groupRows, groups, (group) => group.name, groupRow)}</div>
+</section>`;
+
+/**
+ * The groups under the list of the projects, nothing where there are none: the section grows in as the first group is made, and folds
+ * away as the last one goes, and a group in it does the same (docs/en/dev/ui-spec.md#groups-of-projects).
+ */
 export function groupSection() {
-  const groups = groupsShown();
-  if (!groups.length) return nothing;
-  return html`<section class="group" id="groupsCard">
-    ${groupHeader(
-      t("projectGroups"),
-      html`<button type="button" class="btn text" id="newGroup" @click=${() => openNewGroup()}>${icon("add", "sm")}<span>${t("projectGroupNew")}</span></button>`,
-      "h-groups",
-    )}
-    <div class="list" id="groupList">
-      ${repeat(
-        groups,
-        (group) => group.name,
-        (group) => html`<div class="item linkrow" data-group=${group.name}>
-          <button type="button" class="rowopen" aria-label=${group.name + ", " + groupSummary(group)} @click=${() => openGroup(group.name)}></button>
-          <span class="icon-tile">${icon("workspaces")}</span>
-          <span class="grow"><b>${group.name}</b><span class="muted t-body">${groupSummary(group)}</span></span>
-          ${icon("chevron-right", "sm muted chevron")}
-        </div>`,
-      )}
-    </div>
-  </section>`;
+  const groups = state.groups;
+  // What the page draws before the groups are read is no arrival, and the groups that come back after the last went are a new list.
+  if (!groups || !groups.length) groupRows.forget();
+  if (!groups) {
+    sectionRows.forget();
+    return nothing;
+  }
+  return foldingList(sectionRows, groups.length ? [groups] : [], () => "groups", groupsCard);
 }
 
 /** The mark of the group that holds a project, in the row of the list of the projects. */
@@ -276,20 +304,42 @@ export function groupMenuItems(path: string) {
 
 /** Asks for the name of a group, makes it, and opens it. */
 export function openNewGroup(then?: (name: string) => void): void {
-  openGroupSheet({ name: "", view: "name", from: "", text: "", plugin: "", version: "", then, sending: notSending() });
+  openGroupSheet({ name: "", view: "name", home: "name", from: "", text: "", plugin: "", version: "", then, sending: notSending() });
 }
 
 /** Opens the sheet of a group. */
 export function openGroup(name: string): void {
-  openGroupSheet({ name, view: "group", from: "", text: "", plugin: "", version: "", sending: notSending() });
+  openGroupSheet({ name, view: "group", home: "group", from: "", text: "", plugin: "", version: "", sending: notSending() });
+}
+
+/**
+ * Where the view of the sheet lies in its flow, which the sheet moves by (overlay.ts): a group that is made is asked for its name
+ * first and then shown, and what asks about a group (its name again, the version to use) comes after it.
+ */
+export function groupStep(sheet: { view: "group" | "name" | "version"; home: "group" | "name"; from: string }): number {
+  const named = sheet.home === "name" ? 1 : 0;
+  if (sheet.view === "group") return named;
+  if (sheet.view === "name" && !sheet.from) return 0;
+  return named + 1;
 }
 
 function openGroupSheet(sheet: Sheeted): void {
+  // The lists of the sheet are those of its group: what the sheet before drew of another group is no part of them.
+  forgetSheetRows();
+  let shown = sheet.view;
   openSheet({
     title: () => (sheet.view === "name" ? t(sheet.from ? "projectGroupRenameTitle" : "projectGroupNew") : sheet.view === "version" ? tf("projectGroupVersionTitle", { name: sheet.name }) : sheet.name),
     icon: "workspaces",
     onClose: () => (sheet.sending.closed = true),
-    body: (close) => (sheet.view === "name" ? nameView(sheet, close) : sheet.view === "version" ? versionView(sheet) : groupView(sheet, close)),
+    step: () => groupStep(sheet),
+    body: (close) => {
+      // A view that comes is made anew, with its rows: they are no arrival, nor do the rows of the view before leave in it.
+      if (sheet.view !== shown) {
+        shown = sheet.view;
+        forgetSheetRows();
+      }
+      return sheet.view === "name" ? nameView(sheet, close) : sheet.view === "version" ? versionView(sheet) : groupView(sheet, close);
+    },
   });
 }
 
@@ -379,6 +429,16 @@ function memberRow(member: GroupMember) {
   </div>`;
 }
 
+// A version that a group keeps, which is used again for its projects.
+function versionRow(group: Group, sdk: string) {
+  return html`<div class="item" data-version-of=${sdk}>
+    <span class="icon-tile">${icon("layers")}</span>
+    <span class="grow"><b>${sdk}</b><span class="muted t-body">${group.versions[sdk] ?? ""}</span></span>
+    <button type="button" class="iconbtn sm" data-again=${sdk} aria-label=${named(t("projectGroupUseAgain"), sdk)} title=${t("projectGroupUseAgain")} ?disabled=${!group.projects.length}
+      @click=${() => void useInGroup(group.name, sdk, group.versions[sdk]).then(say)}>${icon("refresh", "sm")}</button>
+  </div>`;
+}
+
 function groupView(sheet: Sheeted, close: () => void) {
   const group = groupsShown().find((one) => one.name === sheet.name);
   if (!group) return nothing;
@@ -397,25 +457,18 @@ function groupView(sheet: Sheeted, close: () => void) {
       }),
     );
   const versions = Object.keys(group.versions).sort();
+  // The rows are drawn for each drawing of the sheet, whether or not the list that holds them is: what a list does not hold any more folds
+  // away in it, and the line that says there is none grows in as the last of them goes, the other way round as the first one comes.
+  const members = foldingList(memberRows, group.projects, (member) => member.path, (member) => memberRow(member));
+  const kept = foldingList(versionRows, versions, (sdk) => sdk, (sdk) => versionRow(group, sdk));
+  const empty = foldingList(emptyRows, group.projects.length ? [] : ["empty"], (one) => one, () => html`<p class="t-body muted">${t("projectGroupEmpty")}</p>`);
   return html`<div class="row">
       <button type="button" class="btn tonal" id="groupAddProject" aria-haspopup="menu" ?disabled=${!free.length} @click=${add}>${icon("add", "sm")}<span>${t("projectGroupAddProject")}</span></button>
       <button type="button" class="btn tonal" id="groupSetVersion" @click=${() => ((sheet.view = "version"), update())}>${icon("layers", "sm")}<span>${t("projectGroupSetVersion")}</span></button>
     </div>
-    ${group.projects.length
-      ? html`<div class="list nlist" id="groupMembers">${foldingList(memberRows, group.projects, (member) => member.path, (member) => memberRow(member))}</div>`
-      : html`<p class="t-body muted">${t("projectGroupEmpty")}</p>`}
-    ${versions.length
-      ? html`<div class="list" id="groupVersions">${repeat(
-          versions,
-          (sdk) => sdk,
-          (sdk) => html`<div class="item" data-version-of=${sdk}>
-            <span class="icon-tile">${icon("layers")}</span>
-            <span class="grow"><b>${sdk}</b><span class="muted t-body">${group.versions[sdk]}</span></span>
-            <button type="button" class="iconbtn sm" data-again=${sdk} aria-label=${named(t("projectGroupUseAgain"), sdk)} title=${t("projectGroupUseAgain")} ?disabled=${!group.projects.length}
-              @click=${() => void useInGroup(group.name, sdk, group.versions[sdk]).then(say)}>${icon("refresh", "sm")}</button>
-          </div>`,
-        )}</div>`
-      : nothing}
+    ${memberRows.drawing ? html`<div class="list nlist" id="groupMembers">${members}</div>` : nothing}
+    ${empty}
+    ${versionRows.drawing ? html`<div class="list nlist" id="groupVersions">${kept}</div>` : nothing}
     <div class="actions">
       <button type="button" class="btn text" id="groupDelete" @click=${() => (close(), void deleteGroup(group.name))}>${icon("delete", "sm")}<span>${t("projectGroupDelete")}</span></button>
       <button type="button" class="btn text" id="groupRename" @click=${() => ((sheet.view = "name"), (sheet.from = group.name), (sheet.text = group.name), (sheet.sending.refusal = ""), update())}>${icon("edit", "sm")}<span>${t("projectGroupRename")}</span></button>

@@ -24,6 +24,8 @@ import { api, ApiError, type Release } from "./api";
 import { t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { update } from "./render";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
 import { icon } from "./ui";
 
 interface ReleaseState {
@@ -108,13 +110,19 @@ export function openNotes(release: Release): void {
   });
 }
 
-/** The row of the About group for the version: it opens the notes of the newest release. Nothing where the computer has none. */
+// The row that the About group has once the computer has answered, which grows in as the answer comes, after the page was shown
+// (rows.ts); the page that is shown with the answer has it in place.
+const releaseRows = new RowMemory<Release>(rowClock);
+
+/**
+ * The row of the About group for the version: it opens the notes of the newest release. Nothing where the computer has none, and
+ * where it comes after the group was shown it grows in.
+ */
 export function releaseRow() {
   const release = releaseState.release;
-  if (!release) return nothing;
-  return html`<button type="button" class="item setting" id="aboutRelease" @click=${() => openNotes(release)}>
+  return foldingList(releaseRows, release ? [release] : [], () => "release", (held) => html`<button type="button" class="item setting" id="aboutRelease" @click=${() => openNotes(held)}>
     <span class="icon-tile">${icon("update")}</span>
-    <span class="grow"><b>${release.current ? tf("updateCurrent", { version: release.current }) : tf("updateNotesTitle", { version: release.version })}</b><span class="muted t-body">${releaseSummary(release)}</span></span>
+    <span class="grow"><b>${held.current ? tf("updateCurrent", { version: held.current }) : tf("updateNotesTitle", { version: held.version })}</b><span class="muted t-body">${releaseSummary(held)}</span></span>
     ${icon("chevron-right", "muted")}
-  </button>`;
+  </button>`);
 }

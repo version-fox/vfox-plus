@@ -167,8 +167,22 @@ func (r *Root) openPlan(names []string) {
 			Icon: "plan", TitleFunc: msg("planTitle"), Tall: true,
 			OnClose: call.leave,
 			Content: func() {
-				ui.Show(func() bool { return !stage.Get() }, edit)
-				ui.Show(stage.Get, preview)
+				// The field and what the plan comes to are the two steps of one flow: the preview comes in from the end, and the field again from
+				// the start, on the spring of a view that gives way to the details of its list (kit.SwitchView; docs/en/dev/design-system.md#motion).
+				// The dialog does not clip what moves in it, so the view does.
+				side := func() float32 {
+					if stage.Get() {
+						return 1
+					}
+					return -1
+				}
+				kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
+					if previewing {
+						preview()
+						return
+					}
+					edit()
+				}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
 			},
 			Actions: []func(){
 				func() {
