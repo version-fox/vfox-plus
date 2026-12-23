@@ -58,7 +58,46 @@ func runTray(command []string, run runner) error {
 	if err := host.Close(); err != nil {
 		return err
 	}
-	return run(config, "tray-late", lateHostScenario)
+	if err := run(config, "tray-late", lateHostScenario); err != nil {
+		return err
+	}
+	// The lightweight mode on its own, with a host of the tray icons that is there from the start, as the panel is.
+	lightweight, err := lightweightConfig(command)
+	if err != nil {
+		return err
+	}
+	panel, err := startHostSoon()
+	if err != nil {
+		return fmt.Errorf("start the stand-in for the host of the tray icons: %w", err)
+	}
+	defer func() { _ = panel.Close() }()
+	return run(lightweight, "lightweight", func(s *appsession.Session) { lightweightScenario(s, linuxLightweightDesktop(panel)) })
+}
+
+// linuxLightweightDesktop is the stand-in host of the tray icons as the lightweight scenario sees the desktop: the icon is the item
+// that the application registers with it when its window closes, whose properties and menu are those of the tray scenario, and the
+// menu brings the window back.
+func linuxLightweightDesktop(host *trayhost.Host) lightweightDesktop {
+	return lightweightDesktop{
+		start: func(s *appsession.Session) {
+			s.Check(host.Registered() == 0, "an application with a window has no icon in the tray")
+		},
+		iconCame: func(s *appsession.Session) func() {
+			item := nextIcon(s, host)
+			checkIcon(s, item)
+			s.Check(host.Registered() == 1, "one icon is in the tray")
+			return func() {
+				chooseInMenu(s, item, menuOpen)
+				waitForTheWindow(s)
+				waitPassive(s, item)
+				waitGone(s, item)
+				s.Check(host.Registered() == 0, "the icon goes when the window comes back")
+			}
+		},
+		iconGone: func(s *appsession.Session) {
+			s.Check(host.Registered() == 0, "no icon is left in the tray once the application has ended")
+		},
+	}
 }
 
 // trayScenario is the application against the stand-in host: the icon comes with the closing of the
@@ -165,14 +204,20 @@ func lateHostScenario(s *appsession.Session) {
 // startHost starts the stand-in host. The name of the watcher may still belong to a host that has just
 // left the bus, which the bus takes off it a moment later, so the start is tried until it works.
 func startHost(s *appsession.Session) *trayhost.Host {
+	host, err := startHostSoon()
+	if err != nil {
+		s.Fail("start the stand-in for the host of the tray icons: %v", err)
+	}
+	return host
+}
+
+// startHostSoon starts the stand-in host, trying again for a while where the bus still has the name for a host that has just left.
+func startHostSoon() (*trayhost.Host, error) {
 	deadline := time.Now().Add(trayWait)
 	for {
 		host, err := trayhost.Start()
-		if err == nil {
-			return host
-		}
-		if time.Now().After(deadline) {
-			s.Fail("start the stand-in for the host of the tray icons: %v", err)
+		if err == nil || time.Now().After(deadline) {
+			return host, err
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

@@ -39,6 +39,10 @@
 // VFOX_PLUS_FAKE_INVENTORY=official answers for the machine of every official plugin
 // with several versions (see official.go). Without it, `link --detect` finds nothing.
 //
+// VFOX_PLUS_FAKE_LOG names a file that every invocation is appended to, with the folder
+// that it ran in and its arguments (see calls.go): the fake keeps no state, so that is how
+// a scenario sees what the application asked it to change.
+//
 // VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.1
 // directory next to the running executable.
 package fakevfox
@@ -83,6 +87,7 @@ func hasProjectFile(folder string) bool {
 // output to out and standard error to errOut, and returns the exit code the
 // invocation produces.
 func runCommand(args []string, out, errOut io.Writer) int {
+	recordCall(args)
 	if os.Getenv("NO_COLOR") != "1" {
 		fmt.Fprintln(out, "NO_COLOR is not set")
 		return exitNoColor

@@ -74,6 +74,9 @@ type Config struct {
 	// variables to its environment: what the desktop of the user has, for a scenario that
 	// needs more than the settings.
 	Setup func(home string) (env []string, err error)
+	// Stage, when set, sets what the application reaches outside of its window (the programs it starts, the clipboard, the
+	// file chooser, the newest release) to what a scenario can see and answer: see Stage. It is set up after Setup.
+	Stage *Stage
 	// Make, when set, makes the sandbox of the session with the step that closes the
 	// session, as interrupt.Cleanups.Make does: a command that is interrupted while the
 	// application starts ends it and removes the sandbox with the rest of what it made,
@@ -97,6 +100,9 @@ type Session struct {
 	// control is the file through which the tools ask the application to do what a person
 	// does: see Tell.
 	control string
+
+	// stage is what the scenario set around the application, nil for none.
+	stage *Stage
 
 	client *automation.Client
 	env    []string
@@ -255,6 +261,14 @@ func (s *Session) launch(cfg Config) (socket string, err error) {
 			return "", fmt.Errorf("prepare the home directory: %w", err)
 		}
 		env = append(env, more...)
+	}
+	if cfg.Stage != nil {
+		more, err := cfg.Stage.Setup(s.Home)
+		if err != nil {
+			return "", fmt.Errorf("set the stage: %w", err)
+		}
+		env = append(env, more...)
+		s.stage = cfg.Stage
 	}
 	s.env = env
 	logFile, err := os.OpenFile(s.Log, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)

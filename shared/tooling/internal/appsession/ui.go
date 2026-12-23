@@ -85,6 +85,7 @@ func (s *Session) dump() {
 		return
 	}
 	defer s.dumpLog()
+	defer s.dumpStage()
 	tree, err := s.client.Tree()
 	if err != nil {
 		Report("the window cannot be read: %v", err)
@@ -410,4 +411,106 @@ func saysFailed(label string) bool {
 	first, _, _ := strings.Cut(label, "\n")
 	title, _, _ := strings.Cut(first, ", ")
 	return strings.HasSuffix(title, " failed")
+}
+
+// PressShortcut presses the keys of a shortcut of the window, as a person does with the keyboard: Alt+P, or Enter, written as the
+// menu accelerators of mygo are.
+func (s *Session) PressShortcut(keys string) {
+	if err := s.client.Input(automation.Event{Type: "key", Key: keys}); err != nil {
+		s.Fail("press %s: %v", keys, err)
+	}
+	s.Settle()
+}
+
+// ChooseMenuItemOf opens the menu of the icon button with the key and chooses the item of the menu: the buttons of icons only
+// have no label to call them by, and the key is what they are given.
+func (s *Session) ChooseMenuItemOf(key, item string) {
+	s.PressKey(key)
+	s.pressWhere(fmt.Sprintf("the menu item %q of the button with the key %q", item, key), func(t automation.Tree, n automation.Node) bool {
+		return isButton(n, item) && t.Within(n, func(parent automation.Node) bool { return parent.Role == "popup" || parent.Role == "menu" })
+	})
+}
+
+// HasKey tells whether an element has the key.
+func HasKey(t automation.Tree, key string) bool {
+	_, ok := t.Find(func(n automation.Node) bool { return n.KeyText() == key })
+	return ok
+}
+
+// WaitForKey waits until an element has the key that the application gave it.
+func (s *Session) WaitForKey(key string) automation.Tree {
+	return s.WaitUntil(fmt.Sprintf("the element with the key %q", key), defaultWait, func(t automation.Tree) bool { return HasKey(t, key) })
+}
+
+// WaitForKeyGone waits until no element has the key: a dialog that was open is closed.
+func (s *Session) WaitForKeyGone(key string) {
+	s.WaitUntil(fmt.Sprintf("the element with the key %q to go away", key), defaultWait, func(t automation.Tree) bool { return !HasKey(t, key) })
+}
+
+// Snack is the text of a snack bar that starts with the text, "" where none does.
+func Snack(t automation.Tree, text string) (string, bool) {
+	for _, node := range t.Nodes {
+		if node.Role == "status" && strings.HasPrefix(node.Label, text) {
+			return node.Label, true
+		}
+	}
+	return "", false
+}
+
+// WaitForSnack waits until a snack bar says something that starts with the text, and returns what it says.
+func (s *Session) WaitForSnack(text string) string {
+	var said string
+	s.WaitUntil(fmt.Sprintf("a message that starts with %q", text), defaultWait, func(t automation.Tree) bool {
+		var ok bool
+		said, ok = Snack(t, text)
+		return ok
+	})
+	return said
+}
+
+// ValueOf is the text that the element with the key holds: the value of a field, the label of a dropdown or a text, "" where no
+// element has the key.
+func ValueOf(t automation.Tree, key string) string {
+	node, ok := t.Find(func(n automation.Node) bool { return n.KeyText() == key })
+	if !ok {
+		return ""
+	}
+	if node.Value != "" {
+		return node.Value
+	}
+	return node.Label
+}
+
+// PressDialogKey presses the element of the dialog that is open that has the key: a dialog has buttons that others have the
+// key of too (close), which a snack bar or the page behind it may come before.
+func (s *Session) PressDialogKey(key string) {
+	s.pressWhere(fmt.Sprintf("the element with the key %q in the dialog", key), func(t automation.Tree, n automation.Node) bool {
+		return n.KeyText() == key && n.CanDo(automation.Press) && t.Within(n, isDialog)
+	})
+}
+
+// ClickSnackAction presses the button of the snack bar that says something that starts with the message (Undo, Cancel, Settings).
+func (s *Session) ClickSnackAction(message, action string) {
+	s.pressWhere(fmt.Sprintf("the button %q of the message %q", action, message), func(t automation.Tree, n automation.Node) bool {
+		return isButton(n, action) && t.Within(n, func(parent automation.Node) bool {
+			return parent.Role == "status" && strings.HasPrefix(parent.Label, message)
+		})
+	})
+}
+
+// KeysWith lists the keys of the elements whose key starts with the prefix, in the order of the tree: the rows of a list that
+// are keyed by what they stand for (member:<folder>).
+func KeysWith(t automation.Tree, prefix string) []string {
+	var keys []string
+	for _, node := range t.Nodes {
+		if key := node.KeyText(); strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// WaitUntilKeys waits until at least count elements have a key that starts with the prefix, such as the rows of a list.
+func (s *Session) WaitUntilKeys(description, prefix string, count int) automation.Tree {
+	return s.WaitUntil(description, defaultWait, func(t automation.Tree) bool { return len(KeysWith(t, prefix)) >= count })
 }

@@ -91,7 +91,8 @@ func Run(args []string) error {
 
 // runFake runs the application against the fake vfox, which replays the captured
 // output of the fixtures: first on a computer where it has never run, with nothing in its
-// home directory, then on one that has its settings.
+// home directory, then on one that has its settings, and last on one that has projects, whose
+// features that reach beyond the window are the scenario of features.go.
 func runFake(command []string, run runner) error {
 	root, err := appsession.FindRepoRoot()
 	if err != nil {
@@ -101,5 +102,8 @@ func runFake(command []string, run runner) error {
 	if err := run(appsession.Config{Command: command, Fixtures: fixtures, NoSettings: true}, "fresh", freshScenario); err != nil {
 		return err
 	}
-	return run(appsession.Config{Command: command, Fixtures: fixtures}, "fake", fakeScenario)
+	if err := run(appsession.Config{Command: command, Fixtures: fixtures}, "fake", fakeScenario); err != nil {
+		return err
+	}
+	return runFeatures(command, fixtures, run)
 }
