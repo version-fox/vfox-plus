@@ -306,9 +306,10 @@ workflow itself:
 - The flows that need a camera or a keyboard run after the memory run, in two sessions, each on an emulator of its own
   and against a computer of its own, as
   [`shared/scripts/phone-flows.sh`](../../../shared/scripts/phone-flows.sh) runs them, so that the memory run keeps
-  its emulator, its options (`-camera-back none`) and with them the memory that the report compares. The camera
+  its emulator and its options (`-camera-back none`; it draws with lavapipe, as [the renderer of the
+  emulator](memory.md#the-renderer-of-the-emulator) says) and with them the memory that the report compares. The camera
   session (`phone-flows.sh scan`, the computer `flows-scan`) runs `--check-live-scan FILE`. Its emulator is started
-  with `-gpu swiftshader_indirect`, as the memory run's is, and with `-camera-back imagefile:FILE`, which shows the
+  with `-gpu swiftshader_indirect` (the memory run's was too, and it is the one with which the camera was read), and with `-camera-back imagefile:FILE`, which shows the
   picture in `FILE` as its back camera, and reads the file again each time that a camera opens. The step before it
   writes a white picture of 1280 by 960 pixels there (the emulator reads the file when it starts) and asks the
   emulator whether `-help-camera-back` lists `imagefile`: the emulator 37.3 does and 36.5 did not, and one that does
@@ -317,10 +318,10 @@ workflow itself:
   (`phone-flows.sh plan`, the computer `flows-plan`) runs `--check-plan` and `--check-palette`, with the phone paired
   by the deep link as the memory run pairs it: the camera is not what they are for. Its emulator has the options of
   the one of the pictures, `-gpu lavapipe` and `-camera-back none` on the same system image, and waits for what the
-  boot has queued, as that step does. In the last run, the emulator of the memory run and the one that drove the plan,
+  boot has queued, as that step does. Before, the emulator of the memory run and the one that drove the plan,
   both drawn by SwiftShader, ended with SIGSEGV of QEMU in their RenderThread, 63 seconds into the plan for the
-  second; whether lavapipe spares the plan session that is not known yet, as the combination has run only in the step
-  of the pictures. `vfxtool measure-apk` runs in each session with the flags of its checks, which come after everything
+  second; the plan session has run on lavapipe in three runs since without a crash, and the memory run draws with it
+  too (see [the renderer of the emulator](memory.md#the-renderer-of-the-emulator)). `vfxtool measure-apk` runs in each session with the flags of its checks, which come after everything
   else that it measures and checks. Each check says `START` at the start of a line of its log (`live scan:`, `plan:`,
   `palette:`), and then `PASS`, or `FAIL:` and why. The checks are each their own: where the camera pairs nothing,
   the phone is paired with the link instead, so that the checks after it run, and the tool ends with all of what

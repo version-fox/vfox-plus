@@ -573,7 +573,7 @@ running phone run like for the rest. The sections render below the desktop
 table with the numbers of the pull request next to `main`.
 
 Coverage gaps: the emulator is not a phone, and it draws with a software GPU
-(`swiftshader_indirect`), so the numbers of the phone app are not those of a device.
+(`lavapipe`), so the numbers of the phone app are not those of a device.
 `vfxtool webheap` can still read the JavaScript heap of the paired `/app`
 page of the gateway locally (next to a screenshot), for diagnosis only, not for the CI
 report: it never measures the browser process around the page, so the heap
@@ -703,6 +703,22 @@ Java heap of the zygote that the app was forked from (10 MB of RSS, 3 of PSS). W
 heap 14.6 MB, which holds the frame that the emulator draws on the processor (a window of 1080 × 2400 is 10 MB), what the runtime of Go
 maps (`Unknown`, 15 MB), and its program (`.apk mmap`, 8.2 MB). So the phone's own memory is the 52 MB of PSS, 6 MB above the desktop's 46,
 where the RSS is no measure of it; the frame of the processor is a cost of the emulator, which a phone with a GPU does not pay.
+
+#### The renderer of the emulator
+
+The emulators of the memory run, of the plan session and of the guide's pictures draw with lavapipe (`-gpu lavapipe`), under which
+OpenGL ES, which the app uses, is drawn by ANGLE. The emulator that shows a picture as its camera (`-camera-back imagefile:FILE`)
+still draws with SwiftShader's OpenGL ES renderer (`-gpu swiftshader_indirect`), with which the camera was read. The memory run drew
+with SwiftShader until 23 December 2026, and the process of the emulator ended with SIGSEGV in its `RenderThread` in six of the nine
+sessions of that day's runs, each time after the memory had been read, in the checks that follow it (the dialog, the map of what is
+in use, the registry). The job failed in two of the five runs, where the run on a new emulator ended the same way. The core dumps
+of CI name the same modules and the same kind of stack as [the report to Google](https://issuetracker.google.com/issues/583903265)
+of a crash of the emulators of 37.x under SwiftShader's OpenGL ES renderer, which the reporter had in none of 234 page loads
+under lavapipe or under ANGLE on SwiftShader's Vulkan, and Google advises lavapipe.
+
+The memory of the app does not depend on the renderer. In a run started by hand on 22 December, on one build, the first cold start of
+the memory run (SwiftShader) read RSS 162 MB and PSS 37 MB, and the first cold start of the emulator of the pictures (lavapipe) read
+RSS 161 MB and PSS 37 MB.
 
 #### The phone app at rest
 

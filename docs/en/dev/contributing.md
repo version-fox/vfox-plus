@@ -767,12 +767,13 @@ app](memory.md#the-phone-app)) against `profiles`, a machine that has Node.js, J
 two projects, so that the memory is measured against the same computer whatever the pictures show. A run
 started by hand takes the pictures afterwards, against `official`, the machine of every official plugin and its
 five projects, which the pictures of the desktop show, so that the tabs show what a person has, on an emulator of
-its own. The emulator of the memory run draws with SwiftShader (`-gpu swiftshader_indirect`), as in the runs of `main` that the
-report compares it with. That of the guide's pictures is started with `-gpu lavapipe`, under which OpenGL ES,
-which the app uses, is drawn by ANGLE on SwiftShader's Vulkan, and Vulkan by Mesa's lavapipe: with
-SwiftShader's own OpenGL ES renderer the process of the emulator ended, or froze, while the map of the 20
-plugins was on screen. The plan session of the flows (the plan and the command palette) is started the same way, and
-the camera session like the memory run, with SwiftShader. Where an emulator breaks under the memory run or under a session of the flows
+its own. The emulators of the memory run, of the plan session of the flows (the plan and the command palette) and of the guide's
+pictures are started with `-gpu lavapipe`, under which OpenGL ES, which the app uses, is drawn by ANGLE on
+SwiftShader's Vulkan, and Vulkan by Mesa's lavapipe: with SwiftShader's own OpenGL ES renderer
+(`-gpu swiftshader_indirect`) the process of the emulator ended, or froze, while the map of the 20 plugins was on screen,
+and in six of the nine sessions of the memory run on 23 December (see [the renderer of the
+emulator](memory.md#the-renderer-of-the-emulator)). Only the camera session, which shows a picture as its camera, still draws
+with SwiftShader, with which the camera was read. Where an emulator breaks under the memory run or under a session of the flows
 ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)), it runs once more on a new one: while
 the overview with its map was scrolled, the process of the emulator has ended, and System UI has stopped answering
 for minutes; on one that was starved of the processor after its boot, Android has restarted, with every app, as

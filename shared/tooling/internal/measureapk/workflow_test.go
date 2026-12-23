@@ -219,10 +219,15 @@ func TestThePhoneJobHasASessionForTheCameraAndOneForThePlanEachWithItsStepThatRu
 	if got, want := plan.option("emulator-options"), pictures.option("emulator-options"); got != want {
 		t.Errorf("the plan session's emulator options are %q, want those of the step of the pictures, %q", got, want)
 	}
-	// The memory run is not touched: its options are the ones that the memory that the report compares was measured with.
+	// The memory run draws with lavapipe, as the plan session and the pictures do: SwiftShader's OpenGL ES renderer ended its
+	// emulator with SIGSEGV in six sessions of nine (docs/en/dev/memory.md#the-renderer-of-the-emulator). The run that measures
+	// the memory once more on a new emulator has the same options, so that its numbers are those of the first.
 	memory := job.step(t, "emulator")
-	if got, want := memory.option("emulator-options"), "-no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none"; got != want {
+	if got, want := memory.option("emulator-options"), "-no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none"; got != want {
 		t.Errorf("the emulator options of the memory run are %q, want %q", got, want)
+	}
+	if got, want := job.named(t, "Run again on a new emulator what the first one broke").option("emulator-options"), memory.option("emulator-options"); got != want {
+		t.Errorf("the emulator options of the memory run that runs again are %q, want those of the first, %q", got, want)
 	}
 	if got, want := memory.option("target"), "${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}"; got != want {
 		t.Errorf("the target of the memory run is %q, want %q", got, want)

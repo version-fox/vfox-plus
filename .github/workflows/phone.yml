@@ -234,8 +234,15 @@ jobs:
         # The memory run (shared/scripts/phone-memory.sh), against the desktop application on the fake vfox, as
         # a machine that has Node.js, Java and Flutter installed, with two projects: the computer that the
         # memory of the app is measured against, which stays the same whatever the pictures show, and which the
-        # pictures stop to start their own. The app is drawn by SwiftShader as in the runs of main, which the
-        # report compares it with. The memory of the first screen goes to memory-android (the one line
+        # pictures stop to start their own. The emulator draws with lavapipe (-gpu lavapipe), as the ones of the plan and of
+        # the pictures do. It drew with the OpenGL ES renderer of SwiftShader (-gpu swiftshader_indirect), whose process
+        # ends with SIGSEGV in its RenderThread now and then: six of the nine sessions of the runs of 23 December, each time
+        # after the memory had been read. It is a fault of the emulator of 37.x that Google knows
+        # (https://issuetracker.google.com/issues/583903265: the same modules and the same kind of stack; the reporter had no
+        # crash in 234 page loads with lavapipe or swangle, and Google advises lavapipe). The app uses the same memory under
+        # both: the first start of the run of 22 December read RSS 162 MB and PSS 37 MB under SwiftShader, and RSS 161 MB and
+        # PSS 37 MB under lavapipe (docs/en/dev/memory.md#the-renderer-of-the-emulator). The memory of the first screen goes
+        # to memory-android (the one line
         # memory.txt the report reads: the median of five cold starts, because one start of an emulator reads
         # anything from 29 to 49 MB of PSS, and the five readings and the whole report of each are beside it),
         # the paired one to memory-paired.txt beside memory.txt (the evidence step copies it into
@@ -252,7 +259,7 @@ jobs:
           target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           # The runner executes the script line by line, each in its own shell, and stops at the first
           # line that fails. The computer of a run starts once the emulator has booted, which takes
@@ -272,7 +279,7 @@ jobs:
           target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             shared/scripts/phone-memory.sh

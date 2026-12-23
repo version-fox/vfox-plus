@@ -390,7 +390,7 @@ CI 中 `mygo.yml` 的 `measure-remote` 任务上传 `memory-lightweight`、`memo
 在任一工作流结束时报告，手机端仍在跑时与其余一样等待。章节渲染在桌面表格
 下方，Pull Request 数字与 `main` 并列。
 
-覆盖缺口：模拟器不是手机，且用软件 GPU（`swiftshader_indirect`）绘制，所以手机端的数字不等于真机。`vfxtool webheap`
+覆盖缺口：模拟器不是手机，且用软件 GPU（`lavapipe`）绘制，所以手机端的数字不等于真机。`vfxtool webheap`
 仍可本地看配对后网关的 `/app` 页的 JavaScript 堆（截图附带），只做诊断，不进 CI 报告：
 浏览器进程本身的内存不在测量范围内，堆数字不能代表浏览器或手机端应用的占用。
 
@@ -421,6 +421,18 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 配对行只做诊断。它的数字也不能与桌面表格比较：它来自模拟器上的 `dumpsys meminfo`，而桌面表格读的是电脑上的 `smaps_rollup`。只比较同一份报告的各行。
 
 手机在 RSS 上读 162 MB、桌面读 50 MB，原因在一次配对后读数的报告里（`f8df1ca` 那次运行，2026-12-14，`meminfo-paired.txt`，PSS 52 MB、RSS 183 MB）。183 MB 的 RSS 里约 130 MB 是安卓为每个应用映射、并与别的应用共享的文件，PSS 只按份额计：系统的库（`.so mmap`，RSS 43 MB、PSS 2.5）、框架（`.jar mmap`，38 MB 与 1.6）、它的镜像（`.art mmap`，25 MB 与 1.2；`.oat mmap`，11 MB 与 0.5），以及应用所从派生的 zygote 的 Java 堆（RSS 10 MB、PSS 3）。应用自己占的在 PSS 里：原生堆 14.6 MB，其中有模拟器用处理器绘制的那一帧（1080 × 2400 的窗口为 10 MB）；Go 运行时映射的内存（`Unknown`，15 MB）；以及它的程序（`.apk mmap`，8.2 MB）。所以手机自己的内存是那 52 MB 的 PSS，比桌面的 46 MB 多 6 MB，RSS 不是它的度量；处理器绘制的那一帧是模拟器的代价，有 GPU 的手机不付它。
+
+#### 模拟器的渲染器
+
+测内存的运行、计划会话与拍指南图的模拟器用 lavapipe（`-gpu lavapipe`）绘制，此时应用所用的 OpenGL ES 由 ANGLE 绘制。以一张图片当作相机画面的那台
+（`-camera-back imagefile:文件`）仍用 SwiftShader 的 OpenGL ES 渲染器（`-gpu swiftshader_indirect`），相机是用它读出来的。测内存的运行在 2026 年 12 月
+23 日之前也用 SwiftShader 绘制，模拟器进程在 `RenderThread` 里因 SIGSEGV 结束：那天的运行里九个会话坏了六个，每次都在内存读完之后、在随后的检查里
+（对话框、在用内容的地图、插件注册表）。五次运行里有两次，在新模拟器上重跑也这样结束，任务因此失败。CI 的核心转储里的模块和栈的样子，与
+[向 Google 报告的](https://issuetracker.google.com/issues/583903265)一个问题相同：37.x 的模拟器在 SwiftShader 的 OpenGL ES 渲染器下崩溃，报告的人用
+lavapipe 或 SwiftShader 的 Vulkan 上的 ANGLE 时，234 次页面加载里一次也没有，Google 建议用 lavapipe。
+
+应用的内存不受渲染器影响。12 月 22 日手动触发的一次运行里，同一个构建，测内存那台（SwiftShader）第一次冷启动读到 RSS 162 MB、PSS 37 MB，拍图那台
+（lavapipe）第一次冷启动读到 RSS 161 MB、PSS 37 MB。
 
 #### 手机端应用静止之后
 
