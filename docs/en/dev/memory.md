@@ -676,6 +676,18 @@ theme (`--pictures`), the weight of the text (`--check-back-after-recreation`) a
 before the first change and put back as it was when the run ends, also when it fails or is interrupted with Ctrl-C or
 SIGTERM, which ends it with the status 130 or 143.
 
+Where that emulator ends under the run, as the process of an emulator of CI does when it crashes, the tool does not wait
+for the screens that it was waiting for. A command of adb that fails as one on a missing device does (`device
+'emulator-5554' not found`, `device offline`, `error: closed`, or one that did not end in time) is followed by two looks
+at the device, two seconds apart (`adb get-state`, and a command run on it), and where it is gone both times the run ends
+with `the emulator no longer answers`. Every command after that fails at once without being run, the next wait leaves
+the run, nothing is put back on a device that is not there, no check after the one that it was in runs (the pairing by
+the camera does not fall back to the link either), and the log of the device is read for 20 seconds at most, where it
+was two minutes. A connection that drops for a moment and is back by the second look is no loss. A device that adb lists
+and that runs no command, as one that froze, is found after one command that does not end, which takes two minutes.
+`phone-memory.sh` and `phone-flows.sh` read the error as an emulator that broke and run on a new one (see
+[the packaging page](packaging-android.md#continuous-integration)).
+
 With `--pictures DIR` a run takes the pictures of the guide to the phone app too, in the paired session,
 the ones that open pages after the paired line is read ([Screenshots](contributing.md#screenshots)).
 
@@ -693,18 +705,6 @@ maps (`Unknown`, 15 MB), and its program (`.apk mmap`, 8.2 MB). So the phone's o
 where the RSS is no measure of it; the frame of the processor is a cost of the emulator, which a phone with a GPU does not pay.
 
 #### The phone app at rest
-
-Where that emulator ends under the run, as the process of an emulator of CI does when it crashes, the tool does not wait
-for the screens that it was waiting for. A command of adb that fails as one on a missing device does (`device
-'emulator-5554' not found`, `device offline`, `error: closed`, or one that did not end in time) is followed by two looks
-at the device, two seconds apart (`adb get-state`, and a command run on it), and where it is gone both times the run ends
-with `the emulator no longer answers`. Every command after that fails at once without being run, the next wait leaves
-the run, nothing is put back on a device that is not there, no check after the one that it was in runs (the pairing by
-the camera does not fall back to the link either), and the log of the device is read for 20 seconds at most, where it
-was two minutes. A connection that drops for a moment and is back by the second look is no loss. A device that adb lists
-and that runs no command, as one that froze, is found after one command that does not end, which takes two minutes.
-`phone-memory.sh` and `phone-flows.sh` read the error as an emulator that broke and run on a new one (see
-[the packaging page](packaging-android.md#continuous-integration)).
 
 Once the window has drawn no frame for two seconds, the app returns to the system what the frames left in
 the Go heap, as the desktop application does (`restAfterFrames` in `mygo/phone/screens`). On CI's emulator on

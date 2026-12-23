@@ -439,7 +439,7 @@ reports the memory of a pull request when `mygo` or `phone` ends
   pairing page, the hint, the note and the buttons of its viewfinder, the title, the *Address* and *Fingerprint* lines
   and the buttons of the dialog of the trust, and the dialogs about the camera (`--check-live-scan`, `livescan.go`);
   the buttons *Add to plan* and *Remove from plan* with the name of the plugin, *Plan (N)*, *Preview* and *Apply*, the texts
-  of the preview, the names of the tasks (*Add plugin deno*, *Remove plugin deno*) and the message *1 command done.* with its
+  of the preview, the names of the tasks (*Add plugin deno*, and *Remove deno* for its undoing: the phone says what an operation does) and the message *1 command done.* with its
   *Undo* (`--check-plan`, `plancheck.go`); and the title *Command palette*, the entries *Install java@21 by name* and
   *预演安装计划* (found by the word `plan` that it holds in English), the *Search* button of the header and the *Interface
   language* group of the settings with its *简体中文* button (`--check-palette`, `palettecheck.go`). Change them in the

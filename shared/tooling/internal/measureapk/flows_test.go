@@ -21,6 +21,7 @@ package measureapk
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/png"
@@ -1165,7 +1166,7 @@ func newFlowScene(opts flowOptions) *flowScene {
 			"tasks-queued": cover("Tasks", back, row("Add plugin deno, Queued", 300), flowNode("Queued 1 command.", false, 40, 2000, 700, 2100),
 				flowNode("Cancel", true, 800, 2000, 1040, 2100)),
 			"tasks-done":    done,
-			"tasks-undone":  cover("Tasks", back, row("Remove plugin deno, Done", 300), row("Add plugin deno, Done", 460)),
+			"tasks-undone":  cover("Tasks", back, row("Remove deno, Done", 300), row("Add plugin deno, Done", 460)),
 			"tasks-list":    cover("Tasks", back, row("Add plugin deno, Done", 300)),
 			"palette":       palette("Command palette", "", flowNode("Go to Overview", true, 40, 300, 1040, 420)),
 			"palette-zh":    palette("命令面板", "", flowNode("前往总览", true, 40, 300, 1040, 420)),
@@ -1323,6 +1324,68 @@ func TestThePlanCheckFailsWithTheScreenThatIsNotAsItShouldBe(t *testing.T) {
 		exists(t, shots, tc.kept...)
 		if strings.Contains(output, "plan: PASS") {
 			t.Errorf("%s: the output says that the plan passed:\n%s", tc.name, output)
+		}
+	}
+}
+
+// TestThePaletteIsSearchedFromATabWhereAFailedCheckLeftAPageOpen: the palette is looked for from a tab, and the plan that failed on the
+// list of tasks leaves it open, as the run on an emulator that did not find the task of the undoing showed ("no overview tab within
+// 1m30s"). The check goes back to a tab first, and passes.
+func TestThePaletteIsSearchedFromATabWhereAFailedCheckLeftAPageOpen(t *testing.T) {
+	sc := newFlowScene(flowOptions{})
+	sc.m.now = "tasks-list"
+	_, output, _, err := sc.palette(t, nil)
+	if err != nil {
+		t.Fatalf("paletteFindsWhatIsTyped = %v\n%s", err, output)
+	}
+	// The two pages that the plan left open are left with the key back, before the palette is opened (which is closed with it too).
+	if want := []string{"tasks-list", "registry-picked"}; len(sc.m.backs) < len(want) || !slices.Equal(sc.m.backs[:len(want)], want) {
+		t.Errorf("the key back was pressed with %v shown, want %v first", sc.m.backs, want)
+	}
+	if !strings.Contains(output, "palette: PASS") {
+		t.Errorf("the output does not say that the palette passed:\n%s", output)
+	}
+}
+
+// TestTheTitlesOfTheTasksAreThoseOfTheMessagesOfThePhone holds the labels that the plan check looks for to the messages of the phone,
+// in English and in Chinese: the first run of it on an emulator looked for "Remove plugin deno", the screen had "Remove deno, Done",
+// and the check said that the task was not there. The row of a task is named by its title and its status.
+func TestTheTitlesOfTheTasksAreThoseOfTheMessagesOfThePhone(t *testing.T) {
+	messages := func(file string) map[string]string {
+		var catalogue map[string]any
+		if err := json.Unmarshal([]byte(readPhoneRepository(t, "mygo", "assets", "i18n", file)), &catalogue); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		found := map[string]string{}
+		for _, key := range []string{"taskAddPlugin", "phoneTaskRemovePlugin"} {
+			message, ok := catalogue[key].(string)
+			if !ok {
+				t.Fatalf("%s has no message %s", file, key)
+			}
+			found[key] = strings.ReplaceAll(message, "{subject}", planPlugin)
+		}
+		return found
+	}
+	for _, tc := range []struct {
+		file, done string
+	}{{"app_en.arb", "Done"}, {"app_zh.arb", "已完成"}} {
+		found := messages(tc.file)
+		for _, check := range []struct {
+			key         string
+			title, done *regexp.Regexp
+		}{
+			{"taskAddPlugin", addTaskLabel, addTaskDone},
+			{"phoneTaskRemovePlugin", removeTaskLabel, removeTaskDone},
+		} {
+			title := found[check.key]
+			row := title + ", " + tc.done
+			if !check.title.MatchString(title) || !check.done.MatchString(row) {
+				t.Errorf("%s: the row %q (message %s, %q) is not what the plan check looks for", tc.file, row, check.key, title)
+			}
+		}
+		// The other task is not taken for the one that undoes: the rows of the plan that is added and of its removal differ.
+		if removeTaskDone.MatchString(found["taskAddPlugin"]+", "+tc.done) || addTaskDone.MatchString(found["phoneTaskRemovePlugin"]+", "+tc.done) {
+			t.Errorf("%s: the row of the task that adds is taken for the one that removes, or the other way round", tc.file)
 		}
 	}
 }

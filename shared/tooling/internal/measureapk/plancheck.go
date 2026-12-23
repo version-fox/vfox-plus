@@ -35,7 +35,8 @@ package measureapk
 //	apply          the list of tasks has the task "Add plugin deno"
 //	done           the message "1 command done." with its button Undo shows (it stays for eight seconds, so the screen is read
 //	               without a pause), and the task is done
-//	undo           the list of tasks has the task "Remove plugin deno", and it ends well
+//	undo           the list of tasks has the task "Remove deno" (the phone says the operations that it does, and not the
+//	               plugin: phoneTaskRemovePlugin), and it ends well
 //
 // The messages are looked for in English and in Chinese, as every check does, though the run is in English.
 
@@ -73,11 +74,14 @@ var (
 	planDoneLabel = regexp.MustCompile(`^(1 command done\.|已完成 1 条命令。)$`)
 	undoLabel     = regexp.MustCompile(`^(Undo|撤销)$`)
 	// addTaskLabel and removeTaskLabel are the rows of the list of tasks of the plan and of its undoing, which are named by
-	// their title and their status ("Add plugin deno, Done"), and the pair that say that they ended well.
+	// their title and their status ("Add plugin deno, Done" and "Remove deno, Done"), and the pair that say that they ended well.
+	// The titles are those of the phone, which says "Add plugin deno" (taskAddPlugin) and "Remove deno" (phoneTaskRemovePlugin):
+	// TestTheTitlesOfTheTasksAreThoseOfTheMessagesOfThePhone holds them to the messages, which a run on an emulator once found
+	// out, with a task that was on the screen and was not found.
 	addTaskLabel    = regexp.MustCompile(`^(Add plugin|添加插件) ` + planPlugin + `\b`)
-	removeTaskLabel = regexp.MustCompile(`^(Remove plugin|移除插件) ` + planPlugin + `\b`)
+	removeTaskLabel = regexp.MustCompile(`^(Remove|移除) ` + planPlugin + `\b`)
 	addTaskDone     = regexp.MustCompile(`^(Add plugin|添加插件) ` + planPlugin + `, .*(Done|已完成)`)
-	removeTaskDone  = regexp.MustCompile(`^(Remove plugin|移除插件) ` + planPlugin + `, .*(Done|已完成)`)
+	removeTaskDone  = regexp.MustCompile(`^(Remove|移除) ` + planPlugin + `, .*(Done|已完成)`)
 	taskFailedLabel = regexp.MustCompile(`, .*(Failed|失败)`)
 )
 

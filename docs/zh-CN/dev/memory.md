@@ -414,6 +414,8 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 
 工具作用于 `adb devices` 列出的唯一一台模拟器，并在每条 adb 命令里点名它，这样运行中途接上的设备不会被它改动；别的设备（包括手机）只有用 `--device SERIAL` 点名时才用。一次运行切换的系统状态——WiFi 与移动数据（`--mobile-network`）、主题（`--pictures`）、文字粗细（`--check-back-after-recreation`）与备份（`--check-restore`）——在第一次改动前读出，运行结束时恢复原样，运行失败时，以及被 Ctrl-C 或 SIGTERM 中断时（以 130 或 143 的状态退出）也一样。
 
+这台模拟器在运行中结束时（CI 的模拟器进程崩溃时就是这样），工具不会再去等它原本在等的那些屏幕。adb 的命令以缺少设备的方式失败（`device 'emulator-5554' not found`、`device offline`、`error: closed`，或没有按时结束）之后，它隔两秒两次查看设备（`adb get-state`，以及在设备上运行一条命令），两次都找不到，运行就以 `the emulator no longer answers` 结束。此后的每条命令立即失败而不会真的运行，下一次等待让整个运行退出，不对已经不在的设备做任何复原，检查所在的那一项之后的检查不再运行（经相机配对也不会改用链接），设备的日志最多读 20 秒，原来是两分钟。连接断开一下、到第二次查看时又恢复，不算丢失。adb 列出、却不运行任何命令的设备（比如卡死的）要等一条不结束的命令，也就是两分钟之后才会发现。`phone-memory.sh` 与 `phone-flows.sh` 把这个错误当作模拟器坏了，在新模拟器上再运行（见[打包页](packaging-android.md#持续集成)）。
+
 加上 `--pictures DIR`，一次运行还会在配对会话里拍下手机端 App 指南用的图，其中要打开页面的那些在读完配对行之后拍（见[截图](contributing.md#截图)）。
 
 配对行只做诊断。它的数字也不能与桌面表格比较：它来自模拟器上的 `dumpsys meminfo`，而桌面表格读的是电脑上的 `smaps_rollup`。只比较同一份报告的各行。
@@ -426,8 +428,6 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 `restAfterFrames`）。2026-12-05 在 CI 模拟器上，内存测量的各项检查做完后静置 270 秒，有这一步时应用的 PSS 是 66.5 MB，
 没有时是 72.2 MB；刚看完四个标签页时是 56.6 对 58.0 MB（有这一步取三次运行、没有取两次运行的均值）；这几分钟里 Go 运行时
 一点也没有自己归还。同一次会话里让安卓重建 Activity 四十次，回收后堆里存活的内存没有增长，一直是 6.2 到 6.3 MB。
-这台模拟器在运行中结束时（CI 的模拟器进程崩溃时就是这样），工具不会再去等它原本在等的那些屏幕。adb 的命令以缺少设备的方式失败（`device 'emulator-5554' not found`、`device offline`、`error: closed`，或没有按时结束）之后，它隔两秒两次查看设备（`adb get-state`，以及在设备上运行一条命令），两次都找不到，运行就以 `the emulator no longer answers` 结束。此后的每条命令立即失败而不会真的运行，下一次等待让整个运行退出，不对已经不在的设备做任何复原，检查所在的那一项之后的检查不再运行（经相机配对也不会改用链接），设备的日志最多读 20 秒，原来是两分钟。连接断开一下、到第二次查看时又恢复，不算丢失。adb 列出、却不运行任何命令的设备（比如卡死的）要等一条不结束的命令，也就是两分钟之后才会发现。`phone-memory.sh` 与 `phone-flows.sh` 把这个错误当作模拟器坏了，在新模拟器上再运行（见[打包页](packaging-android.md#持续集成)）。
-
 
 程序自己的页在同一时刻归还（同一个文件里的 `returnMemory`，它调用 `mygo/phone/internal/programpages`）。应用的库是 Android 从 APK 里映射的一个 18 MB 的文件。
 一次启动要运行每个包的初始化、画出最初的几屏，这会在整个文件里到处读代码、类型和表，而系统对每次读到的页，会把前后 64 KB 一起映射，所以首屏时这个映射

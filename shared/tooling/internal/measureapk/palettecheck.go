@@ -99,6 +99,11 @@ func (s *session) paletteFindsWhatIsTyped(c config) (err error) {
 	}()
 	fmt.Fprintf(s.log, "palette: START: Ctrl+K opens the command palette, %q has to offer %q, and in the screens in Chinese %q has to offer %q\n",
 		paletteQuery, "Install java@21 by name", planQuery, "预演安装计划")
+	// A check that came before and failed can have left a page above the tabs open, the list of tasks of the plan whose undoing was
+	// not found, as a run on an emulator showed: the palette is looked for from a tab, so the pages are left first.
+	if err := s.leavePages(c); err != nil {
+		return err
+	}
 	if err := s.openTab(c, "overview"); err != nil {
 		return err
 	}
