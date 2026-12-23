@@ -34,8 +34,14 @@
 # (--check-back-after-recreation: only a device makes an activity again). Last, it starts the paired
 # app again, which must be paired still, backs it up, clears its data and restores the backup, after
 # which the app must ask to pair again (--check-restore: only a device backs apps up and keeps keys
-# in a keystore). Where that emulator breaks under the run, it runs once more on a new one. Only a run
-# started by hand takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/
+# in a keystore). Where that emulator breaks under the run, it runs once more on a new one. On an
+# emulator of its own, whose back camera shows a picture (-camera-back imagefile), it drives the
+# flows that the run above cannot (shared/scripts/phone-flows.sh): the pairing page reads the code of
+# the computer that the camera shows, fills in the link and asks to trust the computer
+# (--check-live-scan: the deep link of the run above fills the link in with no camera), a plugin is
+# picked, previewed, applied and undone as a plan (--check-plan), and the command palette opens with
+# Ctrl+K and finds what is typed, in English and in Chinese (--check-palette). Only a run started by
+# hand takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/
 # without the status bar of the emulator; docs/en/dev/contributing.md#screenshots), those of the user
 # guide, against a machine that has every official plugin installed in several versions, with projects
 # that use them, so that the tabs show what a person has, on an emulator of its own (see the step): the
@@ -270,6 +276,78 @@ jobs:
           path: ${{ runner.temp }}/screenshot-android.png
           if-no-files-found: error
           overwrite: true
+      - name: Prepare the camera of the emulator that drives the flows
+        # The next step starts an emulator whose back camera shows a picture (-camera-back imagefile:FILE). The
+        # emulator reads the file when it starts, so a picture has to be in it: a white one, as large as the pictures
+        # that measure-apk puts in its place (1280 by 960). measure-apk replaces it with the pairing code of the
+        # computer before the app opens its camera, and the emulator shows what the file holds each time that a
+        # camera opens. The emulator is asked what its back camera can show before it is started: the emulator of the
+        # 36.5 series does not list imagefile, that of 37.3 does, and one that does not know it would not start,
+        # which the next step would find out after a boot of minutes. What it answered is kept for the evidence.
+        id: camera
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          camera="$RUNNER_TEMP/phone-camera"
+          mkdir -p "$camera"
+          python3 -I - "$camera/back.png" <<'PYTHON'
+          import struct
+          import sys
+          import zlib
+
+
+          def chunk(kind, data):
+              body = kind + data
+              return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+
+          width, height = 1280, 960
+          rows = (b"\x00" + b"\xff" * (width * 3)) * height
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(rows, 9))
+              + chunk(b"IEND", b"")
+          )
+          with open(sys.argv[1], "wb") as out:
+              out.write(png)
+          PYTHON
+          ls -l "$camera/back.png"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          "$emulator" -version 2>&1 | head -n 4 | tee "$camera/emulator-version.txt" || true
+          "$emulator" -help-camera-back >"$camera/camera-help.txt" 2>&1 || true
+          cat "$camera/camera-help.txt"
+          if [ ! -s "$camera/camera-help.txt" ]; then
+            echo "::warning title=The emulator did not say what its back camera can show::emulator -help-camera-back printed nothing: the next step starts the emulator with imagefile, and finds out."
+          elif ! grep -qi imagefile "$camera/camera-help.txt"; then
+            echo "::error title=The emulator cannot show a picture as its back camera::emulator -help-camera-back does not list imagefile (camera-help.txt and emulator-version.txt are in the phone-e2e-android artifact): the flows of the camera need an emulator that does."
+            exit 1
+          fi
+      - name: Drive the camera, the plan and the command palette on an emulator
+        # The flows that only a device runs (shared/scripts/phone-flows.sh, which runs vfxtool measure-apk with
+        # --check-live-scan, --check-plan and --check-palette): the pairing page reads the code that the camera shows
+        # and asks to trust the computer (the deep link of the memory run fills that page in with no camera, which
+        # proves nothing of the camera), a plugin is picked, previewed, applied and undone as a plan, and the command
+        # palette opens with Ctrl+K and finds what is typed, in English and in Chinese. The emulator is another one
+        # than the memory run's, which keeps its options (-camera-back none), so that the memory that the report
+        # compares is read as it was; the computer is another one too (phone-desktop.sh profiles flows). What this
+        # run measures is not read by anything. Each check says START and PASS in the log ("live scan:", "plan:" and
+        # "palette:" at the start of a line), and where it fails, the screens, the dumps, the log of the app and the
+        # report on the camera are in shots-of-the-flows of the phone-e2e-android artifact. It takes about ten
+        # minutes: three or four of them are the boot of the emulator.
+        id: flows
+        if: ${{ !cancelled() && steps.camera.outcome == 'success' }}
+        timeout-minutes: 25
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_EMULATOR_API }}
+          target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back imagefile:${{ runner.temp }}/phone-camera/back.png
+          disable-animations: true
+          script: |
+            shared/scripts/phone-flows.sh ${{ runner.temp }}/phone-camera/back.png
       - name: Take the pictures of the user guide on an emulator
         # Only on a run started by hand. On a new device, so the app is installed and paired anew, with the
         # computer of the machine of every official plugin in the place of the first one; its memory is not
@@ -317,6 +395,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/phone-e2e"
           {
             computer=official
+            [ -s "$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt" ] || computer=flows
             [ -s "$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt" ] || computer=pictures
             [ -s "$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt" ] || computer=profiles
             link="$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt"
@@ -345,9 +424,15 @@ jobs:
           # Those of a run that an emulator broke, which ran again on a new one.
           cp -r "$RUNNER_TEMP/phone-e2e/first-measurement" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           cp -r "$RUNNER_TEMP/phone-e2e/pictures/shots-of-the-first-try" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
-          for computer in profiles pictures official; do
+          for computer in profiles flows pictures official; do
             cp "$RUNNER_TEMP/phone-e2e/$computer/desktop.log" "$RUNNER_TEMP/evidence/desktop-$computer.log" 2>/dev/null || true
           done
+          # The flows of the camera, the plan and the command palette (their emulator is the one with a camera): the
+          # screens, the dumps, the log of the app and the report on the camera, the log of the tool, and what the
+          # emulator answered about its back camera before it was started.
+          cp -r "$RUNNER_TEMP/phone-e2e/flows/shots" "$RUNNER_TEMP/evidence/shots-of-the-flows" 2>/dev/null || true
+          cp "$RUNNER_TEMP/phone-e2e/flows/measure-apk.log" "$RUNNER_TEMP/evidence/flows-measure-apk.log" 2>/dev/null || true
+          cp "$RUNNER_TEMP/phone-camera/camera-help.txt" "$RUNNER_TEMP/phone-camera/emulator-version.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           cp "$RUNNER_TEMP/phone-e2e/desktop-listening.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           cp "$RUNNER_TEMP/memory-android/memory-paired.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           # The five readings of the cold starts and the whole report of `dumpsys meminfo` of each, which say
@@ -358,7 +443,10 @@ jobs:
         with:
           # The screens of the tabs, their dumps of the accessibility tree, the log of the app, the
           # logs of the desktop application, and the readings of the memory, of both runs (the
-          # screens and dumps of the pictures too). The pairing links are not among them.
+          # screens and dumps of the pictures too), and those of the flows of the camera, the plan and
+          # the command palette (shots-of-the-flows). The pairing links are not among them; the
+          # screenshots of the camera show the code of one, which works once and for five minutes, at
+          # an address (10.0.2.2) that only the emulator of that run reaches.
           name: phone-e2e-android
           path: ${{ runner.temp }}/evidence/*
           if-no-files-found: warn

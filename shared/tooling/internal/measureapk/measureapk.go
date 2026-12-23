@@ -52,6 +52,14 @@
 // recreation.go). With --check-restore, last, it starts the app again, which has to be paired still, has the system back
 // it up, clears its data and restores the backup, where the app has to ask to pair again (see restore.go).
 //
+// Three more checks are of what nothing but a device does: with --check-live-scan FILE the phone is paired by its camera, which
+// the emulator started with -camera-back imagefile:FILE gives the code that the computer makes for it (see livescan.go and
+// qrpicture.go), in the place of the deep link, so that the live reading of the app is what reads the link and opens the dialog
+// of the trust. With --check-plan it picks a plugin in the registry, previews the plan, applies it, waits for its tasks and undoes
+// it (see plancheck.go); and with --check-palette it opens the command palette with Ctrl+K and searches it, in English and then in
+// the language of the other guide (see palettecheck.go). They are for a run of their own, on an emulator of its own
+// (shared/scripts/phone-flows.sh), after the memory is measured.
+//
 // It acts on the one emulator that adb lists, and on another device only where --device names it, every command of adb
 // naming the device; what it switches of the system (the WiFi and the mobile data, the theme, the weight of the text,
 // backups) is put back as it was when the run ends, also when it fails, and when a SIGINT or a SIGTERM interrupts it,
@@ -118,7 +126,7 @@ const (
 )
 
 // usage is the command line of measure-apk, as its errors print it.
-const usage = "Usage: measure-apk --apk FILE --output DIR [--device SERIAL] [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore]]"
+const usage = "Usage: measure-apk --apk FILE --output DIR [--device SERIAL] [--screenshot FILE] [--settle SECONDS] [--cold-runs N] [--aapt2 FILE] [--pair-link-file FILE --shots DIR [--loopback-link-file FILE --link-host ADDRESS] [--mobile-network] [--pictures DIR] [--check-back-key] [--check-input-type] [--check-dialog-insets] [--check-map-tap] [--check-back-after-recreation] [--check-restore] [--check-live-scan CAMERA_FILE (needs --loopback-link-file)] [--check-plan] [--check-palette]]"
 
 var (
 	totalLine = regexp.MustCompile(`(?m)^\s*TOTAL\s+(\d+)`)
@@ -299,6 +307,13 @@ type config struct {
 	// checkRestore has it check that the app that is restored from its backup asks to pair again (see
 	// restoredBackupSignsInNowhere).
 	checkRestore bool
+	// checkLiveScan, where it is set, is the file that the emulator reads as its back camera (-camera-back imagefile:FILE): the
+	// phone is paired with the code that the camera sees (see pairByScan). checkPlan has the paired session preview a plan of
+	// the registry, apply it and undo it (see planRunsAndUndoes), and checkPalette has it search the command palette (see
+	// paletteFindsWhatIsTyped).
+	checkLiveScan string
+	checkPlan     bool
+	checkPalette  bool
 }
 
 // session runs the steps against a device. Its clock and its sleep are replaceable, so that the
@@ -308,7 +323,7 @@ type session struct {
 	badging func(aapt2, apk string) (pkg, activity string, err error)
 	// connect pairs with the end-to-end build whose loopback link is in loopbackFile, and returns what makes its
 	// pairing links for a phone that reaches it at host (connectComputer).
-	connect func(loopbackFile, host string) (func() (string, error), error)
+	connect func(loopbackFile, host string) (computer, error)
 	sleep   func(time.Duration)
 	now     func() time.Time
 	log     io.Writer
@@ -347,6 +362,9 @@ func Run(args []string) error {
 	checkRestore := flags.Bool("check-restore", false, "start the paired app again, which has to be paired still, back it up, clear its data and restore the backup, and fail unless the app then asks to pair again (needs --pair-link-file)")
 	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file); a device that adb reaches over the network keeps its WiFi")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
+	checkLiveScan := flags.String("check-live-scan", "", "pair the phone with the code that its camera reads: the file that the emulator reads as its back camera (-camera-back imagefile:FILE, with a picture in it when the emulator starts) is given the pairing code of the computer, and the app has to read it, fill in the link and ask to trust the computer (needs --pair-link-file and --loopback-link-file, which make the codes)")
+	checkPlan := flags.Bool("check-plan", false, "pick a plugin in the registry, preview the plan, apply it, wait for its tasks to end and undo it, and fail unless each step shows what it should (needs --pair-link-file)")
+	checkPalette := flags.Bool("check-palette", false, "open the command palette with Ctrl+K, type \"install java 21\" and fail unless it offers \"Install java@21 by name\", then do the same in Chinese for the plan (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
 	device := flags.String("device", "", "the serial of the device to act on, as `adb devices` lists it (default: the one emulator that adb lists); a device that is not an emulator is used only when it is named, as the run installs the app over the one there, can clear its data, and turns off its WiFi (not where adb reaches it over the network) and changes its theme for a while")
 	if err := flags.Parse(args); err != nil {
@@ -379,6 +397,18 @@ func Run(args []string) error {
 	if *checkRestore && *pairLinkFile == "" {
 		return errors.New("--check-restore needs --pair-link-file: the backup is that of a paired app")
 	}
+	if *checkLiveScan != "" && *pairLinkFile == "" {
+		return errors.New("--check-live-scan needs --pair-link-file: it is the pairing of the paired session")
+	}
+	if *checkLiveScan != "" && *loopbackLinkFile == "" {
+		return errors.New("--check-live-scan needs --loopback-link-file and --link-host: the code that the camera shows is the one that the computer makes for the phone")
+	}
+	if *checkPlan && *pairLinkFile == "" {
+		return errors.New("--check-plan needs --pair-link-file: the plan is that of a paired computer")
+	}
+	if *checkPalette && *pairLinkFile == "" {
+		return errors.New("--check-palette needs --pair-link-file: the palette is that of a paired computer")
+	}
 	if *mobileNetwork && *pairLinkFile == "" {
 		return errors.New("--mobile-network needs --pair-link-file: the paired session is what reaches a computer")
 	}
@@ -392,7 +422,7 @@ func Run(args []string) error {
 		loopbackLinkFile: *loopbackLinkFile, linkHost: *linkHost,
 		shots: *shots, pictures: *pictures, aapt2: *aapt2, settle: time.Duration(*settle) * time.Second, coldRuns: *coldRuns,
 		checkBack: *checkBack, checkInputType: *checkInput, checkInsets: *checkInsets, checkMap: *checkMap, checkRecreation: *checkRecreation,
-		checkRestore: *checkRestore, mobileNetwork: *mobileNetwork}
+		checkRestore: *checkRestore, mobileNetwork: *mobileNetwork, checkLiveScan: *checkLiveScan, checkPlan: *checkPlan, checkPalette: *checkPalette}
 	serial, err := chooseDevice(runAdbOn, *device)
 	if err != nil {
 		return err
@@ -405,17 +435,29 @@ func Run(args []string) error {
 	return s.run(c)
 }
 
+// computer is what makes the pairing links of the computer that the tool is connected to, for the phone that reaches it.
+type computer struct {
+	// link makes a new pairing link, which works once, and for five minutes.
+	link func() (string, error)
+	// code makes one and the code that the computer shows for it, as the svg of the web interface (--check-live-scan draws it
+	// as the picture of the camera).
+	code func() (link, svg string, err error)
+}
+
 // connectComputer pairs with the end-to-end build of the desktop application whose loopback link is in the file
 // (phonelink.Connect), and returns what makes its pairing links for the phone.
-func connectComputer(loopbackFile, host string) (func() (string, error), error) {
+func connectComputer(loopbackFile, host string) (computer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), connectTimeout)
 	defer cancel()
-	computer, err := phonelink.Connect(ctx, loopbackFile, host)
+	build, err := phonelink.Connect(ctx, loopbackFile, host)
 	if err != nil {
-		return nil, fmt.Errorf("connecting to the computer: %w", err)
+		return computer{}, fmt.Errorf("connecting to the computer: %w", err)
 	}
 	// Each request of the computer has its own time limit (phonelink).
-	return func() (string, error) { return computer.PairingLink(context.Background()) }, nil
+	return computer{
+		link: func() (string, error) { return build.PairingLink(context.Background()) },
+		code: func() (string, string, error) { return build.PairingCode(context.Background()) },
+	}, nil
 }
 
 // measure runs the steps of the command against the device, and puts back what they changed of it when they end, as
@@ -424,10 +466,10 @@ func (s *session) measure(c config) (err error) {
 	defer func() { err = errors.Join(err, s.putBack()) }()
 	// The computer that makes the pairing links is paired with first: its loopback link works for five minutes from
 	// the start of its application, which the cold starts can outlast.
-	var makeLink func() (string, error)
+	var machine computer
 	if c.loopbackLinkFile != "" {
 		var err error
-		if makeLink, err = s.connect(c.loopbackLinkFile, c.linkHost); err != nil {
+		if machine, err = s.connect(c.loopbackLinkFile, c.linkHost); err != nil {
 			return err
 		}
 	}
@@ -477,7 +519,7 @@ func (s *session) measure(c config) (err error) {
 	if c.pairLinkFile == "" {
 		return nil
 	}
-	return s.paired(c, pkg, activity, &pairingLinks{file: c.pairLinkFile, make: makeLink})
+	return s.paired(c, pkg, activity, &pairingLinks{file: c.pairLinkFile, make: machine.link, code: machine.code})
 }
 
 // meminfoTries is how many times the report of `dumpsys meminfo` is asked for when it holds no memory, and meminfoPause the wait
@@ -577,6 +619,9 @@ type pairingLinks struct {
 	// A link works once, and for five minutes: the cold starts, the checks and the attempts before an opening can take
 	// longer than that. Without make, every opening has the link that is in the file.
 	make func() (string, error)
+	// code, where the tool is connected to the computer, makes a new link and the code that the computer shows for it, which
+	// --check-live-scan gives the camera (see nextCode).
+	code func() (link, svg string, err error)
 	// last is the link of the latest opening, for the evidence of a failure.
 	last string
 }
@@ -641,7 +686,12 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 			return err
 		}
 	}
-	match, err := s.pairPhone(c, pkg, links)
+	// The camera reads the code that the computer shows, or the link comes in through the deep link.
+	pair := s.pairPhone
+	if c.checkLiveScan != "" {
+		pair = s.pairByScan
+	}
+	match, err := pair(c, pkg, links)
 	if err != nil {
 		return err
 	}
@@ -702,6 +752,18 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 	// After the measurements and the pictures: the activity that Android makes again is not the one that they are of.
 	if c.checkRecreation {
 		if err := s.backAfterRecreation(c, pkg); err != nil {
+			return err
+		}
+	}
+	// The flows of the app that change what the computer has (a plugin that is added and taken away again) and what the app
+	// says (its language for a while) come after the measurements, which they would change.
+	if c.checkPlan {
+		if err := s.planRunsAndUndoes(c); err != nil {
+			return err
+		}
+	}
+	if c.checkPalette {
+		if err := s.paletteFindsWhatIsTyped(c); err != nil {
 			return err
 		}
 	}
