@@ -655,6 +655,15 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 			s.keepEvidence(c.shots, links.last)
 		}
 	}()
+	// The checks of the flows (the pairing by the camera, the plan, the palette) fail each on its own: the run goes on after one that
+	// failed, so that one run says what each of them did, and ends with all of what failed (the defer is after the one of the evidence,
+	// which it runs before).
+	var failed []error
+	defer func() {
+		if len(failed) > 0 {
+			err = errors.Join(append(failed, err)...)
+		}
+	}()
 	if err != nil {
 		return err
 	}
@@ -687,13 +696,28 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 		}
 	}
 	// The camera reads the code that the computer shows, or the link comes in through the deep link.
-	pair := s.pairPhone
-	if c.checkLiveScan != "" {
-		pair = s.pairByScan
-	}
-	match, err := pair(c, pkg, links)
-	if err != nil {
-		return err
+	var match []string
+	if c.checkLiveScan == "" {
+		if match, err = s.pairPhone(c, pkg, links); err != nil {
+			return err
+		}
+	} else {
+		var scanned error
+		if match, scanned = s.pairByScan(c, pkg, links); scanned != nil {
+			failed = append(failed, scanned)
+			fmt.Fprintf(s.log, "live scan: FAIL: %s\n", strings.TrimPrefix(scanned.Error(), "live scan: "))
+			// What the camera did not do is not what the checks after it need: the phone is paired the way that a person who cannot
+			// scan does it, with the link, unless the camera paired it before the check failed.
+			if match = s.logged(pairedLog); match == nil {
+				fmt.Fprintln(s.log, "live scan: the phone is paired with the link instead, so that the checks after it are run")
+				if off := s.cameraOff(c); off != nil {
+					fmt.Fprintf(s.log, "live scan: warning: the pairing page was not left with the camera off: %v\n", off)
+				}
+				if match, err = s.pairPhone(c, pkg, links); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	if got := match[1]; got != host {
 		return fmt.Errorf("the app paired with %s, want %s", got, host)
@@ -756,15 +780,19 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 		}
 	}
 	// The flows of the app that change what the computer has (a plugin that is added and taken away again) and what the app
-	// says (its language for a while) come after the measurements, which they would change.
+	// says (its language for a while) come after the measurements, which they would change. Each is a check of its own: one that
+	// fails is kept, and the others are run, so that a run says what each of them did (the three of them are told apart in
+	// shared/scripts/phone-flows.sh).
 	if c.checkPlan {
 		if err := s.planRunsAndUndoes(c); err != nil {
-			return err
+			failed = append(failed, err)
+			fmt.Fprintf(s.log, "plan: FAIL: %s\n", strings.TrimPrefix(err.Error(), "plan: "))
 		}
 	}
 	if c.checkPalette {
 		if err := s.paletteFindsWhatIsTyped(c); err != nil {
-			return err
+			failed = append(failed, err)
+			fmt.Fprintf(s.log, "palette: FAIL: %s\n", strings.TrimPrefix(err.Error(), "palette: "))
 		}
 	}
 	logText, err := s.logText()

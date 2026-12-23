@@ -279,11 +279,14 @@ jobs:
       - name: Prepare the camera of the emulator that drives the flows
         # The next step starts an emulator whose back camera shows a picture (-camera-back imagefile:FILE). The
         # emulator reads the file when it starts, so a picture has to be in it: a white one, as large as the pictures
-        # that measure-apk puts in its place (1280 by 960). measure-apk replaces it with the pairing code of the
-        # computer before the app opens its camera, and the emulator shows what the file holds each time that a
-        # camera opens. The emulator is asked what its back camera can show before it is started: the emulator of the
-        # 36.5 series does not list imagefile, that of 37.3 does, and one that does not know it would not start,
-        # which the next step would find out after a boot of minutes. What it answered is kept for the evidence.
+        # that measure-apk puts in its place (1280 by 960). measure-apk replaces it, before the app opens its camera,
+        # with a gradient that tells which part of the picture the preview shows (that part depends on the emulator),
+        # and then with the pairing code of the computer drawn whole in that part; the emulator shows what the file
+        # holds each time that a camera opens. The emulator is asked what its back camera can show before it is
+        # started: the emulator of the 36.5 series does not list imagefile, that of 37.3 does, and one that does not
+        # know it would not start, which the next step would find out after a boot of minutes. What it answered is
+        # kept for the evidence, with the version of the emulator, which is read from its package: `emulator -version`
+        # starts QEMU, which needs libpulse, and the runner has none.
         id: camera
         if: ${{ !cancelled() }}
         run: |
@@ -314,7 +317,11 @@ jobs:
           PYTHON
           ls -l "$camera/back.png"
           emulator="$ANDROID_HOME/emulator/emulator"
-          "$emulator" -version 2>&1 | head -n 4 | tee "$camera/emulator-version.txt" || true
+          version="$(grep -h '^Pkg.Revision=' "$ANDROID_HOME/emulator/source.properties" 2>/dev/null || true)"
+          if [ -z "$version" ]; then
+            version="$(sed -n '/<revision>/,/<\/revision>/p' "$ANDROID_HOME/emulator/package.xml" 2>/dev/null | tr -d ' \n\r' || true)"
+          fi
+          echo "the emulator package: ${version:-of a version that its files do not say}" | tee "$camera/emulator-version.txt"
           "$emulator" -help-camera-back >"$camera/camera-help.txt" 2>&1 || true
           cat "$camera/camera-help.txt"
           if [ ! -s "$camera/camera-help.txt" ]; then
@@ -328,16 +335,25 @@ jobs:
         # --check-live-scan, --check-plan and --check-palette): the pairing page reads the code that the camera shows
         # and asks to trust the computer (the deep link of the memory run fills that page in with no camera, which
         # proves nothing of the camera), a plugin is picked, previewed, applied and undone as a plan, and the command
-        # palette opens with Ctrl+K and finds what is typed, in English and in Chinese. The emulator is another one
-        # than the memory run's, which keeps its options (-camera-back none), so that the memory that the report
-        # compares is read as it was; the computer is another one too (phone-desktop.sh profiles flows). What this
-        # run measures is not read by anything. Each check says START and PASS in the log ("live scan:", "plan:" and
-        # "palette:" at the start of a line), and where it fails, the screens, the dumps, the log of the app and the
-        # report on the camera are in shots-of-the-flows of the phone-e2e-android artifact. It takes about ten
-        # minutes: three or four of them are the boot of the emulator.
+        # palette opens with Ctrl+K and finds what is typed, in English and in Chinese. The preview of the camera
+        # shows a zoomed part of the picture that the emulator is given, and which part depends on the emulator: the
+        # tool has the camera show a gradient first, measures the part from a screenshot, and draws the code whole in
+        # it (the line "calibration:" of the log), and where it cannot measure it, fills the picture with the code
+        # over and over. The emulator is another one than the memory run's, which keeps its options (-camera-back
+        # none), so that the memory that the report compares is read as it was; the computer is another one too
+        # (phone-desktop.sh profiles flows). What this run measures is not read by anything. The three checks are
+        # each their own: where the camera pairs nothing in three tries, the phone is paired with the link and the
+        # plan and the palette run, and the run fails with all of what failed. Each says START in the log, and PASS
+        # or FAIL ("live scan:", "plan:" and "palette:" at the start of a line); the summary of the step lists them
+        # with the reason of each that failed and what the calibration measured. Where one fails, the screens, the
+        # dumps (the camera: the picture that it was given, a screenshot of the gradient and one of the code in the
+        # preview, for each try), the log of the app and the report on the camera are in shots-of-the-flows of the
+        # phone-e2e-android artifact. It takes about ten minutes: three or four of them are the boot of the
+        # emulator; the three tries of a camera that reads nothing take up to seven more, and the timeout is the
+        # sum of that and of the plan and the palette.
         id: flows
         if: ${{ !cancelled() && steps.camera.outcome == 'success' }}
-        timeout-minutes: 25
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
@@ -428,8 +444,9 @@ jobs:
             cp "$RUNNER_TEMP/phone-e2e/$computer/desktop.log" "$RUNNER_TEMP/evidence/desktop-$computer.log" 2>/dev/null || true
           done
           # The flows of the camera, the plan and the command palette (their emulator is the one with a camera): the
-          # screens, the dumps, the log of the app and the report on the camera, the log of the tool, and what the
-          # emulator answered about its back camera before it was started.
+          # screens, the dumps, the log of the app and the report on the camera (the pictures that the camera was
+          # given, the screenshots of the gradient and of the code, and the notes of each try), the log of the tool,
+          # and what the emulator answered about its back camera, and its version, before it was started.
           cp -r "$RUNNER_TEMP/phone-e2e/flows/shots" "$RUNNER_TEMP/evidence/shots-of-the-flows" 2>/dev/null || true
           cp "$RUNNER_TEMP/phone-e2e/flows/measure-apk.log" "$RUNNER_TEMP/evidence/flows-measure-apk.log" 2>/dev/null || true
           cp "$RUNNER_TEMP/phone-camera/camera-help.txt" "$RUNNER_TEMP/phone-camera/emulator-version.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true

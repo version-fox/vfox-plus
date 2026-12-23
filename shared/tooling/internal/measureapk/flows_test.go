@@ -22,6 +22,7 @@ package measureapk
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"image/png"
 	"maps"
 	"os"
@@ -103,9 +104,13 @@ func pairingScreen(note string) string {
 	return cover("Pair with the computer", extra...)
 }
 
+// cameraScreen is the pairing page with the preview of the camera over it: the texture of the preview is where it is on the emulator of
+// CI (ciPreview), under the line that says what to do and the buttons of the app.
 func cameraScreen(line string) string {
 	return cover("Pair with the computer", flowNode("Photo", true, 60, 900, 500, 1000), flowNode(line, false, 100, 700, 980, 780),
-		flowNode("Cancel", true, 600, 900, 900, 1000))
+		flowNode("Cancel", true, 600, 900, 900, 1000),
+		`  <node text="" class="android.widget.FrameLayout" clickable="false" bounds="[0,0][1080,2400]" />`,
+		`  <node text="" class="android.view.TextureView" clickable="false" bounds="[42,832][1037,1567]" />`)
 }
 
 func trustScreen(address, fingerprint string) string {
@@ -278,29 +283,55 @@ func TestTypeTextTypesOnlyWhatTheKeysOfTheVirtualKeyboardHave(t *testing.T) {
 	}
 }
 
-// scanScene is the pairing page of the app with the camera of the emulator: the camera shows the preview with the tap on Photo,
-// and reads the code at its second look at it where the emulator shows the picture of the code (reads says for each opening whether
-// it does), which opens the dialog of the trust.
+// scanScene is the pairing page of the app with the camera of the emulator: the camera shows the preview with the tap on Photo, and
+// reads the code at its second look at it where the picture that the emulator shows has one that the live reading catches, which opens
+// the dialog of the trust.
+//
+// The emulator is what the first run of --check-live-scan measured: the preview shows a window of the picture, zoomed in (window), and
+// the screenshots that the device takes of it are made of the picture that it was given, through that window, with the line and the
+// buttons of the app over it (emulatedScreen), black for the first frames (blank). The live reading catches a code where all of its
+// dark pixels are in the window, which is what a camera that is given the picture whole and shows a part of it does to a code that is
+// in the middle of the picture; reads, where a test gives it, says for each opening of the camera on a picture of a code (not for the
+// openings on the picture of the gradient) whether it does, whatever the picture is.
 type scanScene struct {
 	m    *screenMachine
 	file string
-	// reads says, for each opening of the camera, whether its live reading catches the code.
+	// reads says, for each opening of the camera on a picture of a code, whether its live reading catches the code, in place of the window.
 	reads []bool
+	// window is the part of the picture that the preview shows, blank how many screenshots of the preview are black after the camera
+	// opens, and gain a camera that gives the red a fraction of what it was given (0 for one that gives the colours that it was given).
+	// readAfter is how many looks at the preview the live reading takes to catch a code that it can, and plain a screen whose overlays have
+	// no blue that is the one of the gradient, as those of the app have none.
+	window    image.Rectangle
+	blank     int
+	gain      float64
+	readAfter int
+	plain     bool
 	// photoTo is the screen that the tap on Photo leads to, and unanswered how many of the first taps on the button of the trust are
 	// answered by the dialog that says that the computer did not answer.
 	photoTo    string
 	unanswered int
 	// dialog is the screen of the dialog of the trust, which the camera opens.
 	dialog string
-	// opened, looks, trusts and pictures count the openings of the camera, the looks at the preview since the last, the taps on the button
-	// of the trust, and keep the file of the camera as each opening found it.
-	opened, looks, trusts int
-	pictures              [][]byte
+	// opened counts the openings of the camera, of all the pictures, codes counts those on a picture of a code, looks the looks at the
+	// preview since the last opening, frames the screenshots of it, and trusts the taps on the button of the trust; pictures keep the file
+	// of the camera as each opening found it, and shown is the one that the camera shows now.
+	opened, codes, looks, frames, trusts int
+	pictures                             [][]byte
+	shown                                image.Image
+	// gradient is the picture of the calibration, to tell its opening from the others.
+	gradient []byte
 }
 
 func newScanScene(t *testing.T, reads ...bool) *scanScene {
 	t.Helper()
-	sc := &scanScene{reads: reads, file: filepath.Join(t.TempDir(), "camera", "back.png"), photoTo: "camera",
+	gradient, err := calibrationPicture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := &scanScene{reads: reads, file: filepath.Join(t.TempDir(), "camera", "back.png"), photoTo: "camera", gradient: gradient,
+		// The window that the first run measured.
+		window: image.Rect(1, 214, 719, 745), blank: 1, readAfter: 5,
 		dialog: trustScreen("10.0.2.2:8369", scanFingerprint)}
 	if err := writeFile(sc.file, "the picture that the emulator starts with"); err != nil {
 		t.Fatal(err)
@@ -338,9 +369,13 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 		switch {
 		case tap == photoTap && sc.m.now == "pairing":
 			sc.opened++
-			sc.looks = 0
+			sc.looks, sc.frames = 0, 0
 			data, _ := os.ReadFile(sc.file)
 			sc.pictures = append(sc.pictures, data)
+			sc.shown, _ = png.Decode(bytes.NewReader(data))
+			if !bytes.Equal(data, sc.gradient) {
+				sc.codes++
+			}
 			sc.m.next["pairing"][photoTap] = sc.photoTo
 		case tap == trustTap && sc.m.now == "trust":
 			sc.trusts++
@@ -350,16 +385,60 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 			}
 		}
 	}
+	// The screenshot of the preview is the picture of the camera through the window, over the screen of the emulator.
+	sc.m.shot = func() []byte {
+		if sc.m.now != "camera" || sc.shown == nil {
+			return nil
+		}
+		sc.frames++
+		e := &emulatedScreen{rect: ciPreview, origin: sc.window.Min, scale: float64(ciPreview.Dx()) / float64(sc.window.Dx()), overlays: !sc.plain,
+			black: sc.frames <= sc.blank, noise: 2, seed: uint32(sc.frames), gain: sc.gain}
+		var out bytes.Buffer
+		if err := png.Encode(&out, e.render(sc.shown)); err != nil {
+			t.Fatal(err)
+		}
+		return out.Bytes()
+	}
 	sc.m.afterDump = func() {
 		if sc.m.now != "camera" {
 			return
 		}
 		sc.looks++
-		if sc.opened <= len(sc.reads) && sc.reads[sc.opened-1] && sc.looks >= 2 {
+		if sc.looks >= sc.readAfter && sc.reading() {
 			sc.m.now = "trust"
 		}
 	}
 	return sc
+}
+
+// reading reports whether the live reading catches the code that the camera shows now: the one that a test says it does, or one that is
+// whole in the window.
+func (sc *scanScene) reading() bool {
+	if sc.shown == nil || len(sc.pictures) == 0 || bytes.Equal(sc.pictures[len(sc.pictures)-1], sc.gradient) {
+		return false
+	}
+	if sc.reads != nil {
+		return sc.codes <= len(sc.reads) && sc.reads[sc.codes-1]
+	}
+	return sc.inWindow()
+}
+
+// inWindow says whether the picture that is shown has all of its dark pixels in the window, and some.
+func (sc *scanScene) inWindow() bool {
+	b := sc.shown.Bounds()
+	dark := 0
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if r, _, _, _ := sc.shown.At(x, y).RGBA(); r != 0 {
+				continue
+			}
+			if !image.Pt(x, y).In(sc.window) {
+				return false
+			}
+			dark++
+		}
+	}
+	return dark > 0
 }
 
 // scanRun is the result of a pairing by the camera.
@@ -412,8 +491,36 @@ func (r scanRun) has(t *testing.T, name string) {
 	}
 }
 
+// codePicture is the picture of the code of the computer in the middle of the whole picture, as the first run gave it to the camera.
+func codePicture(t *testing.T, share float64) image.Image {
+	t.Helper()
+	matrix, err := codeModules(computerCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _, _, err := cameraPictureIn(matrix, image.Rect(0, 0, cameraWidth, cameraHeight), share)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return decoded(t, data)
+}
+
+// TestTheSceneDoesNotReadACodeThatTheWindowCuts is the first run of --check-live-scan: the code in the middle of the picture, 540 pixels
+// wide at 370 from the left, is cut by the window of 718 pixels that the preview showed, and the live reading catches nothing.
+func TestTheSceneDoesNotReadACodeThatTheWindowCuts(t *testing.T) {
+	sc := newScanScene(t)
+	sc.shown = codePicture(t, 0.5625)
+	if b, _ := darkBounds(t, sc.shown); b.Min.X != 370+4*12 || b.Max.X != 370+540-4*12 {
+		t.Fatalf("the code of the first run is at x %d to %d, want 418 to 862", b.Min.X, b.Max.X)
+	}
+	if sc.inWindow() {
+		t.Error("the code in the middle of the picture is read through a window that cuts it")
+	}
+}
+
 func TestPairByScanReadsTheCodeOfTheComputerFromTheCamera(t *testing.T) {
-	sc := newScanScene(t, true)
+	// No reads: the camera catches the code where it is whole in the window that the preview shows, which is the window of the first run.
+	sc := newScanScene(t)
 	r := sc.run(t, nil)
 	if r.err != nil {
 		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
@@ -421,16 +528,27 @@ func TestPairByScanReadsTheCodeOfTheComputerFromTheCamera(t *testing.T) {
 	if r.match[1] != "10.0.2.2" || r.match[2] != scanFingerprint {
 		t.Errorf("match = %v, want the line of the pairing", r.match)
 	}
-	// The camera was given the picture of the code before it was opened, and the picture is what the emulator can show.
-	if sc.opened != 1 || len(sc.pictures) != 1 {
-		t.Fatalf("the camera was opened %d times, want once", sc.opened)
+	// The camera was opened twice: on the picture of the gradient, which tells the window, and on the picture of the code in it.
+	if sc.opened != 2 || len(sc.pictures) != 2 || sc.codes != 1 {
+		t.Fatalf("the camera was opened %d times, on %d pictures of a code, want twice and once", sc.opened, sc.codes)
 	}
-	img, err := png.Decode(bytes.NewReader(sc.pictures[0]))
+	if !bytes.Equal(sc.pictures[0], sc.gradient) {
+		t.Error("the first picture of the camera is not the gradient")
+	}
+	img, err := png.Decode(bytes.NewReader(sc.pictures[1]))
 	if err != nil {
-		t.Fatalf("the camera showed %.40q, not a picture: %v", sc.pictures[0], err)
+		t.Fatalf("the camera showed %.40q, not a picture: %v", sc.pictures[1], err)
 	}
 	if b := img.Bounds(); b.Dx() != cameraWidth || b.Dy() != cameraHeight {
 		t.Errorf("the picture of the camera is %d by %d, want %d by %d", b.Dx(), b.Dy(), cameraWidth, cameraHeight)
+	}
+	// The code is in the window, with its quiet zone, and in the middle of it.
+	bounds, count := darkBounds(t, img)
+	if count == 0 || !bounds.In(sc.window) {
+		t.Errorf("the dark pixels of the code, %v, are not in the window %v", bounds, sc.window)
+	}
+	if mx, my := (bounds.Min.X+bounds.Max.X)/2, (bounds.Min.Y+bounds.Max.Y)/2; absInt(mx-(sc.window.Min.X+sc.window.Max.X)/2) > 8 || absInt(my-(sc.window.Min.Y+sc.window.Max.Y)/2) > 8 {
+		t.Errorf("the code is centred at %d, %d, not in the middle of the window %v", mx, my, sc.window)
 	}
 	// The link did not come in through a deep link: the camera read it. The camera was allowed beforehand.
 	if got := deepLinkCommands(r.d); got != 0 {
@@ -439,7 +557,8 @@ func TestPairByScanReadsTheCodeOfTheComputerFromTheCamera(t *testing.T) {
 	if !slices.Contains(r.d.commands, "shell pm grant dev.vfox.vfoxplus "+cameraPermission) {
 		t.Errorf("the camera was not allowed beforehand: %q", r.d.commands)
 	}
-	if want := []string{photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
+	// Photo for the gradient, the stop of that preview, Photo for the code, and the button that trusts the computer.
+	if want := []string{photoTap, stopTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
 		t.Errorf("taps = %v, want %v", r.d.taps, want)
 	}
 	if got, want := readText(t, r.link), "https://10.0.2.2:8369/auth/connect/tok1\n"; got != want {
@@ -447,8 +566,13 @@ func TestPairByScanReadsTheCodeOfTheComputerFromTheCamera(t *testing.T) {
 	}
 	for _, want := range []string{
 		"live scan: START",
-		"live scan: try 1 of 3: the camera shows a picture of 1280 by 960 pixels with the code of 10.0.2.2:8369",
+		"live scan: try 1 of 3: the camera shows a picture of 1280 by 960 pixels that is the colour of the place of each pixel",
+		"live scan: try 1 of 3: calibration: the preview, 995x735 at 42,832 on the screen, shows x from ",
+		"where a pixel of it is 1.38",
+		"live scan: try 1 of 3: the camera shows a picture of 1280 by 960 pixels with the code in the middle of the window that the preview shows (x ",
+		"7 pixels a module, of the code of 10.0.2.2:8369; tapping Photo",
 		"live scan: the camera is on, and the app points it at the code",
+		"live scan: live-scan-1: the black of the code is at x ",
 		`in the dialog "Trust this computer?", whether to trust 10.0.2.2:8369, fingerprint ` + scanFingerprint,
 		"live scan: PASS: the camera read the code",
 	} {
@@ -456,8 +580,42 @@ func TestPairByScanReadsTheCodeOfTheComputerFromTheCamera(t *testing.T) {
 			t.Errorf("the output has no %q:\n%s", want, r.output)
 		}
 	}
-	for _, name := range []string{"confirm.xml", "live-scan-1-viewfinder.png"} {
+	if strings.Contains(r.output, "warning") {
+		t.Errorf("the output has a warning where the code is in its place:\n%s", r.output)
+	}
+	for _, name := range []string{"confirm.xml", "live-scan-1-viewfinder.png", "live-scan-1-calibration.png", "live-scan-1-picture.png"} {
 		r.has(t, name)
+	}
+	// The picture that was kept is the one that the camera was given, and the screenshot of the calibration is a screenshot.
+	if got, _ := os.ReadFile(filepath.Join(r.shots, "live-scan-1-picture.png")); !bytes.Equal(got, sc.pictures[1]) {
+		t.Error("live-scan-1-picture.png is not the picture that the camera was given")
+	}
+	if got, _ := os.ReadFile(filepath.Join(r.shots, "live-scan-1-calibration.png")); decoded(t, got).Bounds().Dy() != screenHeight {
+		t.Error("live-scan-1-calibration.png is not a screenshot of the screen")
+	}
+}
+
+// TestPairByScanReadsTheCodeWhereverThePreviewShowsThePicture is what the calibration is for: whichever part of the picture the preview
+// shows, and however zoomed, the code that the tool draws is whole in it, and the camera reads it.
+func TestPairByScanReadsTheCodeWhereverThePreviewShowsThePicture(t *testing.T) {
+	for _, window := range []image.Rectangle{
+		image.Rect(1, 214, 719, 745),
+		image.Rect(281, 211, 999, 749),
+		image.Rect(562, 422, 1280, 960),
+		image.Rect(0, 0, 1000, 738),
+		image.Rect(300, 100, 900, 545),
+	} {
+		t.Run(window.String(), func(t *testing.T) {
+			sc := newScanScene(t)
+			sc.window = window
+			r := sc.run(t, nil)
+			if r.err != nil {
+				t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
+			}
+			if sc.opened != 2 {
+				t.Errorf("the camera was opened %d times, want twice: the code is read in the first try", sc.opened)
+			}
+		})
 	}
 }
 
@@ -467,23 +625,31 @@ func TestPairByScanTriesAgainWithANewCodeWhereTheCameraReadsNothing(t *testing.T
 	if r.err != nil {
 		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
 	}
-	if sc.opened != 2 || r.codes != 2 {
-		t.Errorf("the camera was opened %d times with %d codes, want 2 and 2: each try has a code of its own", sc.opened, r.codes)
+	// The first try: the gradient, and a code in the window that nothing read. The second try: the code over the whole picture, with no
+	// window to measure, which the camera read.
+	if sc.opened != 3 || sc.codes != 2 || r.codes != 2 {
+		t.Errorf("the camera was opened %d times, on %d pictures of a code, with %d codes made, want 3, 2 and 2: each try has a code of its own", sc.opened, sc.codes, r.codes)
 	}
 	// The preview is stopped with its Cancel, and Photo opens the camera again.
-	if want := []string{photoTap, stopTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
+	if want := []string{photoTap, stopTap, photoTap, stopTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
 		t.Errorf("taps = %v, want %v", r.d.taps, want)
 	}
 	if got, want := readText(t, r.link), "https://10.0.2.2:8369/auth/connect/tok2\n"; got != want {
 		t.Errorf("the file of the link holds %q, want the second code %q", got, want)
 	}
-	for _, want := range []string{"live scan: try 1 of 3 failed: no dialog of the trust within 45s", "trying again with a new code", "live scan: try 2 of 3"} {
+	for _, want := range []string{"live scan: try 1 of 3 failed: no dialog of the trust within 45s", "trying again with a new code",
+		"live scan: try 2 of 3: the camera shows a picture of 1280 by 960 pixels with the code 20 times over it, 5 pixels a module"} {
 		if !strings.Contains(r.output, want) {
 			t.Errorf("the output has no %q:\n%s", want, r.output)
 		}
 	}
+	// The second picture needs no window: no gradient was shown for it.
+	if got := strings.Count(r.output, "calibration:"); got != 1 {
+		t.Errorf("the window was measured %d times, want once (the picture of the second try does not need it)", got)
+	}
 	r.has(t, "live-scan-1-no-dialog.xml")
 	r.has(t, "live-scan-1-no-dialog.png")
+	r.has(t, "live-scan-2-picture.png")
 }
 
 func TestPairByScanGivesUpAfterThreeTriesAndKeepsWhatExplainsTheCamera(t *testing.T) {
@@ -497,16 +663,19 @@ func TestPairByScanGivesUpAfterThreeTriesAndKeepsWhatExplainsTheCamera(t *testin
 			t.Errorf("the error %q does not say %q", r.err, want)
 		}
 	}
-	if sc.opened != 3 {
-		t.Errorf("the camera was opened %d times, want 3", sc.opened)
+	// The first and the third try measure the window and show a code in it, the second shows the code over the picture.
+	if sc.opened != 5 || sc.codes != 3 {
+		t.Errorf("the camera was opened %d times, on %d pictures of a code, want 5 and 3", sc.opened, sc.codes)
 	}
 	report := readText(t, filepath.Join(r.shots, "live-scan-camera.txt"))
-	for _, want := range []string{"$ pm list features | grep -i camera", "$ dumpsys media.camera", "$ getprop | grep -i -E 'camera|qemu'", "$ logcat -d"} {
+	for _, want := range []string{"what the tries of the scan measured and showed the camera:", "try 1 of 3: calibration:", "try 3 of 3: calibration:",
+		"with the code 20 times over it", "$ pm list features | grep -i camera", "$ dumpsys media.camera", "$ getprop | grep -i -E 'camera|qemu'", "$ logcat -d"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("the evidence of the camera has no %q:\n%s", want, report)
 		}
 	}
-	for _, name := range []string{"live-scan-1-no-dialog.xml", "live-scan-2-no-dialog.xml", "live-scan-3-no-dialog.xml"} {
+	for _, name := range []string{"live-scan-1-no-dialog.xml", "live-scan-2-no-dialog.xml", "live-scan-3-no-dialog.xml",
+		"live-scan-1-picture.png", "live-scan-2-picture.png", "live-scan-3-picture.png", "live-scan-1-calibration.png", "live-scan-3-calibration.png"} {
 		r.has(t, name)
 	}
 }
@@ -538,13 +707,14 @@ func TestPairByScanStopsAtOnceWhereTheCameraIsOffForTheApp(t *testing.T) {
 }
 
 func TestPairByScanAllowsTheDialogOfTheSystemForAsAsLongAsTheAppIsUsed(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	sc.photoTo = "asking"
 	r := sc.run(t, nil)
 	if r.err != nil {
 		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
 	}
-	if want := []string{photoTap, allowTap, trustTap}; !slices.Equal(r.d.taps, want) {
+	// Each opening of the camera is answered by the dialog, here, and the upper button of it is the one that is tapped.
+	if want := []string{photoTap, allowTap, stopTap, photoTap, allowTap, trustTap}; !slices.Equal(r.d.taps, want) {
 		t.Errorf("taps = %v, want %v: the button that allows the camera while the app is used, which is the upper one", r.d.taps, want)
 	}
 	if !strings.Contains(r.output, "the system asks to let the app take pictures: allowing it") {
@@ -553,7 +723,7 @@ func TestPairByScanAllowsTheDialogOfTheSystemForAsAsLongAsTheAppIsUsed(t *testin
 }
 
 func TestPairByScanGoesOnWhereTheGrantOfTheCameraIsRefused(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	r := sc.run(t, func(d *fakeDevice, _ *config) { d.fails["shell pm grant dev.vfox.vfoxplus "+cameraPermission] = true })
 	if r.err != nil {
 		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
@@ -564,20 +734,20 @@ func TestPairByScanGoesOnWhereTheGrantOfTheCameraIsRefused(t *testing.T) {
 }
 
 func TestPairByScanFailsOnADialogThatNamesAnotherComputer(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	sc.dialog = trustScreen("10.0.2.2:9999", scanFingerprint)
 	r := sc.run(t, nil)
 	if r.err == nil || !strings.Contains(r.err.Error(), "the address that the dialog shows is not 10.0.2.2:8369") {
 		t.Fatalf("pairByScan = %v, want the address of another computer", r.err)
 	}
-	if want := []string{photoTap}; !slices.Equal(r.d.taps, want) {
+	if want := []string{photoTap, stopTap, photoTap}; !slices.Equal(r.d.taps, want) {
 		t.Errorf("taps = %v, want %v: the computer is not trusted", r.d.taps, want)
 	}
 	r.has(t, "live-scan-1-dialog.xml")
 }
 
 func TestPairByScanFailsOnAFingerprintThatTheAppDidNotPairWith(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	r := sc.run(t, nil, pairedLogText("10.0.2.2", "11:22:33:44:55:66:77:88"))
 	if r.err == nil || !strings.Contains(r.err.Error(), "paired with the fingerprint 11:22:33:44:55:66:77:88") ||
 		!strings.Contains(r.err.Error(), "showed "+scanFingerprint) {
@@ -588,16 +758,17 @@ func TestPairByScanFailsOnAFingerprintThatTheAppDidNotPairWith(t *testing.T) {
 func TestPairByScanTriesAgainWhereTheComputerDoesNotAnswer(t *testing.T) {
 	sc := newScanScene(t, true, true)
 	sc.unanswered = 1
-	// The log is read once by the first wait for the pairing, and once more as the dialog that says that the computer did not
-	// answer shows, before the second wait for it.
+	// The log is read once by the first wait for the pairing, and once more as the dialog that says that the computer did not answer
+	// shows, before the second wait for it.
 	r := sc.run(t, nil, "", "", pairedLogText("10.0.2.2", scanFingerprint))
 	if r.err != nil {
 		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
 	}
-	if sc.opened != 2 {
-		t.Errorf("the camera was opened %d times, want 2", sc.opened)
+	// The window is measured in the first try, and the second shows the code over the picture.
+	if sc.opened != 3 {
+		t.Errorf("the camera was opened %d times, want 3", sc.opened)
 	}
-	if want := []string{photoTap, trustTap, dialogCloseTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
+	if want := []string{photoTap, stopTap, photoTap, trustTap, dialogCloseTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
 		t.Errorf("taps = %v, want %v: the dialog that says that the computer did not answer is closed", r.d.taps, want)
 	}
 	if !strings.Contains(r.output, "live scan: try 1 of 3 failed: the computer did not answer the pairing") {
@@ -607,7 +778,7 @@ func TestPairByScanTriesAgainWhereTheComputerDoesNotAnswer(t *testing.T) {
 }
 
 func TestPairByScanNeedsTheFileOfTheCamera(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	if err := os.Remove(sc.file); err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +792,7 @@ func TestPairByScanNeedsTheFileOfTheCamera(t *testing.T) {
 }
 
 func TestPairByScanNeedsAComputerThatMakesCodes(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	d := &fakeDevice{machine: sc.m, logs: []string{pairedLogText("10.0.2.2", scanFingerprint)}}
 	s := d.session()
 	_, err := s.pairByScan(config{shots: t.TempDir(), checkLiveScan: sc.file}, "dev.vfox.vfoxplus", &pairingLinks{})
@@ -630,10 +801,146 @@ func TestPairByScanNeedsAComputerThatMakesCodes(t *testing.T) {
 	}
 }
 
+// TestPairByScanGivesTheCodeOverThePictureWhereTheWindowIsNotMeasured is the way on where the preview never shows the gradient: the
+// camera gives no frame in time, so nothing says where the window is, and the picture of the try has the code over all of it.
+func TestPairByScanGivesTheCodeOverThePictureWhereTheWindowIsNotMeasured(t *testing.T) {
+	sc := newScanScene(t, true)
+	// Black for more screenshots than the calibration takes in the time that it is given, and the dialog after the viewfinder gave up.
+	sc.blank, sc.readAfter, sc.plain = 1000, 15, true
+	r := sc.run(t, nil)
+	if r.err != nil {
+		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
+	}
+	for _, want := range []string{"try 1 of 3: warning: the window that the preview shows was not measured (no view of the gradient within 1m0s of the tap on Photo",
+		"as many times as fit, instead", "with the code 20 times over it, 5 pixels a module",
+		"live-scan-1: warning: the preview is still black 20s after the app pointed the camera at the code"} {
+		if !strings.Contains(r.output, want) {
+			t.Errorf("the output has no %q:\n%s", want, r.output)
+		}
+	}
+	if want := []string{photoTap, stopTap, photoTap, trustTap}; !slices.Equal(r.d.taps, want) {
+		t.Errorf("taps = %v, want %v", r.d.taps, want)
+	}
+	// What the camera showed is kept: the black screenshot of the viewfinder, and the dump and the screenshot of the calibration.
+	for _, name := range []string{"live-scan-1-viewfinder.png", "live-scan-1-calibration.xml", "live-scan-1-calibration.png", "live-scan-1-picture.png"} {
+		r.has(t, name)
+	}
+}
+
+// TestPairByScanDoesNotWaitOutAPreviewWhoseColoursAreWrong is the camera that does not give the colours that it was given: the window is
+// not what such colours say, and there is no use in waiting for them to change.
+func TestPairByScanDoesNotWaitOutAPreviewWhoseColoursAreWrong(t *testing.T) {
+	sc := newScanScene(t, true)
+	sc.gain = 0.8
+	r := sc.run(t, nil)
+	if r.err != nil {
+		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
+	}
+	if !strings.Contains(r.output, "the preview shows the gradient, and not as a view of the picture that holds (4 looks in a row)") ||
+		!strings.Contains(r.output, "scale and a shift") {
+		t.Errorf("the output does not say why the window was not measured:\n%s", r.output)
+	}
+	if strings.Contains(r.output, "within 1m0s") {
+		t.Errorf("the tool waited the minute out for colours that do not change:\n%s", r.output)
+	}
+}
+
+// TestPairByScanWaitsForTheFirstFrameOfTheCamera is the black preview of the first look of the first run: the screenshot of the viewfinder
+// is taken once the preview shows the picture.
+func TestPairByScanWaitsForTheFirstFrameOfTheCamera(t *testing.T) {
+	sc := newScanScene(t)
+	sc.blank = 3
+	r := sc.run(t, nil)
+	if r.err != nil {
+		t.Fatalf("pairByScan = %v\n%s", r.err, r.output)
+	}
+	got, err := os.ReadFile(filepath.Join(r.shots, "live-scan-1-viewfinder.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := decoded(t, got)
+	if !pictureShown(img, ciPreview) {
+		t.Error("the screenshot of the viewfinder is of a preview that is still black")
+	}
+	if strings.Contains(r.output, "still black") {
+		t.Errorf("the output says that the preview stayed black:\n%s", r.output)
+	}
+}
+
+// TestCodeOnScreenSaysWhereTheCodeIs is the check of the viewfinder against the calibration: the black of the code is looked for in the
+// screenshot, and a code that is cut by the edge of the preview, or is not where the calibration says it is, is said.
+func TestCodeOnScreenSaysWhereTheCodeIs(t *testing.T) {
+	e := &emulatedScreen{rect: ciPreview, origin: image.Pt(1, 214), scale: 1.385}
+	view, err := viewOf(e.render(gradient(t)), ciPreview)
+	if err != nil {
+		t.Fatal(err)
+	}
+	matrix, err := codeModules(computerCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := mustParse(t, cameraScreen("Point the camera at the code."))
+	for _, tc := range []struct {
+		name    string
+		picture func() image.Image
+		want    []string
+		not     []string
+	}{
+		{"the code in the window", func() image.Image {
+			data, _, _, _ := cameraPictureIn(matrix, view.window, 0.60)
+			return decoded(t, data)
+		}, []string{"the black of the code is at x"}, []string{"warning"}},
+		{"the code in the middle of the picture, cut at the right edge", func() image.Image { return codePicture(t, 0.5625) },
+			[]string{"touches the edge of the preview"}, nil},
+		{"the code that is not where the calibration says", func() image.Image {
+			data, _, _, _ := cameraPictureIn(matrix, image.Rect(1, 214, 400, 745), 0.60)
+			return decoded(t, data)
+		}, []string{"not where the calibration says it is"}, nil},
+		{"no code", func() image.Image { return decoded(t, mustPicture(t, whiteCameraPicture())) }, []string{"no black pixel of the code is in the preview"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, module, at, err := cameraPictureIn(matrix, view.window, 0.60)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var output strings.Builder
+			s := (&fakeDevice{}).session()
+			s.log = &output
+			var report strings.Builder
+			try := scanTry{name: "live-scan-1", view: &view, shows: scanShows{code: at, module: module}, report: &report}
+			shot := &emulatedScreen{rect: ciPreview, origin: image.Pt(1, 214), scale: 1.385, overlays: true}
+			s.codeOnScreen(try, line, shot.render(tc.picture()), ciPreview)
+			for _, want := range tc.want {
+				if !strings.Contains(output.String(), want) {
+					t.Errorf("the output has no %q:\n%s", want, output.String())
+				}
+			}
+			for _, not := range tc.not {
+				if strings.Contains(output.String(), not) {
+					t.Errorf("the output has %q:\n%s", not, output.String())
+				}
+			}
+			if output.String() != report.String() {
+				t.Errorf("the report of the evidence is not the output:\n%s\n%s", output.String(), report.String())
+			}
+		})
+	}
+}
+
+// mustPicture is the picture as a PNG.
+func mustPicture(t *testing.T, picture image.Image) []byte {
+	t.Helper()
+	data, err := encodeCameraPicture(picture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 // TestMeasureWithTheLiveScanPairsByTheCameraAndMeasuresAsBefore is --check-live-scan through the whole run: the phone pairs
 // by the camera in the place of the link, and what is measured after the pairing is measured as without it.
 func TestMeasureWithTheLiveScanPairsByTheCameraAndMeasuresAsBefore(t *testing.T) {
-	sc := newScanScene(t, true)
+	sc := newScanScene(t)
 	dir := t.TempDir()
 	shots := filepath.Join(dir, "shots")
 	made := 0
@@ -661,8 +968,8 @@ func TestMeasureWithTheLiveScanPairsByTheCameraAndMeasuresAsBefore(t *testing.T)
 	if got := deepLinkCommands(d); got != 0 {
 		t.Errorf("the app was opened with a link %d times, want 0", got)
 	}
-	if sc.opened != 1 {
-		t.Errorf("the camera was opened %d times, want once", sc.opened)
+	if sc.opened != 2 {
+		t.Errorf("the camera was opened %d times, want twice: for the gradient, and for the code", sc.opened)
 	}
 	for _, name := range []string{"memory.txt", "memory-paired.txt"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
@@ -671,6 +978,99 @@ func TestMeasureWithTheLiveScanPairsByTheCameraAndMeasuresAsBefore(t *testing.T)
 	}
 	if !strings.Contains(output.String(), "live scan: PASS") || !strings.Contains(output.String(), "paired with 10.0.2.2") {
 		t.Errorf("the output does not say that the camera paired the phone:\n%s", output.String())
+	}
+}
+
+// TestMeasureGoesOnWithThePlanAndThePaletteAfterALiveScanThatFailed is what the three checks are, each its own: the camera reads nothing
+// in three tries, the phone is paired with the link, the plan and the palette run and pass, and the run fails with the live scan alone.
+func TestMeasureGoesOnWithThePlanAndThePaletteAfterALiveScanThatFailed(t *testing.T) {
+	scan := newScanScene(t, false, false, false)
+	flows := newFlowScene(flowOptions{})
+	// The pairing page, the camera and the dialogs are in front of the app that the flows run in: one machine of both.
+	for name, screen := range scan.m.screens {
+		if _, there := flows.m.screens[name]; !there {
+			flows.m.screens[name] = screen
+		}
+	}
+	for name, taps := range scan.m.next {
+		if _, there := flows.m.next[name]; !there {
+			flows.m.next[name] = taps
+		}
+	}
+	scanTapped, flowTapped := scan.m.tapped, flows.m.tapped
+	scanAfter, flowAfter := scan.m.afterDump, flows.m.afterDump
+	flows.m.shot = scan.m.shot
+	flows.m.tapped = func(tap string) { scanTapped(tap); flowTapped(tap) }
+	flows.m.afterDump = func() { scanAfter(); flowAfter() }
+	flows.m.now = "pairing"
+	scan.m = flows.m
+	made := 0
+	d := &fakeDevice{machine: flows.m}
+	d.logs = []string{"", "", pairedLogText("10.0.2.2", "AA:BB"), pairedLogText("10.0.2.2", "AA:BB")}
+	dir := t.TempDir()
+	var output strings.Builder
+	s := d.session()
+	s.log = &output
+	s.connect = func(loopbackFile, host string) (computer, error) {
+		return computer{
+			link: func() (string, error) {
+				made++
+				return fmt.Sprintf("https://10.0.2.2:8369/auth/connect/tok%d", made), nil
+			},
+			code: func() (string, string, error) {
+				made++
+				return fmt.Sprintf("https://10.0.2.2:8369/auth/connect/tok%d", made), computerCode, nil
+			},
+		}, nil
+	}
+	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: filepath.Join(dir, "link.txt"), loopbackLinkFile: "loopback.txt", linkHost: "10.0.2.2",
+		shots: filepath.Join(dir, "shots"), aapt2: "aapt2", checkLiveScan: scan.file, checkPlan: true, checkPalette: true}
+	err := s.measure(c)
+	if err == nil || !strings.HasPrefix(err.Error(), "live scan: ") || !strings.Contains(err.Error(), "paired nothing in 3 tries") {
+		t.Fatalf("measure = %v, want the live scan that read nothing", err)
+	}
+	if strings.Contains(err.Error(), "plan: ") || strings.Contains(err.Error(), "palette: ") {
+		t.Errorf("the plan or the palette is said to have failed, where they passed: %v", err)
+	}
+	out := output.String()
+	for _, want := range []string{"live scan: START", "live scan: FAIL: the camera paired nothing in 3 tries",
+		"live scan: the phone is paired with the link instead, so that the checks after it are run", "paired with 10.0.2.2", "plan: START", "plan: PASS", "palette: START", "palette: PASS"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the output has no %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "live scan: PASS") || strings.Contains(out, "plan: FAIL") || strings.Contains(out, "palette: FAIL") {
+		t.Errorf("the output says that a check passed that did not, or failed that did not:\n%s", out)
+	}
+	if got := deepLinkCommands(d); got != 1 {
+		t.Errorf("the link was opened %d times, want once: the phone is paired with it after the camera failed", got)
+	}
+	if scan.opened != 5 {
+		t.Errorf("the camera was opened %d times, want 5 (the three tries)", scan.opened)
+	}
+	// The memory of the paired session is measured as it is without the camera.
+	if _, err := os.Stat(filepath.Join(dir, "memory-paired.txt")); err != nil {
+		t.Errorf("the run wrote no memory-paired.txt: %v", err)
+	}
+}
+
+// TestMeasureEndsWithEveryCheckThatFailedAndGoesOnAfterEach is the plan that fails and the palette after it: both are in the error, in
+// the log, and the palette ran.
+func TestMeasureEndsWithEveryCheckThatFailedAndGoesOnAfterEach(t *testing.T) {
+	sc := newFlowScene(flowOptions{noDeno: true, noInstallEntry: true})
+	sc.m.now = "pairing"
+	sc.m.screens["pairing"] = coverScreen("Pair with the computer", "")
+	_, output, _, err := pairedRun(t, sc.m, func(c *config) { c.checkPlan, c.checkPalette = true, true })
+	if err == nil || !strings.Contains(err.Error(), "plan: ") || !strings.Contains(err.Error(), "palette: ") {
+		t.Fatalf("measure = %v, want the plan and the palette that failed", err)
+	}
+	for _, want := range []string{"plan: START", "plan: FAIL: ", "palette: START", "palette: FAIL: "} {
+		if !strings.Contains(output, want) {
+			t.Errorf("the output has no %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "plan: PASS") || strings.Contains(output, "palette: PASS") {
+		t.Errorf("the output says that a check passed that did not:\n%s", output)
 	}
 }
 

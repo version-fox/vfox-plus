@@ -24,10 +24,12 @@ package measureapk
 // modules (M<x> <y>h<w>v1h-<w>z). This reads exactly that, with the standard library alone, and fails with a message of what it
 // found where the markup is not that: a picture made from a code that was misread would only make the camera read nothing.
 //
-// The emulator reads the file of the picture as its back camera (-camera-back imagefile:FILE) and fits it to the frames that the
-// app asks for, which it crops to the shape of the preview: a bare square code is clipped there (the blogs that describe the
-// option put the code on a canvas as wide as a frame). The code is therefore drawn in the middle of a frame of 4:3, as high as
-// 60 % of it, which stays whole when the frame is cropped to 16:9, to the square or to what is between.
+// The emulator reads the file of the picture as its back camera (-camera-back imagefile:FILE), and its preview does not show the
+// picture whole: it shows a window of it, zoomed in, which calibration.go measures. A code that is in the middle of the picture is
+// cut by the window (it was, on the emulator of CI: the code was clipped at the right edge of the preview, and nothing read it). The
+// code is therefore drawn in the middle of the window, with a share of it that leaves room on each side; or, where the window is not
+// known, drawn again and again over the whole picture, as many times as fit, so that some of them are whole in any window that is
+// twice as wide and as high as one of them (the live reading of the app finds every code of a frame, not only the first).
 
 import (
 	"bytes"
@@ -43,13 +45,13 @@ import (
 )
 
 const (
-	// cameraWidth and cameraHeight are the size of the picture, a frame of 4:3 as the emulator's cameras give.
+	// cameraWidth and cameraHeight are the size of the picture, a frame of 4:3 as the emulator's cameras give. The picture of the
+	// calibration and the pictures of the codes have the same size, which is the one of the stream that the app asks for: the window
+	// that the preview shows may depend on it.
 	cameraWidth, cameraHeight = 1280, 960
-	// cameraCodeSide is how many pixels the code, with its quiet zone, takes of the height of the picture at most: 60 %.
-	cameraCodeSide = 576
-	// cameraMinModule is the fewest pixels of the picture that a module has: a camera that reads at 640 by 480 sees it half as
-	// wide, and a decoder wants three pixels of a module or more.
-	cameraMinModule = 6
+	// cameraMinModule is the fewest pixels of the picture that a module has: the live reading is given the frames at 640 by 480, which
+	// show about as much of the picture as the window does, and a decoder wants three pixels of a module or more.
+	cameraMinModule = 4
 	// quietModules is the quiet zone that the computer draws around the code, in modules.
 	quietModules = 4
 	// The least and the most modules of a side that a QR code has, with the quiet zone: version 1 is 21, version 40 is 177.
@@ -140,24 +142,17 @@ func codeModules(svg string) ([][]bool, error) {
 	return matrix, nil
 }
 
-// cameraPicture draws the modules in the middle of a white picture of cameraWidth by cameraHeight, as a PNG. A module is a
-// whole number of pixels, the most that fit in cameraCodeSide; it fails where that is fewer than cameraMinModule.
-func cameraPicture(matrix [][]bool) (data []byte, module int, err error) {
-	n := len(matrix)
-	if n == 0 {
-		return nil, 0, errors.New("the code has no modules")
-	}
-	module = cameraCodeSide / n
-	if module < cameraMinModule {
-		return nil, 0, fmt.Errorf("the code has %d modules a side, which are %d pixels each in %d: a camera could not read them (at least %d)",
-			n, module, cameraCodeSide, cameraMinModule)
-	}
-	side := module * n
-	left, top := (cameraWidth-side)/2, (cameraHeight-side)/2
+// whiteCameraPicture is a white picture of cameraWidth by cameraHeight.
+func whiteCameraPicture() *image.RGBA {
 	picture := image.NewRGBA(image.Rect(0, 0, cameraWidth, cameraHeight))
 	for i := range picture.Pix {
 		picture.Pix[i] = 0xff
 	}
+	return picture
+}
+
+// drawCode draws the dark modules of the code, module pixels each, with the top left corner of the code (of its quiet zone) at left, top.
+func drawCode(picture *image.RGBA, matrix [][]bool, module, left, top int) {
 	dark := color.RGBA{A: 0xff}
 	for y, row := range matrix {
 		for x, on := range row {
@@ -171,20 +166,69 @@ func cameraPicture(matrix [][]bool) (data []byte, module int, err error) {
 			}
 		}
 	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, picture); err != nil {
-		return nil, 0, err
-	}
-	return out.Bytes(), module, nil
 }
 
-// cameraPictureOf is the picture of a code, from its svg, with how many pixels a module of it has.
-func cameraPictureOf(svg string) (data []byte, module int, err error) {
-	matrix, err := codeModules(svg)
-	if err != nil {
-		return nil, 0, err
+// encodeCameraPicture is the picture as a PNG.
+func encodeCameraPicture(picture image.Image) ([]byte, error) {
+	var out bytes.Buffer
+	if err := png.Encode(&out, picture); err != nil {
+		return nil, err
 	}
-	return cameraPicture(matrix)
+	return out.Bytes(), nil
+}
+
+// cameraPictureIn draws the modules in the middle of window, a part of a white picture of cameraWidth by cameraHeight, as a PNG. The
+// code, with its quiet zone, takes at most share of the shorter side of the window, in whole pixels of a module, the most that fit:
+// there is room for the code to be a little off its place, and for the quiet zone to be seen on each side. It returns the module, and
+// the rectangle that the code and its quiet zone are in. It fails where a module is fewer than cameraMinModule pixels.
+func cameraPictureIn(matrix [][]bool, window image.Rectangle, share float64) (data []byte, module int, at image.Rectangle, err error) {
+	n := len(matrix)
+	if n == 0 {
+		return nil, 0, image.Rectangle{}, errors.New("the code has no modules")
+	}
+	window = window.Intersect(image.Rect(0, 0, cameraWidth, cameraHeight))
+	room := int(share * float64(min(window.Dx(), window.Dy())))
+	module = room / n
+	if module < cameraMinModule {
+		return nil, 0, image.Rectangle{}, fmt.Errorf("the code has %d modules a side, which are %d pixels each in the %d that %.0f%% of a window of %d by %d pixels is: a camera could not read them (at least %d)",
+			n, module, room, 100*share, window.Dx(), window.Dy(), cameraMinModule)
+	}
+	side := module * n
+	left, top := window.Min.X+(window.Dx()-side)/2, window.Min.Y+(window.Dy()-side)/2
+	at = image.Rect(left, top, left+side, top+side)
+	picture := whiteCameraPicture()
+	drawCode(picture, matrix, module, left, top)
+	data, err = encodeCameraPicture(picture)
+	return data, module, at, err
+}
+
+// cameraPictureTiled draws the code as many times as fit in a white picture of cameraWidth by cameraHeight, each with its quiet zone next
+// to that of the next, module pixels to a module, in rows and columns that are in the middle of the picture. It returns the picture as a
+// PNG, and the rectangle of each code with its quiet zone. It fails where fewer than a row and a column of them fit.
+func cameraPictureTiled(matrix [][]bool, module int) (data []byte, tiles []image.Rectangle, err error) {
+	n := len(matrix)
+	if n == 0 {
+		return nil, nil, errors.New("the code has no modules")
+	}
+	if module < cameraMinModule {
+		return nil, nil, fmt.Errorf("a module of %d pixels is fewer than the %d that a camera could read", module, cameraMinModule)
+	}
+	side := module * n
+	columns, rows := cameraWidth/side, cameraHeight/side
+	if columns < 1 || rows < 1 {
+		return nil, nil, fmt.Errorf("a code of %d modules of %d pixels is %d pixels wide, which does not fit a picture of %d by %d", n, module, side, cameraWidth, cameraHeight)
+	}
+	left0, top0 := (cameraWidth-columns*side)/2, (cameraHeight-rows*side)/2
+	picture := whiteCameraPicture()
+	for row := range rows {
+		for column := range columns {
+			left, top := left0+column*side, top0+row*side
+			drawCode(picture, matrix, module, left, top)
+			tiles = append(tiles, image.Rect(left, top, left+side, top+side))
+		}
+	}
+	data, err = encodeCameraPicture(picture)
+	return data, tiles, err
 }
 
 // putCameraPicture makes data the file that the emulator reads as its camera: it is written beside it and moved over it, so that

@@ -19,7 +19,7 @@ package measureapk
 //
 // The emulator is started with -camera-back imagefile:FILE, which makes the picture in FILE what its back camera sees (the file
 // holds a placeholder at the start, which the step of the workflow makes). The tool asks the computer for a pairing link and
-// the code that it shows for it (phonelink.Computer.PairingCode), draws the code on a frame of a camera (qrpicture.go), writes it
+// the code that it shows for it (phonelink.Computer.PairingCode), draws the code on a picture of a camera (qrpicture.go), writes it
 // over FILE, and taps Photo on the pairing page: the app opens the camera, which the emulator opens on the new file, and the
 // live reading of the app (CameraX with ZXing, which tells a code once it is in view) reads the link, which turns the camera
 // off, fills in the field, and opens the dialog "Trust this computer?" (pairScanned in mygo/phone/screens/pairing_camera.go).
@@ -27,13 +27,23 @@ package measureapk
 // was made of, and the fingerprint has the form of one. It taps the button that trusts the computer, and the fingerprint
 // that the app logs for the pairing must be the one that the dialog showed.
 //
+// The preview does not show the picture whole, so where the code goes is measured first (calibration.go): the camera is opened on a
+// picture that is the colour of the place of each of its pixels, the preview is photographed, and the part of the picture that it
+// shows, the window, is what the colours say. The code is drawn in the middle of it. A picture that does not need the window (the code
+// drawn over the whole picture again and again) is the one of the second try, and of any try whose window was not measured.
+//
 // The camera is given the picture before it is opened, and a try that reads nothing in scanTimeout turns the camera off and on
-// again with a new code (the emulator reads the file anew each time the camera opens), up to scanTries times. Each try is in the
-// output, so that a run that needed one is not taken for a run that did not.
+// again with a new code (the emulator reads the file anew each time the camera opens), up to scanTries times, each with another picture
+// (scanPictures). Each try, what it measured and what it showed the camera is in the output, so that a run that needed one is not
+// taken for a run that did not, and in the evidence of a scan that fails (live-scan-camera.txt, live-scan-N-picture.png, the
+// screenshots of the calibration and of the viewfinder of each try).
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -187,12 +197,40 @@ func (p *pairingLinks) nextCode() (link, svg string, err error) {
 	return link, svg, nil
 }
 
+// scanNote is a line of the log of the scan, which the evidence of a scan that fails has too (live-scan-camera.txt): what each try
+// measured and showed the camera is what says why a code was not read.
+func (s *session) scanNote(report *strings.Builder, format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	fmt.Fprintln(s.log, line)
+	report.WriteString(line + "\n")
+}
+
+// scanPicture is what a try of the scan shows the camera. With share, it is one code in the middle of the window that the preview shows
+// (the calibration measures it), which takes at most that share of the shorter side of it, with its quiet zone. With module, or where the
+// window could not be measured, it is the code again and again over the whole picture, module pixels to a module: some of the codes are
+// whole in any window of two of them wide and high.
+type scanPicture struct {
+	share  float64
+	module int
+}
+
+// scanTileModule is the pixels of a module of the tiles of the picture of a try that has no window to put one code in.
+const scanTileModule = 5
+
+// scanPictures are the pictures of the tries, which differ so that three tries are three different looks at a camera that reads none:
+// a code that leaves room to be off its place, tiles that do not depend on what the calibration measured (the live reading may see
+// another part of the picture than the preview does), and a code as big as the window lets it be (which a reading that has few pixels to a
+// module needs).
+var scanPictures = [scanTries]scanPicture{{share: 0.60}, {module: scanTileModule}, {share: 0.80}}
+
 // pairByScan pairs the phone with the code that the camera of the emulator sees, as the package documentation of this file
 // says, and returns the match of the line that the app logs for the pairing, as pairPhone does. It is --check-live-scan.
 func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match []string, err error) {
+	// What the tries measured and showed the camera, which the evidence of a scan that fails has.
+	var report strings.Builder
 	defer func() {
 		if err != nil {
-			s.keepCameraEvidence(c.shots)
+			s.keepCameraEvidence(c.shots, report.String())
 			err = fmt.Errorf("live scan: %w", err)
 		}
 	}()
@@ -205,7 +243,7 @@ func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match [
 	}
 	fmt.Fprintf(s.log, "live scan: START: the back camera of the emulator (%s) shows the code that the computer makes for the phone; the app has to read it, fill in the link and ask to trust the computer\n", c.checkLiveScan)
 	for try := 1; ; try++ {
-		match, err = s.scanOnce(c, pkg, links, try)
+		match, err = s.scanOnce(c, pkg, links, try, &report)
 		var retry scanRetry
 		if err == nil || !errors.As(err, &retry) {
 			return match, err
@@ -213,15 +251,35 @@ func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match [
 		if try == scanTries {
 			return nil, fmt.Errorf("the camera paired nothing in %d tries, the last: %w", scanTries, retry.error)
 		}
-		fmt.Fprintf(s.log, "live scan: try %d of %d failed: %v: trying again with a new code\n", try, scanTries, retry.error)
+		s.scanNote(&report, "live scan: try %d of %d failed: %v: trying again with a new code", try, scanTries, retry.error)
 		s.sleep(retryPause)
 	}
 }
 
-// scanOnce is one try of the scan: a new code on the camera, the camera turned on, the dialog of the trust that it opens, and the
-// pairing. An error that is a scanRetry is one that another try may mend.
-func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int) ([]string, error) {
+// scanOnce is one try of the scan: the window that the preview shows, measured where the try puts the code in it, a new code on the
+// camera, the camera turned on, the dialog of the trust that it opens, and the pairing. An error that is a scanRetry is one that another
+// try may mend.
+func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int, report *strings.Builder) ([]string, error) {
 	name := fmt.Sprintf("live-scan-%d", try)
+	plan := scanPictures[try-1]
+	if err := s.cameraOff(c); err != nil {
+		return nil, err
+	}
+	// The preview shows a part of the picture that is not the whole of it: the part is measured, with a picture that says where each of
+	// its pixels is, and the code goes in the middle of it.
+	var view *cameraView
+	if plan.share > 0 {
+		measured, err := s.calibrate(c, name, try, report)
+		var unmeasured calibrationFailure
+		switch {
+		case err == nil:
+			view = &measured
+		case errors.As(err, &unmeasured):
+			s.scanNote(report, "live scan: try %d of %d: warning: the window that the preview shows was not measured (%v): the picture has the code over it, as many times as fit, instead", try, scanTries, unmeasured.error)
+		default:
+			return nil, err
+		}
+	}
 	link, svg, err := links.nextCode()
 	if err != nil {
 		return nil, err
@@ -230,23 +288,26 @@ func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int) (
 	if !ok {
 		return nil, errors.New("the link of the computer names no host and port")
 	}
-	data, module, err := cameraPictureOf(svg)
+	matrix, err := codeModules(svg)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.cameraOff(c); err != nil {
-		return nil, err
+	data, shows, err := plan.draw(matrix, view)
+	if err != nil {
+		return nil, scanRetry{err}
 	}
 	// The picture is put in place with the camera off: the emulator reads the file when the camera opens.
 	if err := putCameraPicture(c.checkLiveScan, data); err != nil {
 		return nil, err
 	}
-	fmt.Fprintf(s.log, "live scan: try %d of %d: the camera shows a picture of %d by %d pixels with the code of %s, %d pixels a module; tapping Photo\n",
-		try, scanTries, cameraWidth, cameraHeight, address, module)
+	if c.shots != "" {
+		_ = writeFile(filepath.Join(c.shots, name+"-picture.png"), string(data))
+	}
+	s.scanNote(report, "live scan: try %d of %d: the camera shows %s, of the code of %s; tapping Photo", try, scanTries, shows.what, address)
 	if _, err := s.tapOnPage(photoLabel, tabTimeout, "button that opens the camera"); err != nil {
 		return nil, err
 	}
-	shot, err := s.awaitScan(c, name, scanTimeout)
+	shot, err := s.awaitScan(c, scanTry{name: name, view: view, shows: shows, report: report}, scanTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -354,13 +415,262 @@ func buttonFor(elements []element, pattern *regexp.Regexp) (element, bool) {
 	return lowestClickable(elements, pattern)
 }
 
+// scanTry is what a try of the scan knows while it waits for the dialog of the trust: its name (live-scan-1, which names its files),
+// the window that the preview shows where it was measured, what the picture of the try shows, and the report of the scan.
+type scanTry struct {
+	name   string
+	view   *cameraView
+	shows  scanShows
+	report *strings.Builder
+}
+
+// scanShows is what the picture of a try shows: what to say of it, and where the code is in it.
+type scanShows struct {
+	what string
+	// code is the rectangle of the one code in the picture, with its quiet zone, and module the pixels of a module of it: both are
+	// zero for a picture of tiles.
+	code   image.Rectangle
+	module int
+}
+
+// draw makes the picture of the try from the modules of the code, and from the window that the preview shows where it was measured.
+func (p scanPicture) draw(matrix [][]bool, view *cameraView) ([]byte, scanShows, error) {
+	if p.share > 0 && view != nil {
+		data, module, at, err := cameraPictureIn(matrix, view.window, p.share)
+		if err != nil {
+			return nil, scanShows{}, err
+		}
+		what := fmt.Sprintf("a picture of %d by %d pixels with the code in the middle of the window that the preview shows (x %d to %d, y %d to %d), at x %d to %d, y %d to %d, %d pixels a module",
+			cameraWidth, cameraHeight, view.window.Min.X, view.window.Max.X, view.window.Min.Y, view.window.Max.Y, at.Min.X, at.Max.X, at.Min.Y, at.Max.Y, module)
+		return data, scanShows{what: what, code: at, module: module}, nil
+	}
+	module := p.module
+	if module == 0 {
+		module = scanTileModule
+	}
+	data, tiles, err := cameraPictureTiled(matrix, module)
+	if err != nil {
+		return nil, scanShows{}, err
+	}
+	return data, scanShows{what: fmt.Sprintf("a picture of %d by %d pixels with the code %d times over it, %d pixels a module", cameraWidth, cameraHeight, len(tiles), module)}, nil
+}
+
+// calibrationFailure is why the window that the preview shows could not be measured, where a picture that does not need it may do: the
+// camera did not show the picture of the gradient in time, or what it showed is not a view of it that holds.
+type calibrationFailure struct{ error }
+
+func (e calibrationFailure) Unwrap() error { return e.error }
+
+const (
+	// calibrationTimeout is how long the camera is given, from the tap on Photo, to show the picture of the gradient, and
+	// calibrationBadLooks how many looks in a row at a preview that shows it, and not as a view of it that holds, are the end of the wait.
+	calibrationTimeout  = 60 * time.Second
+	calibrationBadLooks = 4
+	// viewfinderWait is how long the photograph of the preview waits for the camera to give its first frame: the preview is black until
+	// then.
+	viewfinderWait = 20 * time.Second
+)
+
+// screenshot takes a screenshot of the screen of the device, and returns the PNG and the picture of it.
+func (s *session) screenshot() ([]byte, image.Image, error) {
+	data, err := s.adb("exec-out", "screencap", "-p")
+	if err != nil {
+		return nil, nil, err
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data, nil, fmt.Errorf("the screenshot is not a PNG: %w", err)
+	}
+	return data, img, nil
+}
+
+// calibrate measures the window that the preview shows: the camera is given the picture of the gradient (calibration.go), opened with
+// the tap on Photo, photographed until the preview shows the gradient, and turned off again. An error that is a calibrationFailure is one
+// that the scan goes on after, with a picture that does not need the window.
+func (s *session) calibrate(c config, name string, try int, report *strings.Builder) (cameraView, error) {
+	data, err := calibrationPicture()
+	if err != nil {
+		return cameraView{}, err
+	}
+	// The camera is off, and the emulator reads the file when it opens.
+	if err := putCameraPicture(c.checkLiveScan, data); err != nil {
+		return cameraView{}, err
+	}
+	s.scanNote(report, "live scan: try %d of %d: the camera shows a picture of %d by %d pixels that is the colour of the place of each pixel, to measure what the preview shows of it; tapping Photo", try, scanTries, cameraWidth, cameraHeight)
+	if _, err := s.tapOnPage(photoLabel, tabTimeout, "button that opens the camera"); err != nil {
+		return cameraView{}, err
+	}
+	view, err := s.measureView(c, name, try, report)
+	// The preview is stopped whatever came of the measure: the next picture is opened with the tap on Photo.
+	if off := s.cameraOff(c); off != nil {
+		var unmeasured calibrationFailure
+		if err == nil || errors.As(err, &unmeasured) {
+			err = off
+		}
+	}
+	return view, err
+}
+
+// measureView waits until the preview shows the gradient, and measures it (viewOf).
+func (s *session) measureView(c config, name string, try int, report *strings.Builder) (cameraView, error) {
+	deadline := s.now().Add(calibrationTimeout)
+	var last screen
+	var lastShot []byte
+	lastError := errors.New("the screen never showed the preview of the camera")
+	// bad counts the looks in a row at a preview that shows something that is not a view of the gradient that holds: the colours that
+	// the camera gives are not those that it was given, which another look does not change, and there is no use in waiting.
+	bad := 0
+	for {
+		if shot, err := s.dump(); err == nil {
+			last = shot
+			switch state := scanScreen(shot); state {
+			case scanAsking:
+				if err := s.allowCamera(shot); err != nil {
+					return cameraView{}, err
+				}
+			case scanDenied:
+				s.keepDump(c.shots, name+"-denied", shot)
+				return cameraView{}, errors.New("the app is not let use the camera: it says that the camera access is off")
+			case scanNoCamera:
+				s.keepDump(c.shots, name+"-no-camera", shot)
+				_ = s.screenshotTo(filepath.Join(c.shots, name+"-no-camera.png"))
+				return cameraView{}, errors.New("the app has no camera to use (\"The camera is not available.\"): the emulator was not started with a back camera, -camera-back imagefile:FILE")
+			case scanAiming:
+				preview, found := previewOf(shot)
+				if !found {
+					lastError = fmt.Errorf("the screen has no view of the preview of the camera: it has %s", classesOf(shot))
+					break
+				}
+				data, img, err := s.screenshot()
+				if err != nil {
+					lastError = err
+					break
+				}
+				lastShot = data
+				view, err := viewOf(img, preview)
+				if err != nil {
+					lastError = err
+					if errors.Is(err, errNoGradient) {
+						bad = 0
+					} else if bad++; bad >= calibrationBadLooks {
+						s.keepDump(c.shots, name+"-calibration", shot)
+						if c.shots != "" {
+							_ = writeFile(filepath.Join(c.shots, name+"-calibration.png"), string(data))
+						}
+						return cameraView{}, calibrationFailure{fmt.Errorf("the preview shows the gradient, and not as a view of the picture that holds (%d looks in a row): %w", bad, err)}
+					}
+					break
+				}
+				if c.shots != "" {
+					_ = writeFile(filepath.Join(c.shots, name+"-calibration.png"), string(data))
+				}
+				s.scanNote(report, "live scan: try %d of %d: calibration: %s", try, scanTries, view)
+				return view, nil
+			default:
+				lastError = fmt.Errorf("the screen is %s, not the preview of the camera", state)
+			}
+		}
+		if !s.now().Before(deadline) {
+			s.keepDump(c.shots, name+"-calibration", last)
+			if lastShot != nil && c.shots != "" {
+				_ = writeFile(filepath.Join(c.shots, name+"-calibration.png"), string(lastShot))
+			}
+			return cameraView{}, calibrationFailure{fmt.Errorf("no view of the gradient within %s of the tap on Photo: %w", calibrationTimeout, lastError)}
+		}
+		s.sleep(pollInterval)
+	}
+}
+
+// allowCamera taps the button of the dialog of the system that asks to let the app take pictures that lets it.
+func (s *session) allowCamera(shot screen) error {
+	fmt.Fprintln(s.log, "live scan: the system asks to let the app take pictures: allowing it")
+	if target, ok := buttonFor(shot.elements, allowLabel); ok {
+		x, y := target.center()
+		if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// viewfinder photographs the preview of the camera once it shows a picture (it is black until the first frame of the camera), as the
+// evidence of what the camera shows, and says where the code is in it, as a person would look: where the black of it is on the screen,
+// and where the calibration says that it is. It reports whether it is done, which it is not while the preview is black and the camera has
+// time to give its first frame.
+func (s *session) viewfinder(c config, try scanTry, shot screen, aimed time.Time) bool {
+	late := !s.now().Before(aimed.Add(viewfinderWait))
+	data, img, err := s.screenshot()
+	if err != nil {
+		return late
+	}
+	preview, found := previewOf(shot)
+	shown := !found || pictureShown(img, preview)
+	if !shown && !late {
+		return false
+	}
+	_ = writeFile(filepath.Join(c.shots, try.name+"-viewfinder.png"), string(data))
+	fmt.Fprintln(s.log, "live scan: the camera is on, and the app points it at the code")
+	if !shown {
+		s.scanNote(try.report, "live scan: %s: warning: the preview is still black %s after the app pointed the camera at the code: the camera gives no frame", try.name, viewfinderWait)
+		return true
+	}
+	if found {
+		s.codeOnScreen(try, shot, img, preview)
+	}
+	return true
+}
+
+// codeOnScreen says where the code is in the screenshot of the preview, and warns where it is cut by the edge of the preview or is not
+// where the calibration says: the evidence that the picture is what the camera shows, as the first run on the emulator was not.
+func (s *session) codeOnScreen(try scanTry, shot screen, img image.Image, preview image.Rectangle) {
+	if try.view == nil || try.shows.code.Empty() {
+		return
+	}
+	module, code := try.shows.module, try.shows.code
+	// The dark modules, which are inside the quiet zone.
+	dark := image.Rect(code.Min.X+quietModules*module, code.Min.Y+quietModules*module, code.Max.X-quietModules*module, code.Max.Y-quietModules*module)
+	want := try.view.screenRect(dark)
+	// The line and the buttons of the app are over the preview, and over the code where they meet it: its pixels are not seen there.
+	var covered []image.Rectangle
+	for _, e := range shot.elements {
+		if r := e.rect(); strings.TrimSpace(e.label) != "" && r.Overlaps(preview) && r.Dx()*r.Dy() < preview.Dx()*preview.Dy() {
+			covered = append(covered, r)
+		}
+	}
+	got, count := blackBounds(img, preview, covered)
+	if count == 0 {
+		s.scanNote(try.report, "live scan: %s: warning: no black pixel of the code is in the preview (the calibration says x %d to %d, y %d to %d of the screen): the camera does not show it",
+			try.name, want.Min.X, want.Max.X, want.Min.Y, want.Max.Y)
+		return
+	}
+	s.scanNote(try.report, "live scan: %s: the black of the code is at x %d to %d, y %d to %d of the screen, where the calibration says x %d to %d, y %d to %d (the preview is at x %d to %d, y %d to %d)",
+		try.name, got.Min.X, got.Max.X, got.Min.Y, got.Max.Y, want.Min.X, want.Max.X, want.Min.Y, want.Max.Y, preview.Min.X, preview.Max.X, preview.Min.Y, preview.Max.Y)
+	const edge = 3
+	if got.Min.X <= preview.Min.X+edge || got.Min.Y <= preview.Min.Y+edge || got.Max.X >= preview.Max.X-edge || got.Max.Y >= preview.Max.Y-edge {
+		s.scanNote(try.report, "live scan: %s: warning: the black of the code touches the edge of the preview: the camera shows the code cut", try.name)
+	}
+	if far := preview.Dx() / 16; absInt(got.Min.X-want.Min.X) > far || absInt(got.Max.X-want.Max.X) > far {
+		s.scanNote(try.report, "live scan: %s: warning: the code is not where the calibration says it is, by more than %d pixels along the screen", try.name, far)
+	}
+}
+
+// absInt is the size of n.
+func absInt(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
 // awaitScan waits, from the tap on Photo, until the dialog of the trust shows its button, which it returns the screen of, and
 // answers what comes before it: the dialog of the system that asks for the camera is allowed, a camera that the app cannot use,
 // or is denied, fails the run, and a code that is no pairing link, a computer that does not answer, or no code in time are for
-// another try. The preview is photographed once, as the evidence that the camera shows the picture.
-func (s *session) awaitScan(c config, name string, timeout time.Duration) (screen, error) {
+// another try. The preview is photographed once, as the evidence that the camera shows the picture, when it shows one.
+func (s *session) awaitScan(c config, try scanTry, timeout time.Duration) (screen, error) {
+	name := try.name
 	deadline := s.now().Add(timeout)
 	var last screen
+	var aimed time.Time
 	viewed := false
 	for {
 		if shot, err := s.dump(); err == nil {
@@ -369,12 +679,8 @@ func (s *session) awaitScan(c config, name string, timeout time.Duration) (scree
 			case scanTrust:
 				return shot, nil
 			case scanAsking:
-				fmt.Fprintln(s.log, "live scan: the system asks to let the app take pictures: allowing it")
-				if target, ok := buttonFor(shot.elements, allowLabel); ok {
-					x, y := target.center()
-					if _, err := s.adb("shell", fmt.Sprintf("input tap %d %d", x, y)); err != nil {
-						return shot, err
-					}
+				if err := s.allowCamera(shot); err != nil {
+					return shot, err
 				}
 			case scanDenied:
 				s.keepDump(c.shots, name+"-denied", shot)
@@ -391,10 +697,11 @@ func (s *session) awaitScan(c config, name string, timeout time.Duration) (scree
 				s.keepDump(c.shots, name+"-unreachable", shot)
 				return shot, scanRetry{errors.New("the dialog of the trust says that the computer did not answer")}
 			case scanAiming:
+				if aimed.IsZero() {
+					aimed = s.now()
+				}
 				if !viewed {
-					viewed = true
-					_ = s.screenshotTo(filepath.Join(c.shots, name+"-viewfinder.png"))
-					fmt.Fprintln(s.log, "live scan: the camera is on, and the app points it at the code")
+					viewed = s.viewfinder(c, try, shot, aimed)
 				}
 			}
 		}
@@ -422,14 +729,17 @@ func cameraLines(log string, limit int) string {
 	return strings.Join(lines, "\n")
 }
 
-// keepCameraEvidence leaves in dir what explains a camera that showed no code: whether the device has the cameras that the app
-// asks for (the features, the camera service), how the system sees the permission, and the lines of the log about them. Nothing
-// here fails the run, which has its error already.
-func (s *session) keepCameraEvidence(dir string) {
+// keepCameraEvidence leaves in dir what explains a camera that showed no code: what the tries measured and showed it (tries), whether
+// the device has the cameras that the app asks for (the features, the camera service), how the system sees the permission, and the lines of
+// the log about them. Nothing here fails the run, which has its error already.
+func (s *session) keepCameraEvidence(dir, tries string) {
 	if dir == "" {
 		return
 	}
 	var report strings.Builder
+	if tries != "" {
+		fmt.Fprintf(&report, "what the tries of the scan measured and showed the camera:\n%s\n", tries)
+	}
 	for _, command := range []string{
 		"pm list features | grep -i camera",
 		"dumpsys media.camera | head -n 60",

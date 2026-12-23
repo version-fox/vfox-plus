@@ -657,12 +657,16 @@ session is read and every check above is done, so they change none of the number
 phone through its camera in the place of the deep link: it needs `--loopback-link-file` and `--link-host`, as it asks
 the computer for a new pairing code for each try, and an emulator started with `-camera-back imagefile:CAMERA_FILE`
 (`emulator -help-camera-back` lists `imagefile` from the emulator 37.3 on) with a picture in the file, which the tool
-replaces with the code and grants the camera to the app. `--check-plan` has the computer install the plugin `deno`
+replaces with a gradient first, to measure from a screenshot which part of the picture the preview shows (it shows a
+zoomed part), and then with the code drawn whole in that part, or as many times as fit over the picture where it cannot
+measure it, and grants the camera to the app. `--check-plan` has the computer install the plugin `deno`
 and take it away again, so it needs a computer that does not have it, such as the fake vfox of CI. `--check-palette`
 presses Ctrl+K, types, and switches the language of the screens of the app to Chinese and back (the setting of the
 app, not that of the computer); it needs the Android of the emulator to know `input keycombination` (Android 12 on),
-or it opens the palette with the button of the header and says so in a warning. Each check says `START` and `PASS` at
-the start of a line of the output (`live scan:`, `plan:`, `palette:`).
+or it opens the palette with the button of the header and says so in a warning. Each check says `START` at the start
+of a line of the output (`live scan:`, `plan:`, `palette:`), and then `PASS`, or `FAIL:` and why. A check that fails does
+not keep the ones after it from running: where the camera pairs nothing, the phone is paired with the deep link
+instead, and the run ends with all of what failed.
 
 The tool acts on the one emulator that `adb devices` lists, and names it in every command of adb, so that a device
 that is attached meanwhile is not the one that it changes; another device, a phone among them, only where

@@ -794,7 +794,7 @@ and keeps a screenshot and a dump of the accessibility tree of each. Once the pa
 line `vfoxplus: paired host=… fingerprint=…` to its log, and `measure-apk` waits for that line. The first
 screen is the artifact `screenshot-android`. The screenshots and dumps of the tabs, those of
 the pictures of a run started by hand (in `shots-of-the-pictures`), those of the flows that need a camera or a keyboard (in
-`shots-of-the-flows`: the pairing by the camera, the plan and the command palette, which run on an emulator of their own between
+`shots-of-the-flows`: the pairing by the camera (with the picture that each try gave the camera and the screenshots of what the preview showed of it), the plan and the command palette, which run on an emulator of their own between
 the memory run and the pictures, see [Continuous integration](packaging-android.md#continuous-integration)), the logs of the desktop
 application, the log of the app and the memory after pairing are the artifact `phone-e2e-android`.
 

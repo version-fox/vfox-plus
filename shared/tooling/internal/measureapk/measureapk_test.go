@@ -478,6 +478,9 @@ type screenMachine struct {
 	// is given, with %s for a space), as the app takes them: they change the screen.
 	tapped          func(string)
 	combined, typed func(string)
+	// shot, when it is set, is the screenshot that the device takes of the screen that is shown, as a PNG; it gives nil for a screen
+	// that has none of its own, whose screenshot is the one that holds its name.
+	shot func() []byte
 	// strips is how many more dumps have the strip that says that the computer did not answer, over the page, as
 	// the app shows it for a moment when its connection is lost, and clean is how many dumps come before them.
 	strips, clean int
@@ -662,6 +665,11 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		}
 		if m.delay == 0 {
 			m.shownNight = m.night
+		}
+		if m.shot != nil {
+			if data := m.shot(); data != nil {
+				return data, nil
+			}
 		}
 		return []byte(fmt.Sprintf("\x89PNG fake screen=%s night=%t ime=%t", m.now, m.shownNight, m.ime)), nil
 	case args[0] == "exec-out":

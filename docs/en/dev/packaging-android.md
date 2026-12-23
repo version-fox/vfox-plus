@@ -310,27 +310,46 @@ workflow itself:
   is started with `-camera-back imagefile:FILE`, which shows the picture in `FILE` as its back camera, and reads the
   file again each time that a camera opens. The step before it writes a white picture of 1280 by 960 pixels there (the
   emulator reads the file when it starts) and asks the emulator whether `-help-camera-back` lists `imagefile`: the
-  emulator 37.3 does and 36.5 did not, and one that does not know it would not start. `vfxtool measure-apk` then
-  runs with `--check-live-scan FILE`, `--check-plan` and `--check-palette`, which come after everything else that it
-  measures and checks. Each says `START` and `PASS` at the start of a line of its log (`live scan:`, `plan:`,
-  `palette:`): the script prints those lines again, makes a `warning:` line an annotation of the run, lists the three
-  checks in the summary of the run, and fails the step where one of them never said `PASS`. Where the step fails, the screens, the
-  dumps, the log of the app and the report on the camera of the run are in `shots-of-the-flows` of the artifact
-  `phone-e2e-android`, with the log of the tool (`flows-measure-apk.log`) and what the emulator answered about its
-  back camera (`camera-help.txt`, `emulator-version.txt`). The screenshots of the camera show the code of a pairing
-  link, which works once and for five minutes, at an address that only that emulator reaches. The step takes about ten
-  minutes, three or four of them for the boot of the emulator; it is skipped where the probe of the step before it
-  fails, which fails the job.
+  emulator 37.3 does and 36.5 did not, and one that does not know it would not start. It keeps the answer, and the
+  version of the emulator, which it reads from the package of the emulator (`emulator -version` starts QEMU, which
+  needs `libpulse`, and the runner has none). `vfxtool measure-apk` then runs with `--check-live-scan FILE`,
+  `--check-plan` and `--check-palette`, which come after everything else that it measures and checks. Each says
+  `START` at the start of a line of its log (`live scan:`, `plan:`, `palette:`), and then `PASS`, or `FAIL:` and why.
+  The checks are each their own: where the camera pairs nothing, the phone is paired with the link instead, so that
+  the plan and the palette run, and the tool ends with all of what failed. The script prints the lines of the three
+  again, makes a `warning:` line an annotation of the run, lists the three checks in the summary of the run with the
+  reason of each that failed and what the calibration of the camera measured, and fails the step where one of them
+  never said `PASS`. Where the step fails, the screens, the dumps, the log of the app and the report on the camera of
+  the run are in `shots-of-the-flows` of the artifact `phone-e2e-android`, with the log of the tool
+  (`flows-measure-apk.log`) and what the emulator answered about its back camera (`camera-help.txt`,
+  `emulator-version.txt`). The screenshots of the camera show the code of a pairing link, which works once and for
+  five minutes, at an address that only that emulator reaches. The step takes about ten minutes, three or four of
+  them for the boot of the emulator, and may take 30 (three tries of a camera that reads nothing are up to seven more);
+  it is skipped where the probe of the step before it fails, which fails the job.
 - What the three checks do. `--check-live-scan FILE` pairs the phone through its camera in the place of the deep
-  link, which fills the link in with no camera. For each try the tool asks the computer for a pairing link and for
-  the code of it that the web interface draws (an SVG), draws the code in a picture of 1280 by 960 pixels (in the
-  middle, a whole number of pixels to a module, with a quiet zone), writes the picture over `FILE` (a new file
-  renamed, so that the emulator never reads half of one), grants the camera to the app (`pm grant`; the dialog of the
-  system is answered where that fails), taps *Photo*, and waits for the app to read the code as it comes into view,
-  fill in the link and ask whether to trust the computer. The dialog must name the address of the link, and the
-  fingerprint that it shows must be the one that the app logs when it has paired. Where no dialog comes within 45 s, the
-  tool tries again with a new code, three tries in all, and keeps what the emulator says of its cameras
-  (`live-scan-camera.txt`). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
+  link, which fills the link in with no camera. The preview of the app shows only a zoomed part of the picture that
+  the camera is given (on the emulator of CI, 995 by 735 pixels of the screen show about 718 by 531 pixels of the
+  1280 by 960, from x 1 and y 214: the code in the middle of the picture, 540 pixels wide, was cut by it, and the
+  first run read nothing), and which part depends on the emulator. So a try that draws the code in a window of the
+  picture has the camera show a gradient first (red is the x of a pixel over five, green its y over four, blue is 128),
+  photographs the preview, fits the map from the screen to the picture to its colours (a scale and a shift, with the
+  axes straight, swapped or mirrored), and takes the part that the preview shows as the window: the line
+  `calibration:` of the log says where it is, and `live-scan-N-calibration.png` is the screenshot (with the dump,
+  `.xml`, where the measure failed). It then asks the computer for a pairing link and for the code of it that the web interface draws (an SVG),
+  draws the code whole in the middle of the window (a whole number of pixels to a module, with a quiet zone; at most
+  60% of the shorter side of the window in the first try, 80% in the third), writes the picture over `FILE` (a new
+  file renamed, so that the emulator never reads half of one; it is kept as `live-scan-N-picture.png`), grants the
+  camera to the app (`pm grant`; the dialog of the system is answered where that fails), taps *Photo*, and waits for
+  the app to read the code as it comes into view, fill in the link and ask whether to trust the computer. Once the
+  preview shows the picture (it is black until the camera gives a frame), a screenshot of it is kept
+  (`live-scan-N-viewfinder.png`), and the log says where the black of the code is on the screen and where the
+  calibration says that it should be, with a warning where the code touches the edge of the preview or is not where it
+  should be. The second try needs no window: its picture has the code as many times as fit (tiles of 225 pixels, five
+  pixels to a module), so that whole codes are in the preview wherever it is; so has the picture of a try whose window
+  could not be measured (the preview stayed black, or the camera changed the colours), with a warning. The dialog must
+  name the address of the link, and the fingerprint that it shows must be the one that the app logs when it has
+  paired. Where no dialog comes within 45 s, the tool tries again with a new code, three tries in all, and keeps what
+  the emulator says of its cameras, under the notes of the tries (`live-scan-camera.txt`). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
   previews it (it must say that it adds `deno` and show the command that does), applies it, waits until its task is
   done, and taps *Undo* in the message that offers it, which stays for eight seconds: the list of tasks must then show
   the task that removes `deno`. `--check-palette` presses Ctrl+K on the overview

@@ -18,6 +18,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image"
 	"regexp"
 	"slices"
 	"strconv"
@@ -25,12 +26,17 @@ import (
 )
 
 // element is one element of the accessibility tree of a screen: its label, the text or else the
-// description, whether a tap on it does something, and its bounds on the screen, in pixels.
+// description, its class (android.view.TextureView for the preview of a camera), whether a tap on it does
+// something, and its bounds on the screen, in pixels.
 type element struct {
 	label                    string
+	class                    string
 	clickable                bool
 	left, top, right, bottom int
 }
+
+// rect is the bounds of the element as a rectangle.
+func (e element) rect() image.Rectangle { return image.Rect(e.left, e.top, e.right, e.bottom) }
 
 // center is the middle of the element, where a tap goes.
 func (e element) center() (int, int) {
@@ -53,6 +59,7 @@ type hierarchy struct {
 type xmlNode struct {
 	Text      string    `xml:"text,attr"`
 	Desc      string    `xml:"content-desc,attr"`
+	Class     string    `xml:"class,attr"`
 	Clickable bool      `xml:"clickable,attr"`
 	Bounds    string    `xml:"bounds,attr"`
 	Children  []xmlNode `xml:"node"`
@@ -84,7 +91,7 @@ func parseScreen(data []byte) (screen, error) {
 // flatten appends the elements of the nodes, and of the nodes in them, in the order of the dump.
 func flatten(nodes []xmlNode, out *[]element) error {
 	for _, n := range nodes {
-		e := element{label: n.Text, clickable: n.Clickable}
+		e := element{label: n.Text, class: n.Class, clickable: n.Clickable}
 		if e.label == "" {
 			e.label = n.Desc
 		}

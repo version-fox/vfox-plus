@@ -182,27 +182,54 @@ func grayAt(t *testing.T, img image.Image, x, y int) uint8 {
 	return uint8(r >> 8)
 }
 
-func TestCameraPictureDrawsTheCodeInTheMiddleOfAFrame(t *testing.T) {
+// measuredWindow is the part of the picture that the preview of the emulator of CI showed in the first run of --check-live-scan,
+// where the picture had the code in its middle: 718 by 530 pixels, from the left edge and as high as the middle of the picture
+// (the preview is 995 by 735 pixels on the screen, and a pixel of the picture is 1.385 of them). The tool measures the window, and
+// does not know this one: the tests use it, and others, to check that the code is whole in whichever one it measures.
+var measuredWindow = image.Rect(1, 214, 719, 744)
+
+// darkBounds is the smallest rectangle that holds the dark pixels of a picture of the camera, and how many of them there are.
+func darkBounds(t *testing.T, img image.Image) (image.Rectangle, int) {
+	t.Helper()
+	var bounds image.Rectangle
+	count := 0
+	for y := range cameraHeight {
+		for x := range cameraWidth {
+			if r, _, _, _ := img.At(x, y).RGBA(); r != 0 {
+				continue
+			}
+			count++
+			if bounds.Empty() {
+				bounds = image.Rect(x, y, x+1, y+1)
+			} else {
+				bounds = bounds.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return bounds, count
+}
+
+func TestCameraPictureInDrawsTheCodeInTheMiddleOfTheWindow(t *testing.T) {
 	matrix, err := codeModules(computerCode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, module, err := cameraPicture(matrix)
+	data, module, at, err := cameraPictureIn(matrix, measuredWindow, 0.60)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// 576 pixels fit 45 modules of 12.
-	if module != 12 {
-		t.Fatalf("a module is %d pixels, want 12", module)
+	// 60% of the 530 pixels that the window is high are 318, which fit 45 modules of 7: 315 pixels, a little under 60%.
+	if module != 7 {
+		t.Fatalf("a module is %d pixels, want 7", module)
 	}
 	img := decoded(t, data)
 	if size := img.Bounds().Size(); size.X != cameraWidth || size.Y != cameraHeight {
 		t.Fatalf("the picture is %d by %d, want %d by %d", size.X, size.Y, cameraWidth, cameraHeight)
 	}
-	// The code takes 540 pixels, in the middle: 370 from the left, 210 from the top.
-	left, top := (cameraWidth-540)/2, (cameraHeight-540)/2
-	if left != 370 || top != 210 {
-		t.Fatalf("the code is at %d, %d, want 370, 210", left, top)
+	// The code, with its quiet zone, is 315 pixels wide in the middle of the window: 1 + (718-315)/2 from the left, 214 + (530-315)/2 from the top.
+	left, top := 1+(718-315)/2, 214+(530-315)/2
+	if want := image.Rect(left, top, left+315, top+315); at != want {
+		t.Fatalf("the code is at %v, want %v", at, want)
 	}
 	for y := range matrix {
 		for x, dark := range matrix[y] {
@@ -211,69 +238,154 @@ func TestCameraPictureDrawsTheCodeInTheMiddleOfAFrame(t *testing.T) {
 				want = 0
 			}
 			// The corners and the middle of the module.
-			for _, at := range [][2]int{{0, 0}, {module - 1, 0}, {0, module - 1}, {module - 1, module - 1}, {module / 2, module / 2}} {
-				if got := grayAt(t, img, left+x*module+at[0], top+y*module+at[1]); got != want {
-					t.Fatalf("module %d, %d (dark: %v) has the pixel %d at %v, want %d", x, y, dark, got, at, want)
+			for _, p := range [][2]int{{0, 0}, {module - 1, 0}, {0, module - 1}, {module - 1, module - 1}, {module / 2, module / 2}} {
+				if got := grayAt(t, img, left+x*module+p[0], top+y*module+p[1]); got != want {
+					t.Fatalf("module %d, %d (dark: %v) has the pixel %d at %v, want %d", x, y, dark, got, p, want)
 				}
 			}
 		}
 	}
-	// What is around the code is white, as far as the frame goes.
-	for _, at := range [][2]int{{0, 0}, {cameraWidth - 1, 0}, {0, cameraHeight - 1}, {cameraWidth - 1, cameraHeight - 1}, {left - 1, top + 100}, {left + 540, top + 100}} {
-		if got := grayAt(t, img, at[0], at[1]); got != 0xff {
-			t.Errorf("the pixel at %v is %d, want white", at, got)
+	// What is around the code is white, as far as the picture goes: the part of the picture that the window does not show too.
+	for _, p := range [][2]int{{0, 0}, {cameraWidth - 1, 0}, {0, cameraHeight - 1}, {cameraWidth - 1, cameraHeight - 1}, {left - 1, top + 100}, {left + 315, top + 100}, {900, 480}} {
+		if got := grayAt(t, img, p[0], p[1]); got != 0xff {
+			t.Errorf("the pixel at %v is %d, want white", p, got)
 		}
 	}
 }
 
-// TestCameraPictureStaysWholeWhenTheFrameIsCropped is the reason of the size of the code: the emulator crops the picture to
-// the shape of the preview, and a code that the crop cuts into is not read.
-func TestCameraPictureStaysWholeWhenTheFrameIsCropped(t *testing.T) {
-	data, _, err := cameraPictureOf(computerCode)
+// TestCameraPictureInKeepsTheCodeInTheWindowWhereverTheWindowIs is the reason of the window: the first run centred the code in the picture,
+// and the window that the preview showed was not the middle of it. Wherever the window is, and whatever share of it the code takes,
+// the dark modules are in it, with the quiet zone of the code between them and its edges.
+func TestCameraPictureInKeepsTheCodeInTheWindowWhereverTheWindowIs(t *testing.T) {
+	matrix, err := codeModules(computerCode)
 	if err != nil {
 		t.Fatal(err)
 	}
-	img := decoded(t, data)
-	// The rows and the columns that hold dark pixels.
-	minX, minY, maxX, maxY := cameraWidth, cameraHeight, 0, 0
-	for y := range cameraHeight {
-		for x := range cameraWidth {
-			if r, _, _, _ := img.At(x, y).RGBA(); r == 0 {
-				minX, minY, maxX, maxY = min(minX, x), min(minY, y), max(maxX, x), max(maxY, y)
+	for _, window := range []image.Rectangle{
+		measuredWindow,
+		image.Rect(0, 0, 718, 538),
+		image.Rect(281, 211, 999, 749),
+		image.Rect(562, 422, 1280, 960),
+		image.Rect(0, 0, cameraWidth, cameraHeight),
+		image.Rect(300, 100, 900, 620),
+		// A window that sticks out of the picture is cut to it.
+		image.Rect(-200, 300, 700, 1200),
+	} {
+		for _, share := range []float64{0.45, 0.60, 0.80} {
+			data, module, at, err := cameraPictureIn(matrix, window, share)
+			if err != nil {
+				t.Errorf("window %v, share %.2f: %v", window, share, err)
+				continue
+			}
+			shown := window.Intersect(image.Rect(0, 0, cameraWidth, cameraHeight))
+			if !at.In(shown) {
+				t.Errorf("window %v, share %.2f: the code at %v is not in the window", window, share, at)
+			}
+			if side := at.Dx(); side > int(share*float64(min(shown.Dx(), shown.Dy()))) {
+				t.Errorf("window %v, share %.2f: the code is %d pixels, more than the share of the window", window, share, side)
+			}
+			bounds, count := darkBounds(t, decoded(t, data))
+			quiet := quietModules * module
+			if count == 0 || !bounds.In(at.Inset(quiet)) {
+				t.Errorf("window %v, share %.2f: the dark pixels %v (%d) are not in the code at %v without its quiet zone", window, share, bounds, count, at)
+			}
+			// It is in the middle, give or take a pixel of the whole numbers of modules.
+			if dx, dy := (at.Min.X+at.Max.X)-(shown.Min.X+shown.Max.X), (at.Min.Y+at.Max.Y)-(shown.Min.Y+shown.Max.Y); dx < -1 || dx > 1 || dy < -1 || dy > 1 {
+				t.Errorf("window %v, share %.2f: the code at %v is not in the middle of it", window, share, at)
 			}
 		}
 	}
-	// The quiet zone is part of the code, so the dark modules are four modules inside the 540 pixels.
-	for _, crop := range []struct {
-		name          string
-		width, height int
-	}{{"4:3", 4, 3}, {"16:9", 16, 9}, {"1:1", 1, 1}, {"3:4 (a portrait)", 3, 4}} {
-		// The largest frame of that shape that fits in the picture, in its middle ("cover" shows the frame that fits the other way).
-		w, h := cameraWidth, cameraWidth*crop.height/crop.width
-		if h > cameraHeight {
-			w, h = cameraHeight*crop.width/crop.height, cameraHeight
-		}
-		left, top := (cameraWidth-w)/2, (cameraHeight-h)/2
-		if minX < left || maxX >= left+w || minY < top || maxY >= top+h {
-			t.Errorf("the crop %s (%d by %d at %d, %d) cuts the code, which is from %d, %d to %d, %d", crop.name, w, h, left, top, minX, minY, maxX, maxY)
-		}
-	}
 }
 
-func TestCameraPictureRefusesACodeThatHasTooFewPixels(t *testing.T) {
-	// 576 / 97 is 5 pixels a module: a camera at 640 by 480 would see two and a half.
-	_, _, err := cameraPicture(madeUpCode(97))
+func TestCameraPictureInRefusesAWindowThatLeavesTooFewPixelsToAModule(t *testing.T) {
+	// 60% of 120 is 72 pixels for 45 modules: a pixel each, where a camera at 640 by 480 would see half of one.
+	_, _, _, err := cameraPictureIn(madeUpCode(45), image.Rect(0, 0, 160, 120), 0.60)
 	if err == nil || !strings.Contains(err.Error(), "could not read") {
-		t.Fatalf("cameraPicture of a code of 97 modules: err = %v", err)
+		t.Fatalf("cameraPictureIn of a window of 160 by 120: err = %v", err)
 	}
-	if _, _, err := cameraPicture(nil); err == nil {
-		t.Fatal("cameraPicture of no modules did not fail")
+	if _, _, _, err := cameraPictureIn(nil, measuredWindow, 0.60); err == nil {
+		t.Fatal("cameraPictureIn of no modules did not fail")
+	}
+	// A window that is not in the picture at all has nothing to put the code in.
+	if _, _, _, err := cameraPictureIn(madeUpCode(45), image.Rect(2000, 2000, 2500, 2500), 0.60); err == nil {
+		t.Fatal("cameraPictureIn of a window outside the picture did not fail")
 	}
 }
 
-func TestCameraPictureOfRefusesABadCode(t *testing.T) {
-	if _, _, err := cameraPictureOf("<svg/>"); err == nil || !strings.Contains(err.Error(), "viewBox") {
-		t.Fatalf("cameraPictureOf a code that has no viewBox: err = %v", err)
+func TestCameraPictureTiledHasWholeCodesInAnyWindowOfTwoCodes(t *testing.T) {
+	matrix, err := codeModules(computerCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, tiles, err := cameraPictureTiled(matrix, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 45 modules of 5 pixels are 225: five of them across 1280 pixels, and four down 960.
+	if len(tiles) != 20 {
+		t.Fatalf("%d codes, want 5 by 4", len(tiles))
+	}
+	img := decoded(t, data)
+	for i, tile := range tiles {
+		if tile.Dx() != 225 || tile.Dy() != 225 || !tile.In(image.Rect(0, 0, cameraWidth, cameraHeight)) {
+			t.Fatalf("code %d is at %v: not 225 pixels square in the picture", i, tile)
+		}
+		for j, other := range tiles[:i] {
+			if tile.Overlaps(other) {
+				t.Fatalf("codes %d and %d overlap: %v %v", j, i, other, tile)
+			}
+		}
+		// Each is the code: its dark pixels are those of the matrix.
+		for y := range matrix {
+			for x, dark := range matrix[y] {
+				want := uint8(0xff)
+				if dark {
+					want = 0
+				}
+				if got := grayAt(t, img, tile.Min.X+x*5+2, tile.Min.Y+y*5+2); got != want {
+					t.Fatalf("code %d, module %d, %d (dark: %v) has the pixel %d", i, x, y, dark, got)
+				}
+			}
+		}
+	}
+	// Any window that is as wide and as high as two codes has a whole one in it, wherever it is.
+	for _, size := range []image.Point{{450, 450}, {718, 530}, {1280, 960}} {
+		for top := 0; top+size.Y <= cameraHeight; top += 7 {
+			for left := 0; left+size.X <= cameraWidth; left += 7 {
+				window := image.Rectangle{Min: image.Pt(left, top), Max: image.Pt(left+size.X, top+size.Y)}
+				whole := 0
+				for _, tile := range tiles {
+					if tile.In(window) {
+						whole++
+					}
+				}
+				if whole == 0 {
+					t.Fatalf("the window %v has no whole code", window)
+				}
+			}
+		}
+	}
+	// The window of the emulator of CI has four.
+	whole := 0
+	for _, tile := range tiles {
+		if tile.In(measuredWindow) {
+			whole++
+		}
+	}
+	if whole != 4 {
+		t.Errorf("%d whole codes in the window of the first run, want 4", whole)
+	}
+}
+
+func TestCameraPictureTiledRefusesWhatDoesNotFit(t *testing.T) {
+	matrix := madeUpCode(45)
+	for _, module := range []int{3, 23, 100} {
+		if _, _, err := cameraPictureTiled(matrix, module); err == nil {
+			t.Errorf("cameraPictureTiled with a module of %d pixels did not fail", module)
+		}
+	}
+	if _, _, err := cameraPictureTiled(nil, 5); err == nil {
+		t.Error("cameraPictureTiled of no modules did not fail")
 	}
 }
 
@@ -286,7 +398,11 @@ func TestPutCameraPictureReplacesTheFileWhole(t *testing.T) {
 	if err := os.WriteFile(path, []byte("the picture of the start"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	data, _, err := cameraPictureOf(computerCode)
+	matrix, err := codeModules(computerCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _, _, err := cameraPictureIn(matrix, measuredWindow, 0.60)
 	if err != nil {
 		t.Fatal(err)
 	}
