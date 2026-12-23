@@ -88,10 +88,12 @@ func TestAReleasePageThatIsNoWebAddressIsLeftOut(t *testing.T) {
 	}
 }
 
-func TestALookForTheReleaseThatFailsIsRefused(t *testing.T) {
+func TestALookForTheReleaseThatFailsAnswersWithNoVersion(t *testing.T) {
 	server, session := updateServer(t, "0.1.0", func(context.Context) (update.Release, error) { return update.Release{}, errors.New("offline") })
 	status, body := webGet(t, server.BaseURL()+"/api/update", session)
-	if status != http.StatusBadGateway || !strings.Contains(body, "serverFailed") {
+	var dto pair.UpdateDTO
+	decodeJSON(t, body, &dto)
+	if status != http.StatusOK || dto.Version != "" || dto.Newer || dto.Current != "0.1.0" || dto.Notes == nil {
 		t.Errorf("%d %s", status, body)
 	}
 }

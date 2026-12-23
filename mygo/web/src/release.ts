@@ -41,8 +41,10 @@ export async function loadRelease(): Promise<void> {
   if (releaseState.loading) return;
   releaseState.loading = true;
   try {
-    releaseState.release = (await api("/api/update")) as Release;
-    releaseState.missing = false;
+    const release = (await api("/api/update")) as Release;
+    // A computer that could not look for the newest release answers with no version: the row stays away.
+    releaseState.release = release.version ? release : null;
+    releaseState.missing = !release.version;
   } catch (error) {
     if (!(error instanceof ApiError) || error.status === 404 || error.status === 502 || error.status === 504) releaseState.missing = true;
   } finally {

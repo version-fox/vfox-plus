@@ -34,7 +34,7 @@ const updateTTL = 10 * time.Minute
 type UpdateDTO struct {
 	// Current is the version that this computer runs, empty where it is not known.
 	Current string `json:"current"`
-	// Version is the version of the newest release.
+	// Version is the version of the newest release, empty where the computer could not look for it.
 	Version string `json:"version"`
 	// Newer says that the release is newer than the one that runs.
 	Newer bool `json:"newer"`
@@ -106,7 +106,9 @@ func (s *Server) serveUpdate(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 	if err != nil {
-		refuse(writer, http.StatusBadGateway, CodeServerFailed, "The computer could not look for the newest release.")
+		// A computer that cannot reach GitHub is not an error of the page: it says which version it runs and that it knows of
+		// no other (an empty version), so that the browser logs no failed request for what is a normal state offline.
+		writeJSON(writer, UpdateDTO{Current: s.updates.version, Notes: []string{}})
 		return
 	}
 	writeJSON(writer, updateDTO(release, s.updates.version))

@@ -863,7 +863,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 ## 分组、备份与预演
 
 - `GET /api/groups`、`POST /api/groups {name}`、`PUT /api/groups {name,newName}`、`DELETE /api/groups?name=`：环境的分组。`PUT /api/groups/members {name,path}` 把项目放入分组（会离开原分组），`DELETE /api/groups/members?path=` 将其移出。`POST /api/groups/use {name,sdk,version}` 返回 201 与 `{tasks,skipped,before}`：每个能接受该版本的项目一个 `vfox use --project` 任务、被跳过的项目及原因，以及各项目原先的版本（用于撤销）。
-- `GET /api/update` 返回 `{current,version,newer,page?,notes,truncated?}`：应用的最新发行版及其自述。`notes` 是桌面端所显示的行（HTML 注释和多余空行已去掉，超过 4000 个字符处截断，`truncated` 标明）：这是他人写的文本，客户端只当文本显示、从不当标记；`page` 仅当它是 https 地址时才有。电脑把结果保留十分钟（`?refresh=1` 重新向 GitHub 询问）；连不上 GitHub 时返回 502 `serverFailed`。
+- `GET /api/update` 返回 `{current,version,newer,page?,notes,truncated?}`：应用的最新发行版及其自述。`notes` 是桌面端所显示的行（HTML 注释和多余空行已去掉，超过 4000 个字符处截断，`truncated` 标明）：这是他人写的文本，客户端只当文本显示、从不当标记；`page` 仅当它是 https 地址时才有。电脑把结果保留十分钟（`?refresh=1` 重新向 GitHub 询问）；连不上 GitHub 时返回 200，`version` 为空、没有说明，不算错误：离线是正常状态，失败的请求会出现在浏览器的控制台里。
 - `POST /api/groups {name,projects,versions,index}` 带上后三项中的任何一项，就把被忘掉的分组原样放回：列出的项目（未列出的、以及现在在别的分组里的会被略去）按原顺序、它保存的版本、以及它在分组中的位置（`index`）；别的分组已用此名时返回 409 `groupNameTaken`。
 - `GET /api/backup` 返回设置的导出；`POST /api/backup {bundle,apply}` 返回差异，`apply` 为 true 时应用；`POST /api/backup/undo` 在设置未再变化时撤销上次导入。
 - 拒绝码：`groupNameEmpty`、`groupNameLong`、`groupNameTaken`、`noSuchGroup`。
