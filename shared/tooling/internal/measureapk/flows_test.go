@@ -1353,7 +1353,7 @@ func TestThePaletteIsSearchedFromATabWhereAFailedCheckLeftAPageOpen(t *testing.T
 func TestTheTitlesOfTheTasksAreThoseOfTheMessagesOfThePhone(t *testing.T) {
 	messages := func(file string) map[string]string {
 		var catalogue map[string]any
-		if err := json.Unmarshal([]byte(readPhoneRepository(t, "mygo", "assets", "i18n", file)), &catalogue); err != nil {
+		if err := json.Unmarshal([]byte(readPhoneRepository(t, "shared", "i18n", file)), &catalogue); err != nil {
 			t.Fatalf("%s: %v", file, err)
 		}
 		found := map[string]string{}
