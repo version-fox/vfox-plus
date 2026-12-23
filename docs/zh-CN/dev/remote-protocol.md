@@ -863,6 +863,12 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 ## 分组、备份与预演
 
 - `GET /api/groups`、`POST /api/groups {name}`、`PUT /api/groups {name,newName}`、`DELETE /api/groups?name=`：环境的分组。`PUT /api/groups/members {name,path}` 把项目放入分组（会离开原分组），`DELETE /api/groups/members?path=` 将其移出。`POST /api/groups/use {name,sdk,version}` 返回 201 与 `{tasks,skipped,before}`：每个能接受该版本的项目一个 `vfox use --project` 任务、被跳过的项目及原因，以及各项目原先的版本（用于撤销）。
+- `GET /api/update` 返回 `{current,version,newer,page?,notes,truncated?}`：应用的最新发行版及其自述。`notes` 是桌面端所显示的行（HTML 注释和多余空行已去掉，超过 4000 个字符处截断，`truncated` 标明）：这是他人写的文本，客户端只当文本显示、从不当标记；`page` 仅当它是 https 地址时才有。电脑把结果保留十分钟（`?refresh=1` 重新向 GitHub 询问）；连不上 GitHub 时返回 502 `serverFailed`。
+- `POST /api/groups {name,projects,versions,index}` 带上后三项中的任何一项，就把被忘掉的分组原样放回：列出的项目（未列出的、以及现在在别的分组里的会被略去）按原顺序、它保存的版本、以及它在分组中的位置（`index`）；别的分组已用此名时返回 409 `groupNameTaken`。
 - `GET /api/backup` 返回设置的导出；`POST /api/backup {bundle,apply}` 返回差异，`apply` 为 true 时应用；`POST /api/backup/undo` 在设置未再变化时撤销上次导入。
 - 拒绝码：`groupNameEmpty`、`groupNameLong`、`groupNameTaken`、`noSuchGroup`。
-- 预演由客户端用已有列表计算（`state.ComputePlan`），没有独立端点。
+- **预演**（见[预演](ui-spec.md#分组预演备份与小工具)）。预演由电脑用它已知的信息算出（`state.ComputePlan`），与桌面端相同，所以各客户端说的一样。四个端点都是 `POST`，要会话和同源，每个环境在自己的路由下也有。
+  - `POST /api/plan {entries}` 返回 `{plugins,versions,uses,env,conflicts,problems,commands}`，这些列表一定存在：应用这些条目会做什么，按执行顺序，以及它排入的命令（`commands[].line`）。它什么也不运行。条目是 `{sdk, source?, version?, scope?, project?}`：`source` 是插件网址（电脑上的文件会被 `pluginSourceRefused` 拒绝），`scope` 是 `global` 或 `project`，`project` 是列表里的文件夹（别的文件夹是 `noSuchProject`）。一个预演接受一到一百个条目；vfox 不接受的条目、或没有注册表列出的插件，放在 `problems` 里，不会让预演失败。
+  - `POST /api/plan/apply {entries}` 按电脑此刻已知的信息重新算一遍，返回 201 与 `{id, plan, tasks}`：每条命令一个任务，按顺序，合起来是一次运行。电脑保留最近二十次运行。无事可做时返回 409 `planEmpty`；vfox 太旧的环境与其他修改一样拒绝它。
+  - `POST /api/plan/cancel {id}` 取消这次运行里尚未结束的任务，返回 201 与它的任务。`POST /api/plan/undo {id}` 排入撤销这次运行中已成功任务所做之事的命令，后做的先撤（先前生效的版本、卸载装上的、移除添加的），返回 201 与这些任务；还没有任务成功时是 `[]`，等有任务成功后可以再问一次；一次运行已被撤销时返回 409 `planUndone`。电脑不再保留的运行是 404 `noSuchPlanRun`。
+  - 拒绝码：`planEmpty`、`noSuchPlanRun`、`planUndone`。

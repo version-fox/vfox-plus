@@ -23,7 +23,7 @@ import { registryPage } from "./registry";
 import { validSpec } from "./sdk-dialogs";
 
 vi.mock("./overlay", () => ({ openSheet: vi.fn(), openMenu: vi.fn() }));
-vi.mock("./data", () => ({ loadInventory: vi.fn(), loadTasks: vi.fn(), reloadRegistry: vi.fn() }));
+vi.mock("./data", () => ({ loadInventory: vi.fn(), loadTasks: vi.fn(), onTasks: vi.fn(), reloadRegistry: vi.fn() }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());

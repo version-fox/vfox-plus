@@ -100,7 +100,7 @@ func main() {
 	// application serves them for as long as it runs. The settings are loaded before
 	// it starts, so that it starts as they say.
 	workspace.Settings.Load()
-	web := pair.NewHost(workspace, pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit})
+	web := pair.NewHost(workspace, pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit, Version: ui.Version})
 	application, err := ui.New(ui.Options{Workspace: workspace, Environment: environment, Web: web, SSHAuth: sshAuth})
 	if err != nil {
 		log.Fatal(err)

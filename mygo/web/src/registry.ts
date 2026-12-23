@@ -23,11 +23,12 @@ import { repeat } from "lit-html/directives/repeat.js";
 import { api, fetchOk, messageOf, openExternal, type RegistryEntry } from "./api";
 import { loadInventory, loadTasks, reloadRegistry } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
-import { t } from "./i18n";
+import { t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { scopedPath } from "./scope";
+import { openPlan, pickedPlugins, togglePick } from "./plan";
 import { installedSdk } from "./sdk-data";
 import { readOnly, state } from "./state";
 import { addingPlugin, runTask } from "./tasks";
@@ -84,6 +85,9 @@ function card(plugin: RegistryEntry) {
         ? html`<button type="button" class="iconbtn sm" data-home=${plugin.Homepage} aria-label=${named(t("homepage"), plugin.Name)} title=${t("homepage")}
             @click=${() => openExternal(plugin.Homepage)}>${icon("open-in-new", "sm")}</button>`
         : ""}
+      <button type="button" class="iconbtn sm" data-pick=${plugin.Name} aria-pressed=${pickedPlugins().includes(plugin.Name)}
+        aria-label=${named(t(pickedPlugins().includes(plugin.Name) ? "planUnpick" : "planPick"), plugin.Name)} title=${t(pickedPlugins().includes(plugin.Name) ? "planUnpick" : "planPick")}
+        @click=${() => togglePick(plugin.Name)}>${icon("checklist", "sm")}</button>
       <span class="grow"></span>
       ${installedSdk(plugin.Name)
         ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)}
@@ -204,6 +208,7 @@ export function registryPage() {
     actions: html`${refreshing
         ? spinner(t("refresh"), true)
         : html`<button type="button" class="iconbtn" id="regRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>`}
+      <button type="button" class="btn tonal" id="planBtn" @click=${openPlan}>${icon("checklist", "sm")}<span>${pickedPlugins().length ? tf("planOpenPicked", { count: pickedPlugins().length }) : t("planOpen")}</span></button>
       ${readOnly() ? nothing : html`<button type="button" class="btn tonal" id="addPluginBtn" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`}`,
   })}
   <div class="row searchrow">

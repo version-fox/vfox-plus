@@ -64,6 +64,11 @@ type availComputer struct {
 	// keeps, when set, makes the computer take the search choice that it is asked for and have what it had still, as one that
 	// is changed back before the phone reads it.
 	keeps bool
+	// plan is what the computer says applying a plan would do, and run the run that applying it queues; tasks are the tasks that
+	// it lists.
+	plan  remote.Plan
+	run   remote.PlanRun
+	tasks []remote.Task
 	// hold, when not nil, keeps every read waiting until it is closed, so that a test
 	// can show the loading (see holdReads).
 	hold  chan struct{}
@@ -117,6 +122,18 @@ func (f *availComputer) serve(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case req.Method == http.MethodGet && path == "/api/inventory":
 		availWriteJSON(w, f.inventory)
+	case req.Method == http.MethodPost && path == "/api/plan":
+		availWriteJSON(w, f.plan)
+	case req.Method == http.MethodPost && path == "/api/plan/apply":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(f.run)
+	case req.Method == http.MethodPost && (path == "/api/plan/cancel" || path == "/api/plan/undo"):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(remote.PlanTasks{Tasks: []remote.Task{{ID: 9, Operation: remote.OperationUse, Status: remote.TaskQueued}}})
+	case req.Method == http.MethodGet && path == "/api/tasks":
+		availWriteJSON(w, f.tasks)
 	case req.Method == http.MethodGet && strings.HasSuffix(path, "/profile"):
 		name := availSDKName(path)
 		profile, ok := f.profiles[name]

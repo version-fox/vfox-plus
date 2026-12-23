@@ -108,19 +108,18 @@ describe("changing the groups", () => {
     expect(api).toHaveBeenCalledWith("/api/groups/members", { method: "PUT", body: JSON.stringify({ name: "web", path: "/work/a" }) });
   });
 
-  it("forgets a group at once, which Undo makes again with its projects", async () => {
+  it("forgets a group at once, which Undo puts back whole: projects, versions and place", async () => {
     answer([]);
     await deleteGroup("web");
     expect(api).toHaveBeenCalledWith("/api/groups?name=web", { method: "DELETE" });
     expect(vi.mocked(snack).mock.lastCall![0]).toBe("Deleted group web.");
     vi.mocked(api).mockClear().mockResolvedValue({ groups: [web] });
     undoOf()();
-    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(3));
-    expect(vi.mocked(api).mock.calls.map(([path, init]) => path + " " + init?.body)).toEqual([
-      '/api/groups {"name":"web"}',
-      '/api/groups/members {"name":"web","path":"/work/a"}',
-      '/api/groups/members {"name":"web","path":"/work/b"}',
-    ]);
+    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    const [path, init] = vi.mocked(api).mock.calls[0];
+    expect(path).toBe("/api/groups");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(init!.body as string)).toEqual({ name: "web", projects: ["/work/a", "/work/b"], versions: web.versions, index: 0 });
   });
 });
 

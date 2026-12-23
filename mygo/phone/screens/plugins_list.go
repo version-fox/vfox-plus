@@ -20,6 +20,7 @@ package screens
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -216,6 +217,14 @@ func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, insta
 					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.Show(func() bool { return plugin().Homepage != "" }, func() {
 							pluginHomepage(k, plugin)
+						})
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							picked := slices.Contains(strings.Fields(r.planPicked.Get()), name)
+							label := tr("planPick")
+							if picked {
+								label = tr("planUnpick")
+							}
+							return kit.IconButtonSpec{ID: "plan-pick", Icon: "plan", Tooltip: label, Name: label + " " + name, Selected: picked, OnClick: func() { planPickToggle(r.planPicked, name) }}
 						})
 						kit.Spacer(k)
 						ui.DynamicOn(installed, func(installed bool) {

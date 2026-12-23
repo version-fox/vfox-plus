@@ -700,6 +700,34 @@ answer of a search without arguments for `cache.availableHookDuration`, one for
 each setting of the variables that the plugin reads, so a changed mirror shows in
 the list at once; a search with arguments is not kept.
 
+### What vfox 1.1.1 cannot be asked
+
+Two things that other managers (nvm-desktop) offer have no mechanism in vfox, so
+the application does not offer them; a control would only be a promise that vfox
+does not keep.
+
+- **An architecture to install.** `vfox install --help` takes `--all`, `--yes`,
+  `--reinstall`, `--use` and `--as`, no architecture; `vfox config -l` has no such
+  key; the binary reads no `VFOX_ARCH` (its `VFOX_*` variables are `VFOX_HOME`,
+  `VFOX_ORIG_PATH` and the ones of shell integration). A plugin gets the platform
+  in the global `RUNTIME.osType` and `RUNTIME.archType`, which are Go's `GOOS` and
+  `GOARCH` *of the vfox binary* (the guide of vfox-java and vfox-flutter says so;
+  changing them is a way to test a plugin, [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html),
+  not a setting of an install). So an install is always for the architecture of
+  the vfox that runs it; an x86 build on an arm64 machine needs an x86 vfox, or a
+  plugin that has its own option (those appear as the options of its profile, such
+  as a mirror or a variable the plugin reads). `--as` names a second copy of a
+  version; it does not change what is installed.
+- **A name for the version file.** vfox writes `.vfox.toml` and nothing else. The
+  names it *reads* besides it (`.nvmrc`, `.node-version`, `.sdkmanrc`,
+  `.tool-versions`, `gradle/wrapper/gradle-wrapper.properties`, …) are declared by
+  each plugin (`LegacyFilenames`), not by the user. What the user decides are the
+  two settings of `legacyVersionFile` (`enable`, `strategy`), and those are on the
+  settings page of all three frontends and, per plugin, on its Options tab, which
+  lists the files that the plugin reads. A project with a `.vfox.toml` is read
+  from it first; a version from another file is shown as "From a version file"
+  and cannot be removed or written there.
+
 ### Commands a GUI does not run
 
 | Command                                      | Why |

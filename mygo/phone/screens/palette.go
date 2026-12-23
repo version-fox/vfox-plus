@@ -262,12 +262,32 @@ func (r *Root) commandEntries(entries *paletteList, ready, readOnly, hasSdks boo
 	for _, page := range paletteGoes {
 		entries.add(r.goEntry(page, palette.GroupCommands))
 	}
+	if ready {
+		add("health", "doctorCheck", "health", func() {
+			r.app.SelectTab(app.TabOverview)
+			r.service.RefreshDoctor()
+		})
+	}
 	add("refresh", "actionRefresh", "refresh", r.service.Refresh)
 	if !readOnly && hasSdks {
 		add("update-all", "pluginsUpdateAll", "update", func() { r.runTask(remote.TaskRequest{Operation: remote.RequestUpdate}) })
 	}
+	if finishedTasks(r.tasks.Get().Tasks) > 0 {
+		add("clear-tasks", "tasksClearFinished", "succeeded", r.taskClearFinished)
+	}
+	if snapshot, _ := r.service.Notices().Value(); snapshot.Unread > 0 {
+		add("mark-all-read", "noticesMarkAllRead", "markAllRead", func() { r.markNotices(r.service.Place(), true, nil, true) })
+	}
+	if list, _ := r.service.Environments().Value(); len(list.Environments) > 1 || r.place.Get().Environment != remote.LocalEnvironment {
+		add("switch-environment", "environmentSwitch", "envSwitch", r.openEnvironments)
+	}
 	if ready {
 		add("add-plugin", "navAddPlugin", "add", func() { r.app.Push(app.Page{Kind: app.PagePlugins}) })
+		if !readOnly {
+			add("add-from-source", "pluginsAddCustom", "plugins", func() { r.pluginsOpenAdd(r.env) })
+		}
+		add("plan", "planTitle", "plan", func() { r.openPlan(nil) })
+		add("add-project", "projectsAdd", "addProject", r.openAddProject)
 		add("system", "phoneSystemTitle", "detect", r.openSystem)
 	}
 	add("pair", "phonePair", "qrCode", func() { r.app.Push(app.Page{Kind: app.PagePair}) })
@@ -356,7 +376,7 @@ func (r *Root) askedEntries(
 		// A version that is named and not installed is looked for among those to download, which goes before the installed
 		// versions that only hold what was typed, as 18 does 20.18.1.
 		if intent.Version != "" && !named {
-			r.installEntries(entries, intent.Version, matches)
+			r.installEntries(entries, intent.Version, matches, missing)
 		}
 		for _, use := range uses {
 			entries.add(use)
@@ -366,12 +386,13 @@ func (r *Root) askedEntries(
 			open(inUse)
 		}
 	case palette.VerbInstall:
-		r.installEntries(entries, intent.Version, matches)
+		r.installEntries(entries, intent.Version, matches, missing)
 	}
 }
 
-// installEntries install a version: they open the versions of the plugin to download, searched for the version.
-func (r *Root) installEntries(entries *paletteList, version string, matches []string) {
+// installEntries install a version: they open the versions of the plugin to download, searched for the version, and install it
+// by its name, as of a plugin that vfox adds with it.
+func (r *Root) installEntries(entries *paletteList, version string, matches, missing []string) {
 	for _, name := range matches {
 		title := tr("paletteVersions", "name", name)
 		if version != "" {
@@ -380,6 +401,18 @@ func (r *Root) installEntries(entries *paletteList, version string, matches []st
 		entries.add(paletteCommand{
 			Entry:  palette.Entry{ID: "install:" + name + ":" + version, Group: palette.GroupAsked, Title: title},
 			avatar: name, run: func() { r.app.Push(app.Page{Kind: app.PageDownload, Name: name, Search: version}) },
+		})
+	}
+	if version == "" {
+		return
+	}
+	for _, name := range append(slices.Clone(matches), missing...) {
+		entries.add(paletteCommand{
+			Entry: palette.Entry{ID: "install-by-name:" + name + "@" + version, Group: palette.GroupAsked, Title: tr("paletteInstallByName", "name", name, "version", version)},
+			icon:  "terminal", run: func() {
+				profile, _ := r.service.Profile(name).Value()
+				r.availOpenInstallName(r.env, name, profile, version)
+			},
 		})
 	}
 }

@@ -160,17 +160,28 @@ func (m *EnvModel) DeleteGroup(name string) (restore func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() {
-		_ = m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
-			// A name that was taken since is not given twice, and a project that was put in another group stays there.
-			if settings.GroupNamed(groups, gone.Name) >= 0 {
-				return groups, nil
+	return func() { _ = m.RestoreGroup(gone, at) }, nil
+}
+
+// RestoreGroup puts back a group that was forgotten, as it was: its projects in their order, the versions that it held, and at
+// the place it had among the groups (at, counted from 0; the end where there are fewer). A name that was taken since is not
+// given twice (ErrGroupNameTaken), and a project that was put in another group stays there.
+func (m *EnvModel) RestoreGroup(gone settings.ProjectGroup, at int) error {
+	gone.Name = strings.TrimSpace(gone.Name)
+	if err := m.ValidGroupName(gone.Name, ""); err != nil {
+		return err
+	}
+	return m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
+		back := gone.Clone()
+		back.Projects = slices.DeleteFunc(back.Projects, func(folder string) bool { return settings.GroupOf(groups, folder) >= 0 })
+		back.Projects = slices.Compact(back.Projects)
+		for sdk, version := range back.Versions {
+			if sdk == "" || version == "" {
+				delete(back.Versions, sdk)
 			}
-			back := gone.Clone()
-			back.Projects = slices.DeleteFunc(back.Projects, func(folder string) bool { return settings.GroupOf(groups, folder) >= 0 })
-			return slices.Insert(groups, min(at, len(groups)), back), nil
-		})
-	}, nil
+		}
+		return slices.Insert(groups, max(0, min(at, len(groups))), back), nil
+	})
 }
 
 // AddToGroup puts the project in folder in the group called name. A project is in one group: it leaves the one it was in,

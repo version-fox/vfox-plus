@@ -1087,14 +1087,15 @@ Grouped in segmented lists:
   icon without its plate; see [the architecture](architecture.md#the-tray). The lightweight mode needs no other devices, in the
   web interface as on the desktop: its switch and *Quit vfox+* do not wait for them.
 - **Appearance**, in the web interface: the light, the dark or the system (`settingsTheme`) and the animation, in full, reduced or as
-  the system asks (`settingsMotion`), which the browser keeps; the computer's own are those of its application. **About** links the
-  source, the documentation and the licences. **Backup** writes the settings to a file of the browser (`GET /api/backup`) and reads one:
+  the system asks (`settingsMotion`), which the browser keeps; the computer's own are those of its application. **About** has the version of the computer's vfox+ with *Up to date* or *Update … available*, which opens *What's new in …*
+  (`GET /api/update`: the notes as lines of text, which the page shows as text and never as markup, and the page of the release, kept for ten
+  minutes), and links the source, the documentation and the licences. **Backup** writes the settings to a file of the browser (`GET /api/backup`) and reads one:
   the changes that the file would make are listed first (`backupPreviewTitle`), and applying them has *Undo*
   (`POST /api/backup/undo`).
 - **Groups of projects**, in the web interface as on the desktop: under the list of the projects (`projectGroups`), each group opens a
   sheet to add and take out projects and to set a version for all of them (`POST /api/groups/use`, whose *Undo* has each project
   use what it used before, or take the tool out); a project row shows its group, and the menu of a project adds it to a group or takes it
-  out. Deleting a group has *Undo*, which makes the group again with its projects (not the versions that it kept).
+  out. Deleting a group has *Undo*, which puts the group back whole in one request (`POST /api/groups` with `projects`, `versions` and `index`): its projects in their order, the versions that it kept and its place among the groups; a project that joined another group meanwhile stays there.
 - **SSH hosts**, on the desktop: the [hosts](#ssh-hosts) that the person adds, edits and removes.
 - **vfox**: the executable with its origin (`settingsExecutableDetected`,
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
@@ -1222,7 +1223,7 @@ which three buttons fill: *Paste*, *Photo* (the camera reads the code live in a 
 *Take the photo*, as the way back to a photo; a code that is no pairing link is named and the camera goes on) and *Picture* (an image of the code).
 Each tab has a *Search* button in its header that opens the command palette, which the keyboard opens with Ctrl+K, and which
 lists the pages, the installed SDKs and their versions, the projects and the plugins of the registry of the computer
-shown, and reads the same words as the desktop (*use go 1.22*, *install java 21*, *add zig*).
+shown, and reads the same words as the desktop (*use go 1.22*, *install java 21*, which also offers *Install java@21 by name*, *add zig*). It has the commands of the desktop that a phone has: *Check health*, *Refresh*, *Update all plugins*, *Clear finished tasks*, *Mark all as read*, *Switch environment*, *Add plugin*, *Add from source…*, *Add project* and *System*.
 *Connect* checks the computer and opens the dialog *Trust this computer?*. The dialog shows
 *Checking the computer…* while the check runs, then the address that the link names (`host:port`) and the
 fingerprint of the certificate, each under its name, with *Cancel* and *Trust and pair*. A line in red warns
@@ -1402,8 +1403,8 @@ the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with
 ## Groups, plan, backup and the smaller tools
 
 - **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo.
-- **Plan** (Registry page, Alt+P): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo.
+- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog, and the phone asks the computer every two seconds whether the run has ended to say *N commands done.* with Undo.
 - **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
 - **Backup** (Settings): Export writes the settings without secrets, devices or other environments; Import shows the changes first and adds, never removes, with an Undo.
-- **What's new** (Settings, update row) shows the notes of the release.
+- **What's new** (Settings, update row; in the web interface the version row of *About*) shows the notes of the release.
 - **Which**: where a shell would run another program than the version, the SDK page says which.

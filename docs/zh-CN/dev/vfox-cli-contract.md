@@ -511,6 +511,23 @@ Retargeted global, current project, and session links. In other projects, rerun 
 `VFOX_NODEJS_LIBC`（`musl` 或 `glibc`）、`VFOX_GRADLE_MIRRORS`、`VFOX_GOLANG_MIRROR`（以 `/` 结尾）、`VFOX_PYTHON_MIRROR`、`VFOX_PYTHON_UV_BUILD_MIRROR`、`VFOX_PYTHON_USE_UV_BUILD`（`0` 或 `1`）、`VFOX_PYTHON_UV_LIBC`（`gnu` 或 `musl`）与 `VFOX_PYTHON_REGISTER_PY_LAUNCHER`（Windows 上设为 `0` 则关闭启动器注册）与 `VFOX_JAVA_JDKS_LINKS`（把 JDK 暴露给 Gradle 与 IDEA）。`VFOX_FLUTTER_OHOS_REPOSITORY`（网址或绝对路径）指定另一个仓库，vfox-flutter 从那里获取 OpenHarmony 构建；选项页签提供一个镜像 AtomGit。`PHP_WITH_PEAR`（PHP 7.4 及以后）、`PHP_WITH_MHASH`（PHP 8.4 及以后）与 `PHP_WITHOUT_PCRE_JIT`（取 `yes` 或 `no`）是 vfox-php 在 Linux 和 macOS 上的构建选项；PHP 7.4 之前默认构建 PEAR，用 `PHP_WITHOUT_PEAR` 关闭。插件的选项页签把这些开关写进同一个列表。`PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以选项页签不提供它们：在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置，应用会把这一列表传给每条 vfox 命令。vfox-dart、vfox-kotlin、vfox-dotnet、vfox-cmake、vfox-deno、vfox-scala 与 vfox-zig 不读取上述任何变量：它们的选项页签只有说明、可安装的名称与文档。vfox-groovy 读取 `VFOX_GROOVY_MIRROR`，选项页签提供 dlcdn.apache.org 这一个只保留当前发行版的 Apache 归档镜像。vfox-elixir 读取 `VFOX_ELIXIR_MIRROR`，Linux 上选项页签以 `hex` 值提供预编译构建。vfox-erlang 读取 `USE_PREBUILT_OTP`（Linux 上选项页签提供 `ubuntu-20.04`、`ubuntu-22.04` 与 `ubuntu-24.04`），`OTP_CONFIGURE_ARGS` 与 `MAKEFLAGS` 为自由文本，在*设置 → 环境变量*里设置。vfox-clang 读取 `Conda_Forge`（选项页签提供两个镜像），以及 `GITHUB_URL`（在*设置 → 环境变量*里设置，没有预设）。vfox-etcd 读取 `BUILD_WITH_FAILPOINT`，但选项页签不提供它，因为只有部分发行版能带 failpoint 构建；只有值 `yes` 会开启该构建，`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。vfox-cmake 的探测钩子读取 `CMAKE_HOME`，和 `PHP_CONFIGURE_OPTIONS` 一样在*设置 → 环境变量*里设置。vfox 按参数列表把搜索的答案缓存 `cache.availableHookDuration`，
 无参数搜索的缓存按插件读取的环境变量区分，所以更换镜像后列表立即反映出来；带参数的搜索不缓存。
 
+### vfox 1.1.1 不能被要求做的事
+
+nvm-desktop 等管理器提供的两件事，vfox 没有对应机制，所以应用不提供：做一个控件只是许下 vfox 兑现不了的承诺。
+
+- **按架构安装。** `vfox install --help` 只有 `--all`、`--yes`、`--reinstall`、`--use`、`--as`，没有架构；
+  `vfox config -l` 没有这样的键；二进制也不读 `VFOX_ARCH`（它的 `VFOX_*` 变量只有 `VFOX_HOME`、
+  `VFOX_ORIG_PATH` 和 shell 集成用的那些）。插件通过全局的 `RUNTIME.osType`、`RUNTIME.archType` 取得平台，
+  它们是 *运行 vfox 的二进制* 的 `GOOS`、`GOARCH`（vfox-java、vfox-flutter 的文档都这样写；改写它们是测试插件的办法，
+  见 [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html)，不是安装的设置）。
+  所以安装总是针对运行它的 vfox 的架构；要在 arm64 机器上装 x86 版，需要一个 x86 的 vfox，或插件自带的选项
+  （那会出现在它的配置档的选项里，如镜像或插件读取的变量）。`--as` 只是给同一版本再起一个名字的副本，不改变装什么。
+- **版本文件的名字。** vfox 只写 `.vfox.toml`。除它之外 *读* 的文件名（`.nvmrc`、`.node-version`、`.sdkmanrc`、
+  `.tool-versions`、`gradle/wrapper/gradle-wrapper.properties` 等）由各插件声明（`LegacyFilenames`），
+  不由用户决定。用户能决定的是 `legacyVersionFile` 的两个设置（`enable`、`strategy`），它们在三个前端的设置页里，
+  并且每个插件的"选项"页还列出该插件读取的文件。有 `.vfox.toml` 的项目先读它；来自其他文件的版本显示为
+  "来自版本文件"，不能在那里删除或写入。
+
 ### GUI 不跑的命令
 
 | 命令 | 原因 |

@@ -156,6 +156,12 @@ const (
 	CodeGroupNameTaken = "groupNameTaken"
 	// CodeNoSuchGroup: there is no such group.
 	CodeNoSuchGroup = "noSuchGroup"
+	// CodePlanEmpty: the plan has nothing to do.
+	CodePlanEmpty = "planEmpty"
+	// CodeNoSuchPlanRun: there is no such applied plan, which the computer forgets once it has others after it.
+	CodeNoSuchPlanRun = "noSuchPlanRun"
+	// CodePlanUndone: the plan was taken back already.
+	CodePlanUndone = "planUndone"
 
 	// CodeInstallRunning: vfox is being installed already.
 	CodeInstallRunning = "installRunning"

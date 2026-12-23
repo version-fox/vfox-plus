@@ -22,6 +22,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -91,7 +92,7 @@ func refuseGroup(writer http.ResponseWriter, err error) bool {
 	return true
 }
 
-// serveGroups lists the groups (GET), makes one (POST {name}), renames one (PUT {name, newName}) and forgets one (DELETE
+// serveGroups lists the groups (GET), makes one (POST {name}, or puts back a forgotten one with {projects, versions, index}), renames one (PUT {name, newName}) and forgets one (DELETE
 // ?name=); its projects stay projects.
 func (s *Server) serveGroups(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
@@ -110,12 +111,25 @@ func (s *Server) serveGroups(writer http.ResponseWriter, request *http.Request) 
 		var req struct {
 			Name    string `json:"name"`
 			NewName string `json:"newName"`
+			// Projects, Versions and Index are what puts back a group that was forgotten (POST only): its listed projects
+			// in their order, the versions that it held, and its place among the groups.
+			Projects []string          `json:"projects"`
+			Versions map[string]string `json:"versions"`
+			Index    int               `json:"index"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&req); err != nil {
 			refuseBody(writer, err, CodeMissingFields, "A name is required.")
 			return
 		}
-		if request.Method == http.MethodPost {
+		if request.Method == http.MethodPost && (len(req.Projects) > 0 || len(req.Versions) > 0 || req.Index > 0) {
+			back := settings.ProjectGroup{Name: req.Name, Versions: req.Versions}
+			for _, path := range req.Projects {
+				if folder, ok := listed(model, path); ok {
+					back.Projects = append(back.Projects, folder)
+				}
+			}
+			err = model.RestoreGroup(back, req.Index)
+		} else if request.Method == http.MethodPost {
 			err = model.CreateGroup(req.Name)
 		} else {
 			err = model.RenameGroup(req.Name, req.NewName)

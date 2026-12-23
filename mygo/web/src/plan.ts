@@ -1,0 +1,304 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The plan: a preview of what a set of plugins and versions would do, which runs nothing, and the button that queues it as one run
+// that can be cancelled and undone as a whole (docs/en/dev/ui-spec.md#plan-a-preview; the desktop's mygo/ui/plan.go does the same,
+// and the computer works the plan out: docs/en/dev/remote-protocol.md, "Plan").
+
+import { html, nothing } from "lit-html";
+import { live } from "lit-html/directives/live.js";
+import { repeat } from "lit-html/directives/repeat.js";
+import { api, messageOf, showError, snack, type Plan, type PlanEntry, type PlanRun, type Task } from "./api";
+import { loadTasks, onTasks } from "./data";
+import { notSending, sendRequest } from "./dialog-send";
+import { t, tf, tn, type Key } from "./i18n";
+import { openSheet } from "./overlay";
+import { update } from "./render";
+import { navigate } from "./router";
+import { state } from "./state";
+import { isActive } from "./tasks";
+import { groupHeader, icon } from "./ui";
+
+// ---- the plugins that are picked in the registry ----
+
+let picked: string[] = [];
+
+/** The plugins that the registry has picked for the plan. */
+export const pickedPlugins = (): readonly string[] => picked;
+
+/** Picks the plugin for the plan, or lets it go. */
+export function togglePick(name: string): void {
+  picked = picked.includes(name) ? picked.filter((one) => one !== name) : [...picked, name];
+  update();
+}
+
+/** Forgets what was picked, as the environment that it was picked in is left. */
+export function forgetPicked(): void {
+  picked = [];
+}
+
+// ---- what is asked ----
+
+/**
+ * The entries of the field of the plan: a plugin on each line, or several on one, separated by spaces or commas, each `plugin` or
+ * `plugin@version`; blank lines and those that start with # are left out.
+ */
+export function parsePlanLines(text: string): PlanEntry[] {
+  const entries: PlanEntry[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    for (const word of line.split(/[\s,]+/)) {
+      if (!word) continue;
+      const at = word.indexOf("@");
+      const sdk = at < 0 ? word : word.slice(0, at);
+      const version = at < 0 ? "" : word.slice(at + 1);
+      if (sdk) entries.push(version ? { sdk, version } : { sdk });
+    }
+  }
+  return entries;
+}
+
+/** The value of the choice of where the versions of a plan are used: nowhere, globally, or "project:" and the folder. */
+export const USE_NOWHERE = "none";
+export const USE_GLOBAL = "global";
+export const USE_PROJECT = "project:";
+
+/** The entries with where their versions are used, which a plugin without a version has none of. */
+export function withScope(entries: PlanEntry[], choice: string): PlanEntry[] {
+  return entries.map((entry) => {
+    if (!entry.version) return entry;
+    if (choice === USE_GLOBAL) return { ...entry, scope: "global" };
+    if (choice.startsWith(USE_PROJECT)) return { ...entry, scope: "project", project: choice.slice(USE_PROJECT.length) };
+    return entry;
+  });
+}
+
+const projectName = (path: string): string => state.projects?.projects.find((project) => project.path === path)?.name ?? path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path;
+
+/** What the computer says applying the entries would do. */
+export const previewPlan = (entries: PlanEntry[]) => api("/api/plan", { method: "POST", body: JSON.stringify({ entries }) }) as Promise<Plan>;
+
+// ---- applying it ----
+
+/** A plan that was applied, whose tasks have not all ended. */
+interface Pending {
+  environment: string;
+  id: string;
+  tasks: number[];
+}
+
+const pending: Pending[] = [];
+
+/** Queues the entries as one run, and says so with the button that cancels what has not run; what it did, once it ran, with the button that takes it back. */
+export async function applyPlan(entries: PlanEntry[]): Promise<string | null> {
+  const environment = state.environment;
+  let run: PlanRun;
+  try {
+    run = (await api("/api/plan/apply", { method: "POST", body: JSON.stringify({ entries }) })) as PlanRun;
+  } catch (error) {
+    return messageOf(error);
+  }
+  void loadTasks();
+  if (environment !== state.environment) return null;
+  const tasks = run.tasks ?? [];
+  pending.push({ environment, id: run.id, tasks: tasks.map((task) => task.id) });
+  picked = [];
+  navigate({ page: "tasks" });
+  snack(tn("planQueuedOne", "planQueuedMany", tasks.length), t("cancel"), () => void cancelRun(run.id), false, true);
+  return null;
+}
+
+async function cancelRun(id: string): Promise<void> {
+  try {
+    await api("/api/plan/cancel", { method: "POST", body: JSON.stringify({ id }) });
+  } catch (error) {
+    showError(messageOf(error));
+  }
+  void loadTasks();
+}
+
+async function undoRun(id: string): Promise<void> {
+  try {
+    const undone = (await api("/api/plan/undo", { method: "POST", body: JSON.stringify({ id }) })) as { tasks?: Task[] };
+    if (!undone.tasks?.length) snack(t("planUndoneNothing"));
+  } catch (error) {
+    showError(messageOf(error));
+  }
+  void loadTasks();
+}
+
+// What the tasks of a plan say once they all ended: the Undo of what was done.
+onTasks((tasks) => {
+  for (let at = pending.length - 1; at >= 0; at--) {
+    const one = pending[at];
+    const mine = tasks.filter((task) => one.tasks.includes(task.id));
+    if (mine.some((task) => isActive(task))) continue;
+    pending.splice(at, 1);
+    const done = mine.filter((task) => task.status === "succeeded").length;
+    if (!done || one.environment !== state.environment) continue;
+    snack(tn("planDoneOne", "planDoneMany", done), t("actionUndo"), () => void undoRun(one.id), false, true);
+  }
+});
+
+// ---- the sheet ----
+
+interface Sheeted {
+  view: "edit" | "preview";
+  text: string;
+  scope: string;
+  plan: Plan | null;
+  entries: PlanEntry[];
+  sending: ReturnType<typeof notSending>;
+}
+
+/** Opens the sheet of the plan, with the plugins that are picked in it. */
+export function openPlan(): void {
+  const sheet: Sheeted = { view: "edit", text: picked.join("\n"), scope: USE_NOWHERE, plan: null, entries: [], sending: notSending() };
+  openSheet({
+    title: () => t("planTitle"),
+    icon: "checklist",
+    onClose: () => (sheet.sending.closed = true),
+    body: (close) => (sheet.view === "edit" ? editView(sheet, close) : previewView(sheet, close)),
+  });
+}
+
+function editView(sheet: Sheeted, close: () => void) {
+  const projects = state.projects?.projects ?? [];
+  const entries = parsePlanLines(sheet.text);
+  const submit = (event: Event) => {
+    event.preventDefault();
+    if (!entries.length) return;
+    const asked = withScope(entries, sheet.scope);
+    return sendRequest(
+      sheet.sending,
+      async () => {
+        try {
+          sheet.plan = await previewPlan(asked);
+        } catch (error) {
+          return messageOf(error);
+        }
+        sheet.entries = asked;
+        return null;
+      },
+      () => {
+        sheet.view = "preview";
+        update();
+      },
+    );
+  };
+  return html`<form @submit=${submit} aria-busy=${sheet.sending.busy}>
+    <div class="field"><label for="planText">${t("planEntries")}</label>
+      <textarea id="planText" rows="4" class="mono" data-autofocus autocomplete="off" spellcheck="false" placeholder=${t("planHint")} .value=${live(sheet.text)}
+        @input=${(event: Event) => {
+          sheet.text = (event.target as HTMLTextAreaElement).value;
+          sheet.sending.refusal = "";
+          update();
+        }}></textarea></div>
+    <div class="field"><label for="planScope">${t("planUses")}</label>
+      <select id="planScope" @change=${(event: Event) => ((sheet.scope = (event.target as HTMLSelectElement).value), update())}>
+        <option value=${USE_NOWHERE} .selected=${sheet.scope === USE_NOWHERE}>${t("planUseNowhere")}</option>
+        <option value=${USE_GLOBAL} .selected=${sheet.scope === USE_GLOBAL}>${t("planUseGlobal")}</option>
+        ${repeat(projects, (project) => project.path, (project) => html`<option value=${USE_PROJECT + project.path} .selected=${sheet.scope === USE_PROJECT + project.path}>${tf("planUseProject", { name: project.name })}</option>`)}
+      </select></div>
+    ${sheet.sending.refusal ? html`<p class="t-label bad" id="planProblem" role="alert">${sheet.sending.refusal}</p>` : nothing}
+    <div class="actions">
+      <button type="button" class="btn text" id="planCancel" @click=${close}>${t("cancel")}</button>
+      <button type="submit" class="btn primary" id="planPreview" ?disabled=${sheet.sending.busy || !entries.length}>${icon("checklist", "sm")}<span>${t("planPreview")}</span></button>
+    </div>
+  </form>`;
+}
+
+const line = (id: string, text: string, cls = "") => html`<p class=${"t-body plan-line " + cls} data-plan=${id}>${text}</p>`;
+
+/** What the plan would do, in the order that it does it: the plugins, the versions, what is put in effect, the variables that change, what may stand in the way, what cannot be done, and the commands. */
+export function planBody(plan: Plan) {
+  const section = (title: Key, body: unknown) => html`${groupHeader(t(title))}<div class="plan-section">${body}</div>`;
+  const where = (use: Plan["uses"][number]) => (use.scope === "project" ? tf("planScopeProject", { name: projectName(use.project ?? "") }) : t("planScopeGlobal"));
+  const conflictKey: Record<string, Key> = { shadowed: "planConflictShadowed", system: "planConflictSystem", linked: "planConflictLinked" };
+  const envBySdk = new Map<string, string[]>();
+  for (const one of plan.env) envBySdk.set(one.sdk, [...(envBySdk.get(one.sdk) ?? []), one.variable]);
+  return html`
+    ${plan.plugins.length
+      ? section(
+          "planPlugins",
+          plan.plugins.map((one) =>
+            line("plugin:" + one.name, one.added ? tf("planPluginHave", { name: one.name }) : tf("planPluginAdd", { name: one.name, source: shortSource(one.source ?? "") || t("planRegistry") })),
+          ),
+        )
+      : nothing}
+    ${plan.versions.length
+      ? section(
+          "planVersions",
+          plan.versions.map((one) => {
+            const name = one.sdk + "@" + one.version;
+            const text = one.alias ? tf("planVersionAlias", { name, version: one.alias }) : one.installed ? tf("planVersionHave", { name }) : tf("planVersionInstall", { name });
+            const by = one.usedBy?.length ? " " + tf("planUsedBy", { projects: one.usedBy.map(projectName).join(", ") }) : "";
+            return line("version:" + name, text + by);
+          }),
+        )
+      : nothing}
+    ${plan.uses.length
+      ? section(
+          "planUses",
+          plan.uses.map((one, i) =>
+            one.same
+              ? line("use" + i, tf("planUseSame", { sdk: one.sdk, where: where(one), version: one.version }), "muted")
+              : line("use" + i, tf("planUseChange", { sdk: one.sdk, where: where(one), was: one.was || "–", now: one.version })),
+          ),
+        )
+      : nothing}
+    ${envBySdk.size ? section("planEnvironment", [...envBySdk].map(([sdk, variables]) => line("env:" + sdk, tf("planEnv", { sdk, variables: variables.join(", ") })))) : nothing}
+    ${plan.conflicts.length
+      ? section(
+          "planConflicts",
+          plan.conflicts.map((one, i) => line("conflict" + i, tf(conflictKey[one.kind] ?? "planConflictSystem", { sdk: one.sdk, path: one.path ?? "", version: one.version ?? "" }), "bad")),
+        )
+      : nothing}
+    ${plan.problems.length
+      ? section(
+          "planProblems",
+          plan.problems.map((one, i) => line("problem" + i, one.entry.sdk + ": " + (one.unknown ? t("planUnknownPlugin") : (one.reason ?? "")), "bad")),
+        )
+      : nothing}
+    ${section(
+      "planCommands",
+      plan.commands.length ? plan.commands.map((command, i) => html`<code class="plan-command" data-plan=${"command" + i}>${command.line}</code>`) : line("none", t("planNothing"), "muted"),
+    )}`;
+}
+
+/** The repository as its owner names it, as the registry shows it. */
+const shortSource = (url: string): string => {
+  const m = /^https?:\/\/github\.com\/([^/?#]+)\/([^/?#]+)/i.exec(url);
+  return m ? m[1] + "/" + m[2].replace(/\.git$/i, "") : url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+};
+
+function previewView(sheet: Sheeted, close: () => void) {
+  const plan = sheet.plan!;
+  const apply = () =>
+    sendRequest(
+      sheet.sending,
+      () => applyPlan(sheet.entries),
+      close,
+    );
+  return html`<div id="planBody" aria-busy=${sheet.sending.busy}>${planBody(plan)}</div>
+    ${sheet.sending.refusal ? html`<p class="t-label bad" id="planProblem" role="alert">${sheet.sending.refusal}</p>` : nothing}
+    <div class="actions">
+      <button type="button" class="btn text" id="planCancel" @click=${close}>${t("cancel")}</button>
+      <button type="button" class="btn text" id="planBack" @click=${() => ((sheet.view = "edit"), (sheet.sending.refusal = ""), update())}>${icon("arrow-back", "sm")}<span>${t("back")}</span></button>
+      <button type="button" class="btn primary" id="planApply" ?disabled=${sheet.sending.busy || !plan.commands.length} @click=${apply}>${icon("check", "sm")}<span>${t("planApply")}</span></button>
+    </div>`;
+}

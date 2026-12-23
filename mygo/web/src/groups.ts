@@ -111,18 +111,16 @@ export async function joinGroup(name: string, path: string): Promise<void> {
   );
 }
 
-/** Forgets a group, whose projects stay, and says so with the button that makes it again with its projects. */
+/** Forgets a group, whose projects stay, and says so with the button that puts it back as it was. */
 export async function deleteGroup(name: string): Promise<void> {
-  const group = groupsShown().find((one) => one.name === name);
+  const index = groupsShown().findIndex((one) => one.name === name);
+  const group = groupsShown()[index];
   if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE"))) return;
   snack(
     tf("projectGroupDeleted", { name }),
     t("actionUndo"),
-    () =>
-      void (async () => {
-        if (!say(await createGroup(name))) return;
-        for (const member of group?.projects ?? []) say(await addMember(name, member.path));
-      })(),
+    // One request puts it back whole: its projects in their order, the versions that it held, and its place.
+    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: Math.max(index, 0) }).then(say),
     false,
     true,
   );

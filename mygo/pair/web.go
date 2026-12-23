@@ -43,6 +43,8 @@ import (
 //	/api/vfox/installer       install vfox: what would be installed (GET), install it (POST)
 //	/api/projects             the projects (GET), add a suggested one (POST), forget one (DELETE)
 //	/api/projects/install     install the missing versions of a project (POST)
+//	/api/plan                 what a set of plugins and versions would do, which runs nothing (POST)
+//	/api/plan/apply           queue it as one run (POST); /api/plan/cancel and /api/plan/undo take {id} (POST)
 //	/api/scene                the conveyor of the installations and the map
 //	/api/theme                the colour scheme of the application, light and dark
 //	/api/tasks                list tasks (GET) and start one (POST)

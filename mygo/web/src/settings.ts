@@ -32,6 +32,7 @@ import { chosenEnvironment } from "./environments";
 import { setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
+import { loadRelease, releaseRow } from "./release";
 import { renderNow, update } from "./render";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
@@ -124,6 +125,7 @@ export function loadWeb(): void {
     });
   // The devices that are paired change with the connections, and the computer says so by the same event.
   void loadDevices();
+  void loadRelease();
 }
 
 /** Reads what the page of the settings shows and is out of date. */
@@ -476,6 +478,7 @@ function aboutSection() {
         <span class="icon-tile">${icon("deployed-code")}</span>
         <span class="grow"><b>vfox+</b><span class="muted t-body">${t("aboutLicense")}</span></span>
       </div>
+      ${releaseRow()}
       ${link("aboutSource", { icon: "code" }, t("aboutSource"), REPOSITORY)}
       ${link("aboutDocs", { icon: "menu-book" }, t("aboutDocs"), DOCS)}
       ${link("aboutLicenses", { icon: "gavel" }, t("aboutLicenses"), REPOSITORY + "/blob/main/LICENSE")}

@@ -101,6 +101,46 @@ export interface Group {
   versions: Record<string, string>;
 }
 
+/** One thing that a plan is asked for: a plugin, and of it a version to install and to use (POST /api/plan). */
+export interface PlanEntry {
+  sdk: string;
+  /** A plugin URL to add the plugin from, left out for the registry. */
+  source?: string;
+  version?: string;
+  scope?: "global" | "project";
+  /** The listed folder of the project, where the scope is the project. */
+  project?: string;
+}
+
+/** What a plan does, worked out by the computer from what it knows, which runs nothing (POST /api/plan). */
+export interface Plan {
+  plugins: { name: string; source?: string; official?: boolean; added?: boolean; known?: boolean; command?: string }[];
+  versions: { sdk: string; version: string; installed?: boolean; alias?: string; linked?: string; usedBy?: string[]; command?: string }[];
+  uses: { sdk: string; version: string; scope: string; project?: string; was?: string; same?: boolean; command: string }[];
+  env: { sdk: string; variable: string }[];
+  conflicts: { sdk: string; kind: "shadowed" | "system" | "linked" | string; path?: string; version?: string }[];
+  problems: { entry: PlanEntry; reason?: string; unknown?: boolean }[];
+  commands: { line: string; operation: string }[];
+}
+
+/** A plan that was applied (POST /api/plan/apply): its tasks, in their order, which cancel and undo go by its id. */
+export interface PlanRun {
+  id: string;
+  plan: Plan;
+  tasks: Task[];
+}
+
+/** The newest release of vfox+ and its notes (GET /api/update); the notes are lines of someone else's text, never markup. */
+export interface Release {
+  /** The version that the computer runs, empty where it does not know. */
+  current: string;
+  version: string;
+  newer: boolean;
+  page?: string;
+  notes: string[];
+  truncated?: boolean;
+}
+
 /** What a change of a version of a group queued (POST /api/groups/use). */
 export interface GroupUse {
   tasks: Task[];

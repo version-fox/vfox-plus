@@ -39,6 +39,9 @@ describe("a refusal", () => {
       ["groupNameLong", "The name is too long.", "名称太长。"],
       ["groupNameTaken", "Another group has this name.", "已有同名分组。"],
       ["noSuchGroup", "There is no such group.", "没有这个分组。"],
+      ["planEmpty", "The plan has nothing to do.", "计划无事可做。"],
+      ["noSuchPlanRun", "The computer no longer keeps this plan.", "电脑已不再保存这个计划。"],
+      ["planUndone", "This plan was taken back already.", "这个计划已经撤销过了。"],
       ["notExport", "This file is not an export of vfox+ settings.", "此文件不是 vfox+ 设置的导出文件。"],
     ];
     for (const [code, en, zh] of codes) {

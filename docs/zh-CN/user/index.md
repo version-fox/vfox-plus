@@ -72,8 +72,8 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
   [Java、Node.js、Flutter、Gradle、Go 与 Python](using.md#javanodejsfluttergradlego-与-python)。vfox-erlang、vfox-clang、vfox-etcd、vfox-deno、vfox-groovy、vfox-scala、vfox-zig 与 vfox-elixir 各有一节：[Erlang 与 Clang](using.md#erlang-与-clang)、[Elixir](using.md#elixir) 与 [etcd、Deno、Groovy、Scala 与 Zig](using.md#etcddenogroovyscala-与-zig)。
 - 一步安装并使用某个版本、以自己起的名称再装一份同一版本、把机器上已有的 SDK 链接进来、给版本起别名、
   把已安装版本移到别的文件夹，检查 vfox 与已安装 SDK 的健康状况，并忽略与你无关的发现。
-- 用[分组](using.md#分组)让项目保持同样的版本，在安装前预览一组插件与版本会做什么（[预演](using.md#预演)，仅桌面应用），复制 `vfox exec` 命令
-  或在某个版本的环境里打开终端，用你的编辑器打开项目，并导出、导入设置（[设置](using.md#设置)）。网页界面有分组、备份和复制命令；手机端 App 都没有。
+- 用[分组](using.md#分组)让项目保持同样的版本，在安装前预览一组插件与版本会做什么（[预演](using.md#预演)），复制 `vfox exec` 命令
+  或在某个版本的环境里打开终端，用你的编辑器打开项目，并导出、导入设置（[设置](using.md#设置)）。网页界面有分组、预演、备份和复制命令；手机端 App 只有预演。
 - 你允许的话，同一网络里的手机、网关和其他电脑可以连接它（走 HTTPS）；还可以不留窗口地在后台
   运行，见[其他设备与轻量模式](remote.md)。
 

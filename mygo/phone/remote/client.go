@@ -260,7 +260,8 @@ func environmentPath(environment, path string) string {
 	case path == "/api/inventory", path == "/api/doctor", path == "/api/tasks", path == "/api/tasks/finished",
 		path == "/api/plugins", path == "/api/settings", path == "/api/config", path == "/api/projects",
 		path == "/api/projects/install", path == "/api/scene", path == "/api/system", path == "/api/shells",
-		path == "/api/vfox/installer", path == "/api/notices",
+		path == "/api/vfox/installer", path == "/api/notices", path == "/api/plan", path == "/api/plan/apply",
+		path == "/api/plan/cancel", path == "/api/plan/undo",
 		strings.HasPrefix(path, "/api/sdks/"):
 		return "/api/environments/" + url.PathEscape(environment) + strings.TrimPrefix(path, "/api")
 	}

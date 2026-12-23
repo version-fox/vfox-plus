@@ -21,6 +21,8 @@ package screens
 // plugins_rules.go.
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -57,6 +59,18 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 					Icon:    "refresh",
 					Tooltip: tr("actionRefresh"),
 					OnClick: r.service.RefreshRegistry,
+				}
+			})
+		},
+		func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				label := tr("planOpen")
+				if picked := len(strings.Fields(r.planPicked.Get())); picked > 0 {
+					label = tr("planOpenPicked", "count", picked)
+				}
+				return kit.ButtonSpec{
+					ID: "plan", Kind: kit.TonalButton, Label: label, Icon: "plan",
+					OnClick: func() { r.openPlan(strings.Fields(r.planPicked.Peek())) },
 				}
 			})
 		},

@@ -1147,3 +1147,16 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
   .switch[aria-checked="true"]{border-color:Highlight;background:Highlight}
   .switch[aria-checked="true"]::after,.switch[aria-checked="true"]:hover::after{background:HighlightText}
 }
+
+/* The notes of a release: text of someone else, a line each. */
+.notes{display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto;overflow-wrap:anywhere;user-select:text}
+.noteline.bullet{padding-inline-start:1em;text-indent:-0.8em}
+.noteline.bullet::before{content:"• "}
+.notegap{display:block;height:8px}
+
+/* The plan: the lines of what it would do, and the commands that it queues as cards. */
+.plan-section{display:flex;flex-direction:column;gap:4px;margin:0 4px}
+.plan-line{margin:0;overflow-wrap:anywhere;user-select:text}
+.plan-line.muted{color:var(--m3-on-surface-variant)}
+.plan-command{display:block;padding:8px 12px;border-radius:12px;background:var(--m3-surface-container-highest);font-family:var(--mono,monospace);overflow-wrap:anywhere;user-select:text}
+.iconbtn[aria-pressed=true]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:12px}

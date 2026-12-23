@@ -588,7 +588,8 @@ its arguments on unchanged.
 ### Plan
 
 **Plan** in the header of the registry (Alt+P, on this page only) previews what a set of plugins and versions would do, and
-runs nothing until you apply it. It is in the desktop application only: the web interface and the phone app have no plan.
+runs nothing until you apply it. The web interface and the phone app have it too (**Plan** in the header of their registry, and
+**Preview a plan** in the command palette), worked out by the computer, which also keeps the run to cancel and undo it.
 
 - The icon on a plugin card, **Add to plan** (**Remove from plan**), picks it, and the button says **Plan (2)**. In **Preview a
   plan**, the field *Plugins and versions* takes `plugin` or `plugin@version`, one per line or several on a line separated by

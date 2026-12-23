@@ -88,6 +88,8 @@ type Root struct {
 	// quiet says that the strip says nothing yet of a connection that broke while the
 	// phone was paired; see sessionStrip.
 	quiet *ui.Signal[bool]
+	// planPicked are the plugins that the registry picked for the plan.
+	planPicked *ui.Signal[string]
 	// quietEnds takes away the timer that ends the quiet of the break before.
 	quietEnds func()
 	// overview are the choices of how the overview shows.
@@ -217,6 +219,7 @@ func New() (*Root, error) {
 	root.starting = ui.NewSet[string]()
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
+	root.planPicked = ui.NewSignal("")
 	root.allNotices = ui.NewSignal(false)
 	root.markButtons = map[markKey]*focusHandle{}
 	root.backs = map[string]*focusHandle{}

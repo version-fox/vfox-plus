@@ -35,6 +35,7 @@ import { filterEntries, matchNames, matchVersions, parseIntent, sdkWords, starts
 import { openProject } from "./project-actions";
 import { openAddProject } from "./projects";
 import { openAddFromSource } from "./registry";
+import { openPlan } from "./plan";
 import type { Route } from "./route";
 import { navigate } from "./router";
 import { detailFor } from "./sdk-data";
@@ -200,6 +201,10 @@ function commandItems(installed: InstalledSdk[]): PaletteItem[] {
     ...when(change && installed.length > 0, command("update-all", "pluginsUpdateAll", "update", () => void runTask({ operation: "update" }))),
     ...when(state.tasks.some(hasEnded), command("clear-tasks", "clear", "check-circle", () => void clearFinished())),
     ...when(ready, command("add-plugin", "add", "add", () => navigate({ page: "registry" }))),
+    ...when(ready, command("plan", "planTitle", "checklist", () => {
+      navigate({ page: "registry" });
+      openPlan();
+    })),
     ...when(ready && change, command("add-from-source", "addFromSource", "add", () => {
       navigate({ page: "registry" });
       openAddFromSource();

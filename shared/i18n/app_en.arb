@@ -5645,6 +5645,18 @@
   "@refusalNoSuchGroup": {
     "description": "Phone app: why the computer refused a request, by the code noSuchGroup of the remote protocol: there is no such group."
   },
+  "refusalPlanEmpty": "The plan has nothing to do.",
+  "@refusalPlanEmpty": {
+    "description": "Phone app: why the computer refused a request, by the code planEmpty of the remote protocol: the plan has nothing to do."
+  },
+  "refusalNoSuchPlanRun": "The computer no longer keeps this plan.",
+  "@refusalNoSuchPlanRun": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchPlanRun of the remote protocol: there is no such applied plan."
+  },
+  "refusalPlanUndone": "This plan was taken back already.",
+  "@refusalPlanUndone": {
+    "description": "Phone app: why the computer refused a request, by the code planUndone of the remote protocol: the plan was taken back already."
+  },
   "refusalNoDirectory": "The folder {path} does not exist.",
   "@refusalNoDirectory": {
     "description": "Phone app: why the computer refused a request, by the code noDirectory of the remote protocol: the folder is not there.",

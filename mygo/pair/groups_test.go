@@ -78,6 +78,27 @@ func TestWebGroupsOfProjects(t *testing.T) {
 	if status, text = call(http.MethodDelete, "/api/groups/members?path="+folder, ""); status != http.StatusOK || strings.Contains(text, `"path"`) {
 		t.Errorf("leave: %d %s", status, text)
 	}
+	// Put the project back, delete the group and restore it: its project, versions and place come back.
+	if status, text = call(http.MethodPut, "/api/groups/members", string(quoted)); status != http.StatusOK {
+		t.Fatalf("join: %d %s", status, text)
+	}
+	if status, text = call(http.MethodPost, "/api/groups", `{"name":"api"}`); status != http.StatusOK {
+		t.Fatalf("second group: %d %s", status, text)
+	}
+	if status, text = call(http.MethodDelete, "/api/groups?name=web", ""); status != http.StatusOK || strings.Contains(text, `"web"`) {
+		t.Fatalf("delete first: %d %s", status, text)
+	}
+	back, _ := json.Marshal(map[string]any{"name": "web", "projects": []string{folder, "/etc"}, "versions": map[string]string{"nodejs": "20.19.0"}, "index": 0})
+	status, text = call(http.MethodPost, "/api/groups", string(back))
+	groups = pair.GroupsDTO{}
+	decodeJSON(t, text, &groups)
+	if status != http.StatusOK || len(groups.Groups) != 2 || groups.Groups[0].Name != "web" || groups.Groups[1].Name != "api" ||
+		len(groups.Groups[0].Projects) != 1 || groups.Groups[0].Projects[0].Path != folder || groups.Groups[0].Versions["nodejs"] != "20.19.0" {
+		t.Fatalf("restore: %d %s", status, text)
+	}
+	if status, text = call(http.MethodPost, "/api/groups", string(back)); status != http.StatusConflict {
+		t.Errorf("restored twice: %d %s", status, text)
+	}
 	if status, text = call(http.MethodDelete, "/api/groups?name=web", ""); status != http.StatusOK || strings.Contains(text, `"web"`) {
 		t.Errorf("delete: %d %s", status, text)
 	}

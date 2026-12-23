@@ -271,9 +271,12 @@ fingerprint in the settings of the PC, as in step 5.
 - **Projects** are added on the computer, but for the folders of its development containers, and the
   phone cannot copy an install path.
 - **Terminals** are activated on the computer: the phone copies what activates them.
-- **Groups of projects, the install plan, the editor, `vfox exec` and the backup of the settings** are in the desktop
-  application. The web interface has them too, except the plan, the editor and **Open terminal here**. The phone app has
+- **Groups of projects, the editor, `vfox exec` and the backup of the settings** are in the desktop
+  application. The web interface has them too, except the editor and **Open terminal here**. The phone app has
   none of them, and no *What's new* for an update.
+- **The install plan** is in the phone app too: **Plan** in the header of the registry, and **Preview a plan** in the
+  command palette (Ctrl+K). The icon on a plugin card picks it for the plan; **Apply** queues the commands on the computer as one run,
+  with **Cancel** until they have run and **Undo** once they have.
 - **SSH hosts** are added, edited and removed on the PC; the phone connects to them. If OpenSSH
   needs a password or verification code, the prompt appears on the PC; the answer is not sent to
   the phone.

@@ -15,6 +15,7 @@
 package pair
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -119,6 +121,11 @@ type Options struct {
 	// Control answers what the server asks of the application besides
 	// vfox. Nil leaves those routes unavailable.
 	Control Control
+	// Version is the version of this application, which /api/update says is the current one; empty where the server does not
+	// know it.
+	Version string
+	// CheckRelease asks for the newest release of the application, update.Check where it is nil: a test names another.
+	CheckRelease func(ctx context.Context) (update.Release, error)
 
 	// listener, when set, is the listener to serve on, that was made before the
 	// server, which then owns it.
@@ -152,6 +159,10 @@ type Server struct {
 	refreshing atomic.Bool
 	// backup is what takes the last import of the settings back.
 	backup backupUndo
+	// plans are the applied plans, which can be cancelled and taken back.
+	plans planRuns
+	// updates answers /api/update (update.go).
+	updates updateInfo
 }
 
 // NewServer starts a pairing server, by default on the loopback interface.
@@ -204,6 +215,7 @@ func NewServer(options Options) (result *Server, err error) {
 		}),
 		workspace: options.Workspace,
 		control:   options.Control,
+		updates:   updateInfo{version: options.Version, check: options.CheckRelease},
 	}
 	if options.TLSCertFile != "" {
 		server.tls = true
@@ -235,6 +247,11 @@ func NewServer(options Options) (result *Server, err error) {
 	mux.HandleFunc("/api/groups", server.serveGroups)
 	mux.HandleFunc("/api/groups/members", server.serveGroupMembers)
 	mux.HandleFunc("/api/groups/use", server.serveGroupUse)
+	mux.HandleFunc("/api/plan", server.servePlan)
+	mux.HandleFunc("/api/plan/apply", server.servePlanApply)
+	mux.HandleFunc("/api/plan/cancel", server.servePlanCancel)
+	mux.HandleFunc("/api/plan/undo", server.servePlanUndo)
+	mux.HandleFunc("/api/update", server.serveUpdate)
 	mux.HandleFunc("/api/scene", server.serveScene)
 	mux.HandleFunc("/api/notices", server.serveNotices)
 	mux.HandleFunc("/api/system", server.serveSystem)

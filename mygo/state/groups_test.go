@@ -99,6 +99,34 @@ func TestDeletingAGroupCanBeUndone(t *testing.T) {
 	}
 }
 
+func TestRestoringAGroupKeepsItsVersionsOrderAndPlace(t *testing.T) {
+	model, store := groupModel(t)
+	for _, name := range []string{"a", "b", "c"} {
+		_ = model.CreateGroup(name)
+	}
+	_, _ = model.AddToGroup("b", "/y")
+	_, _ = model.AddToGroup("b", "/x")
+	_, _ = model.AddToGroup("b", "/z")
+	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
+		current.Groups[1].Versions = map[string]string{"nodejs": "20.19.0"}
+		return current
+	})
+	want := store.Load().Groups[1]
+	if _, err := model.DeleteGroup("b"); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.RestoreGroup(want, 1); err != nil {
+		t.Fatal(err)
+	}
+	got := store.Load().Groups
+	if len(got) != 3 || !got[1].Equal(want) || got[0].Name != "a" || got[2].Name != "c" {
+		t.Errorf("it comes back whole: %+v", got)
+	}
+	if err := model.RestoreGroup(want, 0); !errors.Is(err, state.ErrGroupNameTaken) {
+		t.Errorf("a name is not given twice: %v", err)
+	}
+}
+
 func TestAMemberWithoutAFolderOrAWritableOneIsSaid(t *testing.T) {
 	model, _ := groupModel(t)
 	_ = model.CreateGroup("g")

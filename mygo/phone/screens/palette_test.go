@@ -116,3 +116,25 @@ func TestThePaletteDoesNotOpenBeforePairing(t *testing.T) {
 		t.Errorf("the pairing screen opened the palette; the frame shows %q", tt.Texts())
 	}
 }
+
+// "install java 21" also offers to install it by name, which opens the dialog that asks for the name, with the version typed.
+func TestThePaletteInstallsByName(t *testing.T) {
+	_, tt, _ := paletteWindow(t)
+	tt.Type("install java 21")
+	sdkWait(t, tt, "the palette offers to install by name", func() bool { return sdkHasText(tt, "Install java@21 by name") })
+	if err := tt.Click("Install java@21 by name"); err != nil {
+		t.Fatalf("Click: %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the dialog asks for the name", func() bool { return sdkHasText(tt, "Install java by name") })
+}
+
+// The commands of the desktop that a phone has are listed too: adding a project is one, and a name that asks for it finds it.
+func TestThePaletteListsAddingAProject(t *testing.T) {
+	_, tt, _ := paletteWindow(t)
+	tt.Type("add project")
+	sdkWait(t, tt, "the palette lists the command", func() bool { return sdkHasText(tt, "Add project") })
+	if err := tt.Click("Add project"); err != nil {
+		t.Fatalf("Click: %v; the frame shows %q", err, tt.Texts())
+	}
+	sdkWait(t, tt, "the dialog adds a project", func() bool { return sdkHasText(tt, "Add project") && !sdkHasText(tt, paletteHint) })
+}

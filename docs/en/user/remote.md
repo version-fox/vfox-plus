@@ -189,10 +189,11 @@ in its settings, from the top:
   browser, and **Import settings** (**Import**) reads such a file, lists the changes in **Import these changes?** and applies
   them with **Apply**, with **Undo** afterwards. What the file holds, and what it leaves out, is as on the
   [desktop](using.md#settings). The settings are the computer's, whichever environment is shown.
-- **About**: the license, **Source code**, **vfox documentation** and **Open-source licenses**, which opens the license
+- **About**: the version that the computer runs, with *Up to date* or *Update … available*, which opens **What's new in …** (the notes
+  of the release as plain text, with **Open releases**; downloading the update is done on the computer), the license, **Source code**, **vfox documentation** and **Open-source licenses**, which opens the license
   file on GitHub in a tab of its own; the list of every library is in the desktop application and the phone app.
 - **Groups** are on the page of the projects: **New group** while there is none, then the list under the projects, with the
   dialog, the menu entries and the **Undo** of [the desktop](using.md#groups).
 
-It has no plan, no editor and no **Open terminal here**; it has **Copy vfox exec command** and the line that says which
+It has the [plan](using.md#plan), but no editor and no **Open terminal here**; it has **Copy vfox exec command** and the line that says which
 program on the `PATH` runs instead of a version.
