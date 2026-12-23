@@ -191,8 +191,12 @@ func (s *session) putBack() error {
 	return errors.Join(errs...)
 }
 
-// undo runs the command of a change, which stop does not hold back.
+// undo runs the command of a change, which stop does not hold back. Nothing is put back on a device that is gone: what the run changed
+// of it went with it, and a command on it would wait to be told so.
 func (s *session) undo(c *change) error {
+	if s.gone() != nil {
+		return nil
+	}
 	adb := s.adb
 	if s.direct != nil {
 		adb = s.direct

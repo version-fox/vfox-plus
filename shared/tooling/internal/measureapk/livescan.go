@@ -245,7 +245,11 @@ func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match [
 	for try := 1; ; try++ {
 		match, err = s.scanOnce(c, pkg, links, try, &report)
 		var retry scanRetry
-		if err == nil || !errors.As(err, &retry) {
+		if err == nil {
+			s.keepScanNotes(c.shots, report.String())
+			return match, nil
+		}
+		if !errors.As(err, &retry) {
 			return match, err
 		}
 		if try == scanTries {
@@ -307,7 +311,8 @@ func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int, r
 	if _, err := s.tapOnPage(photoLabel, tabTimeout, "button that opens the camera"); err != nil {
 		return nil, err
 	}
-	shot, err := s.awaitScan(c, scanTry{name: name, view: view, shows: shows, report: report}, scanTimeout)
+	attempt := scanTry{name: name, view: view, shows: shows, report: report}
+	shot, err := s.awaitScan(c, attempt, scanTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +323,7 @@ func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int, r
 		return nil, fmt.Errorf("the dialog that the camera opened is not as it should be: %w", err)
 	}
 	fmt.Fprintf(s.log, "live scan: the camera read the code: the app filled in the link and asks, in the dialog \"Trust this computer?\", whether to trust %s, fingerprint %s\n", address, fingerprint)
+	s.scanNote(report, "live scan: try %d of %d: the camera read %s", try, scanTries, attempt.read())
 	s.keepDump(c.shots, "confirm", shot)
 	// The picture of the dialog for the guide, which a pairing by the camera gives as well as one by the link.
 	if c.pictures != "" {
@@ -422,6 +428,17 @@ type scanTry struct {
 	view   *cameraView
 	shows  scanShows
 	report *strings.Builder
+}
+
+// read says what the camera read in this try, for the notes that a scan that passed keeps (live-scan-camera.txt) beside the window
+// that the calibration measured: the next run compares the two to see whether the window moves from one emulator to the next.
+func (t scanTry) read() string {
+	if t.view == nil || t.shows.code.Empty() {
+		return t.shows.what + ", which needs no window"
+	}
+	code, window := t.shows.code, t.view.window
+	return fmt.Sprintf("the code that was put at x %d to %d, y %d to %d of the picture (%d pixels a module), in the middle of the window x %d to %d, y %d to %d that the calibration measured: %s",
+		code.Min.X, code.Max.X, code.Min.Y, code.Max.Y, t.shows.module, window.Min.X, window.Max.X, window.Min.Y, window.Max.Y, t.view)
 }
 
 // scanShows is what the picture of a try shows: what to say of it, and where the code is in it.
@@ -729,6 +746,18 @@ func cameraLines(log string, limit int) string {
 	return strings.Join(lines, "\n")
 }
 
+// scanNotesHeader opens the notes of the tries in live-scan-camera.txt.
+const scanNotesHeader = "what the tries of the scan measured and showed the camera:"
+
+// keepScanNotes leaves in dir the notes of a scan that passed: the window that the calibration measured and where the code that the
+// camera read was put in it, which a run that fails has in live-scan-camera.txt too, under what the device says of its cameras.
+func (s *session) keepScanNotes(dir, tries string) {
+	if dir == "" {
+		return
+	}
+	_ = writeFile(filepath.Join(dir, "live-scan-camera.txt"), scanNotesHeader+"\n"+tries)
+}
+
 // keepCameraEvidence leaves in dir what explains a camera that showed no code: what the tries measured and showed it (tries), whether
 // the device has the cameras that the app asks for (the features, the camera service), how the system sees the permission, and the lines of
 // the log about them. Nothing here fails the run, which has its error already.
@@ -738,7 +767,7 @@ func (s *session) keepCameraEvidence(dir, tries string) {
 	}
 	var report strings.Builder
 	if tries != "" {
-		fmt.Fprintf(&report, "what the tries of the scan measured and showed the camera:\n%s\n", tries)
+		fmt.Fprintf(&report, "%s\n%s\n", scanNotesHeader, tries)
 	}
 	for _, command := range []string{
 		"pm list features | grep -i camera",

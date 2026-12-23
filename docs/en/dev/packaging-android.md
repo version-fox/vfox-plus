@@ -303,29 +303,78 @@ workflow itself:
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
   `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand
   makes: it is where the guide takes them from.
-- The flows that need a camera or a keyboard run after the memory run, on an emulator of its own and against a
-  computer of its own (`phone-desktop.sh profiles flows`), as
+- The flows that need a camera or a keyboard run after the memory run, in two sessions, each on an emulator of its own
+  and against a computer of its own, as
   [`shared/scripts/phone-flows.sh`](../../../shared/scripts/phone-flows.sh) runs them, so that the memory run keeps
-  its emulator, its options (`-camera-back none`) and with them the memory that the report compares. This emulator
-  is started with `-camera-back imagefile:FILE`, which shows the picture in `FILE` as its back camera, and reads the
-  file again each time that a camera opens. The step before it writes a white picture of 1280 by 960 pixels there (the
-  emulator reads the file when it starts) and asks the emulator whether `-help-camera-back` lists `imagefile`: the
-  emulator 37.3 does and 36.5 did not, and one that does not know it would not start. It keeps the answer, and the
-  version of the emulator, which it reads from the package of the emulator (`emulator -version` starts QEMU, which
-  needs `libpulse`, and the runner has none). `vfxtool measure-apk` then runs with `--check-live-scan FILE`,
-  `--check-plan` and `--check-palette`, which come after everything else that it measures and checks. Each says
-  `START` at the start of a line of its log (`live scan:`, `plan:`, `palette:`), and then `PASS`, or `FAIL:` and why.
-  The checks are each their own: where the camera pairs nothing, the phone is paired with the link instead, so that
-  the plan and the palette run, and the tool ends with all of what failed. The script prints the lines of the three
-  again, makes a `warning:` line an annotation of the run, lists the three checks in the summary of the run with the
-  reason of each that failed and what the calibration of the camera measured, and fails the step where one of them
-  never said `PASS`. Where the step fails, the screens, the dumps, the log of the app and the report on the camera of
-  the run are in `shots-of-the-flows` of the artifact `phone-e2e-android`, with the log of the tool
-  (`flows-measure-apk.log`) and what the emulator answered about its back camera (`camera-help.txt`,
-  `emulator-version.txt`). The screenshots of the camera show the code of a pairing link, which works once and for
-  five minutes, at an address that only that emulator reaches. The step takes about ten minutes, three or four of
-  them for the boot of the emulator, and may take 30 (three tries of a camera that reads nothing are up to seven more);
-  it is skipped where the probe of the step before it fails, which fails the job.
+  its emulator, its options (`-camera-back none`) and with them the memory that the report compares. The camera
+  session (`phone-flows.sh scan`, the computer `flows-scan`) runs `--check-live-scan FILE`. Its emulator is started
+  with `-gpu swiftshader_indirect`, as the memory run's is, and with `-camera-back imagefile:FILE`, which shows the
+  picture in `FILE` as its back camera, and reads the file again each time that a camera opens. The step before it
+  writes a white picture of 1280 by 960 pixels there (the emulator reads the file when it starts) and asks the
+  emulator whether `-help-camera-back` lists `imagefile`: the emulator 37.3 does and 36.5 did not, and one that does
+  not know it would not start. It keeps the answer, and the version of the emulator, which it reads from the package
+  of the emulator (`emulator -version` starts QEMU, which needs `libpulse`, and the runner has none). The plan session
+  (`phone-flows.sh plan`, the computer `flows-plan`) runs `--check-plan` and `--check-palette`, with the phone paired
+  by the deep link as the memory run pairs it: the camera is not what they are for. Its emulator has the options of
+  the one of the pictures, `-gpu lavapipe` and `-camera-back none` on the same system image, and waits for what the
+  boot has queued, as that step does. In the last run, the emulator of the memory run and the one that drove the plan,
+  both drawn by SwiftShader, ended with SIGSEGV of QEMU in their RenderThread, 63 seconds into the plan for the
+  second; whether lavapipe spares the plan session that is not known yet, as the combination has run only in the step
+  of the pictures. `vfxtool measure-apk` runs in each session with the flags of its checks, which come after everything
+  else that it measures and checks. Each check says `START` at the start of a line of its log (`live scan:`, `plan:`,
+  `palette:`), and then `PASS`, or `FAIL:` and why. The checks are each their own: where the camera pairs nothing,
+  the phone is paired with the link instead, so that the checks after it run, and the tool ends with all of what
+  failed. The script prints the lines of the checks again, makes a `warning:` line an annotation of the run, writes how
+  each check ended to `results.tsv`, and fails its step where one of them never said `PASS`. One more step, which runs
+  whatever the sessions did, lists the three checks in the summary of the run, in one table with the session and the
+  attempt that each ended in, the reason of each that did not pass and what the calibration of the camera measured,
+  and fails where a check did not pass or did not run: a session that its timeout stopped, or that never started,
+  leaves no result, which only that step says.
+- Where the emulator of a session breaks under it, as an emulator of CI sometimes does, the session runs once more on a
+  new one, and the files of the two attempts stay apart. The tool finds out within seconds. A command of adb that fails
+  as one on a missing device does (`device 'emulator-5554' not found`, `device offline`, `error: closed`, or one that
+  did not end in time) is followed by two looks at the device, two seconds apart (`adb get-state` and a command run on
+  it), and where it is gone both times, the run ends with `the emulator no longer answers`: the commands after it fail
+  at once without being run, the next wait for a screen leaves the run, nothing is put back on a device that is not
+  there, the checks after the one that it was in are not run (the phone is not paired with the link instead, either),
+  and the log of the device is read in at most 20 seconds. A connection that drops for a moment and is back by the
+  second look is no loss. Before, in the last run, the plan check waited for a screen that was not coming until its
+  ninety seconds were out, the palette ninety more, and the reads of the log of the device four minutes more: the tool
+  ended six minutes after the crash. The script
+  (`--report-broken`) then asks [`phone-broken.sh`](../../../shared/scripts/phone-broken.sh), given the time at which
+  the script began, whether the emulator broke: the process of QEMU ended with a signal since then (`coredumpctl`, whose
+  records of the emulators of the steps before it are older), `adb get-state` does not say `device`, the emulator
+  runs no command, or one of the older rules holds (Android restarted, System UI or the launcher stopped answering,
+  no network); what the tool says of its device is enough too. The step then ends well with an annotation that says so,
+  writes `measure-again=true` to its outputs and `broke.txt` beside the files of the attempt, and the next step runs
+  the session again on a new emulator (`--again`), once: where the second attempt fails, whatever the reason, its step
+  fails. The first attempt keeps its files (`flows-scan`, `flows-plan`) and the second one's go to `flows-scan-again`
+  and `flows-plan-again`, so that the evidence of the break stays beside what the new emulator did, and the summary says
+  for each check which session and which attempt it passed in.
+- The camera session takes about three minutes where nothing breaks (in the last run, about a minute for the emulator
+  to start, 30 seconds for the camera to read the code, and 40 more for the memory of the paired app), and its step is
+  held to 12 minutes: three tries of a camera that reads nothing take up to seven more. The plan session is held to 18,
+  which is a guess: no run has seen it end, and the summary of the run says how long the script of each session took.
+  The job is held to 100 minutes, which is the sum of what its steps are allowed where every emulator that can break
+  breaks once and runs again: 4 for the steps before the first emulator (2 in the last run), 13 for each of the two
+  memory runs (7m43s and 6m48s, in steps that have no timeout of their own), 12 for each of the two camera sessions,
+  18 for each of the two plan sessions, and 4 for the steps after them, which makes 94 (`TestThePhoneJobHoldsItsWorstCase`
+  adds the timeouts of `phone.yml` up and holds the comment above the job to the sum). A run in which nothing breaks takes a
+  second emulator more than before, which starts in about a minute and pairs in about one more.
+- Where a session fails, the screens, the dumps, the log of the app and the report on the camera of each attempt are in
+  `shots-of-the-flows-scan` and `shots-of-the-flows-plan`, and for the second attempts in `shots-of-the-flows-scan-again`
+  and `shots-of-the-flows-plan-again`, of the artifact `phone-e2e-android`. Beside them are the log of the tool
+  (`flows-scan-measure-apk.log` and the like), the log of the desktop application (`desktop-flows-scan.log`), how each
+  check ended (`flows-scan-results.tsv`), why the emulator broke (`flows-scan-broke.txt`), how long the script took
+  (`flows-scan-seconds.txt`), the table of the three checks (`flows-summary.md`), and what the emulator answered about
+  its back camera (`camera-help.txt`, `emulator-version.txt`). Where the check of the camera passes,
+  `live-scan-camera.txt` of `shots-of-the-flows-scan` says which part of the picture the calibration measured and where
+  in the picture the code was that the camera read. The screenshots of the camera show the code of a pairing link,
+  which works once and for five minutes, at an address that only that emulator reaches. The step that says how an
+  emulator ended runs where a step failed and where a session said that its emulator broke: it prints the last core
+  dumps of the runner, what `coredumpctl info` says of the latest one (80 lines), and the lines of the kernel log that
+  name QEMU or a segfault, and it keeps the crash database that the emulator writes (`emu-crash-*.db` under
+  `/tmp/android-*`) in the artifact as a `.tar.gz` where it is under 20 MB, and only lists it where it is larger.
 - What the three checks do. `--check-live-scan FILE` pairs the phone through its camera in the place of the deep
   link, which fills the link in with no camera. The preview of the app shows only a zoomed part of the picture that
   the camera is given (on the emulator of CI, 995 by 735 pixels of the screen show about 718 by 531 pixels of the
@@ -349,7 +398,8 @@ workflow itself:
   could not be measured (the preview stayed black, or the camera changed the colours), with a warning. The dialog must
   name the address of the link, and the fingerprint that it shows must be the one that the app logs when it has
   paired. Where no dialog comes within 45 s, the tool tries again with a new code, three tries in all, and keeps what
-  the emulator says of its cameras, under the notes of the tries (`live-scan-camera.txt`). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
+  the emulator says of its cameras, under the notes of the tries (`live-scan-camera.txt`, which a scan that passes leaves too, with
+  the notes of its tries alone). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
   previews it (it must say that it adds `deno` and show the command that does), applies it, waits until its task is
   done, and taps *Undo* in the message that offers it, which stays for eight seconds: the list of tasks must then show
   the task that removes `deno`. `--check-palette` presses Ctrl+K on the overview

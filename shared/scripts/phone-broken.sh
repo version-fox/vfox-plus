@@ -15,12 +15,14 @@
 
 # Say why a run of `vfxtool measure-apk` that failed says nothing of the app,
 # where the emulator broke under it, so that the emulator job of
-# .github/workflows/phone.yml runs it again on a new one: the emulator no longer
-# answers, its Android restarted, with every application, as its system_server
-# ended, its System UI or its launcher stopped answering, or it was left without
-# a network, as one whose mobile network never came up while its WiFi came and went.
+# .github/workflows/phone.yml runs it again on a new one: the process of the
+# emulator crashed (QEMU ended with a signal while it drew a screen), the emulator
+# no longer answers, its Android restarted, with every application, as its
+# system_server ended, its System UI or its launcher stopped answering, or it was
+# left without a network, as one whose mobile network never came up while its WiFi
+# came and went.
 #
-#   phone-broken.sh DIR
+#   phone-broken.sh DIR [SINCE]
 #
 # DIR holds the log of the device of the failed run (logcat.txt) and what it says
 # of its network (device-network.txt), which measure-apk keeps. It prints why
@@ -28,14 +30,54 @@
 # processes that do not answer, only System UI and the launcher count: many other
 # processes of an emulator do not answer for a while after its boot, in runs that
 # pass too.
+#
+# SINCE is the time at which the run began, in seconds since 1970 (date +%s), and
+# is what tells a crash of this run's emulator from the crashes of the emulators of
+# the steps before it, which the runner keeps core dumps of: where it is given, a
+# core dump of QEMU of a signal that ends a process (coredumpctl) since then says
+# that the emulator crashed, which no screen of the app tells. Without it, that
+# rule is left out (the memory run does not give it).
 set -euo pipefail
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: $0 DIR" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  echo "usage: $0 DIR [SINCE]" >&2
   exit 2
 fi
+since=${2:-}
+case "$since" in
+  *[!0-9]*)
+    echo "SINCE is a time in seconds since 1970, not '$since'" >&2
+    exit 2
+    ;;
+esac
 
-if ! timeout 60 adb shell true >/dev/null 2>&1; then
+# The last core dump of QEMU since the run began, as the signal and the time ("SIGSEGV at 2026-12-23
+# 11:14:50"), or nothing. The emulator of the Android SDK is qemu-system-x86_64-headless (or without
+# -headless) under emulator/qemu. coredumpctl says nothing, and fails, where there is no dump.
+qemu_crash() {
+  coredumpctl list --no-legend --no-pager --since "@$since" 2>/dev/null | awk '
+    /qemu-system/ {
+      for (i = 1; i <= NF; i++) {
+        if ($i ~ /^SIG(SEGV|ABRT|BUS|ILL|FPE|SYS|TRAP)$/) {
+          last = $i " at " $2 " " $3
+        }
+      }
+    }
+    END { if (last != "") print last }' || true
+}
+
+crash=""
+if [ -n "$since" ]; then
+  crash="$(qemu_crash)"
+fi
+# What adb knows of the device: "device" where it is there. A device that is gone is "device
+# 'emulator-5554' not found", one that is starting again "offline".
+state="$(timeout 30 adb get-state 2>&1 | head -n 1 | tr -d '\r' || true)"
+if [ -n "$crash" ]; then
+  echo "the process of the emulator crashed ($crash)"
+elif [ "$state" != device ]; then
+  echo "the emulator no longer answers (adb get-state says: ${state:-nothing})"
+elif ! timeout 60 adb shell true >/dev/null 2>&1; then
   echo "the emulator no longer answers"
 elif grep -qaE 'Exit zygote because system server|Fatal signal [0-9]+ .*, pid [0-9]+ \(system_server\)' "$1/logcat.txt" 2>/dev/null; then
   # A log read right after the signal that ended system_server may not have

@@ -771,7 +771,8 @@ its own. The emulator of the memory run draws with SwiftShader (`-gpu swiftshade
 report compares it with. That of the guide's pictures is started with `-gpu lavapipe`, under which OpenGL ES,
 which the app uses, is drawn by ANGLE on SwiftShader's Vulkan, and Vulkan by Mesa's lavapipe: with
 SwiftShader's own OpenGL ES renderer the process of the emulator ended, or froze, while the map of the 20
-plugins was on screen. Where an emulator breaks under the memory run
+plugins was on screen. The plan session of the flows (the plan and the command palette) is started the same way, and
+the camera session like the memory run, with SwiftShader. Where an emulator breaks under the memory run or under a session of the flows
 ([`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)), it runs once more on a new one: while
 the overview with its map was scrolled, the process of the emulator has ended, and System UI has stopped answering
 for minutes; on one that was starved of the processor after its boot, Android has restarted, with every app, as
@@ -780,8 +781,9 @@ a network to reach the computer by. The emulator of the guide's pictures runs
 AOSP's system image (`default`), which has none of Google's apps to compete with
 that slower drawing after the first boot, with navigation by gestures. The drawing is still slow enough that
 such a run can fail where the system says that processes do not answer: start it again. The guide's pictures are
-taken also after a memory run that failed. When an emulator fails,
-the job prints what the core dumps and the kernel of the runner say of it. The memory run and the run of the
+taken also after a memory run that failed. When an emulator fails, or a session of the flows says that its emulator broke,
+the job prints what the core dumps and the kernel of the runner say of it, with the details of the last core dump
+(`coredumpctl info`), and keeps the crash database of the emulator in the artifact where it is under 20 MB. The memory run and the run of the
 pictures each run `vfxtool measure-apk`, the second with `--pictures DIR`. With `--loopback-link-file` and `--link-host`, the
 tool first pairs with the computer over its loopback server, allows other devices, and then asks it for a new
 pairing link for `10.0.2.2` each time it opens one. With `--mobile-network` the device keeps to its mobile network
@@ -794,8 +796,10 @@ and keeps a screenshot and a dump of the accessibility tree of each. Once the pa
 line `vfoxplus: paired host=… fingerprint=…` to its log, and `measure-apk` waits for that line. The first
 screen is the artifact `screenshot-android`. The screenshots and dumps of the tabs, those of
 the pictures of a run started by hand (in `shots-of-the-pictures`), those of the flows that need a camera or a keyboard (in
-`shots-of-the-flows`: the pairing by the camera (with the picture that each try gave the camera and the screenshots of what the preview showed of it), the plan and the command palette, which run on an emulator of their own between
-the memory run and the pictures, see [Continuous integration](packaging-android.md#continuous-integration)), the logs of the desktop
+`shots-of-the-flows-scan`: the pairing by the camera, with the picture that each try gave the camera and the screenshots of what the preview showed of it, and
+`shots-of-the-flows-plan`: the plan and the command palette; the two sessions run on emulators of their own between
+the memory run and the pictures, and each has a `-again` of its own where its emulator broke and it ran again on a new one, see
+[Continuous integration](packaging-android.md#continuous-integration)), the logs of the desktop
 application, the log of the app and the memory after pairing are the artifact `phone-e2e-android`.
 
 The pictures are taken on the way, the dark ones in the dark theme of the system, which the tool gives

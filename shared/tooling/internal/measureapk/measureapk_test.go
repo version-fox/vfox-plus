@@ -437,6 +437,12 @@ type fakeDevice struct {
 	night    string
 	// fails are the commands that the device cannot run.
 	fails map[string]bool
+	// gone is a device that has ended, as an emulator of CI does when its process crashes: every command fails as adb words a device
+	// that is not there. blips is how many looks at its state (adb get-state) say that it is offline before it is there again, and
+	// hung a device that adb knows (get-state says it is there) and whose commands do not end.
+	gone  bool
+	blips int
+	hung  bool
 }
 
 // screenMachine is a device that shows one screen at a time, and goes to another when it is tapped or when
@@ -613,6 +619,18 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 	command := strings.Join(args, " ")
 	d.commands = append(d.commands, command)
 	switch {
+	case d.gone:
+		return nil, fmt.Errorf("adb %s: exit status 1: adb: device 'emulator-5554' not found", args[0])
+	case command == "get-state":
+		if d.blips > 0 {
+			d.blips--
+			return []byte("offline\n"), nil
+		}
+		return []byte("device\n"), nil
+	case d.hung:
+		return nil, fmt.Errorf("adb %s: %w (%s)", args[0], errNoAnswer, adbTimeout)
+	case command == "shell true":
+		return nil, nil
 	case d.fails[command]:
 		return nil, errors.New("adb shell: exit status 1")
 	case args[0] == "install":

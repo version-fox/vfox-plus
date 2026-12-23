@@ -340,6 +340,10 @@ type session struct {
 	held    sync.Mutex
 	stopped atomic.Bool
 	direct  func(args ...string) ([]byte, error)
+	// lost is the error of a device that the run found gone (watch), and unwinding says that the waits of the run are being left
+	// because of it.
+	lost      atomic.Pointer[error]
+	unwinding atomic.Bool
 }
 
 // Run implements `measure-apk`: see the package documentation for what it measures.
@@ -461,8 +465,23 @@ func connectComputer(loopbackFile, host string) (computer, error) {
 }
 
 // measure runs the steps of the command against the device, and puts back what they changed of it when they end, as
-// they did or as they failed.
+// they did or as they failed. A device that is found gone ends it at once, with errEmulatorBroke (gone.go).
 func (s *session) measure(c config) (err error) {
+	s.watch()
+	defer func() {
+		if r := recover(); r != nil {
+			ended, ok := r.(abort)
+			if !ok {
+				panic(r)
+			}
+			err = ended.err
+		}
+	}()
+	return s.measureDevice(c)
+}
+
+// measureDevice is measure on a device that is there.
+func (s *session) measureDevice(c config) (err error) {
 	defer func() { err = errors.Join(err, s.putBack()) }()
 	// The computer that makes the pairing links is paired with first: its loopback link works for five minutes from
 	// the start of its application, which the cold starts can outlast.
@@ -702,10 +721,17 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 			return err
 		}
 	} else {
-		var scanned error
-		if match, scanned = s.pairByScan(c, pkg, links); scanned != nil {
-			failed = append(failed, scanned)
+		scanned := s.guarded("live scan", func() (err error) {
+			match, err = s.pairByScan(c, pkg, links)
+			return err
+		})
+		if scanned != nil {
 			fmt.Fprintf(s.log, "live scan: FAIL: %s\n", strings.TrimPrefix(scanned.Error(), "live scan: "))
+			// A device that is gone is paired with by no link, and runs no check after it: the run is over.
+			if errors.Is(scanned, errEmulatorBroke) {
+				return scanned
+			}
+			failed = append(failed, scanned)
 			// What the camera did not do is not what the checks after it need: the phone is paired the way that a person who cannot
 			// scan does it, with the link, unless the camera paired it before the check failed.
 			if match = s.logged(pairedLog); match == nil {
@@ -784,15 +810,21 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 	// fails is kept, and the others are run, so that a run says what each of them did (the three of them are told apart in
 	// shared/scripts/phone-flows.sh).
 	if c.checkPlan {
-		if err := s.planRunsAndUndoes(c); err != nil {
-			failed = append(failed, err)
+		if err := s.guarded("plan", func() error { return s.planRunsAndUndoes(c) }); err != nil {
 			fmt.Fprintf(s.log, "plan: FAIL: %s\n", strings.TrimPrefix(err.Error(), "plan: "))
+			if errors.Is(err, errEmulatorBroke) {
+				return err
+			}
+			failed = append(failed, err)
 		}
 	}
 	if c.checkPalette {
-		if err := s.paletteFindsWhatIsTyped(c); err != nil {
-			failed = append(failed, err)
+		if err := s.guarded("palette", func() error { return s.paletteFindsWhatIsTyped(c) }); err != nil {
 			fmt.Fprintf(s.log, "palette: FAIL: %s\n", strings.TrimPrefix(err.Error(), "palette: "))
+			if errors.Is(err, errEmulatorBroke) {
+				return err
+			}
+			failed = append(failed, err)
 		}
 	}
 	logText, err := s.logText()
@@ -1413,7 +1445,8 @@ func runAdb(args ...string) ([]byte, error) { return runAdbOn("", args...) }
 
 // runAdbOn is runAdb on the device of the serial (adb -s), or on the one that adb chooses for "".
 func runAdbOn(serial string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
+	timeout := commandTimeout(args)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var stdout, stderr strings.Builder
 	full := args
@@ -1430,7 +1463,7 @@ func runAdbOn(serial string, args ...string) ([]byte, error) {
 	command.WaitDelay = time.Second
 	if err := command.Run(); err != nil {
 		if ctx.Err() != nil {
-			err = fmt.Errorf("%w (%s)", errNoAnswer, adbTimeout)
+			err = fmt.Errorf("%w (%s)", errNoAnswer, timeout)
 		}
 		return []byte(stdout.String()), fmt.Errorf("adb %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
 	}

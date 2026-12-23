@@ -410,7 +410,7 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 
 工具一开始就经回环服务器与那台电脑配对，并把它向电脑要到的每个配对链接写进 `LINK`。不带 `--loopback-link-file` 时，`--pair-link-file` 指向一个装着事先生成好的配对链接的文件（比如 `vfxtool phone-link` 写出的），它只能用一次、五分钟内有效。带 `--mobile-network` 时，配对会话里设备只用它的移动网络（前提是不用 WiFi 也连得上电脑），因为某些模拟器的 WiFi 每隔几秒就掉线；冷启动仍在设备起始的网络上进行。adb 经网络连上的设备（比如开了无线调试的手机）保留 WiFi，因为 adb 的连接要靠它。
 
-还有三项检查需要测内存的运行没有给模拟器的东西，CI 在单独的模拟器上运行它们（`shared/scripts/phone-flows.sh`，见[打包页](packaging-android.md#持续集成)）：`--check-live-scan 相机文件`、`--check-plan` 与 `--check-palette`。它们排在最后，在读过配对后的内存、做完上面所有检查之后，所以不改变任何一个数字。`--check-live-scan` 经相机配对手机，取代深链：它需要 `--loopback-link-file` 与 `--link-host`（每次尝试都向电脑要一个新的配对码），也需要一台以 `-camera-back imagefile:相机文件` 启动的模拟器（`emulator -help-camera-back` 从 37.3 版的模拟器起列出 `imagefile`），文件里先有一张图片，工具先把它换成一张渐变图，从截图里量出预览显示的是图片的哪一部分（预览只显示放大后的一部分），再换成整个画在那一部分里的二维码；量不出来时，换成把二维码在整张图上尽量多地重复的图片；并把相机权限授予应用。`--check-plan` 让电脑安装插件 `deno` 再把它移除，所以要一台没有这个插件的电脑，比如 CI 的假 vfox。`--check-palette` 按 Ctrl+K、输入文字，并把应用的屏幕语言切到中文再切回来（是应用自己的设置，不是电脑的）；它要求模拟器的安卓认识 `input keycombination`（安卓 12 起），否则改点标题栏的按钮打开命令面板，并用一条警告说明。每项检查在输出里都以 `START` 开头成行（`live scan:`、`plan:`、`palette:`），接着是 `PASS`，或 `FAIL:` 与原因。一项失败不会让后面的检查不运行：相机没有配对成功时，改用深链配对手机，运行最后列出所有失败的检查。
+还有三项检查需要测内存的运行没有给模拟器的东西，CI 分成两个会话、各用单独的模拟器运行它们（`shared/scripts/phone-flows.sh`，见[打包页](packaging-android.md#持续集成)）：相机会话运行 `--check-live-scan 相机文件`，计划会话运行 `--check-plan` 与 `--check-palette`，它用深链配对手机。它们排在最后，在读过配对后的内存、做完上面所有检查之后，所以不改变任何一个数字。`--check-live-scan` 经相机配对手机，取代深链：它需要 `--loopback-link-file` 与 `--link-host`（每次尝试都向电脑要一个新的配对码），也需要一台以 `-camera-back imagefile:相机文件` 启动的模拟器（`emulator -help-camera-back` 从 37.3 版的模拟器起列出 `imagefile`），文件里先有一张图片，工具先把它换成一张渐变图，从截图里量出预览显示的是图片的哪一部分（预览只显示放大后的一部分），再换成整个画在那一部分里的二维码；量不出来时，换成把二维码在整张图上尽量多地重复的图片；并把相机权限授予应用。`--check-plan` 让电脑安装插件 `deno` 再把它移除，所以要一台没有这个插件的电脑，比如 CI 的假 vfox。`--check-palette` 按 Ctrl+K、输入文字，并把应用的屏幕语言切到中文再切回来（是应用自己的设置，不是电脑的）；它要求模拟器的安卓认识 `input keycombination`（安卓 12 起），否则改点标题栏的按钮打开命令面板，并用一条警告说明。每项检查在输出里都以 `START` 开头成行（`live scan:`、`plan:`、`palette:`），接着是 `PASS`，或 `FAIL:` 与原因。一项失败不会让后面的检查不运行：相机没有配对成功时，改用深链配对手机，运行最后列出所有失败的检查。
 
 工具作用于 `adb devices` 列出的唯一一台模拟器，并在每条 adb 命令里点名它，这样运行中途接上的设备不会被它改动；别的设备（包括手机）只有用 `--device SERIAL` 点名时才用。一次运行切换的系统状态——WiFi 与移动数据（`--mobile-network`）、主题（`--pictures`）、文字粗细（`--check-back-after-recreation`）与备份（`--check-restore`）——在第一次改动前读出，运行结束时恢复原样，运行失败时，以及被 Ctrl-C 或 SIGTERM 中断时（以 130 或 143 的状态退出）也一样。
 
@@ -426,6 +426,8 @@ vfxtool measure-apk --apk APK --output DIR --screenshot DIR/first.png \
 `restAfterFrames`）。2026-12-05 在 CI 模拟器上，内存测量的各项检查做完后静置 270 秒，有这一步时应用的 PSS 是 66.5 MB，
 没有时是 72.2 MB；刚看完四个标签页时是 56.6 对 58.0 MB（有这一步取三次运行、没有取两次运行的均值）；这几分钟里 Go 运行时
 一点也没有自己归还。同一次会话里让安卓重建 Activity 四十次，回收后堆里存活的内存没有增长，一直是 6.2 到 6.3 MB。
+这台模拟器在运行中结束时（CI 的模拟器进程崩溃时就是这样），工具不会再去等它原本在等的那些屏幕。adb 的命令以缺少设备的方式失败（`device 'emulator-5554' not found`、`device offline`、`error: closed`，或没有按时结束）之后，它隔两秒两次查看设备（`adb get-state`，以及在设备上运行一条命令），两次都找不到，运行就以 `the emulator no longer answers` 结束。此后的每条命令立即失败而不会真的运行，下一次等待让整个运行退出，不对已经不在的设备做任何复原，检查所在的那一项之后的检查不再运行（经相机配对也不会改用链接），设备的日志最多读 20 秒，原来是两分钟。连接断开一下、到第二次查看时又恢复，不算丢失。adb 列出、却不运行任何命令的设备（比如卡死的）要等一条不结束的命令，也就是两分钟之后才会发现。`phone-memory.sh` 与 `phone-flows.sh` 把这个错误当作模拟器坏了，在新模拟器上再运行（见[打包页](packaging-android.md#持续集成)）。
+
 
 程序自己的页在同一时刻归还（同一个文件里的 `returnMemory`，它调用 `mygo/phone/internal/programpages`）。应用的库是 Android 从 APK 里映射的一个 18 MB 的文件。
 一次启动要运行每个包的初始化、画出最初的几屏，这会在整个文件里到处读代码、类型和表，而系统对每次读到的页，会把前后 64 KB 一起映射，所以首屏时这个映射
