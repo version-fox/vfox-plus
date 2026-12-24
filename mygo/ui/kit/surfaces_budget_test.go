@@ -218,18 +218,26 @@ func TestAnAwakeControlAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 	b := h.rectOf(RoleButton, "Install")
 	// The pointer comes to the button, which wakes its breath, and rests on it: the frames after it are the breath, and nothing else.
 	// The breath rests again after some 80 frames, which a measurement of 41 takes half of, so the pointer comes again before each one,
-	// and each has to find every one of its frames drawn: a frame at rest allocates nothing, and would pass for a cheap one.
+	// and each counts only if every one of its frames was drawn: a frame at rest allocates nothing, and would pass for a cheap one.
+	// Not every frame of an awake breath is drawn. Where two frames straddle the top of a swell, the scale of the breath is the same in
+	// both, to the last digit that a float32 holds, and the engine finds nothing to paint in the second (one round in 400 or so, at a
+	// phase that follows from how many controls breathed in the process before this one, so that one system meets it where another
+	// does not): a round that meets one is left out, and another takes its place.
 	at := func(dx float32) ui.Point { return ui.Point{X: b.X + b.W/2 + dx, Y: b.Y + b.H/2} }
-	awake := math.Inf(1)
-	for round := range rounds {
+	awake, counted := math.Inf(1), 0
+	for round := 0; counted < rounds; round++ {
+		if round == 8*rounds {
+			t.Fatalf("the button drew all of its 41 frames in %d of %d rounds: it is not awake, or it asks for fewer frames than it did", counted, round)
+		}
 		h.tester.MoveTo(at(0))
 		h.tester.MoveTo(at(1))
 		h.tester.Advance(50 * time.Millisecond)
 		before := h.tester.Stats().Frames
 		got := testing.AllocsPerRun(40, func() { h.tester.Advance(0) })
-		if drawn := h.tester.Stats().Frames - before; drawn < 41 {
-			t.Fatalf("the button is not awake in round %d: %d frames were drawn in 41 steps", round, drawn)
+		if h.tester.Stats().Frames-before < 41 {
+			continue
 		}
+		counted++
 		awake = min(awake, got)
 	}
 	t.Logf("allocations per frame on %s: %.0f at rest, %.0f with the breath awake", runtime.GOOS, rest, awake)
