@@ -63,6 +63,8 @@ func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
 	if en != nil {
 		en.node.Choice = true
 	}
+	// The chip breathes while the pointer is over it, and its corners pinch while it is pressed.
+	in.breathes(k)
 	selection := k.Animate(func() float32 { return Flag(c().Selected) }, FastSpatial)
 	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 	const full = chipHeight / 2
@@ -92,19 +94,17 @@ func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
 	paintPress(k, el, en, in, func() Radii { return Uniform(radius()) }, content)
 	ink := func() Color { return Fixed(content()) }
 	return el.Children(func() {
-		// The check mark and the space after it have no width while the filter is
-		// off. The row grows to its width on the spring that morphs the chip where
-		// the desktop has transitions (Theme.Transitions); otherwise it has it at once.
+		// The check mark and the space after it have no width while the filter is off. The room that they take grows from nothing as
+		// the filter is turned on, and collapses as it is turned off, on the spring that morphs the chip, which gives a little: the
+		// label settles into its place, and the chips after it follow. The check is clipped to that room, so it is drawn as it is
+		// uncovered, and no layer is made (the theme draws no transitions, Theme.Transitions, whose layers cost memory); where the
+		// theme moves nothing, or the desktop asks for less motion, it comes and goes at once.
 		ui.Row().Key("check").Style(s.Overflow(s.ClipX)).Children(func() {
 			ui.Show(func() bool { return c().Selected }, func() {
-				check := ui.Row()
-				if env.theme.Peek().Transitions {
-					check.Style(s.Dynamic(func() s.Attr {
-						return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
-							transition(env.theme.Get(), FastSpatial, ui.Transition{Size: true}))
-					}))
-				}
-				check.Children(func() {
+				ui.Row().Style(s.Dynamic(func() s.Attr {
+					return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
+						transition(env.theme.Get(), FastSpatial, ui.Transition{Pose: true}))
+				})).Children(func() {
 					Icon(k, "check", chipIcon, ink, 0).Style(s.Margin(0, 8, 0, 0))
 				})
 			})

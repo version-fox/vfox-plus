@@ -163,7 +163,8 @@ func TestAClosingDialogReactsToNothing(t *testing.T) {
 }
 
 // A dialog that is closing does not turn pale, as a disabled control does: it fades out on its own spring, and one that dimmed in
-// the first frame of it would jump to half its opacity and then fade.
+// the first frame of it would jump to half its opacity and then fade. The first frame of the fade, on the slow effects spring that
+// the dialog fades on, is under a tenth of the way (13 steps of a channel at the most, as against the 127 of a dim to half).
 func TestAClosingDialogDoesNotDim(t *testing.T) {
 	d := newClosingDialog(t)
 	d.open()
@@ -181,7 +182,7 @@ func TestAClosingDialogDoesNotDim(t *testing.T) {
 		d.mustFade()
 		closing := d.tester.Image().RGBAAt(x, y)
 		for name, channels := range map[string][2]uint8{"red": {open.R, closing.R}, "green": {open.G, closing.G}, "blue": {open.B, closing.B}} {
-			if difference := int(channels[0]) - int(channels[1]); difference > 12 || difference < -12 {
+			if difference := int(channels[0]) - int(channels[1]); difference > 24 || difference < -24 {
 				t.Errorf("the %s of the panel is %d open and %d, %v after it began to close", name, channels[0], channels[1], wait)
 			}
 		}

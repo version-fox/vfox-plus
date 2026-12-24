@@ -138,6 +138,8 @@ func Button[B ButtonValue](k Ctx, spec B) ui.Element {
 		disabled: func() bool { return b().Disabled },
 		onClick:  func() func() { return peek(b).OnClick },
 	})
+	// The button breathes while the pointer is over it, and its corners pinch while it is pressed.
+	in.breathes(k)
 	pressed := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 	radius := func() float32 { return Lerp(buttonHeight/2, CornerSmall, pressed.Get()) }
 	border := func() float32 {
@@ -295,13 +297,17 @@ func IconButton[B IconButtonValue](k Ctx, spec B) ui.Element {
 		return ui.Rect{X: r.X + (r.W-diameter)/2 - grow, Y: r.Y + (r.H-diameter)/2 - grow, W: diameter + 2*grow, H: diameter + 2*grow}
 	}
 	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
-		radius := ui.Untrack(radius)
-		fillRRect(p, disc(r, 0), Uniform(radius), ui.Untrack(container))
-		fillRRect(p, disc(r, 0), Uniform(radius), k.Now(ui.Untrack(content)).Alpha(layer.Peek()))
+		theme := env.theme.Peek()
+		radii := Uniform(ui.Untrack(radius))
+		ink := k.Now(ui.Untrack(content))
+		fillRRect(p, disc(r, 0), radii, ui.Untrack(container))
+		fillRRect(p, disc(r, 0), radii, ink.Alpha(layer.Peek()))
+		// The light under the pointer and the ripple of a press are the disc's, not the room that it takes for the pointer.
+		in.drawGlow(p, r, disc(r, 0), radii, ink, layer.Peek(), theme)
+		in.drawRipple(p, r, disc(r, 0), radii, ink, theme)
 	}, func(p *ui.Painter, r ui.Rect) {
-		if el.FocusVisible() {
-			strokeRRect(p, disc(r, 2), Uniform(ui.Untrack(radius)+2), focusRingWidth, k.Now(scheme.Secondary))
-		}
+		theme := env.theme.Peek()
+		in.drawRing(p, disc(r, 0), Uniform(ui.Untrack(radius)), theme.Colors.Secondary, theme)
 	})
 	ui.Effect(func() {
 		radius()

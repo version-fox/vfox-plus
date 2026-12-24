@@ -49,6 +49,15 @@ type DockValue interface {
 	DockSpec | func() DockSpec
 }
 
+// DockScope is what holds the card of a dock that a page draws itself, as pages.TaskDock does with parts of its own (the mark, the stages and the wave of a
+// task): what build makes is in the scope of the task dock, which the census takes as fixed at the foot of the page, in the room that the page does not have.
+// TaskDock is made in one, too.
+func DockScope(k Ctx, build func()) ui.Element {
+	holder := ui.Column()
+	paints(k, holder, k.scope(holder, scopeOf{name: dockScope}), nil, nil)
+	return holder.Children(build)
+}
+
 // TaskDock is the dock of the work that runs.
 func TaskDock[D DockValue](k Ctx, spec D) ui.Element {
 	d := follow[DockSpec](spec)
@@ -62,9 +71,7 @@ func TaskDock[D DockValue](k Ctx, spec D) ui.Element {
 		return spec.Title
 	}
 	// What the dock holds is in its scope, the card too.
-	holder := ui.Column()
-	paints(k, holder, k.scope(holder, scopeOf{name: dockScope}), nil, nil)
-	return holder.Children(func() {
+	return DockScope(k, func() {
 		Card(k, func() CardSpec {
 			return CardSpec{
 				ID: first.ID, Color: cs.SurfaceContainerHigh, Radius: CornerLargeInc, Content: cs.OnSurface, Name: name(),

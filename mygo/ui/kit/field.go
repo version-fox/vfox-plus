@@ -168,6 +168,9 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 	raised := func() bool { return focused.Get() || text.Get() != "" }
 	labelProgress := k.Animate(func() float32 { return Flag(raised() && hasLabel()) }, FastSpatial)
 	focusProgress := k.Animate(func() float32 { return Flag(focused.Get()) }, FastEffects)
+	// The outline draws itself from the middle of the field out to its ends, and is a little thicker than it will be as it
+	// arrives: on the fast spatial spring, which gives a little, while its colour comes on the effects spring, which does not.
+	outlineSweep := k.Animate(func() float32 { return Flag(focused.Get()) }, FastSpatial)
 	colors := func() (container, content, label Color) {
 		container, content, label = cs.SurfaceContainerHighest, cs.OnSurface, cs.OnSurfaceVariant
 		if f().Disabled {
@@ -222,14 +225,21 @@ func TextField[F TextFieldValue](k Ctx, spec F) ui.Element {
 				strokeRRect(p, r, radii, 2, cs.Error.In(t))
 			case ui.Untrack(hasError):
 				strokeRRect(p, r, radii, 1, cs.Error.In(t))
-			default:
-				strokeRRect(p, r, radii, 2*progress, cs.Primary.In(t).Alpha(progress))
+			case progress > 0.002:
+				// From the middle out: the part of the outline in a band that grows from the middle of the field is drawn.
+				sweep := outlineSweep.Peek()
+				half := r.W / 2 * min(max(sweep, 0), 1)
+				width := 2 * min(max(sweep, 0), OutlineOvershoot)
+				p.Clip(ui.Rect{X: r.X + r.W/2 - half, Y: r.Y - 1, W: 2 * half, H: r.H + 2}, 0, func() {
+					strokeRRect(p, r, radii, width, cs.Primary.In(t).Alpha(progress))
+				})
 			}
 		})
 		ui.Effect(func() {
 			hasError()
 			focused.Get()
 			focusProgress.Get()
+			outlineSweep.Get()
 			env.theme.Get()
 			box.Repaint()
 		})

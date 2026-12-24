@@ -124,6 +124,29 @@ func (e *Env) giveWay(c *ui.Context, sn Snack) {
 	}
 }
 
+// snackPulse is the scale of the action of a snack bar that is being made, which pulses once: it swells to PulseScale PulseDelay
+// after the bar came, and goes back PulseHold later, each on the fast spatial spring, which gives a little. It is nil where nothing
+// moves (Theme.Still). The timers go with the bar.
+func (e *Env) snackPulse() *ui.Animated {
+	c := ui.Current()
+	if e.theme.Peek().Still(ui.Untrack(func() bool { return c.Preferences().ReduceMotion })) {
+		return nil
+	}
+	pulse := ui.NewAnimated(1, ui.Animation{})
+	var back func()
+	forth := c.After(PulseDelay, func() {
+		pulse.Animate(PulseScale, e.theme.Peek().Motion.FastSpatial.Anim())
+		back = c.After(PulseHold, func() { pulse.Animate(1, e.theme.Peek().Motion.FastSpatial.Anim()) })
+	})
+	ui.OnCleanup(func() {
+		forth()
+		if back != nil {
+			back()
+		}
+	})
+	return pulse
+}
+
 // snackbarsView shows the snack bars, above everything else: at the bottom of the window, above the navigation bar, the
 // dock of the tasks and what else the window shows there (Compact, Dock, SnackbarRoom), and the bars of the system.
 func (e *Env) snackbarsView() {
@@ -159,11 +182,16 @@ func (e *Env) snackbarsView() {
 		t.Root.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(6, 8, 6, 16), s.Radius(CornerMedium),
 			k.Background(cs.InverseSurface), s.MinHeight(48), s.MaxWidth(480), k.Elevation(3),
 			s.MinWidth(width))
-		if e.theme.Peek().Transitions {
-			t.Root.Style(s.Dynamic(func() s.Attr {
-				return s.Of(s.Enter(s.Y(72)), s.Exit(s.Y(72)), transition(e.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
-			}))
-		}
+		// The bar rises from below the edge of the window, on a spring that gives a little, so that it settles, and goes back
+		// down as it closes: a move of its pose, which draws no layer, in every theme (where the theme or the desktop moves
+		// nothing it is in its place at once).
+		t.Root.Style(s.Dynamic(func() s.Attr {
+			theme := e.theme.Get()
+			if theme.ReducedMotion {
+				return s.Of()
+			}
+			return s.Of(s.Enter(s.Y(SnackRise)), s.Exit(s.Y(SnackRise)), transition(theme, FastSpatial, ui.Transition{Pose: true}))
+		}))
 		paints(k, t.Root, nil, func(*ui.Painter, ui.Rect) { e.PaintsAgain() }, nil)
 		// What vfox says of a failure names paths and files, which are one word
 		// each and break where the bar is narrow.
@@ -171,6 +199,10 @@ func (e *Env) snackbarsView() {
 		if t.Action != "" {
 			action := t.ActionButton()
 			action.Style(s.Height(40), s.PaddingX(12), s.Radius(CornerFull), s.Justify(s.Center), k.TextColor(cs.InversePrimary))
+			// What the bar offers pulses once, a moment after the bar has come.
+			if pulse := e.snackPulse(); pulse != nil {
+				action.Style(ui.LivePose(ui.AnimatedPose{Scale: pulse}))
+			}
 			paints(k, action, k.register(action, Node{Role: RoleButton, Name: t.Action, Enabled: true}, liveNode{}), nil, nil)
 			action.Children(func() {
 				Line(k, t.Action, Type(LabelLarge), cs.InversePrimary)

@@ -127,6 +127,11 @@ type ListItemSpec struct {
 	// Tip is what a tooltip says while the pointer rests on the item or the keyboard is on it: the detail that is there for those
 	// who look for it, and does not take a line of every row.
 	Tip string
+	// Parts builds the motions of the whole row, once, as the row is made (the builders above are called then too): its pulse
+	// (NewPulse), its rise (Rise), whatever of the primitives of motion moves an element. The row takes them as one pose
+	// (Pose), which restyles and lays out nothing and draws no layer. A motion that follows a value is made here, in the scope
+	// of the row, and not in the function that gives the spec, which runs again. Leave it nil for a row that does not move.
+	Parts func() []Part
 }
 
 // ListItemValue is what ListItem takes: a ListItemSpec, which it reads once, or a function giving one, which it follows.
@@ -210,10 +215,11 @@ func (it ListItemSpec) colors() (background, foreground, secondary, iconColor Co
 }
 
 // ListItem is an item of a segmented list.
-func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, false) }
+func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, listOptions{}) }
 
-// listItem is ListItem, which, where collapse says so, grows in as it comes and collapses out as it goes (CollapseRows).
-func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
+// listItem is ListItem, which, where rows says so, grows in as it comes and collapses out as it goes (CollapseRows) and glides to
+// the place that the layout gives it (ReorderRows).
+func listItem[L ListItemValue](k Ctx, spec L, rows listOptions) ui.Element {
 	it := follow[ListItemSpec](spec)
 	first := peek(it)
 	env := k.Env
@@ -302,8 +308,12 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 	resolved := func(c func() Color) func() s.Color { return func() s.Color { return c().In(env.theme.Get()) } }
 	el.Style(s.Padding(func() s.Edges { return it().padding() }), s.Gap(16), s.Background(resolved(background)),
 		s.TextColor(resolved(foreground)), radiiAttr(radii))
-	if collapse {
-		el.Style(rowCollapse(env))
+	if rows.collapse || rows.reorder {
+		el.Style(rowMotion(env, rows))
+	}
+	// The motions of the whole row (its pulse, its rise) are one pose of it, made once with the row.
+	if first.Parts != nil {
+		Pose(el, first.Parts()...)
 	}
 	if interactive {
 		paintPress(k, el, en, in, radii, resolved(foreground))
@@ -467,7 +477,7 @@ func keysOf(items []ListItemSpec) []rowKey {
 // ListOption changes how ListGroup draws its rows.
 type ListOption func(*listOptions)
 
-type listOptions struct{ collapse bool }
+type listOptions struct{ collapse, reorder bool }
 
 // CollapseRows has the rows of a group that come after it was shown grow in, and those that go collapse out, on the default
 // spatial spring, the rows after them following: a row that is taken out of a list does not vanish, and the list does not jump. It
@@ -477,12 +487,26 @@ type listOptions struct{ collapse bool }
 // do not move: the page that has it arrives as a whole.
 func CollapseRows() ListOption { return func(o *listOptions) { o.collapse = true } }
 
+// ReorderRows has the rows of a group that the layout moves, as another row comes or goes or the items are put in another order,
+// glide to their new places on the default spatial spring and not jump there (Reorder). It names only the position, so it moves
+// no row that stays, makes no layer, and goes with CollapseRows: the rows that come and go collapse and grow, and those after
+// them glide.
+func ReorderRows() ListOption { return func(o *listOptions) { o.reorder = true } }
+
 // rowCollapse is the style of a row that grows in as it comes and collapses out as it goes: the room that it takes follows the
 // spring, and nothing else of it is animated (a Pose transition names the one thing that moves, which nothing but the coming
 // and the going changes).
-func rowCollapse(env *Env) s.Attr {
+func rowCollapse(env *Env) s.Attr { return rowMotion(env, listOptions{collapse: true}) }
+
+// rowMotion is the style of a row that moves as the group asks: the room that it takes (collapse) and its place (reorder),
+// on the default spatial spring, each only where it is asked for.
+func rowMotion(env *Env, rows listOptions) s.Attr {
 	return s.Dynamic(func() s.Attr {
-		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
+		moves := transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: rows.collapse, Position: rows.reorder})
+		if !rows.collapse {
+			return moves
+		}
+		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), moves)
 	})
 }
 
@@ -526,7 +550,7 @@ func ListGroup[L ListItems](k Ctx, items L, options ...ListOption) ui.Element {
 					last.Position = PositionOf(i, len(list))
 				}
 				return last
-			}, o.collapse)
+			}, o)
 		})
 	})
 }
