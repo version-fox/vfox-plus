@@ -288,7 +288,7 @@ again saves it.
 | `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
-| `activityView`     | string          | absent       | How the overview pictures the installations on their way ([the activity](design-system.md#pictures)): `conveyor`, `orbit`, `loom`, `locks` or `rhythm`. Absent, or a mode that this version does not know, means `conveyor`. |
+| `activityView`     | string          | absent       | Retired: the picture of the overview is that of the kind of task that it shows, and nobody chooses it ([the pictures of the functions](design-system.md#the-pictures-of-the-functions)). Read only, so that it is dropped from the file and from an import, and never written. |
 | `groups`           | list            | `[]`         | Groups of projects, each a name, its project folders and the versions set on it. |
 | `editor`           | string          | `""`         | The command that opens a project folder (the desktop only). |
 | `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, in the tray, whether or not other devices may connect. |

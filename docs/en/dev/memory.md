@@ -68,8 +68,8 @@ about 4 MB), and `Surface.Idle` frees the spare once the window has drawn no fra
 setting, and the application cannot reach it (`Idle` is internal to mygo). On the Home page this read about 8 MB more
 PSS than with beta.12. The increase is accepted as the baseline of the application (tracked in
 [#277](https://github.com/version-fox/vfox-plus/issues/277); upstream egoist/mygo#4211, closed): the Home page reads
-46 MB in CI against 38 MB on main. The Home page is read 3 seconds after it appears, about when the water of the map
-comes to rest, so the spare may not have been freed yet. egoist/mygo#4212, merged after beta.14 and not yet released,
+46 MB in CI against 38 MB on main. The Home page is read 3 seconds after it appears, 0.3 to 0.4 s before the window rests, two seconds
+after its last frame ([the Home page at the reading point](#the-home-page-at-the-reading-point)), so the spare may not have been freed yet. egoist/mygo#4212, merged after beta.14 and not yet released,
 also frees a second spare that no frame took for 20 frames; re-measure when a release that has it is adopted.
 
 The samples are the `memory-mygo` artifacts of CI (Home PSS, MB): on `main`, 45, 38, 37, 38, 45 and 49 (the runs of
@@ -126,8 +126,9 @@ five runs each before and after, the private memory with the window closed went 
 
 A window that draws for long holds more: the blocks of many frames lie in the heap one after the other — 11 to 23 MB of the
 Home page in the runs of the sandbox, measured while the water of the map then flowed for as long as the map was open. The
-water now flows in over 1.4 s and then rests until the pointer or the keyboard comes to the map or a version installs, so the
-window of the overview rests, and the two seconds come. While the window draws, the application still trims the heap of C at
+water now flows in over 1.4 s, with no tail after that (the last quarter of a second lets go of it quickly) and rests until the
+pointer or the keyboard comes to the map or a version installs, so the window of the overview has drawn its last frame 1.4 s after the page
+appeared, before the two seconds come; what a person touches has the tail follow, as it did. While the window draws, the application still trims the heap of C at
 most once a second as well (`trimWhileDrawing`, off the thread that draws), which costs about a millisecond of a processor in
 the second that
 `malloc_trim` takes, and the faults of the pages that the frames use again. In seven runs each, interleaved in one session,
@@ -179,13 +180,26 @@ more if they were drawn the obvious way:
   a version installs), longer than there is between two of 30 frames a second. There only
   the front of an installation and the spinner of its version move now, about 2 ms a frame,
   and with nothing to install, the pointer on the map asks for no frame.
+- **The life of the map** (its lanterns, glints, fireflies, clouds, tufts and the rings of a press: [Pictures](design-system.md#pictures)) is upright
+  discs and rectangles, which the toolkit draws with no mask, and the islands that breathe are one path of a fixed place under one transform, moved in
+  steps of a quarter of a dp: a path that moved or turned a little in each frame would be a new mask in each, which is what filled the atlas before.
+  The pictures hold 2.5 to 3.0 MB over an empty window on a phone with it (`TestOnAPhoneThePicturesTakeNoLargeMasks`), and the map keeps no image
+  of its own. It keeps its hashes, seeds, paths, lists and springs between frames, which a frame of the map would otherwise make again: the objects
+  that a frame allocates fell from 1130 to 770, and from 1895 to 1480 for the crowded map, with the life drawn (800 and 1505 at the most in forty
+  runs: the soft shade of the clouds is a radial gradient for each of its seven discs, which the toolkit makes with two objects, 42 for the clouds
+  of a frame, which the crowded map on the processor does not draw, and the first time that a glyph or an icon is drawn the toolkit makes 3 to 23 more). The test counts the frames after five seconds that
+  draw them all once, with the collector stopped, and asks the least and the 90th percentile to be within 8 objects and the most within 32.
 - **The modes of the activity** draw what turns or grows through transforms, which takes
-  no new masks of the atlas.
+  no new masks of the atlas. The sky of the orbit (its stars, dust, clouds of light, rings and beads) is discs and
+  gradients, which take none either, and the few shapes that move in it (the bead of the task, the seat, the moons
+  and the initials) are filled at the origin at one size and moved by a transform, so that their masks are the same
+  wherever they are, and are drawn the same where there are no masks (`TestThePicturesWithoutMasksLookAsThoseWithPaths`): a
+  window of a phone with the map and the orbit holds 2.7 MB more than an empty one ([the orbit](design-system.md#the-orbit)).
 - **The words that move** keep their size: mygo draws text under a scale at the size that
   it shows at, at eight sizes to an octave while the scale changes, each a font that Cairo
   keeps with its glyphs. As the nodes of the map grew out of nothing, their names, pills and
   initials were drawn at about twenty sizes each; now only what is filled grows, and the
-  words fade in. The letters of the installations that wait around the orbit keep their
+  words fade in. The letters of the tasks that wait around the orbit keep their
   size while their shapes swell ([the lightweight mode](#what-the-lightweight-mode-holds)).
 - **On phones and on a GPU** the atlas is held by the application and again as a
   texture (on an emulator too, which draws the phone app on the processor through the
@@ -193,12 +207,26 @@ more if they were drawn the obvious way:
   ring of the download as turned and sheared rectangles and bars, which take no mask. As
   paths, the faces of the conveyor grew the atlas of a window of a phone to 4096 × 4096,
   16 MB in each, and the links of the map alone to 2048 × 2048; the atlas stays at
-  1024 × 1024 with either picture now. On the processor of a computer the conveyor stays
+  1024 × 1024 with either picture now. The conveyor of the rework (its room and light, its gears,
+  its helper and its signs) keeps to that: its beams and cones of light are bands that are sheared
+  rectangles, the shapes on the wall and the gears are rounded squares turned into them, the rings are bars,
+  and what stays a mask is capped at a size that a window of a phone can hold: 36 units for the tile of the
+  plugin on the label, 40 dp for a sign and 0.85 units for the helper. A mask taller than about 110 px in a frame
+  with the others makes their rows overflow the page of the atlas, which doubles, and is kept; one tile of
+  44 units made the conveyor alone 1.8 MB. A morph keeps only the outlines of its two ends and makes those
+  between them in the frame, as steps made once would each be kept. So does anything that changes its size from frame to frame:
+  the atlas takes a mask for each size that a shape or a glyph is drawn at and keeps it, so a sign that pops in as the room comes
+  in, an icon that grows with it and the shapes on the wall that swell for a version that landed are drawn at their full size and
+  scaled by a transform about their middle, which takes no new mask (the web interface, whose canvas has no atlas, scales their
+  sizes). Grown through their sizes they made the conveyor 1.7 to 1.8 MB. The conveyor alone holds 1.0 to 1.1 MB more than an
+  empty window on a phone (`TestTheConveyorOnAPhoneHoldsLittleMemory`, which allows 1.5 MB), and 2.9 to 3.0 MB with the map.
+  On the processor of a computer the conveyor stays
   paths, whose masks it keeps between frames: as turned rectangles, a frame of the
   conveyor took four times as long (16 ms instead of 4 ms at 1x). A test holds the
   pictures drawn without masks to those drawn with paths, and another the heap of a
   window of a phone with the map and each mode of the activity to 6 MB more than an empty
-  window (2.5 MB at most on 2026-12-10, with mygo 1.0.0-beta.10); before each window it
+  window (3.0 MB at most on 2026-12-24 with the conveyor of the second rework, 2.9 MB on 2026-12-23 with that of the first, and 2.5 MB at most on 2026-12-10, with mygo
+  1.0.0-beta.10); before each window it
   lets the collector take back the one before, whose text system, atlas and all, a
   `Tester` of mygo hands to a later one. CI runs it without the race detector, which draws many
   times slower. On the emulator that CI uses (on the host
@@ -216,6 +244,296 @@ On 2026-11-30 on the same host under Xvfb (X11), alternating between the build w
 the one before it, three runs each, the medians: 12 s after it appeared the overview held 59 MB of PSS, where
 the earlier build held 55 MB; 3 s after it appeared, while the water of the map flows, it held 66 MB,
 where the earlier build held 55 MB.
+
+### Ambient motion and the memory
+
+What the pictures of the overview move by themselves is awake on touch ([the design system](design-system.md#awake-on-touch)), and
+the policy is the memory's as much as the processor's. A picture asks for frames only while it is touched and for its tail after
+(2 s on the desktop, 3 s in the phone app), and as the page is shown for its entrance (1.4 s at the most), which has no tail after it, through the `Env.PaintsAgain` that the water of the map has always told the application
+of, so the application takes them for what it already understands, the frames of a window that animates: the pool of buffers above
+keeps its spare while they come, the heap that they grew is given back 2 seconds after the last (`restAfterFrames`), and the heap of C
+is trimmed once a second while they are drawn (`trimWhileDrawing`) and again after the last. Once the tail is over the window is idle: no timer, no tick and
+no goroutine keeps it from it, and a window that is hidden or in the background pauses the clocks, which asks for no frame at all.
+
+Nothing is added to what the window holds. The clock is a few numbers that allocate nothing (`TestTheClockAllocatesNothing`); the
+frames of a picture that is awake allocate no more than they did before it (`TestTheFramesOfAnAwakePictureAllocateNoMoreThanTheyDid`);
+a picture at rest allocates nothing and holds no image (`TestAPictureAtRestAllocatesNothing`). The locks keep what answers a touch (the
+56 springs of their reeds, birds, fish, lamps, gates, boats and water, and fourteen ripples) in a struct of fixed size, about a kilobyte (1,056 bytes), which is found by the clock
+of the picture and let go of with it (`TestTheMemoryOfTheLocksIsLetGoOfWithThePicture`), and a frame of them makes no object for it
+(`TestWhatAnswersTheTouchInTheLocksAllocatesNothing`). The loom keeps its own in a struct of about 8 KB (twenty-five springs, the paths of the seven shapes
+of its weights, the paths of the plugins that its shuttle carries, the texts that it laid out and the names that it made of the plugins, each kept
+within a bound), found by the clock and let go of with it (`TestTheMemoryOfTheLoomIsLetGoOfWithThePicture`); a frame of it makes 62 objects in the scene of the budget test and 78 at the most in
+any of its states, which the toolkit makes for the icons, the paths and the glyphs, where its ceiling is 90, and 120 in the frames
+that throw its celebration (one more for each of the 64 pieces, which are filled as paths that the loom keeps), and none at rest
+(`TestTheFramesOfTheLoomAllocateNoMoreThanItsCeilingInAnyState`).
+The rhythm keeps its own in a struct of a few KB (what each touch began, the phase at which a piece ended, the hits and the notes of a frame, the styles
+of the texts that it laid out and the drawings of the icons of its five stories, each kept within a bound), found by the clock and let go of with it; a
+frame of it makes at most 30 objects in any of its states, where its ceiling is 40 (it made 74 before it kept the styles and the icons), and none at rest
+(`TestTheFramesOfTheRhythmAllocateNoMoreThanTheCeilingInEveryStateAndAtEveryEvent`).
+What the Home page that CI reads 3 seconds
+after it appears holds then depends on when the window draws its last frame: the entrance has no tail, and the window asks for its last
+frame when the longest entrance of the page, that of the water of the map, is over, about 1.5 s after the page is shown
+([the Home page at the reading point](#the-home-page-at-the-reading-point)). A scene that adds motion adds
+it behind the clock, with a budget for the frame and a ceiling for its allocations, each kept by a test, and with an image only for as
+long as the picture is awake, 1 MB at the most.
+
+The overview moves as a page ([the design system](design-system.md#the-overview-and-the-page-of-the-notices)) and adds nothing to
+what the window holds either. The mark of what has nothing to do (`calmMark`) is a path that each frame draws again from the one that it
+keeps, and no image: a frame of the window at rest allocates nothing, and one in which the mark is awake allocates 3 times, which the
+toolkit takes to fill the path (`TestTheCalmMarkAllocatesNothingPerFrameOfItsOwn`, on the desktop and on the phone); it is awake for the
+entrance of 0.6 s and has no tail after it, so that the mark asks for its last frame about 0.6 s after the page is shown, on the desktop and in the phone
+app (`TestTheCalmMarkIsAwakeAsItComesAndRestsAfterItsTail`). The parts that come in
+one after another rise and do not fade. A fade draws each into a layer as large as the part for as long as it fades: the whole
+entrance of the overview of twelve notices made 75 layers in a test, one for each part as it began to fade, and on the Home page that CI
+reads, three parts as wide as the page (its header and the titles of two sections) were 1.1 MB of canvases and, after them, the 0.5 MB
+scratch image that the toolkit keeps for good, 1.6 MB of what the heap had allocated 3 s after the page was shown. The entrance makes no layer now
+(`TestThePartsOfTheOverviewComeInOneAfterAnotherOnTheirSpringsAndTheWindowRests` counts them, on the desktop and on the phone), as the picture of the installations, what is in use and the view
+that a choice picks have never made one: choosing the map or the lists makes no layer, which the desktop and the phone could not afford
+(`TestTheViewOfWhatIsInUse…` and `TestTheViewThatIsChosen…`). The web
+interface, which draws transitions at no such cost, keeps the fade of its parts and fades the two views into each other.
+
+A rise rests within a tenth of a dp of its place (`kit.RisePrecision`), which no eye tells from the place: where the toolkit's own precision,
+a thousandth of a dp, lets a rise of 12 dp go on for 633 ms, it rests at 339 ms, and the 17 frames after that moved a part by less than a tenth
+of a pixel each, drawn whole, and kept the window awake that long. It is for what moves by a distance (the parts, the rows, the views that are chosen,
+the stamps that fly), not for a scale or an opacity, which a tenth would be most of.
+
+### The Home page at the reading point
+
+CI reads the Home page 3 seconds after "In use" shows (`settle` of `shared/tooling/internal/measure/measure.go`), and what the window
+holds then depends on when it drew its last frame, because of two timers of the application (`ui/app.go`): the pages of its files are
+taken out of the mappings of the process two seconds after its first frame (`settleDelay`, once:
+[the pages that a start ran once](#the-pages-that-a-start-ran-once)), and the memory that the frames left in the heaps is given
+back, and the pages again, two seconds after the last frame (`restDelay`). A frame that is drawn after the files were unmapped runs
+the code of the drawing again and faults about 13 MB of code and library pages back, which stay mapped until the window rests. A
+clock that keeps the window drawing past the unmapping costs those 13 MB in the reading, and nothing at rest.
+
+The motion of the overview did that. Three clocks went on asking for frames after the entrance, with the tail of a touch that nothing
+had made: the avatars, the calm mark and the water of the map. The window drew its last frame 3.2 to 3.3 s after "In use" (113 to 123
+frames after it), 1.3 s after the unmapping, and the reading was 15.6 MB of PSS over that of HEAD (the median of 8 alternating runs;
+18.4 MB in the session before). What this section said of that, that the Home page that CI reads is "about where its water comes to
+rest" and that the window asks for its last frame 2.8 s after the page is shown on the desktop, was true of those clocks, and was the
+regression.
+
+Now the entrance has no tail ([awake on touch](design-system.md#awake-on-touch)): a region is awake as the page is shown for as long
+as its motion takes, 0.6 s where it says nothing, 1.4 s at the most for what moves by its age, as the water of the map does, and rests
+as the entrance ends, the last 250 ms of it a release on a quick spring. The tail is for what a person touches. As measured over
+eleven runs of builds that log every frame (six on a quiet machine, five on a busy one), with 0 where "In use" shows:
+
+| | Seconds |
+| --- | --- |
+| the first frame of the window | −0.21 to −0.06 |
+| the last frame that the avatars, the calm mark and the water of the map ask for | 0.43 to 0.59, 0.54 to 0.69, 1.26 to 1.39 |
+| the last frame of the window | 1.30 to 1.44 (23 to 30 frames after 0) |
+| the files are unmapped | 1.79 to 1.94 (2.0 s after the first frame), 0.48 to 0.55 after the last frame |
+| the window rests | 3.30 to 3.44 |
+| the reading of CI | 3.0 |
+
+The window draws nothing between its last frame and the unmapping, so that nothing is faulted back, and the timeline is that of HEAD,
+which over six runs has its last frame at 1.32 to 1.43 s (28 to 33 frames after 0), unmaps the files at 1.84 to 1.95 s and rests at 3.32
+to 3.43 s. The reading is therefore taken 0.3 to 0.4 s before the window rests, as HEAD's is: it holds what the frames of the entrance
+left in the heaps, which the rest gives back. That is the cost of the entrance that the page has now, which is small since the parts rise and do not fade
+([above](#motion-and-memory)): the map repainting a wider area, and the larger binary (the medians of the mappings over 5 runs, 3 s after the page is
+shown: the heap of Go 11.3 MB against 10.8, the heap of C 8.2 against 7.8, the read-only pages of the binary 4.9 against 4.4, shared memory 0.46
+against 0.29). 15 s after the page is shown, when the window has rested, the difference is that of the binary, which is 1.8 MB larger (39.2 MB
+against 37.4): 0.4 MB of its read-only pages and 0.2 MB of the pool of shared buffers, which the first small repaint sizes.
+
+On 2026-12-24 on this host under Xvfb (X11), alternating HEAD (2308393f) with the working tree one run at a time, in three sessions
+of 10, 8 and 9 runs, the medians of the differences of paired runs of `vfxtool measure`'s Home page, at the points of 3, 7 and 15 s:
+
+| | 3 s | 7 s | 15 s | Processor over the first 15 s |
+| --- | --- | --- | --- | --- |
+| the clocks as they were | +15.6 MB (+18.4 in another session) | +2.2 | +2.3 | +2.0 s |
+| the clocks as they are, the three sessions (27 runs) | +3.2 (−0.2 to +7.7) | +1.0 (+0.4 to +2.3) | +1.0 (+0.1 to +2.5) | +0.2 s, all of it in the first 3 s |
+| the same, the build of the third session alone (9 runs) | +2.7 (+0.3 to +4.8) | +1.4 | +1.2 | +0.2 s |
+| the parts rising and not fading, the rises resting within a tenth of a dp (5 runs, the build as it is) | +1.5 | not measured | +0.6 | not measured |
+
+The PSS of HEAD alone spans 45.5 to 50.0 MB over the 27 runs at 3 s, and that of the build 48.3 to 56.4. `vfxtool measure` as CI runs it
+(9 runs, whole megabytes) read 47 MB for HEAD (45 to 50) and 49 for the build (47 to 51), +3 paired (−1 to +6), and 37 and 38 MB
+for the versions of Node.js; of the build as it is (5 runs) 45 MB for HEAD (45 to 49) and 47 for the build (46 to 50), and 36 and 38 MB
+for the versions of Node.js; `measure-lightweight` (5 runs, before the parts stopped fading, which a window that has no page does not draw)
+21,272 KB of private memory for HEAD (21,196 to 21,492) and 21,472 for the build (21,180 to 21,668). What each change gave, as the median of the paired differences of one session of 7 to 9 runs (sessions
+differ by about a megabyte):
+
+| Change | 3 s | 7 s |
+| --- | --- | --- |
+| the entrance ends with a release of 250 ms on a quick spring and has no tail (1.4 s for every region) | +4.4 | +1.7 |
+| a region that says nothing has an entrance of 0.9 s, 0.75 s, 0.6 s (taken: 0.6 s, that of the avatars and of the parts that come in) | +3.9, +3.2, +2.6 | +1.1, +1.9, +0.9 |
+| taken: the parts do not fade as they come in (with 0.6 s) | +1.4 | +1.5 |
+| not taken: the parts do not come in one after another | 0.6 to 0.9 less | none |
+| a lower rate of frames while awake (24 a second) | none | none |
+
+What the entrance costs to see is the water of the map, which comes to rest at 1.4 s (its last 250 ms are the quick release) where it
+eased for 1.8 s more (the sparks on the channels, the light at the corners of the map), and the breath of the calm mark and of the
+tiles, which ends with their entrance at 0.6 s and not at 1.4 s: a few pixels at the edge of the shapes (53 to 64 of the 1296 of the
+mark, 54 to 180 of the 2304 of a tile, from 0.8 s on). The parts rise and no longer fade in on the desktop and the phone. A clock that asks for frames later than
+about 1.9 s after the first frame of the window shows in this reading, whatever it moves, and a new motion names the entrance that it
+takes and no more (`kit.AwakeSpec.Entrance`, 1.4 s at the most). Tests keep it (`TestEveryPictureMovesAsItAppearsAndThenRests`,
+`TestTheTilesOfTheProjectsAskForFramesForTheEntranceAndTheTailOnly`, `TestTheCalmMarkIsAwakeAsItComesAndRestsAfterItsTail`), and the
+web interface has the same numbers (`awake.ts`, which `awake_web_test.go` holds to them).
+
+The versions to download, the page that CI reads second (3 s after its rows show), lay on the same edge. With the rows rising to within a
+thousandth of a dp of their places, the window drew its last frame 0.88 s after the rows show (HEAD's: 0.43 s) and rested 2 s later, at
+2.9 s: a reading a little early found it before its rest (78 MB in the curves of that build) and one a little late after it (39 MB). The
+rises rest within a tenth of a dp now ([above](#motion-and-memory)), the last frame is 0.58 to 0.61 s after the rows show and the window
+rests at 2.6 s, so that every reading is after the rest: 38.5 MB against HEAD's 37.7 in the mappings (4 runs), +0.8 MB, which is the larger
+binary (0.5 MB of read-only pages, 0.1 of code) and 0.2 MB of the heap of Go.
+
+### The surfaces and the memory
+
+The generic components of the kit move on touch as well ([the surfaces](design-system.md#surfaces)), and what they add to what the window
+holds is small, kept by tests, and measured:
+
+- **Nothing that a dialog or a menu holds is scaled as it grows.** The toolkit rasterizes text that a scale draws larger or smaller at the
+  size that it shows, in steps of an eighth of an octave, and keeps a font for each, as the label above did (25 sizes in one move left about 8 MB of
+  C memory and 4 MB of Go heap). A dialog and a menu scaled in from 0.8 of their size before, which is 3 sizes of each text; a container
+  transform from the button that opened the dialog would start at 0.3 and pass through 15, and a menu from 0.6 through 6. So the desktop and the phone
+  move the panel and open a window on it, a clip of its box with the corners of the panel that follows how much of it shows, and the words keep their size in
+  every frame: the 3 sizes of the version before are gone as well (`TestADialogAndAMenuScaleNothingAsTheyGrow`, which fails when a pose
+  scales the panel). The web interface scales a layer that the browser rasterized once, which costs nothing of the kind. The memory of C that
+  the sizes would have taken was not measured on the computer of this work; what is held is that none is added.
+- **The breath of a button or a chip is made when the pointer first moves over it**, not when the control is built: made then it was 4.3 KB a
+  control, and it is 0.6 KB (`TestAControlThatNothingTouchedKeepsNoBreath` holds a button or a chip that nothing touched to 35 000 bytes).
+- **No layer is drawn and no image is kept.** The window of a dialog is a clip that the painter pushes as a shape and fills no mask with; the window
+  that closes as the dialog goes is a track of the engine on the element that goes, freed with it; the light under the pointer is a gradient and
+  the ripple a circle.
+- **The heap of a control** over 700 of each (`runtime.MemStats`): a mix of buttons, chips, switches, avatars, fields and list items took 25 191 bytes a
+  control and takes 27 025, which is 7 % more, the largest rises being a chip that is on (+4.6 KB, the room that its check mark takes has a motion of its own), a switch
+  (+3.4 KB), a text field (+2.1 KB) and an avatar (+1.8 KB); the numbers of each are in [the design system](design-system.md#surfaces).
+- **The frames and the allocations**: after the tail of a touch no frame is asked for, and a control that is awake allocates, per frame, no more than
+  the toolkit does for the gradient of the light under the pointer (2), and nothing at rest.
+
+### The tasks and the memory
+
+The mark, the stages and the wave of a task, the row that comes to the list and the dock ([the tasks and the dock](design-system.md#the-tasks-and-the-dock)) move on touch as
+well. The memory that they add to a process of the application was not measured; what is held, by tests, is that they keep nothing:
+
+- **No image is kept and no layer is made at rest.** The parts draw paths and fills (the wave is three paths, the line, its shadow and its light, which keep their room between frames; the stages and
+  the mark are the shapes of the shape library, and the light is gradients), so there is no mask or image to free, and the glyph atlas of a phone does not grow with them.
+- **A frame allocates nothing in the code of the parts.** The paths, the stops of the gradients and the numbers that a frame needs are made once; what a frame
+  allocates is what the toolkit allocates to paint a path or a gradient it is told to (`TestThePartsOfATaskAllocateNothingOfTheirOwnInAFrame`).
+- **The one layer is the fade of a row that comes.** A row that is queued after the list was shown fades in, which draws it into a layer as large as the row for as long
+  as it fades (some 14 frames); a test keeps that to 24 layers in the first 30 frames and none after, in the desktop and in the phone app. The dock makes none as it comes and goes,
+  and a task that runs or ends makes none: the row only moves.
+- **A task that runs holds its parts awake, and nothing else does.** While an installation runs the window draws the 30 frames a second of an awake region, which the
+  pool of buffers and the heap that [ambient motion](#ambient-motion-and-the-memory) describes take as they take the frames of the pictures; once the task ended and the tail has
+  passed (2 s on the desktop, 3 s in the phone app), the window is idle. After an end the row keeps what shows how far the task came for 1.4 s, and the dock stays on a
+  task that succeeded for as long: each is one timer, which ends itself, and none runs at rest.
+- **The frames and the cost**: a frame of eight running tasks costs 1.1 to 1.2 times what the loading indicators and wavy bars that the parts replace cost, at the median
+  (3.7 to 3.9 ms against 3.1 to 3.5 on the software renderer; the budgets are 8 ms and 16 ms at the 95th percentile).
+- **In the web interface a part is a canvas, and a canvas is pixels, so a part holds them only where it is seen.** A part that the window says is out of it (an `IntersectionObserver`) gives its pixels back (it sets the
+  bitmap to size 0 and keeps the size that it has on the page, so nothing moves) and asks for no frame; where it is back, one frame fits it again and draws what it was. The canvas of a mark is its box and 6 px for its shadow at
+  rest, and has the 21 px that the rings go out into only for the 0.9 s after its task ended well; a frame that needs more room than the canvas has is drawn again in the same call, so none is shown cut off. A hundred ended tasks at 1280×800
+  and a pixel ratio of 2 held 8.8 MB of canvas before this, and hold 0.34 MB at rest (11 canvases) and 0.40 MB at most (13) while the list is scrolled; Firefox and WebKit give the same at that ratio. The groups "the pixels of a part" and
+  "the room of a mark" of `task-parts.test.ts` keep it so. After the tail of 8 s no part asks for a frame, and none has a timer.
+
+### The projects and the memory
+
+The tiles and the rows of the projects ([the projects](design-system.md#the-projects)) move on touch, on the desktop and in the phone app, and what they add to what the window holds is small, kept by
+tests and measured:
+
+- **No image is kept and no layer is made.** A tile is a rounded square with its letters, drawn with a pose and a soft shadow. The rows come in with a pose and no fade, which would draw each into some 14
+  layers (measured); a row that drops in is hidden by an opacity of 0 for the frame that lays it out, which paints nothing, and shown by 1, which makes no layer; the room that a row takes, and that of the fold of
+  the ready projects, is a track of the engine (`TestTheFoldOfTheReadyProjectsOpensAndClosesOnASpringAndMakesNoLayer`, `TestTheRowsOfAListComeInOneAfterAnotherOnTheirSpringsAndMakeNoLayer`).
+- **A frame allocates nothing at rest, and two with a tile awake**, which is what the toolkit takes to draw the light under the pointer (a gradient), the same as a row that the pointer is over made before the tiles were alive
+  (`TestAnAwakeTileOfAProjectAllocatesNothingPerFrameOfItsOwn`, `TestAnAwakeTileOnTheProjectsTabAllocatesNothingPerFrameOfItsOwn`). The first 0.3 to 0.6 s after a first touch allocate some 120 times a frame,
+  since the toolkit rasterizes the letters of a tile once for each size that its breath makes it, and keeps them; the test measures after that.
+- **The heap** is what it was before the tiles woke, within the megabyte that the tests allow, once the entrance (and the tail of a touch, where there was one) is over. It grew by some 600 KB on the desktop the first time that the tiles woke,
+  of which about 450 KB is the table of styles that the toolkit reserves once for the first pose that is animated, and by about 350 KB in the phone app; each wake after that adds some 14 KB, and the window
+  draws no frame in a minute at rest (`TestTheTilesOfTheProjectsLeaveNothingAtRest`, `TestTheTilesOnTheProjectsTabLeaveNothingAtRest`).
+- **The frames and the cost**: after the page is shown the window asks for frames for the entrance of 0.6 s, which has no tail after it, and for none after (it asked for about 2.4 s on the desktop and 3.4 s in the phone app). A frame with the
+  tiles awake costs 1.4 to 1.7 times what it cost before at the median on the desktop (4.6 to 5.5 ms against 3.2 to 3.5, on the software renderer), and 2.2 to 3.9 times in the phone app, whose reason, the software renderer's
+  cost of a pose and a shadow, is written in [the design system](design-system.md#the-projects).
+
+### The frame of the web interface and the memory
+
+The rail, the command palette, the switcher of environments and the connections move on touch as well ([the motion of the
+frame](design-system.md#the-motion-of-the-frame)). That is the memory of a browser and not mygo's, so it is measured in Chrome (headless, 1280 by 800), with
+the garbage collected twice (`HeapProfiler.collectGarbage`) 12 s after the page was shown, and again after a round of use (every destination, the
+rail opened and closed four times, the palette opened, typed in and closed three times) and 12 s of rest. The page as it was, and the same page with
+the motion of the frame and no other motion of the pages:
+
+| What the page keeps | Before | With the motion of the frame |
+| --- | --- | --- |
+| The heap of its script at rest | 2,044 KB | 2,152 KB |
+| The heap after the round of use | 2,601 KB | 2,839 KB |
+| Nodes at rest, and after the round | 1,478 and 3,803 | 1,479 and 3,808 |
+| Listeners of script at rest, and after the round | 60 and 118 | 79 and 137 |
+| Animations, copies that leave, washes and bands of light left | 0 | 0 |
+| The built page (one file, not compressed) | 723,936 bytes | 748,489 bytes (+3.4 %) |
+
+- **What stays is the pill and the listeners.** The one node that is added at rest is the pill of the navigation, which the page keeps for as long as the
+  navigation is shown. A copy of the palette that leaves, the wash of a device and the band of light over a code are made for their motion and taken away when its
+  animation ends; a page that had been used for the round had none, and no animation. The 19 listeners are those that the clock of the rail, the stretch of
+  a scroll and the arrivals of the connections add once, as the page starts, and they are the same after each round: no motion adds one.
+- **No image is kept and no canvas is made.** A motion is a Web Animation of the keyframes of a spring, one for every frame of 60 Hz, which the page lets go when
+  it ends, and the rail keeps four numbers (a place and a speed on each axis) for each icon that leans toward the pointer while it is awake, and none after
+  its tail.
+- **The heap grows from one round of use to the next by less each time** (+490, +130, +66 and +38 KB over four rounds; the page before the motion +376, +111, +43 and
+  +23 KB), and the nodes and the listeners do not change after the first round (3,015 and 113 against 3,010 and 94): what grows is code that was compiled
+  and what the pages cache, as it does without the motion, and not a motion that is kept.
+
+### The settings and the memory
+
+The settings move on touch as well ([the motion of the settings](design-system.md#settings-in-motion)), and, like the tasks, add nothing that stays.
+The memory that they add to a process was not measured; what is held, by tests, is that they keep nothing:
+
+- **The groups rise and do not fade, so they make no layer.** A fade of a section of the page would draw it into a layer as large as the section for as long as it
+  fades; a rise is a pose, which makes none. A test counts the layers of the tab or the page coming in, with the groups on their way, and finds none of their own
+  (`TestTheGroupsOfTheSettingsRiseInOneAfterAnother` on the desktop, `TestTheSectionsOfTheSettingsRiseInOneAfterAnother` on the phone).
+- **The layers that there are are the fades of what is small.** The eight swatches fade as they pop in, one layer each for as long as it fades, and none after (a test keeps
+  it to eight); the lines of the notes of a release and of the preview of a backup fade as they come in, one layer each for as long, with the layers that the dialog makes as it
+  opens, and none once the springs have settled.
+- **No image is kept, and no size of glyph is added.** What is scaled is an icon (a path) for the pulse and a swatch (a fill) for the pop, so the glyph atlas takes no new size of
+  text, on the desktop or on a phone; the ring of the colour that is chosen is a border that is drawn beyond the box of the swatch, and the colours of the two themes are worked
+  out once. The web interface keeps no canvas for the fade of the colours: it registers the 48 colours of the roles (`CSS.registerProperty`), which the browser keeps for as long
+  as the page lives (made once, at the first change of the theme, and not measured), and sets a `transition` on the root for 417 ms.
+- **A frame allocates nothing of its own.** At rest it allocates nothing, on the desktop and on the phone; a frame in which an icon pulses allocates 4 times on the desktop, which is
+  what the toolkit takes to draw an icon that is scaled, and none on the phone (`TestThePulseOfARowAllocatesNothingPerFrameOfItsOwn`,
+  `TestThePulseOfAnIconOfTheSettingsAllocatesNothingPerFrameOfItsOwn`).
+- **Nothing runs at rest.** A pulse sets one timer, for its 120 ms hold, which goes with the row and ends itself; after the springs have settled the window draws no frame, and a
+  window that is hidden or has lost the focus draws none while they move. The web interface runs no timer but the one that ends the fade, 417 ms after it began.
+
+### The plugins and the memory
+
+The pages of the plugins and the dialog of the plan move on touch ([the plugins in motion](design-system.md#the-plugins-in-motion)), and, like the settings, add
+nothing that stays. The memory that they add to a process was not measured; what is held, by tests, is that they keep nothing and draw next to nothing in layers:
+
+- **The rows rise and slide and do not fade, so they make no layer.** A fade of a row as wide as the page would draw it into a layer as large as the row for as long as it
+  fades; a rise and a slide are poses, which make none. The tests count the layers of the list of the plugins, of the versions and the options of a plugin, of the versions to
+  download and of the cards of the registry while their rows are on their way, and find none (`TestThePluginsOfTheListSettleInOneAfterAnother`,
+  `TestTheVersionsOfAPluginComeInFromTheEnd`, `TestTheRowsOfATabComeInFromTheSideThatTheTabIsOn`, `TestTheVersionsToDownloadRiseAsTheyAreListed` and
+  `TestTheCardsOfTheRegistryRiseARowAfterAnother` on the desktop; the phone's are `TestThePluginsOfThePhoneSettleInOneAfterAnother` and its neighbours, which count the pages
+  that the router pushes (the versions, the versions to download, the registry) from the frame after its slide, since the page that the router slides in is a layer of its own
+  for those ten frames).
+- **The fill of a button is a clip.** It is shown by a clip that the paint reads in each frame, over a pill that is made as the fill plays and gone when it has crossed: no layer
+  and no image (`TestTheButtonThatUsesAVersionIsFilledAcrossAsItIsPressed`, `TestTheButtonThatUsesAVersionIsFilledAcrossOnThePhone`).
+- **The layers that there are are small, and are over when the motion is.** The *Global* tag and the check are stamped on with a fade, a layer each for as long as it fades, eight
+  at the most (`TestTheMarkOfTheVersionInUseIsStampedOnWhereAnotherVersionBecomesIt`); the buttons of the plan fade in layers of their own, and none is made once they have faded
+  (`TestThePreviewOfThePlanComesInFromTheEndOnASpring` and `TestTheFieldOfThePlanComesBackFromTheStartOnASpring`, on the desktop and on the phone). The tester counts layers,
+  not their pixels: the largest of them is a button of the plan, about 120 × 40 dp, which is 19 KB at one pixel to a dp and 77 KB at two, and the budget is 1 MB.
+- **No image is kept, and no size of glyph is added.** What moves is a pose or a clip, and text is drawn at the size that it has. The cards of the registry, which are as wide as the
+  page, are in their places at once where the processor draws the desktop's window (`kit.Env.Software`): moving them costs the software renderer more than a frame has
+  (`TestTheCardsOfTheRegistryAreInTheirPlacesAtOnceWhereTheProcessorDrawsTheWindow`).
+- **A frame allocates nothing of its own.** At rest it allocates nothing, on the desktop and on the phone. In the frames in which the rows move, no line of the code of the motion
+  allocates: the test asks the profile of the runtime where each object of those frames was allocated (`testsupport.Allocations`), and none is in `toolchain_motion.go` or in
+  `dialog_steps.go`, on the pages and on the dialog of the plan, on the desktop and on the phone; the clip of the fill allocates nothing at any place of its spring. A frame
+  allocates what the toolkit allocates to paint: 11 to 131 objects on the desktop, the same with the rows and without them, and up to 12 more on the phone, where the page that the
+  router slides in is painted again as its rows move (an avatar hashes its name and fills its shape each time it is painted).
+- **Nothing runs at rest.** The loops of frames of a row, of a mark and of a fill end with their springs, and the window asks for no frame afterwards. On the web each is a Web Animation
+  whose keyframes are the spring, that ends where it goes and leaves no style behind; the one thing that stays is the watch of the sheet of the plan, a `MutationObserver` and a
+  `ResizeObserver` that are made as the sheet opens, run only as it changes and are let go as it closes.
+
+### The system, the navigation and the palette and the memory
+
+The blocks of the page of the SDKs of the system and the rows of the page of the notices rise by their pose, as the rows of the plugins do, and make no layer
+(`TestThePartsOfThePageOfTheSystemSettleInOneAfterAnother` and its notices, phone and reduced-motion counterparts count them). The blocks of the system page are as
+large as the cards of the registry, so the desktop has them in their places at once where the processor draws the window, as it has the cards (`Arrival{Heavy: true}`): what
+a pose asks the software renderer to paint again is the whole of a block. The state of each is lazy: a part that is not among the first 8, or that comes after
+the page was shown, has no spring and no timer. The badge of a destination keeps its pop and its counter only while it is there or on its way out; the icon bounce
+is one spring per destination, made when the bar is. The rows of the palette are kept by a key (`paletteSlot`: the command, the heading and the avatar) and no longer made anew by each update,
+which was work spent again (every row, its avatar and its text layout were built anew as a letter was typed) and not memory. The pull to refresh is one small state per tab
+(`pull`: two signals, two closures and one watch), the whole-row pulse one spring and one watch per row that holds a setting, and a counted line two labels and a counter: none runs at rest, and the
+window asks for no frame once the last of them ends.
 
 ## Where the memory goes
 
@@ -718,7 +1036,9 @@ under lavapipe or under ANGLE on SwiftShader's Vulkan, and Google advises lavapi
 
 The memory of the app does not depend on the renderer. In a run started by hand on 22 December, on one build, the first cold start of
 the memory run (SwiftShader) read RSS 162 MB and PSS 37 MB, and the first cold start of the emulator of the pictures (lavapipe) read
-RSS 161 MB and PSS 37 MB.
+RSS 161 MB and PSS 37 MB. The first run of CI with lavapipe in the memory run itself, on 23 December, passed at its first attempt (the
+step that runs the session again was skipped) and read the same as before: the median of five cold starts RSS 158 MB and PSS 35 MB,
+and the paired app RSS 177 MB and PSS 50 MB.
 
 #### The phone app at rest
 
@@ -758,6 +1078,40 @@ What this is, and is not. The pages stay in the page cache of the system until i
 the phone is freed at that moment. What falls is what the process maps, which PSS and RSS count, which the report of
 memory in pull requests compares, and which the system may take back at once where it needs the room; the app pays
 for it with the page faults of the pages that it reads again.
+
+#### The motion of the chrome
+
+The chrome of the phone app moves by poses and not by styles ([the chrome of the phone app](design-system.md#the-chrome-of-the-phone-app)):
+the phone draws no transition (`Theme.Transitions` is off), so an element that moves does so by its live pose, which restyles and
+lays out nothing and makes no layer, and the window asks for no frame once the spring is at rest. The tests of `mygo/phone/screens`
+step the clock 16 ms at a time and count what the window made:
+
+| Motion | Layers while it moves | Frames drawn once it is over |
+| --- | --- | --- |
+| The page of a tab sliding in | 0 | 0 |
+| The preview of the camera opening, and going | 0 | 0 |
+| The code popping and flying, until it lands | 0 | 0 |
+| The check of a pairing | 0 | 0 |
+| A card that is held, and let go | 0 | 0 |
+| The form of the pairing screen, as it is shown | one for each of its parts, for as long as that part fades (four on a first start) | 0 |
+
+The dialog that opens as the code lands, and the one that the check is drawn in, make the kit's own layers (about 1.3 a frame while a
+dialog opens, none after). The preview of the camera makes none because its room grows and what it holds is clipped to the room: the
+native view is laid out at its own size and the window places it clipped and moved. An open palette draws two frames a second, for the
+caret of its field, and none once it is closed.
+
+The words keep their size, as the rule of dialogs and menus has it ([the surfaces and the memory](#the-surfaces-and-the-memory)), but
+for two scales. A card that is held shrinks to 0.97, and its few texts are drawn at that size while the finger is down: one more size
+of the glyph atlas, a few KB. The preview narrows along one axis, from the width of the button of the photo, in a window wide enough for
+the three buttons to sit in a row (on a phone they stack, its scale is 1 and it only moves). The toolkit draws a text at the size of the
+largest stretch of its transform, which for a narrowing is 1, so the atlas takes only the one size that the spring asks for in the
+frames in which it goes 1 % past the width of the preview.
+
+What the frames cost, on the software renderer of the tests at 360 dp, best of three runs on a shared machine: the preview opening 7 ms at
+the median and 9 ms at the 95th percentile, the slide of a tab 6 and 8, the code popping and flying 4 and 6, the form coming in 3 and 5, a card
+held 3 and 5 (budgets: 8 and 16); the preview and the slide take 10 ms at the median at 1280 dp, which no phone has. A frame at rest
+allocates nothing (the pairing screen and the settings tab, 0.0 allocations); a frame in which the room of the preview grows allocates
+27 times and 6 KB, which is the layout of the room.
 
 #### The first screen, against the client it replaced
 

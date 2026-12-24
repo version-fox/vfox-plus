@@ -77,9 +77,11 @@ environments. Windows machines are not supported.
 - The vfox version and where its executable was found, with a refresh button.
 - **Activity**: while there is any, the installations that run, with the stage that vfox is at (resolve,
   download, verify, unpack) and how far the download has come, and under them the tasks that run and the next
-  two that wait. The header chooses how they are pictured: a **Conveyor**, which carries each from station to
-  station to the shelf of versions, an **Orbit** of the stages, a **Loom** that weaves a row for each,
-  canal **Locks** that fill stage by stage, or a **Rhythm** of notes.
+  two that wait. The installations ride a **conveyor**, which carries each from station to station to the
+  shelf of versions. Other work that runs has a picture of its own, which takes the place of the conveyor
+  by itself as the work goes on, and stays to show how it ended until you clear the finished tasks: an **orbit** as the version in use is switched, a **loom** as plugins
+  are added, updated or removed, canal **locks** as the installed versions are moved to another folder, and a
+  **rhythm** as an installed version is uninstalled. There is nothing to choose.
 - **Needs attention**: the projects that miss versions, with **Install** for those that installing puts
   right; how many [SDKs of this computer](#sdks-of-this-computer) vfox does not manage yet, with **View**;
   and the health of vfox and the installed SDKs. Each finding says what it is, such as that

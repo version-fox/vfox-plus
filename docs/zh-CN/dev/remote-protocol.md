@@ -554,6 +554,10 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 {"pipeline": {"current": {"task": 4, "environment": "local", "sdk": "java", "version": "21-tem", "status": "running",
    "stage": "download", "progress": 0.42, "line": "Preinstalling java@21-tem..."},
   "queue": [], "ended": []},
+ "doing": {"current": {"task": 5, "environment": "local", "sdk": "java", "version": "21-tem", "operation": "use", "scope": "global",
+     "status": "running"},
+   "queue": [], "ended": [{"task": 3, "environment": "local", "sdk": "", "version": "", "operation": "migrate",
+     "target": "/data/sdks", "status": "succeeded", "ended": 1766563200000}]},
  "map": {"nodes": [{"id": "global", "layer": 0, "kind": "global", "state": "ready", "x": 0, "z": 0},
    {"id": "version:java@21-tem", "layer": 1, "kind": "version", "label": "21-tem", "sdk": "java", "state": "installing", "x": 0, "z": 0},
    {"id": "plugin:java", "layer": 2, "kind": "plugin", "label": "java", "sdk": "java", "versions": 2, "state": "ready", "x": 0, "z": 0}],
@@ -563,6 +567,20 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 - `pipeline` 是所有运行环境安装任务的传送带：`current` 为正在运行的那个（没有时省略），`queue` 为等待中的，最早的在前
   （与 current 同时运行的其他安装也在其中），`ended` 为最近结束的三个，最新在前。`stage` 是 vfox 说它到达的阶段：
   `resolve`、`download`、`verify`、`unpack` 或 `done`，在 vfox 说出之前省略。
+- `doing` 对其他有[各功能的图画](design-system.md#各功能的图画)的任务也是这样：`current` 为正在运行且最后开始的那个（没有时省略），
+  `queue` 为其余运行中或等待中的，最早的在前，`ended` 为每个类别最近结束的三个，最新在前。它为空时从回答里省去。它的包裹带
+  `operation`，即任务给 vfox 操作起的名字（`use`、`unuse`、`addPlugin`、`removePlugin`、`updatePlugin`、`updateAllPlugins`、`migrate`
+  或 `uninstall`；`pipeline` 里的包裹没有它，那就是在说安装），迁移还带 `target`，即版本要移到的文件夹，`use` 与 `unuse` 还带
+  `scope`，即它们在哪里生效：`global` 为用户，`project` 为某个文件夹，由命令行上的标志决定（`vfox use --global|--project`）；其他
+  包裹都省略 `scope`，客户端找不到它就不画作用范围（较旧的电脑不发它，较旧的客户端忽略它）。它没有 `stage` 与 `progress`，
+  只有安装才有；`line` 与 `error` 是 vfox 打印的最后一行和它对失败说的话。没有图画的操作（`link`、`linkDetect`、`aliasSet`、`aliasUnset`
+  与 `doctorAdopt`）两个列表里都没有。客户端显示哪一幅图画不是回答里的字段：各客户端按同一条规则，根据每个操作的类别来选
+  （`scene.Choose`，以及 `mygo/web/src/family.ts` 里的 `choosePicture`）。
+- 已结束的包裹（两个列表里都一样）带 `ended`：它的任务结束的时刻，自纪元起的毫秒数。没结束的包裹省略它，较旧的电脑也不发它。其他环境里的任务
+  并行运行，所以先开始的任务可能最后结束；在已结束的任务里，客户端画[图画](design-system.md#各功能的图画)的是最后结束的那个：先看 `ended`，
+  两个包裹有一个没说、或说得相同时，再看任务编号（随任务开始递增）。
+- 新旧两边互相兼容。`pipeline` 与从前一样只装安装，地图的河流也只读它。不认识 `doing` 的客户端忽略它，把安装画成传送带；
+  认识它、却从较旧的电脑得不到它的，画法相同。客户端不认识其 `operation` 的包裹，不进它的任何图画。
 - `map` 把运行环境分成三层：`layer` 0 是全局版本（`kind` 为 `global`，由客户端命名）与项目，1 是它们使用、缺少或正在安装的
   版本，2 是插件。`state` 为 `ready`、`missing` 或 `installing`。`x` 与 `z`（-1 到 1）把节点放在它的平面上，顺序尽量少交叉；
   节点按层依次、按该顺序列出。

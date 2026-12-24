@@ -963,6 +963,23 @@ step that presses it with what the page showed
   the same steps are seen in no frame on their way, and a part that arrives is in its place in the first frame that has it (a
   step that began from its start offset for one frame, as the style sheet would have made it, fails). The plan is only previewed,
   and no group is left.
+- **The awake pictures** ([`webawake.go`](../../../shared/tooling/internal/gatewaycheck/webawake.go), with the checks of
+  [`awakecheck.go`](../../../shared/tooling/internal/chrome/awakecheck.go) in `chrome`). It counts the calls of
+  `requestAnimationFrame` of the overview in a tab of its own (`chrome.CountFrames`, on before the page loads), and holds the
+  pictures to [awake on touch](design-system.md#awake-on-touch): the page has asked for its last frame within the entrance of 1.4 s
+  and the tail of 8 s after it was shown, and then asks for none for 10 s; the pointer that comes to a picture has it ask for frames
+  (at least a quarter of its 30 a second), and keeps it asking for as long as the pointer is over it, longer than the tail;
+  the pointer that leaves it has it ask for its last frame within the tail and for none after; a hidden tab (the window of the tab
+  is minimised, `chrome.Hide`) asks for none, with the pointer on the picture and in the tail of a touch; and with the browser asking
+  for less motion (`prefers-reduced-motion`) a touch has the picture paint one frame and ask for no more. The map of what is in use is
+  held to the same rule as the picture of the installations, crowded or not. The checks have tests of their own on pages that keep
+  the policy and pages that break it in one place (`awakecheck_test.go` and `webawake_test.go`), and run against
+  the page of the gateway of the build: the gateway embeds `webapp.html`, which `npm run build` makes from the sources of the web
+  interface. The page says that it is ready a moment before its pictures draw their first frame, where their entrance begins, and a
+  computer that is busy makes the moment long: the flow waits for that frame (the canvas of the picture has the size that it was
+  drawn at) before it takes the time that the page was shown, and again after the page is loaded with less motion. When the flow fails it keeps a picture of the tab that counted the
+  frames, `pictures/flow-awake-tab.png`, which shows the overview that the problem is on, beside `flow-awake.png`, which is the
+  tab that the other flows go on in.
 - **The groups of projects.** It first makes a group that holds nothing, which stands first, deletes it and presses
   *Undo* (it has no project and no version to say that it is put back, so only its place does: it stands first again),
   and removes it for good. Then it makes two groups, adds a project to one and sets a version, deletes it and presses
@@ -980,7 +997,8 @@ that its server refused, which the console of DevTools shows, but for those that
 `--output DIR` it writes the census of every screen, the pictures of the screens over a budget and of a step that
 failed, and `summary.txt`, which the job keeps as the artifact `web-check` when it fails. On four cores, as a runner of
 CI has them (`taskset -c 0-3`), the run took 264 to 305 seconds before the motion was recorded (which adds about 20 seconds,
-as measured on sixteen cores), of which the census took 241 to 278, its four blocks at once: most of what they do is wait for the pages, so that sixteen cores took about as long as four. Run it as the
+as measured on sixteen cores, and the awake pictures about 100 more, nearly all of it waiting: two entrances and their 8 s tails, and 10 s
+of a page at rest), of which the census took 241 to 278, its four blocks at once: most of what they do is wait for the pages, so that sixteen cores took about as long as four. Run it as the
 job does, in the locale of the job, since the lines that the budgets
 count depend on the fonts that it chooses (the build of the application and of the gateway as in
 [Screenshots](#screenshots)):

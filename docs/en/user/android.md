@@ -93,8 +93,9 @@ older than 1.1.1, the app offers **Install vfox** (安装 vfox) or **Update vfox
 carries out as [its application does](using.md#when-vfox-is-missing), where its vfox+ is new enough to.
 
 **Overview** shows the version of vfox with a refresh button; **Activity** (进行中), the installations that
-run with the stage that vfox is at (resolve, download, verify, unpack), pictured in the mode that its header
-chooses (**Conveyor** 传送带, **Orbit** 轨道仪表, **Loom** 织机, **Locks** 船闸 or **Rhythm** 节拍), with the
+run with the stage that vfox is at (resolve, download, verify, unpack), on a **conveyor** (传送带), which
+other work that runs replaces by itself with its own picture (an **orbit** 轨道仪表 for the version in use, a
+**loom** 织机 for plugins, canal **locks** 船闸 for moving the versions, a **rhythm** 节拍 for an uninstall), with the
 tasks that wait or run; **Needs attention** (待处理), the projects that miss versions, with **Install** (补齐),
 the SDKs of the computer that vfox does not manage yet, with **View** (查看), which opens **SDKs on the
 computer** (电脑上的 SDK): what other tools installed, by SDK, filtered by what installed them. Tap **Link**

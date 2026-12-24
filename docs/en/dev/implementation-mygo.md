@@ -193,7 +193,12 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   version for the group (`vfox use --project` runs in the folder of each project, which the log of the fake vfox says) and undoes it; it previews a
   plan, applies it and undoes it, the last command first; it copies `vfox exec` and opens a terminal on Linux, and opens a project in the editor of
   the settings, which are stand-ins that note how they were started; it exports its settings to the file that the scenario
-  chooses, imports them after changes, and undoes that; and it shows the notes of a newer release, which the scenario serves. `python` runs against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
+  chooses, imports them after changes, and undoes that; and it shows the notes of a newer release, which the scenario serves. The last two
+  sessions of `fake` are the motion of the pictures (`motion` and `motion-reduced`,
+  [`motion.go`](../../../shared/tooling/internal/e2erun/motion.go)): on a computer that has installed a version, so that the overview has both its pictures,
+  they come to rest as the entrance of the page ends, ask for no frame in 3 s at rest, draw while the pointer is over them and for their tail after it,
+  and are woken by the keyboard and the wheel; the rows of the toolchain, which have no count of frames, are watched by whether the window asks for one; and with the motion set to
+  Reduced, in the settings and from the start, nothing moves ([awake on touch](design-system.md#awake-on-touch) has the numbers). `python` runs against the same fake vfox on a machine that has Python installed, and `real` against the real vfox with the offline
   test plugin and its server. `tray` is the icon in the tray: on Linux against a stand-in for the host
   of the tray icons that needs the session bus that `dbus-run-session` gives
   (see [The tray](architecture.md#the-tray)), on Windows against the taskbar of the machine. On Linux `tray` also

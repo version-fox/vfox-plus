@@ -227,7 +227,7 @@ GUI 自身设置存为 JSON：
 | `sshHosts` | array | 无 | 用户添加的 [SSH 主机](environments.md#ssh-主机)，按添加顺序：`[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`，其中 `port` 和 `identityFile` 可以没有。无效的条目忽略。 |
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
 | `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |
-| `activityView` | string | 无 | 总览用哪种模式画进行中的安装（[进行中](design-system.md#图画)）：`conveyor`、`orbit`、`loom`、`locks` 或 `rhythm`。没有，或是这个版本不认识的模式，即为 `conveyor`。 |
+| `activityView` | string | 无 | 已退役：总览的图画由它所展示的任务种类决定，不再有人选择（[各功能的图画](design-system.md#各功能的图画)）。只读，用来让它从文件与导入中被丢弃，且从不写入。 |
 | `groups` | list | `[]` | 项目分组：名称、项目文件夹与在其上设置的版本。 |
 | `editor` | string | `""` | 打开项目文件夹的命令（仅桌面端）。 |
 | `lightweight` | boolean | `false` | 关闭窗口后应用不退出，在托盘里继续无窗口运行，无论其他设备能否连接。 |

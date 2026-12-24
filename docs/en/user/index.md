@@ -60,8 +60,10 @@ colour.
   SSH hosts that you add, besides the computer's, each on its own (see
   [Environments](using.md#environments)).
 - Shows what is in use, what needs attention and the health of your installed SDKs, at a glance: a map
-  of your projects, versions and plugins drawn as a watershed, and the installations on a conveyor, an
-  orbit, a loom, canal locks or a rhythm, on the desktop, in the browser and on the phone.
+  of your projects, versions and plugins drawn as a watershed, and the work that runs drawn as what it is
+  (the installations on a conveyor, a switch of the version in use as an orbit, plugins on a loom, the move of
+  the versions to another folder as canal locks, an uninstall as a rhythm), on the desktop, in the browser
+  and on the phone.
 - Finds the SDKs of the computer that vfox does not manage yet, those that version managers such as nvm,
   SDKMAN! or pyenv and package managers such as Homebrew, apt or Scoop installed among them, and links those
   that you choose, adding their plugins; tells when

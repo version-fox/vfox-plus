@@ -757,6 +757,10 @@ environment, which the web interface and the phone app draw from this answer, as
 {"pipeline": {"current": {"task": 4, "environment": "local", "sdk": "java", "version": "21-tem", "status": "running",
    "stage": "download", "progress": 0.42, "line": "Preinstalling java@21-tem..."},
   "queue": [], "ended": []},
+ "doing": {"current": {"task": 5, "environment": "local", "sdk": "java", "version": "21-tem", "operation": "use", "scope": "global",
+     "status": "running"},
+   "queue": [], "ended": [{"task": 3, "environment": "local", "sdk": "", "version": "", "operation": "migrate",
+     "target": "/data/sdks", "status": "succeeded", "ended": 1766563200000}]},
  "map": {"nodes": [{"id": "global", "layer": 0, "kind": "global", "state": "ready", "x": 0, "z": 0},
    {"id": "version:java@21-tem", "layer": 1, "kind": "version", "label": "21-tem", "sdk": "java", "state": "installing", "x": 0, "z": 0},
    {"id": "plugin:java", "layer": 2, "kind": "plugin", "label": "java", "sdk": "java", "versions": 2, "state": "ready", "x": 0, "z": 0}],
@@ -767,6 +771,26 @@ environment, which the web interface and the phone app draw from this answer, as
   out without one), `queue`, those that wait, the oldest first (installations that run beside the current one
   are among them), and `ended`, the three latest that ended, the newest first. `stage` is what vfox said it
   reached: `resolve`, `download`, `verify`, `unpack` or `done`, left out before it said any.
+- `doing` is the same for the other tasks that have a [picture of their function](design-system.md#the-pictures-of-the-functions):
+  `current`, the one that runs and was started last (left out without one), `queue`, the others that run or wait, the oldest first,
+  and `ended`, of each family the three latest that ended, the newest first. It is left out of the answer where it would be empty. A
+  parcel of it has `operation`, the name that the task gives the operation of vfox (`use`, `unuse`, `addPlugin`, `removePlugin`,
+  `updatePlugin`, `updateAllPlugins`, `migrate` or `uninstall`; a parcel of `pipeline` has none, which says an installation) and, of a
+  migration, `target`, the folder that the versions move to, and, of a `use` and an `unuse`, `scope`, where they act: `global` for the
+  user or `project` for one folder, as the flag of the command line says (`vfox use --global|--project`); `scope` is left out of every
+  other parcel, and a client that finds none draws no scope (a computer that is older sends none, and a client that is older ignores
+  it). It has no `stage` and no `progress`, which only an installation has;
+  `line` and `error` are the last line that vfox printed and what it said of a failure. The operations that no picture is for (`link`,
+  `linkDetect`, `aliasSet`, `aliasUnset` and `doctorAdopt`) are in neither list. Which picture a client shows is no field of the answer:
+  each client chooses by one rule, from the family of each operation (`scene.Choose`, and `choosePicture` in `mygo/web/src/family.ts`).
+- A parcel that ended, of either list, has `ended`: when its task ended, in milliseconds since the epoch. It is left out of a parcel that
+  has not ended, and by a computer that is older. Tasks that run in other environments run beside each other, so the task that was
+  started first may end last; of the tasks that ended, the client draws the [picture](design-system.md#the-pictures-of-the-functions) of
+  the one that ended last, by `ended` and, where one of the two parcels says none or both say the same, by the task numbers, which grow
+  as tasks are started.
+- The two are compatible both ways. `pipeline` is the installations alone, as it always was, and the rivers of the map read it only. A
+  client that does not know `doing` ignores it and draws the installations on the conveyor; one that knows it, and gets none from a
+  computer that is older, draws the same. A parcel whose `operation` a client does not know is left out of its pictures.
 - `map` is the environment in three planes: `layer` 0 holds the global versions (`kind` `global`, which a
   client names) and the projects, 1 the versions that they use, miss or that are installed now, and 2 the
   plugins. A `state` is `ready`, `missing` or `installing`. `x` and `z`, from -1 to 1, place a node on its
