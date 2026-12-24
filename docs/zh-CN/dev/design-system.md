@@ -709,17 +709,20 @@ Web 界面从 `mygo/web/src/toolchain-motion.ts` 与 `plan-motion.ts` 取同样�
 
 | 预算 | 限度 | 测试 |
 | --- | --- | --- |
-| 醒着的图画一帧的绘制 | 中位数 8 ms、第 95 百分位 16 ms，即 60 Hz 显示器的一帧；装满所有插件的地图在处理器上只在出现时和有安装时流动，限度是 1/24 s | `TestTheFramesOfThePicturesAreWithinTheBudgets` |
+| 醒着的图画一帧的绘制 | 中位数 8 ms（地图 10 ms）、第 95 百分位 16 ms，即 60 Hz 显示器的一帧；装满所有插件的地图在处理器上只在出现时和有安装时流动，限度是 1/24 s | `TestTheFramesOfThePicturesAreWithinTheBudgets` |
 | 一帧的分配 | 不比有时钟之前多（时钟自己一个也不分配），静止时为零 | `TestTheFramesOfAnAwakePictureAllocateNoMoreThanTheyDid`、`TestAPictureAtRestAllocatesNothing`、`TestTheClockAllocatesNothing` |
 | 尾巴之后的帧 | 没有：不绘制，也不要帧；减弱动效时同样 | `TestEveryPictureMovesAsItAppearsAndThenRests`、`TestWhatEndsByItselfEndsWithinTheTail`、`TestAPictureThatMovesLessAsksForNoFrames` |
 
 一帧的测法，是图画自己那次绘制的时间，加上软件渲染器画这个窗口比画空窗口多花的时间，指针放在图画上让它醒着；一次测量最多重试三次，因为仓库的测试是并排跑的。
-预算是定预算的那台机器的数：2023 年的处理器、没有别的工作在上面跑，画空窗口花 2.2 ms；画空窗口更慢的机器，画图画要处理器做的事也同样更慢，
-预算就按同样的倍数放宽，最多 3 倍（`budget_test.go` 里的 `stretch`），这样核心约慢 1.7 倍的 CI 运行器，和被别的工作占着的机器，守的是图画在它们那里的花费，
-而不是在更快机器上的花费；每次尝试的空窗口与由它得出的预算都会打印。
-CI 的单元测试统计覆盖率，计数器会让图画的绘制（它们统计这部分代码）比窗口其余部分的绘制（它们不统计）更贵，而空窗口告诉不了预算这一点
-（在 CI 的沙箱里，地图一帧花了空窗口的 4.8 倍，预算给的是 3.6 倍）：所以卡一帧耗时的测试在带计数器时跳过，`shared/scripts/test-mygo.sh`
-再把它们不带计数器、不带竞态检测地跑第三遍（清单里缺了哪一个，`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` 就失败）。
+预算是定预算的那台机器的数：2023 年的处理器、没有别的工作在上面跑，画空窗口花 2.2 ms，做形状的计算（`cpuWork`：把一个形状的曲线转动、缩放 3 万次，
+五次里取最短，负载 12 也几乎推不动它）花 5.6 ms。哪一项花得更久，机器做图画要它做的事就同样更慢，预算就按同样的倍数放宽，最多 3 倍（`budget_test.go` 里的 `stretch`），
+这样 CI 运行器和被别的工作占着的机器，守的是图画在它们那里的花费，而不是在更快机器上的花费。两项都要测，是因为空窗口是渲染器的涂画，主要是内存，
+说不出图画用来绘制的那段代码有多快：CI 运行器画空窗口比定预算的机器慢 1.2 到 1.5 倍，画图画却慢 1.6 到 2 倍（地图一帧在那里花 12.4 ms，空窗口 3.3 ms；
+另一次花 12.6 ms，空窗口 2.6 ms；按空窗口得出的预算分别是 12.0 ms 和 9.5 ms）。两项与由它们得出的预算都会打印。
+地图在定预算的机器上，浅色主题花 6.2 到 6.9 ms，深色花 7.8 ms，是 8 ms 的 97 %，它只要比形状的计算所说的慢三十分之一就超了，所以它的中位数预算是 10 ms
+（第 95 百分位与别的图画相同）。CI 的单元测试统计覆盖率，计数器会拖慢它们统计的图画代码，而不会拖慢用来量机器的那段计算，预算也就没法为它们放宽：
+所以卡一帧耗时的测试在带计数器时跳过，`shared/scripts/test-mygo.sh` 再把它们不带计数器、不带竞态检测地跑第三遍（清单里缺了哪一个，
+`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` 就失败）。
 加动效的改动要先测它之前的一帧，结果不得超过那个数的 2.5 倍，除非在这里写下理由。动效需要的图像只在区域醒着时保留，最多 1 MB；时钟不保留任何图像，
 图画也没有自己的缓存。界面文字普查不变：任何动效都不给界面加一个字。
 

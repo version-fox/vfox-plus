@@ -982,21 +982,27 @@ while the person waits for it, and the tail begins when it ends.
 
 | Budget | Limit | Test |
 | --- | --- | --- |
-| The draw of a frame of a picture that is awake | 8 ms at the median and 16 ms at the 95th percentile, which a frame of a display of 60 Hz has; the map of every plugin, which does not flow on the processor but as it appears and while something installs, 1/24 s | `TestTheFramesOfThePicturesAreWithinTheBudgets` |
+| The draw of a frame of a picture that is awake | 8 ms at the median (the map 10 ms) and 16 ms at the 95th percentile, which a frame of a display of 60 Hz has; the map of every plugin, which does not flow on the processor but as it appears and while something installs, 1/24 s | `TestTheFramesOfThePicturesAreWithinTheBudgets` |
 | The allocations of a frame | no more than the picture made before the clock (the clock makes none), and none at rest | `TestTheFramesOfAnAwakePictureAllocateNoMoreThanTheyDid`, `TestAPictureAtRestAllocatesNothing`, `TestTheClockAllocatesNothing` |
 | The frames after the tail | none: no draw, and none asked for, and the same with less motion | `TestEveryPictureMovesAsItAppearsAndThenRests`, `TestWhatEndsByItselfEndsWithinTheTail`, `TestAPictureThatMovesLessAsksForNoFrames` |
 
 A frame is measured as the time of the draw of the picture plus what the software renderer takes to paint the window above an
 empty window, with the pointer over the picture so that it is awake; a measure tries up to three times, as the tests of a
 repository run side by side. The budgets are those of the machine that they were set on, a processor of 2023 with nothing else running
-on it, where the empty window takes 2.2 ms: a machine that paints it slower is slower at what a picture asks of the processor as well,
-and is held to the budgets stretched by as much, 3 times at the most (`stretch` in `budget_test.go`), so that a runner of CI, whose cores
-are about 1.7 times slower, and a machine that other work keeps busy are held to what the pictures cost them and not to what they cost a
-faster one; the empty window of each attempt is logged with the budgets that it gives. The unit tests of CI count the coverage, and the counters make the
-draw of a picture, whose code they count, dearer than the painting of the window around it, whose code they do not, which the empty window
-cannot tell the budgets (a frame of the map cost 4.8 times what the empty window cost in the sandbox of CI, where the budgets give 3.6 times):
-the tests that hold a frame to a time skip under the counters, and `shared/scripts/test-mygo.sh` runs them a third time without the counters and
-without the race detector (`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` fails when one is missing from its list). A change that adds motion measures the frame before it does, and does not end above 2.5 times that
+on it, where the empty window takes 2.2 ms and the work of the shapes (`cpuWork`: the curves of a shape turned and scaled 30 000 times,
+the least of five tries, which a load of 12 hardly moves) 5.6 ms. A machine that takes longer at either is slower at what a picture asks of it,
+and is held to the budgets stretched by as much, 3 times at the most (`stretch` in `budget_test.go`), so that a runner of CI and a machine
+that other work keeps busy are held to what the pictures cost them and not to what they cost a faster one. Both are measured because the
+empty window is the painting of the renderer, memory more than anything, and says little of the code that a picture draws with: a runner
+of CI paints it 1.2 to 1.5 times slower than the machine of the budgets and draws the pictures 1.6 to 2 times slower (a frame of the map
+cost 12.4 ms there with the empty window at 3.3 ms, which gave a budget of 12.0 ms, and 12.6 ms with it at 2.6 ms, which gave 9.5 ms).
+Both are logged with the budgets that they give. The map costs 6.2 to 6.9 ms in the light theme and 7.8 ms in the dark on the machine of the
+budgets, 97 % of the 8 ms in the dark, so that a machine on which it is a thirtieth slower than the work of the shapes says goes over: its
+budget at the median is 10 ms (the 95th percentile is the others').
+The unit tests of CI count the coverage, and the counters slow down the code of the pictures, which they count, and not the work that
+the machine is measured with, which they do not, so that the budgets cannot stretch for them: the tests that hold a frame to a time skip
+under the counters, and `shared/scripts/test-mygo.sh` runs them a third time without the counters and without the race detector
+(`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` fails when one is missing from its list). A change that adds motion measures the frame before it does, and does not end above 2.5 times that
 without a reason written down here. An image that a motion needs is kept only while the region is awake, 1 MB at the most; the
 clock keeps none, and the pictures cache none of their own. The screen census is untouched: no motion adds a word to the interface.
 

@@ -144,26 +144,26 @@ func orbitPipelineOf(parcel scene.Parcel) scene.Pipeline {
 // task that runs is the one that the budgets of every picture measure, the moment of a task that comes in the one that costs most.
 func TestTheOrbitFrameCostsWhatTheDocsSay(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		empty := emptyWindow(t, dark)
+		m := machineOf(t, dark)
 		for _, name := range []string{"running", "project", "unuse", "done", "unuseDone", "failed", "idle"} {
 			// The draw of the orbit is held to its budget as the machine stretches it, as the frame is: the frames are drawn again where it is over.
 			var callback time.Duration
-			got := held{empty: empty}
+			got := held{m: m}
 			for attempt := range attempts {
 				if attempt > 0 {
-					empty = emptyWindow(t, dark)
+					m = machineOf(t, dark)
 				}
 				found := measure(t, dark, orbitBuild(orbitState(t, name)), measured)
-				total := found.frames(empty)
-				got = held{percentile(total, 0.5), percentile(total, 0.95), budgetOf(medianBudget, empty), budgetOf(p95Budget, empty), empty}
+				total := found.frames(m.empty)
+				got = held{percentile(total, 0.5), percentile(total, 0.95), budgetOf(medianBudget, m), budgetOf(p95Budget, m), m}
 				callback = percentile(found.draw, 0.5)
-				if got.within() && callback <= budgetOf(orbitCallbackBudget, empty) {
+				if got.within() && callback <= budgetOf(orbitCallbackBudget, m) {
 					break
 				}
 			}
-			callbackBudget := budgetOf(orbitCallbackBudget, got.empty)
-			t.Logf("dark=%v %s: a frame costs %v at the median and %v at the 95th percentile, %v of it in the draw of the orbit; %.1f times the %v that it cost before (the empty window takes %v, so that the budgets are %v, %v and %v)",
-				dark, name, got.median, got.p95, callback, float64(got.median)/float64(orbitBefore), orbitBefore, got.empty, got.medianBudget, got.p95Budget, callbackBudget)
+			callbackBudget := budgetOf(orbitCallbackBudget, got.m)
+			t.Logf("dark=%v %s: a frame costs %v at the median and %v at the 95th percentile, %v of it in the draw of the orbit; %.1f times the %v that it cost before (%v, so that the budgets are %v, %v and %v)",
+				dark, name, got.median, got.p95, callback, float64(got.median)/float64(orbitBefore), orbitBefore, got.m, got.medianBudget, got.p95Budget, callbackBudget)
 			if !got.within() {
 				t.Errorf("dark=%v %s: a frame costs %v at the median and %v at the 95th percentile, over the %v and %v of the docs", dark, name, got.median, got.p95, got.medianBudget, got.p95Budget)
 			}

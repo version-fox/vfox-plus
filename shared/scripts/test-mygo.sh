@@ -69,11 +69,10 @@ CGO_ENABLED=1 go test -race -timeout 30m -coverprofile=coverage.race.out "$@" "$
 # The same mode as the race run, which counts atomically, so that the two profiles are one.
 go test -covermode=atomic -timeout 30m -coverprofile=coverage.plain.out "$@" "${plain[@]}" || status=1
 
-# The tests of ui/picture that hold the time of a frame to a budget skip under the counters of the coverage, which make the draw of a
-# picture dearer than the painting of the window around it (the budgets stretch with that painting, and cannot tell: a frame of the map
-# cost 4.8 times what the empty window cost in the sandbox, where the budgets give 3.6 times), so they run here, with neither the
-# counters nor the detector. TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage (shared/tooling/internal/runtask) fails when a test
-# of ui/picture that measures a frame is not on the list, or a name on it is not one.
+# The tests of ui/picture that hold the time of a frame to a budget skip under the counters of the coverage, which slow down the code of
+# the pictures that they count and not what the machine is measured with (the budgets stretch with that, and cannot stretch for the
+# counters), so they run here, with neither the counters nor the detector. TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage
+# (shared/tooling/internal/runtask) fails when a test of ui/picture that measures a frame is not on the list, or a name on it is not one.
 timed=(
   TestMeasureDrawTellsWhatAFrameCosts
   TestTheFramesOfThePicturesAreWithinTheBudgets

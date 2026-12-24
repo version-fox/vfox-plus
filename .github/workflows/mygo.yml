@@ -164,7 +164,7 @@ jobs:
     # The unit tests of mygo with the coverage gates (shared/scripts/test-mygo.sh), with the race detector where code starts goroutines
     # and without it where none does: the tests of ui/picture alone took 17 of the 19 minutes of the run with it on everything, and
     # have nothing for it to find. The tests that hold a frame of a picture to a time run a third time there, without the counters of
-    # the coverage, which make the draw of a picture dearer than their budgets allow for. The census of the screens is taken by the
+    # the coverage, which slow down the code of the pictures that their budgets are held to. The census of the screens is taken by the
     # job screens and by the job census, without the detector: the census does not need it, which makes it three times slower. The
     # tests of the tooling are those of the workflow repository. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'

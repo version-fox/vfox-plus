@@ -144,18 +144,18 @@ func measureRhythm(t *testing.T, dark bool, sc rhythmScenario, frames int) cost 
 // and dark. The first 40 frames of an end are measured, which hold the last chord, the stutter and the sparks.
 func TestTheFramesOfTheRhythmAreWithinTheBudgetsInEveryStateAndAtEveryEvent(t *testing.T) {
 	for _, dark := range []bool{false, true} {
-		empty := emptyWindow(t, dark)
+		m := machineOf(t, dark)
 		for _, sc := range rhythmScenarios() {
 			name := sc.name + " light"
 			if dark {
 				name = sc.name + " dark"
 			}
 			t.Run(name, func(t *testing.T) {
-				got := holdToBudgets(t, dark, medianBudget, p95Budget, empty, func(empty time.Duration) []time.Duration {
+				got := holdToBudgets(t, dark, medianBudget, p95Budget, m, func(empty time.Duration) []time.Duration {
 					return measureRhythm(t, dark, sc, 40).frames(empty)
 				})
-				t.Logf("%s: a frame costs %v at the median and %v at the 95th percentile (the empty window takes %v, so that the budgets are %v and %v)",
-					name, got.median, got.p95, got.empty, got.medianBudget, got.p95Budget)
+				t.Logf("%s: a frame costs %v at the median and %v at the 95th percentile (%v, so that the budgets are %v and %v)",
+					name, got.median, got.p95, got.m, got.medianBudget, got.p95Budget)
 				if got.median > got.medianBudget {
 					t.Errorf("%s: the median frame costs %v, over the %v of the budget", name, got.median, got.medianBudget)
 				}

@@ -785,15 +785,15 @@ func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var got held
 			for attempt := range attempts {
-				median, p95, empty := lockPlayedCost(t, dark)
-				got = held{median, p95, budgetOf(medianBudget, empty), budgetOf(p95Budget, empty), empty}
+				median, p95, m := lockPlayedCost(t, dark)
+				got = held{median, p95, budgetOf(medianBudget, m), budgetOf(p95Budget, m), m}
 				if got.within() {
 					break
 				}
 				t.Logf("attempt %d: median %v, 95th percentile %v: a busy processor, tried again", attempt+1, median, p95)
 			}
-			t.Logf("%s: a frame of the locks that the pointer plays with costs %v at the median and %v at the 95th percentile (the empty window takes %v, so that the budgets are %v and %v)",
-				name, got.median, got.p95, got.empty, got.medianBudget, got.p95Budget)
+			t.Logf("%s: a frame of the locks that the pointer plays with costs %v at the median and %v at the 95th percentile (%v, so that the budgets are %v and %v)",
+				name, got.median, got.p95, got.m, got.medianBudget, got.p95Budget)
 			if got.median > got.medianBudget {
 				t.Errorf("a frame costs %v at the median, more than the %v of the budget", got.median, got.medianBudget)
 			}
@@ -806,13 +806,13 @@ func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
 
 // lockPlayedCost is what the frames of the locks cost the software renderer while a task runs and the pointer crosses the picture
 // and presses it, and what the renderer takes to paint a window that holds nothing.
-func lockPlayedCost(t *testing.T, dark bool) (median, p95, empty time.Duration) {
+func lockPlayedCost(t *testing.T, dark bool) (median, p95 time.Duration, m machine) {
 	t.Helper()
 	timedFrames(t)
 	drawn := picture.TimedDrawings(t)
 	d := lockShow(t, budgetWidth, budgetHeight, dark, false, lockPipelineOf("running"))
 	d.elapse(time.Second)
-	empty = emptyWindow(t, dark)
+	m = machineOf(t, dark)
 	var found []time.Duration
 	for i := 0; len(found) < measured; i++ {
 		if i > 8*measured {
@@ -832,9 +832,9 @@ func lockPlayedCost(t *testing.T, dark bool) (median, p95, empty time.Duration) 
 		}
 		start := time.Now()
 		d.tester.Image()
-		found = append(found, times[len(times)-1]+max(time.Since(start)-empty, 0))
+		found = append(found, times[len(times)-1]+max(time.Since(start)-m.empty, 0))
 	}
-	return percentile(found, 0.5), percentile(found, 0.95), empty
+	return percentile(found, 0.5), percentile(found, 0.95), m
 }
 
 // A frame of the locks allocates the same objects whatever the pointer does: its springs, its ripples and its birds are fixed in

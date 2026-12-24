@@ -58,8 +58,8 @@ container, see [Development environment](environment.md).
    [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) runs the unit tests as CI does:
    with the race detector, but for the packages that start no goroutine (`ui/picture` and `phone/screens`),
    which it runs without, and with half an hour for each of the two runs. A third run takes the tests that hold a frame of a picture to a time,
-   without the counters of the coverage, under which they skip, as the counters make the draw of a picture dearer than their budgets allow
-   for. A plain `go test -race ./...` runs those
+   without the counters of the coverage, under which they skip, as the counters slow down the code of the pictures that their budgets
+   are held to. A plain `go test -race ./...` runs those
    two under the detector as well, several times slower, and stops a package at the ten minutes that `go test`
    gives it by default, which the tests of the screens of the desktop (`ui`) ran past under the detector on the
    runners of CI.
