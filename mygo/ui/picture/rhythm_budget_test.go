@@ -117,9 +117,7 @@ func (sc rhythmScenario) begin(d *drawing, pipeline *mui.Signal[scene.Pipeline])
 // measureRhythm is measure (budget_test.go) of a scenario: what the frames that begin at it cost.
 func measureRhythm(t *testing.T, dark bool, sc rhythmScenario, frames int) cost {
 	t.Helper()
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	timedFrames(t)
 	drawn := picture.TimedDrawings(t)
 	d, pipeline := sc.show(t, dark)
 	sc.begin(d, pipeline)

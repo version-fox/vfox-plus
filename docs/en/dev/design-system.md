@@ -992,7 +992,11 @@ repository run side by side. The budgets are those of the machine that they were
 on it, where the empty window takes 2.2 ms: a machine that paints it slower is slower at what a picture asks of the processor as well,
 and is held to the budgets stretched by as much, 3 times at the most (`stretch` in `budget_test.go`), so that a runner of CI, whose cores
 are about 1.7 times slower, and a machine that other work keeps busy are held to what the pictures cost them and not to what they cost a
-faster one; the empty window of each attempt is logged with the budgets that it gives. A change that adds motion measures the frame before it does, and does not end above 2.5 times that
+faster one; the empty window of each attempt is logged with the budgets that it gives. The unit tests of CI count the coverage, and the counters make the
+draw of a picture, whose code they count, dearer than the painting of the window around it, whose code they do not, which the empty window
+cannot tell the budgets (a frame of the map cost 4.8 times what the empty window cost in the sandbox of CI, where the budgets give 3.6 times):
+the tests that hold a frame to a time skip under the counters, and `shared/scripts/test-mygo.sh` runs them a third time without the counters and
+without the race detector (`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` fails when one is missing from its list). A change that adds motion measures the frame before it does, and does not end above 2.5 times that
 without a reason written down here. An image that a motion needs is kept only while the region is awake, 1 MB at the most; the
 clock keeps none, and the pictures cache none of their own. The screen census is untouched: no motion adds a word to the interface.
 

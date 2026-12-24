@@ -124,14 +124,29 @@ func percentile(times []time.Duration, share float64) time.Duration {
 	return sorted[min(int(float64(len(sorted))*share), len(sorted)-1)]
 }
 
+// timedFrames skips the test where a frame cannot be held to a time: with the race detector, which draws many times slower, and with
+// the counters of the coverage, which the unit tests of CI count with, and which make the draw of a picture, whose code they count,
+// dearer than the painting of the window around it, whose code they do not: a frame of the map cost 4.8 times what the empty window
+// cost in the sandbox of CI, where the budgets give 3.6 times, and the empty window cannot say how much dearer the draw was, as the
+// budgets stretch with it. They are the budgets of frames that are not counted: shared/scripts/test-mygo.sh runs the tests that
+// measure a frame again without the counters, and TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage (shared/tooling) keeps its
+// list whole, and sees that each function that times the frames of a picture calls this first.
+func timedFrames(t testing.TB) {
+	t.Helper()
+	if raceDetector {
+		t.Skip("the race detector draws many times slower")
+	}
+	if testing.CoverMode() != "" {
+		t.Skip("the counters of the coverage make the draw of a picture dearer than the painting of the window around it: the budgets are held without them")
+	}
+}
+
 // measure draws frames frames of what build builds, in a window of 1280 by 800 dp of the light theme or of the dark, with the
 // pointer over it so that a picture that rests is awake as well, and says what they cost. The software renderer is the processor
 // of the Tester (the picture asks it nothing but what a window without a GPU asks).
 func measure(t *testing.T, dark bool, build func(k kit.Ctx), frames int) cost {
 	t.Helper()
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	timedFrames(t)
 	drawn := picture.TimedDrawings(t)
 	d := draw(t, budgetWidth, budgetHeight, dark, false, build)
 	d.tester.MoveTo(mui.Point{X: budgetWidth / 2, Y: 150})

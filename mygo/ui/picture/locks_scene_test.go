@@ -808,6 +808,7 @@ func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
 // and presses it, and what the renderer takes to paint a window that holds nothing.
 func lockPlayedCost(t *testing.T, dark bool) (median, p95, empty time.Duration) {
 	t.Helper()
+	timedFrames(t)
 	drawn := picture.TimedDrawings(t)
 	d := lockShow(t, budgetWidth, budgetHeight, dark, false, lockPipelineOf("running"))
 	d.elapse(time.Second)

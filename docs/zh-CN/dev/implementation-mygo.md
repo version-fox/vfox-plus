@@ -64,7 +64,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | 运行 | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | 格式检查（CI 有差异即失败） | `golangci-lint fmt --diff` |
 | Lint（CI 有发现即失败） | `golangci-lint run` 与 `golangci-lint run --build-tags e2e`，以及 `go vet ./...` |
-| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时 | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-run`、`-count=1` 等参数会传给两次运行） |
+| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时；再加第三遍，把卡图画一帧耗时的测试不带覆盖率计数器地跑一次 | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-count=1` 等参数会传给三次运行，第三遍无论 `-run` 写什么都跑它的清单） |
 | 屏幕普查（单元测试在 `-race` 下跳过它） | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | 覆盖率门禁 | `vfxtool coverage coverage.out` |
 | `.deb`、`.tar.gz`、`.msix`、`.msixbundle` | 见[打包](#打包) |

@@ -73,7 +73,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Run | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | Format check (CI fails on a difference) | `golangci-lint fmt --diff` |
 | Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e`, and `go vet ./...` |
-| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-run` or `-count=1` go to both runs) |
+| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs, and a third run of the tests that hold a frame of a picture to a time, without the counters of the coverage | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-count=1` go to the three runs, and the third runs its list whatever `-run` says) |
 | Census of the screens (the unit tests skip it under `-race`) | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | Coverage gates | `vfxtool coverage coverage.out` |
 | `.deb`, `.tar.gz`, `.msix`, `.msixbundle` | see [Packaging](#packaging) |

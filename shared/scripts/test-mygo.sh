@@ -21,7 +21,9 @@
 #
 #   test-mygo.sh [go test flags]
 #
-# The flags go to both runs, such as -run or -count=1. It writes mygo/coverage.out, the profile of both runs, which `vfxtool coverage` reads. The job `unit` of
+# The flags go to the three runs, such as -count=1: those of the packages with the race detector and of the packages without it, which
+# count the coverage, and the tests that hold a frame of a picture to a time, which do not (below, where the list is what is run, whatever
+# -run says). It writes mygo/coverage.out, the profile of the first two, which `vfxtool coverage` reads. The job `unit` of
 # .github/workflows/mygo.yml and the task `check` of the sandbox run it, so they run the same tests.
 set -uo pipefail
 
@@ -66,6 +68,21 @@ rm -f coverage.race.out coverage.plain.out coverage.out
 CGO_ENABLED=1 go test -race -timeout 30m -coverprofile=coverage.race.out "$@" "${race[@]}" || status=1
 # The same mode as the race run, which counts atomically, so that the two profiles are one.
 go test -covermode=atomic -timeout 30m -coverprofile=coverage.plain.out "$@" "${plain[@]}" || status=1
+
+# The tests of ui/picture that hold the time of a frame to a budget skip under the counters of the coverage, which make the draw of a
+# picture dearer than the painting of the window around it (the budgets stretch with that painting, and cannot tell: a frame of the map
+# cost 4.8 times what the empty window cost in the sandbox, where the budgets give 3.6 times), so they run here, with neither the
+# counters nor the detector. TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage (shared/tooling/internal/runtask) fails when a test
+# of ui/picture that measures a frame is not on the list, or a name on it is not one.
+timed=(
+  TestMeasureDrawTellsWhatAFrameCosts
+  TestTheFramesOfThePicturesAreWithinTheBudgets
+  TestTheLocksPlayedWithStayWithinTheBudgets
+  TestTheOrbitFrameCostsWhatTheDocsSay
+  TestTheFramesOfTheRhythmAreWithinTheBudgetsInEveryStateAndAtEveryEvent
+)
+pattern="^($(IFS='|'; echo "${timed[*]}"))\$"
+go test -timeout 30m "$@" -run "$pattern" "$module/ui/picture" || status=1
 
 if [ -s coverage.race.out ] && [ -s coverage.plain.out ]; then
   { cat coverage.race.out; tail -n +2 coverage.plain.out; } > coverage.out
