@@ -14,13 +14,14 @@
 
 package picture
 
-// The picture of the installations on their way, in the mode that the person
-// chooses: a conveyor (conveyor.go), an orbit (orbit.go), a loom (loom.go),
-// locks (locks.go) or a rhythm (rhythm.go). Every mode shows the same: the
-// installation that runs, or else the one that ended last, at the stage that
-// vfox said it reached, with how far its download has come and how many wait.
-// What moves moves only while something runs, or for a moment after it ended; at
-// rest nothing is drawn again, and with less motion nothing moves.
+// The picture of the work that the application runs as tasks, which no person chooses: the family of the task that it shows
+// chooses it (families.go). The installations on their way have the conveyor (conveyor.go), which shows the installation that
+// runs, or else the one that ended last, at the stage that vfox said it reached, with how far its download has come and how many
+// wait; the other families have an orbit (orbit.go), a loom (loom.go), locks (locks.go) and a rhythm (rhythm.go), which show the
+// task of their family that runs, or else the one that ended last, with its status, the last line of vfox and its error, and no
+// stages. What moves moves while the picture is awake (kit.Awake, docs/en/dev/design-system.md#awake-on-touch): as it is shown, while
+// the pointer is over it or the keyboard touches it, while something runs and for a tail after the last of that; at rest
+// nothing is drawn again, and with less motion nothing moves.
 
 import (
 	"math"
@@ -35,10 +36,10 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
-// Mode is a way to picture the installations on their way.
+// Mode is a picture of the overview that shows work of one family (FamilyModes).
 type Mode string
 
-// The modes of the picture of the installations.
+// The pictures, one for each family of work.
 const (
 	ModeConveyor Mode = "conveyor"
 	ModeOrbit    Mode = "orbit"
@@ -47,7 +48,7 @@ const (
 	ModeRhythm   Mode = "rhythm"
 )
 
-// Modes are the modes, in the order that a choice offers them.
+// Modes are the pictures, in the order of the families that they show (scene.Families).
 var Modes = [...]Mode{ModeConveyor, ModeOrbit, ModeLoom, ModeLocks, ModeRhythm}
 
 // ParseMode is the mode of that name, or the conveyor where there is none.
@@ -77,21 +78,40 @@ const (
 	labelRoom = 18
 )
 
-// ActivitySpec describes the picture of the installations on their way.
+// ActivitySpec describes the picture of the work that the application runs as tasks. What a picture of a family receives, and
+// what it must not make up, is the contract of the pictures of the functions (docs/en/dev/design-system.md#the-pictures-of-the-functions):
+//
+//   - Pipeline holds the parcels of its family and no others: the one that runs, those that wait, the oldest first, and the three
+//     latest that ended, the newest first (scene.Pipeline.Of). Each parcel says what it does (Operation, with Sdk and Version, and
+//     Target for a migration), where it runs (Environment), how it stands (Status), the last line of vfox (Line) and what it said
+//     of a failure (Error). The parcel that is shown is Pipeline.Shown: the one that runs, or else the one that ended last.
+//   - Title names a parcel in the words of the tasks ("Use go@1.24"), and Status says how a task stands in them.
+//   - Only the family of the installations has stages (Words, scene.Parcel.Station) and a download that comes along
+//     (Parcel.Progress). vfox says no more than a line or two of the others at their end, and a picture of them shows no stage and
+//     no progress that it was not told: it moves while the task runs, and shows what became of it.
 type ActivitySpec struct {
 	// ID identifies the picture among its siblings between builds.
 	ID string
-	// Mode is how the picture shows them; the conveyor by default.
+	// Family is the family of the work that the picture shows (scene.Choose says it with Pipeline), which chooses the picture
+	// (FamilyModes): the picture of another family is another picture, which remembers nothing of the one before. The conveyor,
+	// which is that of the installations, where it is none.
+	Family scene.Family
+	// Mode is the picture, where it is not that of Family: the tests and the harness say it, the hosts leave it out.
 	Mode Mode
-	// Pipeline is what the picture shows.
+	// Pipeline is the parcels of Family, which the picture shows.
 	Pipeline scene.Pipeline
-	// Words name the stages, and write how far a download has come.
+	// Words name the stages of an installation, and write how far a download has come.
 	Words StageWords
-	// Queued says how many installations wait.
+	// Title names a parcel of the picture in the words of the tasks, such as "Use go@1.24" or "Move installed versions to
+	// /data/sdks" (the titles of the list of the tasks); nil says nothing.
+	Title func(scene.Parcel) string
+	// Status says how a task stands, in the words of the tasks.
+	Status StatusWords
+	// Queued says how many tasks wait.
 	Queued func(int) string
 	// Shelf names where the versions that are installed are.
 	Shelf string
-	// Description names the picture for assistive technology.
+	// Description names the picture for assistive technology (Says).
 	Description string
 	// OnClick runs when the picture is clicked.
 	OnClick func()
@@ -101,6 +121,9 @@ type ActivitySpec struct {
 	// Sideways turns the conveyor sideways only, as a finger drags it, so that a
 	// swipe up or down on it scrolls what holds it.
 	Sideways bool
+	// Tail is how long the picture keeps moving after the last touch, with its energy easing to zero (kit.Awake): kit.DesktopTail
+	// by default, and kit.PhoneTail on the phone.
+	Tail time.Duration
 }
 
 // ActivityValue is what Activity takes: an ActivitySpec, which it reads once, or a function giving one, which it follows.
@@ -195,29 +218,53 @@ type frame struct {
 	since, ended time.Time
 	still        bool
 	notes        []note
-	// painting is told each frame that the picture asks to be painted again
-	// (kit.Env.PaintsAgain).
-	painting func()
+	// energy, phase and awake are what the clock of the picture says (kit.Awake, docs/en/dev/design-system.md#awake-on-touch):
+	// how awake the picture is, from 0, at rest, to 1, while it is touched or something runs; the clock of what moves by itself,
+	// in seconds, which advances as fast as the energy says and so slows to a stop as the picture settles; and whether the
+	// picture asks for another frame. What moves by itself, such as a wave, a wheel that turns or a boat that sways, moves by
+	// the phase and by as much as the energy lets it: sin(phase·rate)·amplitude·energy, which comes to rest at its middle.
+	energy float32
+	phase  float64
+	awake  bool
+	// wake is the clock itself, which the frame asks for the next frame of the picture with.
+	wake *kit.Awake
 }
 
-// Activity is the picture of the installations on their way: the conveyor, which
-// turns when it is dragged, or one of the other modes. It follows spec, given as a
-// function: a picture of another mode is another picture, which remembers nothing
-// of the one before.
+// Activity is the picture of the work that the application runs as tasks: the conveyor of the installations, which turns when it
+// is dragged, or the picture of another family (FamilyModes). It follows spec, given as a function: the work of another family
+// is another picture, which remembers nothing of the one before and comes in on its own entrance, rising into the place of the
+// one that went (at once with less motion), and the work of the same family stays in the picture that shows it.
 func Activity[A ActivityValue](k kit.Ctx, spec A) ui.Element {
 	get := valueOf[ActivitySpec](spec)
 	follows := isFunc[ActivitySpec](spec)
 	holder := ui.Column().Style(style.Width(style.Fill))
 	return holder.Children(func() {
 		if !follows {
-			activity(k, get, ParseMode(string(get().Mode)), false)
+			activity(k, get, get().mode(), false)
 			return
 		}
-		ui.DynamicOn(func() Mode { return ParseMode(string(get().Mode)) }, func(mode Mode) { activity(k, get, mode, true) })
+		shown := false
+		ui.DynamicOn(func() Mode { return get().mode() }, func(mode Mode) {
+			came := shown
+			shown = true
+			// What is as large as a picture rises as it comes and does not fade: a fade makes a layer as large as the picture
+			// (docs/en/dev/design-system.md#motion). The picture that the page is made with is in place from the first frame.
+			room := ui.Column().Style(style.Width(style.Fill))
+			if theme := ui.Untrack(k.Theme); came && !theme.Still(ui.Untrack(ui.Current().Preferences).ReduceMotion) {
+				rise := ui.NewAnimated(pictureRise, theme.Motion.DefaultSpatial.RiseAnim())
+				room.Style(ui.LivePose(func() style.Transform { return style.Transform{Y: rise.Get()} }))
+				// It sets off in the frame after the one that shows it where it starts.
+				ui.OnFrame(func(ui.Frame) bool {
+					rise.Set(0)
+					return false
+				})
+			}
+			room.Children(func() { activity(k, get, mode, true) })
+		})
 	})
 }
 
-// activity is the picture of the installations in mode, which spec says, and follows where follows is set.
+// activity is the picture of the work of mode, which spec says, and follows where follows is set.
 func activity(k kit.Ctx, spec func() ActivitySpec, mode Mode, follows bool) {
 	c := ui.Current()
 	first := ui.Untrack(spec)
@@ -231,6 +278,30 @@ func activity(k kit.Ctx, spec func() ActivitySpec, mode Mode, follows bool) {
 		moving springs
 		t      turn
 	)
+	// The picture is awake on touch: the clock gives it its energy and its phase, and it asks for frames while it is awake. What
+	// touches it touches the clock, and the picture is paused while the window is hidden or is not in use. What the pictures of the
+	// modes do as they appear (the parcels that come in, the notes that fall on, the stars that come out) goes by their age, and takes
+	// as long as the longest entrance there is: they name it, where a region that says nothing has kit.EntranceDefault. What they
+	// do after a touch (the light that the pointer cast, the ring that a press sent out) settles by itself, which takes the tail of
+	// the clock: only what touches them in the first frames is the window arriving, and any touch after that has the tail follow.
+	wake := k.NewAwake(kit.AwakeSpec{Tail: first.Tail, Entrance: kit.EntranceBurst, Arrival: kit.EntranceArrival})
+	touched := &touch{el: el, wake: wake, now: c.Now}
+	touched.attach()
+	touched.follow(c)
+	// Where the pointer is and what it does tells the picture of the mode, which draws it leaning to the pointer, lighting what
+	// the pointer touches and answering a press: the events of the element, which the clock of the picture is woken by.
+	switch mode {
+	case ModeConveyor:
+		watchPointer(el, wake, c.Now)
+	case ModeOrbit:
+		trackOrbit(el, wake)
+	case ModeLoom:
+		watchLoom(el, wake, c.Now)
+	case ModeLocks:
+		watchLocks(el, wake, c.Now)
+	case ModeRhythm:
+		watchRhythm(el, wake)
+	}
 	conveyor := mode == ModeConveyor
 	grabbing := ui.NewSignal(false)
 	el.Style(style.Cursor(func() style.CursorShape {
@@ -244,9 +315,11 @@ func activity(k kit.Ctx, spec func() ActivitySpec, mode Mode, follows bool) {
 		}
 		return 0
 	}))
-	// What the picture remembers changes as the parcel that it shows does, at the time of the change.
+	// What the picture remembers changes as the parcel that it shows does, at the time of the change, which touches the picture.
 	remember := func(shown, _ shownParcel) {
-		memory.note(shown, c.Now())
+		now := c.Now()
+		memory.note(shown, now)
+		wake.Poke(kit.TouchState, now)
 		el.Repaint()
 	}
 	if follows {
@@ -308,12 +381,16 @@ func activity(k kit.Ctx, spec func() ActivitySpec, mode Mode, follows bool) {
 		}
 		f := &frame{
 			spec: s, parcel: parcel, has: has, station: station, since: memory.since, ended: memory.ended, still: still,
-			text: min(max(theme.TextScale, 1), textLimit), notes: memory.notes, painting: k.Env.PaintsAgain,
+			text: min(max(theme.TextScale, 1), textLimit), notes: memory.notes, wake: wake,
 			failed:    has && parcel.Status == scene.StatusFailed,
 			done:      has && parcel.Status == scene.StatusSucceeded,
 			cancelled: has && parcel.Status == scene.StatusCancelled,
 			running:   has && parcel.Status == scene.StatusRunning,
 		}
+		// An installation that runs holds the picture awake, at full energy, until it ends; the tail of the picture begins then.
+		wake.Hold(kit.TouchState, f.running, now)
+		pulse := wake.Advance(now, still)
+		f.energy, f.phase, f.awake = pulse.Energy, pulse.Phase, pulse.Awake
 		progress := float32(0)
 		switch {
 		case !has:
@@ -371,17 +448,15 @@ type painting struct {
 	theme *kit.Theme
 	cs    *kit.Palette
 	now   time.Time
-	// spin is the clock of what moves while the parcel runs, in seconds.
+	// spin is the clock of what moves by itself, in seconds: the phase of the clock of the picture (frame.phase), which advances
+	// as fast as the picture is awake, so that a wheel slows to a stop as the picture settles. What swings by it swings as far as
+	// the energy lets it (frame.energy).
 	spin float64
 }
 
 func (f *frame) draw(p *ui.Painter, r ui.Rect, theme *kit.Theme) {
 	now := p.Now()
-	spin := 0.0
-	if !f.still && f.running {
-		spin = float64(now.UnixMilli()%100000) / 1000
-	}
-	s := &painting{f: f, p: p, r: r, theme: theme, cs: &theme.Colors, now: now, spin: spin}
+	s := &painting{f: f, p: p, r: r, theme: theme, cs: &theme.Colors, now: now, spin: f.phase}
 	p.Clip(r, kit.CornerExtraLarge, func() {
 		p.Fill(r, s.cs.SurfaceContainerLow, 0)
 		switch f.spec.Mode {
@@ -397,19 +472,17 @@ func (f *frame) draw(p *ui.Painter, r ui.Rect, theme *kit.Theme) {
 			s.conveyor()
 		}
 	})
-	if !f.still && s.moving() {
-		p.AnimationFrameRate(30)
-		f.painting()
+	// The picture asks for the next frame while its clock is awake, and while something that ends by itself still moves.
+	if !f.still && (f.awake || s.moving()) {
+		f.wake.Ask(p)
 	}
 }
 
-// moving reports whether something moves with the time: what runs, and the
-// motions that end by themselves, such as the notes of the rhythm that still fall.
+// moving reports whether something moves with the time of its own: the motions that end by themselves, such as the notes of the
+// rhythm that still fall, the shake of a failure and the confetti of a success. What runs, and what the pointer touches, is the
+// clock's (kit.Awake): it holds the picture awake, and its frames are asked for with those of the tail.
 func (s *painting) moving() bool {
 	f := s.f
-	if f.running {
-		return true
-	}
 	if f.spec.Mode == ModeRhythm && slices.ContainsFunc(f.notes, func(n note) bool { return s.now.Sub(n.born) < noteFall+noteBurst }) {
 		return true
 	}
@@ -417,45 +490,6 @@ func (s *painting) moving() bool {
 		return true
 	}
 	return f.done && elapsed(s.now, f.ended) < doneTime
-}
-
-// stageName is the name of the stage that the parcel is at, with how far its
-// download has come, or what became of it.
-func (s *painting) stageName() string {
-	f := s.f
-	words := f.spec.Words
-	switch {
-	case f.failed:
-		return words.Failed
-	case f.cancelled:
-		return words.Cancelled
-	case f.done:
-		return words.Names[scene.StationDone]
-	case !f.running:
-		return words.Names[scene.StationResolve]
-	}
-	name := words.Names[min(f.station, scene.StationDone)]
-	if f.station == scene.StationDownload && f.parcel.Progress != nil && words.Percent != nil {
-		name += " " + words.Percent(int(math.Round(float64(f.fill)*100)))
-	}
-	return name
-}
-
-// parcelName is what the parcel holds: the plugin and the version.
-func (s *painting) parcelName() string { return s.f.parcel.Sdk + " " + s.f.parcel.Version }
-
-// stateColours are the colours of the parcel by what became of it.
-func (s *painting) stateColours() (background, foreground style.Color) {
-	cs, f := s.cs, s.f
-	switch {
-	case f.failed:
-		return cs.ErrorContainer, cs.OnErrorContainer
-	case f.done:
-		return cs.TertiaryContainer, cs.OnTertiaryContainer
-	case f.cancelled:
-		return cs.SurfaceContainerHighest, cs.OnSurfaceVariant
-	}
-	return cs.PrimaryContainer, cs.OnPrimaryContainer
 }
 
 // stageColours are the colours of the sign of stage i, as the stations of the
@@ -531,11 +565,6 @@ func (s *painting) queued(x, y float32) {
 	write(s.p, span, box.X+(size.W-text.W)/2, y-text.H/2, s.cs.OnSurfaceVariant)
 }
 
-// avatar draws the shape of a plugin with its initial, size dp wide at c.
-func (s *painting) avatar(sdk string, c point, size float32, turned float64, alpha float32) {
-	s.grownAvatar(sdk, c, size, 1, turned, alpha)
-}
-
 // grownAvatar is avatar with its shape grown by k and its initial as at size: an
 // initial that grows and shrinks, as in every frame of a ring of those that wait,
 // would be a font of its own at every size (see atlas.node).
@@ -548,10 +577,6 @@ func (s *painting) grownAvatar(sdk string, c point, size, k float32, turned floa
 	scaled(s.p, c, k, func() { shapeAt(s.p, kit.DecorativeShape(sdk).Cubics, c.x, c.y, size, turned, background.Alpha(alpha)) })
 	label(s.p, kit.Initial(sdk), c.x, c.y, size*(kit.InitialScale(sdk)+0.03), 800, foreground.Alpha(alpha))
 }
-
-// since is the time in seconds since the parcel reached its stage, and a long
-// time where it did before the picture was drawn.
-func (s *painting) sinceStage() float64 { return elapsed(s.now, s.f.since).Seconds() }
 
 // burst throws shapes from c as an installation succeeds, as confetti does.
 func (s *painting) burst(c point, reach float32) {
@@ -583,78 +608,5 @@ func seeded(task int) func() float64 {
 	return func() float64 {
 		seed = (seed*1103515245 + 12345) & (1<<31 - 1)
 		return float64(seed) / (1 << 31)
-	}
-}
-
-// liquid fills r below level, from its top, with a wave of the amplitude along
-// its surface: without masks in strips with the wave along their tops, as a path
-// would take a new mask of the glyph atlas at every frame.
-func (s *painting) liquid(r ui.Rect, level, amplitude float32, colour style.Color) {
-	p := s.p
-	wave := func(u float32) point {
-		return point{r.X + u, r.Y + level + float32(math.Sin(float64(u)*0.09+s.spin*6))*amplitude}
-	}
-	if maskless(p) {
-		for u := float32(0); u < r.W; u += waveStep {
-			top := wave(u + waveStep/2).y
-			p.Fill(ui.Rect{X: r.X + u, Y: top, W: min(waveStep+0.5, r.W-u), H: r.Y + r.H - top}, colour, 0)
-			segment(p, wave(u), wave(min(u+waveStep, r.W)), 2, colour)
-		}
-		return
-	}
-	var path ui.Path
-	path.MoveTo(r.X, r.Y+r.H)
-	for u := float32(0); u < r.W+3; u += 3 {
-		at := wave(min(u, r.W))
-		path.LineTo(at.x, at.y)
-	}
-	path.LineTo(r.X+r.W, r.Y+r.H)
-	path.Close()
-	p.FillPath(&path, colour)
-}
-
-// ring is the wavy ring of the download around at: without masks bars of one
-// colour mixed over the ground, for the same reason as the liquid.
-func (s *painting) ring(at point, radius float32, progress float64, alpha float32) {
-	cs, p := s.cs, s.p
-	bars := maskless(p)
-	colour := mix(cs.SurfaceContainerLow, cs.Primary, min(alpha, 1))
-	var path ui.Path
-	var last point
-	steps := max(2, int(120*progress))
-	wave := 1.9 * clamp01(progress*8) * clamp01((1-progress)*8)
-	if s.f.still {
-		wave = 0
-	}
-	for i := range steps + 1 {
-		a := -math.Pi/2 + float64(i)/float64(steps)*progress*math.Pi*2
-		r := float64(radius) + math.Sin(a*13-s.spin*9)*wave
-		next := point{at.x + float32(r*math.Cos(a)), at.y + float32(r*math.Sin(a))}
-		switch {
-		case i == 0:
-			path.MoveTo(next.x, next.y)
-		case bars:
-			segment(p, last, next, 3.5, colour)
-		default:
-			path.LineTo(next.x, next.y)
-		}
-		last = next
-	}
-	if !bars {
-		p.StrokePath(&path, 3.5, cs.Primary.Alpha(min(alpha, 1)))
-	}
-}
-
-// roundedBar fills the bar from a to b of width w with round ends, upright where
-// it is level or upright, which costs less than a turned one.
-func roundedBar(p *ui.Painter, a, b point, w float32, col style.Color) {
-	switch {
-	case col.A == 0:
-	case a.y == b.y || a.x == b.x:
-		x0, x1 := min(a.x, b.x), max(a.x, b.x)
-		y0, y1 := min(a.y, b.y), max(a.y, b.y)
-		p.Fill(ui.Rect{X: x0 - w/2, Y: y0 - w/2, W: x1 - x0 + w, H: y1 - y0 + w}, col, w/2)
-	default:
-		bar(p, a, b, w, col)
 	}
 }

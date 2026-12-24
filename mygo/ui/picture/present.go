@@ -47,8 +47,16 @@ func canvas(k kit.Ctx) ui.Element {
 	}).Style(s.Background(s.Transparent))
 }
 
+// drawing is told as a picture begins to draw a frame, and answers with what it is told as the frame ends: the tests time and
+// count the frames that the pictures draw with it (Drawings, TimedDrawings). It does nothing in the application.
+var drawing = func() func() { return nothing }
+
+// nothing is what the picture does as a frame ends, in the application.
+func nothing() {}
+
 // present makes el the picture that draw draws: the census knows it by its name as a button where it reacts to a click,
-// and the ring of the keyboard focus is around it.
+// and the ring of the keyboard focus is around it. Each frame that it draws is counted, in the build of the end-to-end
+// scenarios (see frames_e2e.go), which read how many frames a picture drew from the automation tree.
 func present(k kit.Ctx, el ui.Element, name func() string, clicks bool, draw func(p *ui.Painter, r ui.Rect)) {
 	role := kit.Role("")
 	if clicks {
@@ -56,7 +64,13 @@ func present(k kit.Ctx, el ui.Element, name func() string, clicks bool, draw fun
 		// mygo 1.0 does not take what can be focused and clicked for a button, as 0.11 did: assistive technology is told.
 		el.Role(ui.RoleButton)
 	}
-	kit.Draws(k, el, role, name, draw)
+	counted := frameCounter(el)
+	kit.Draws(k, el, role, name, func(p *ui.Painter, r ui.Rect) {
+		ended := drawing()
+		counted()
+		draw(p, r)
+		ended()
+	})
 	ring := k.Colors().Secondary
 	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if el.FocusVisible() {

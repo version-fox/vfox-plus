@@ -19,10 +19,8 @@
 package picture
 
 import (
-	"cmp"
 	"math"
 	"runtime"
-	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -116,35 +114,25 @@ func shade(c style.Color, k float32) style.Color {
 	return mix(c, style.RGBA(255, 255, 255, float32(c.A)/255), -k)
 }
 
-// roundedPolygon is the path of the polygon of pts with its corners rounded by
-// r dp.
-func roundedPolygon(pts []point, r float32) *ui.Path {
-	var path ui.Path
-	n := len(pts)
-	for i := range n {
-		a, b, c := pts[(i+n-1)%n], pts[i], pts[(i+1)%n]
-		l1 := float32(math.Hypot(float64(a.x-b.x), float64(a.y-b.y)))
-		l2 := float32(math.Hypot(float64(c.x-b.x), float64(c.y-b.y)))
-		t1, t2 := min(r/max(l1, 0.01), 0.45), min(r/max(l2, 0.01), 0.45)
-		p1 := point{b.x + (a.x-b.x)*t1, b.y + (a.y-b.y)*t1}
-		p2 := point{b.x + (c.x-b.x)*t2, b.y + (c.y-b.y)*t2}
-		if i == 0 {
-			path.MoveTo(p1.x, p1.y)
-		} else {
-			path.LineTo(p1.x, p1.y)
-		}
-		path.QuadTo(b.x, b.y, p2.x, p2.y)
-	}
-	path.Close()
-	return &path
-}
-
 // turned draws what draw draws under the transform t, around (x, y): the bars, the faces
 // and the ellipses of the ground that the pictures turn, shear or scale into place. A
 // shape that is transformed costs the processor many times as much as one that stands,
 // which is why the map draws fewer of them while it turns (atlas.light), and why the tests
-// count them; nothing else replaces it.
-var turned = func(p *ui.Painter, t ui.Matrix, x, y float32, draw func()) { p.Transform(t.Around(x, y), draw) }
+// count them (turnedHook, which a test sets, is told of each).
+//
+// It is a function and not a variable that holds one: a call through a variable cannot be seen through, so that the function
+// that a caller gives it (the closure of a bar, which is called for every short bar of the map) was made on the heap, 583 of the
+// 1,480 objects that a frame of the crowded map allocates, and now it stays on the stack, as the painter calls it directly
+// (ui.Painter.Transform keeps nothing of it).
+func turned(p *ui.Painter, t ui.Matrix, x, y float32, draw func()) {
+	if turnedHook != nil {
+		turnedHook()
+	}
+	p.Transform(t.Around(x, y), draw)
+}
+
+// turnedHook is told of each shape that turned draws, where a test wants them counted; it is nil in the application.
+var turnedHook func()
 
 // A path takes a mask of the whole box around it in the glyph atlas of the
 // toolkit, which grows with the masks and keeps what it grew to: the faces of the
@@ -163,14 +151,6 @@ const phone = runtime.GOOS == "android" || runtime.GOOS == "ios"
 // maskless reports whether a frame draws the large things of the pictures without
 // masks.
 var maskless = func(p *ui.Painter) bool { return phone || p.Accelerated() }
-
-// fillPolygon fills the polygon of pts with a path, its corners rounded by r dp.
-func fillPolygon(p *ui.Painter, col style.Color, r float32, pts ...point) {
-	if col.A == 0 || len(pts) < 3 {
-		return
-	}
-	p.FillPath(roundedPolygon(pts, r), col)
-}
 
 // affine is the transform that takes (1, 0) to u, (0, 1) to v and the origin to
 // o: a scale, then a shear, then a turn. There is none where u and v are on one
@@ -191,108 +171,6 @@ func affine(o point, ux, uy, vx, vy float64) (ui.Matrix, bool) {
 		Then(ui.Skewing(float32(math.Atan(k/sy)*180/math.Pi), 0)).
 		Then(ui.Rotation(float32(theta * 180 / math.Pi))).
 		Then(ui.Translation(o.x, o.y)), true
-}
-
-// parallelogram fills the parallelogram that has a corner at o and the sides u and
-// v from there, its corners rounded by r dp.
-func parallelogram(p *ui.Painter, o, u, v point, r float32, col style.Color) {
-	w, h := float32(math.Hypot(float64(u.x), float64(u.y))), float32(math.Hypot(float64(v.x), float64(v.y)))
-	if col.A == 0 || w < 0.01 || h < 0.01 {
-		return
-	}
-	turn, ok := affine(o, float64(u.x/w), float64(u.y/w), float64(v.x/h), float64(v.y/h))
-	if !ok {
-		return
-	}
-	turned(p, turn, 0, 0, func() {
-		p.Fill(ui.Rect{W: w, H: h}, col, min(r, w/2, h/2))
-	})
-}
-
-// fillFace fills the face of a solid whose corners are a, b, c and d in turn, its
-// corners rounded by r dp: a parallelogram, as every face of a box is in this view,
-// whose corner c follows from the others.
-func fillFace(p *ui.Painter, col style.Color, r float32, a, b, d point) {
-	if maskless(p) {
-		parallelogram(p, a, point{b.x - a.x, b.y - a.y}, point{d.x - a.x, d.y - a.y}, r, col)
-		return
-	}
-	fillPolygon(p, col, r, a, b, point{b.x + d.x - a.x, b.y + d.y - a.y}, d)
-}
-
-// outline fills the outline of a box in an opaque colour, its corners rounded by r
-// dp: the box is seen as the sum of its middle and half of each of its sides,
-// either way, which is a hexagon of three parallelograms, or one where a side is
-// seen end on. The parallelograms of the hexagon drawn inwards by the radius, and
-// bars of its width along that edge, fill the rounded outline.
-func outline(p *ui.Painter, middle point, sides [3]point, r float32, col style.Color) {
-	type side struct {
-		v     point
-		angle float64
-		len   float64
-	}
-	var kept []side
-	for _, v := range sides {
-		// Each side is taken the way that goes down, or to the right where it is
-		// level.
-		if v.y < 0 || v.y == 0 && v.x < 0 {
-			v = point{-v.x, -v.y}
-		}
-		if length := math.Hypot(float64(v.x), float64(v.y)); length > 0.01 {
-			kept = append(kept, side{v, math.Atan2(float64(v.y), float64(v.x)), length})
-		}
-	}
-	n := len(kept)
-	if n < 2 {
-		return
-	}
-	slices.SortFunc(kept, func(a, b side) int { return cmp.Compare(a.angle, b.angle) })
-	// turn[i] is how far the edge of the outline turns after side i.
-	turn := make([]float64, n)
-	for i := range n - 1 {
-		turn[i] = kept[i+1].angle - kept[i].angle
-	}
-	turn[n-1] = math.Pi - (kept[n-1].angle - kept[0].angle)
-	// Drawn inwards by the radius, a side loses what the corners at its ends take
-	// of it, and the radius is at most what leaves each side some length.
-	radius := float64(r)
-	cut := make([]float64, n)
-	for i := range n {
-		cut[i] = math.Tan(turn[(i+n-1)%n]/2) + math.Tan(turn[i]/2)
-		if cut[i] > 0 {
-			radius = min(radius, 0.9*kept[i].len/cut[i])
-		}
-	}
-	corner := middle
-	inner := make([]point, n)
-	for i, s := range kept {
-		k := float32(1 - radius*cut[i]/s.len)
-		inner[i] = point{s.v.x * k, s.v.y * k}
-		corner = point{corner.x - inner[i].x/2, corner.y - inner[i].y/2}
-	}
-	add := func(a, b point) point { return point{a.x + b.x, a.y + b.y} }
-	if n == 2 {
-		parallelogram(p, corner, inner[0], inner[1], 0, col)
-	} else {
-		second := add(corner, inner[1])
-		parallelogram(p, corner, inner[0], inner[1], 0, col)
-		parallelogram(p, second, inner[0], inner[2], 0, col)
-		parallelogram(p, corner, inner[1], inner[2], 0, col)
-		// The seams between them, which the soft edges of each would show.
-		for _, end := range []point{corner, add(second, inner[0]), add(second, inner[2])} {
-			bar(p, second, end, 1.5, col)
-		}
-	}
-	if width := float32(2 * radius); width >= 0.5 {
-		at := corner
-		for _, sign := range []float32{1, -1} {
-			for _, v := range inner {
-				next := point{at.x + sign*v.x, at.y + sign*v.y}
-				bar(p, at, next, width, col)
-				at = next
-			}
-		}
-	}
 }
 
 // segment draws a straight line of width w from a to b, with round ends. The
@@ -316,26 +194,6 @@ func bar(p *ui.Painter, a, b point, w float32, col style.Color) {
 	})
 }
 
-// hull is the convex hull of pts, which is the outline of a solid.
-func hull(pts []point) []point {
-	sorted := slices.Clone(pts)
-	slices.SortFunc(sorted, func(a, b point) int { return cmp.Or(cmp.Compare(a.x, b.x), cmp.Compare(a.y, b.y)) })
-	cross := func(o, a, b point) float32 { return (a.x-o.x)*(b.y-o.y) - (a.y-o.y)*(b.x-o.x) }
-	half := func(list []point) []point {
-		var h []point
-		for _, q := range list {
-			for len(h) > 1 && cross(h[len(h)-2], h[len(h)-1], q) <= 0 {
-				h = h[:len(h)-1]
-			}
-			h = append(h, q)
-		}
-		return h[:len(h)-1]
-	}
-	lower := half(sorted)
-	slices.Reverse(sorted)
-	return append(lower, half(sorted)...)
-}
-
 // solid is a box of the world: its centre on the ground (x, z), its bottom y,
 // its width, height and depth.
 type solid struct {
@@ -347,59 +205,6 @@ type solid struct {
 	lean float64
 	// open leaves the top out.
 	open bool
-}
-
-// draw draws the box softly: its outline, and then the faces that the viewer
-// sees, each in a shade of its colour.
-func (c camera) draw(p *ui.Painter, s solid) {
-	xs := [2]float64{s.x - s.w/2, s.x + s.w/2}
-	ys := [2]float64{s.y, s.y + s.h}
-	zs := [2]float64{s.z - s.d/2, s.z + s.d/2}
-	q := func(i, j, k int) point {
-		lean := 0.0
-		if j == 1 {
-			lean = s.lean
-		}
-		return c.at(xs[i]+lean, ys[j], zs[k])
-	}
-	all := make([]point, 0, 8)
-	for i := range 2 {
-		for j := range 2 {
-			for k := range 2 {
-				all = append(all, q(i, j, k))
-			}
-		}
-	}
-	radius := s.radius * c.scale / 60
-	// The outline of a solid that fades is a path without masks too, as bars
-	// would show twice where they meet.
-	if under := shade(s.colour, 0.2); under.A == 255 && maskless(p) {
-		middle := c.at(s.x+s.lean/2, s.y+s.h/2, s.z)
-		side := func(x, y, z float64) point {
-			end := c.at(s.x+s.lean/2+x, s.y+s.h/2+y, s.z+z)
-			return point{end.x - middle.x, end.y - middle.y}
-		}
-		outline(p, middle, [3]point{side(s.w, 0, 0), side(s.lean, s.h, 0), side(0, 0, s.d)}, radius, under)
-	} else {
-		fillPolygon(p, under, radius, hull(all)...)
-	}
-	faces := []struct {
-		nx, ny, nz float64
-		pts        [4]point
-		shade      float32
-	}{
-		{0, 0, -1, [4]point{q(0, 1, 0), q(1, 1, 0), q(1, 0, 0), q(0, 0, 0)}, 0},
-		{0, 0, 1, [4]point{q(1, 1, 1), q(0, 1, 1), q(0, 0, 1), q(1, 0, 1)}, 0},
-		{-1, 0, 0, [4]point{q(0, 1, 1), q(0, 1, 0), q(0, 0, 0), q(0, 0, 1)}, 0.14},
-		{1, 0, 0, [4]point{q(1, 1, 0), q(1, 1, 1), q(1, 0, 1), q(1, 0, 0)}, 0.14},
-		{0, 1, 0, [4]point{q(0, 1, 1), q(1, 1, 1), q(1, 1, 0), q(0, 1, 0)}, -0.22},
-	}
-	for _, face := range faces {
-		if face.ny == 1 && s.open || !c.sees(face.nx, face.ny, face.nz) {
-			continue
-		}
-		fillFace(p, shade(s.colour, face.shade), radius*0.7, face.pts[0], face.pts[1], face.pts[3])
-	}
 }
 
 // onFace draws in the coordinates of a face: its top left corner at origin,

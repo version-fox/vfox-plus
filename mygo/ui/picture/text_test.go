@@ -30,8 +30,7 @@ func TestAtTwiceTheTextThePicturesLookAsAtThirtyPercentMore(t *testing.T) {
 	atlas := picture.AtlasSpec{ID: "atlas", Map: officialMap(), Global: "Global",
 		Bands: [3]string{"Projects", "Versions", "Plugins"}}
 	for _, mode := range picture.Modes {
-		activity := conveyorSpec(history())
-		activity.Mode = mode
+		activity := modeSpec(mode, history())
 		shown := func(text float32) image.Image {
 			d := drawScaled(t, 411, 1100, text, false, true, func(k kit.Ctx) {
 				picture.Activity(k, activity)

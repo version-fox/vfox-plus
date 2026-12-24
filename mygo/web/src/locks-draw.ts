@@ -14,180 +14,188 @@
  * limitations under the License.
  */
 
-// The locks (mygo/ui/picture/locks.go), which speak the language of the map's rivers: the installation is a boat that
-// goes through four locks, one for each stage, whose water rises as the stage goes on, in the download as far as it has
-// come. Each gate lowers as its stage is over, and the boat ends in the reservoir of the versions. Where it failed, it
-// sinks.
+// The locks (mygo/ui/picture/locks.go): the picture of the migration of the installed versions to another folder, which a flight of
+// canal locks tells: the old folder is the upper basin, the new one the lower, and the boats carry the versions down the chambers
+// between them. While the task runs the work goes round and claims nothing of how far it has come; where it ends, the picture shows
+// how: the boats dock and a flag is raised, a gate jams and a lamp warns, or a barrier is lowered over the first gate.
+//
+// The locks are a place in a landscape, drawn in layers from the far to the near (docs/en/dev/design-system.md#pictures): the sky,
+// its hills and the bank with the house of the keeper (locks-world.ts), the walls of the chambers (locks-world.ts) with the water in
+// front of them (locks-water.ts), the towers with the gates and their lamps (locks-gate.ts), the boats (locks-boat.ts) and the cycle
+// that they go round (locks-cycle.ts), and the reeds and the birds. What moves by itself moves only while the picture is awake, by
+// the clock of the picture: amplitude · energy · sin(2π · phase · hz + offset), which is nothing at rest. What answers a touch is on
+// the springs of LockState (locks-scene.ts), and the pointer is where the canvas tells that it is.
 
-import { clamp01, elapsed, smooth, type ActivityFrame } from "./activity-model";
 import type { Painting } from "./activity-paint";
+import { t } from "./i18n";
+import { cycle, fleet, newCycle, newPose } from "./locks-cycle";
+import { barrier, crates, culverts, gate, lamps, tower } from "./locks-gate";
+import { moored, vessels } from "./locks-boat";
+import { LK, LockScene, POSES, stateOf, type LockState } from "./locks-scene";
+import { pool } from "./locks-water";
+import { bank, birds, flags, ground, halo, hills, house, plaque, reeds, sky, wall, wisp } from "./locks-world";
 import { alpha, mix } from "./color";
 import { shorten } from "./dom";
-import type { Rect } from "./paint";
-import { STATION } from "./scene";
-
-/** The stages that have a lock: all but the last. */
-const LOCKS = STATION.done;
-/** How wide a gate is. */
-const GATE = 8;
-/** How long the boat of a failure sinks, in milliseconds. */
-const SINK = 900;
-/** The room of a line of text. */
-const LABEL_ROOM = 18;
-
-/**
- * How high the water of the lock of stage j stands, from 0 to 1: full once the stage is over, and while it goes on as far
- * as it has come, which the download says; the others rise as time goes on.
- */
-export function lockRise(f: ActivityFrame, j: number): number {
-  const current = Math.max(f.on[j], f.bad[j]);
-  let rise = 0;
-  if (current > 0) {
-    if (j === STATION.download) rise = f.fill;
-    else if (f.still || f.since === null) rise = 0.5;
-    else {
-      // The water of a failed stage stays as high as it was when it failed.
-      const until = f.failed && f.ended !== null ? f.ended : f.now;
-      rise = 1 - Math.exp(-Math.max((until - f.since) / 1000, 0) / 2.5);
-    }
-  }
-  return Math.max(Math.min(f.over[j], 1), rise * Math.min(current, 1));
-}
-
-/** The room of the locks of a picture: where they stand, and the reservoir beside them. */
-interface Canal {
-  /** Where the first lock begins, and how wide each is. */
-  left: number;
-  width: number;
-  /** The floor of the locks, and how high their water stands at most. */
-  floor: number;
-  highest: number;
-  reservoir: Rect;
-}
-
-/** How high over the floor the water of lock j stands. */
-const level = (f: ActivityFrame, canal: Canal, j: number) => 10 + lockRise(f, j) * canal.highest * 0.78;
+import { SPRINGS } from "./spring";
 
 /** Draws the locks. */
 export function drawLocks(s: Painting): void {
-  const { f, p, size } = s;
-  const { cs } = p;
-  const reservoir = Math.min(Math.max(size.w * 0.15, 64), 112);
-  const left = 16;
-  const width = (size.w - 16 - reservoir - 26) / LOCKS;
-  // Where there is room, the stages have their names under their icons.
-  const named = width >= 88 * f.text;
-  const top = (LABEL_ROOM + 16) * f.text;
-  const bottom = 32 + (named ? LABEL_ROOM * f.text : 0);
-  const floor = size.h - bottom;
-  const highest = floor - top - 42;
-  const beside = left + LOCKS * width + 14;
-  const canal: Canal = { left, width, floor, highest, reservoir: { x: beside, y: floor - highest * 0.9, w: size.w - 12 - beside, h: highest * 0.9 + 6 } };
-  water(s, canal);
-  gates(s, canal);
-  p.fill(canal.reservoir, mix(cs.surfaceContainerLow, cs.tertiary, 0.2), 16);
-  versions(s, canal.reservoir);
-  // The stages under their locks.
-  for (let j = 0; j < LOCKS; j++) {
-    const x = left + (j + 0.5) * width;
-    const color = s.stageAccent(j);
-    p.icon(s.stageIcon(j), x, floor + 19, 16, color);
-    if (named) s.text(s.texts.stages[j], x, floor + 30 + (LABEL_ROOM * f.text) / 2, 11, 500, color, 0.5);
-  }
-  const head = top / 2 + 2;
-  const end = s.queued(size.w - 12, head);
-  if (f.parcel) {
-    boat(s, canal);
-    s.text(s.parcelName() + " · " + s.stageName(), size.w / 2, head, 12, 700, cs.onSurface, 0.5, end);
-  }
-  s.burst({ x: canal.reservoir.x + canal.reservoir.w / 2, y: canal.reservoir.y + 8 }, 80);
+  drawLocksWith(s, stateOf(s.p));
 }
 
-// The water of the locks, behind the gates.
-function water(s: Painting, canal: Canal): void {
-  const { f, p } = s;
-  const { cs } = p;
-  const ground = cs.surfaceContainerLow;
-  for (let j = 0; j < LOCKS; j++) {
-    const x = canal.left + j * canal.width;
-    let color = mix(ground, cs.primary, 0.16);
-    if (f.bad[j] > 0.5) color = mix(ground, cs.error, 0.3);
-    else if (f.on[j] > 0.5) color = mix(ground, cs.primary, 0.45);
-    else if (f.over[j] > 0.5) color = mix(ground, cs.tertiary, 0.32);
-    const amplitude = f.still ? 0 : f.on[j] > 0.5 ? 2.6 : 1;
-    const area = { x: x + GATE / 2, y: canal.floor - canal.highest - 14, w: canal.width - GATE, h: canal.highest + 14 };
-    s.liquid(area, area.h - level(f, canal, j), amplitude, color);
-  }
+/** Draws the locks with what they remember: `state`, which a picture keeps between its frames. */
+export function drawLocksWith(s: Painting, state: LockState): void {
+  const l = new LockScene(s, state);
+  prepare(l);
+  sky(l);
+  hills(l);
+  bank(l);
+  house(l);
+  for (let i = 0; i < l.g.n + 2; i++) wall(l, i);
+  for (let k = 0; k <= l.g.n; k++) tower(l, k);
+  for (let i = 0; i < l.g.n + 2; i++) pool(l, i);
+  culverts(l);
+  for (let j = 0; j <= l.g.n; j++) gate(l, j);
+  lamps(l);
+  barrier(l);
+  moored(l);
+  vessels(l);
+  crates(l);
+  flags(l);
+  plaque(l);
+  birds(l);
+  ground(l);
+  reeds(l);
+  wisp(l);
+  halo(l);
+  words(l);
 }
 
-// The gates: the wall at the start of the first lock, and after each lock one that lowers as its stage is over.
-function gates(s: Painting, canal: Canal): void {
-  const { f, p } = s;
-  const { cs } = p;
-  const { left, width, floor, highest } = canal;
-  const wall = mix(cs.outlineVariant, cs.outline, 0.45);
-  p.bar({ x: left, y: floor - highest * 0.45 }, { x: left, y: floor }, GATE - 2, wall);
-  for (let j = 0; j < LOCKS; j++) {
-    const x = left + (j + 1) * width;
-    const open = clamp01(f.over[j]);
-    const height = (highest + 14) * (1 - open) + 12 * open;
-    let color = mix(wall, cs.tertiary, open);
-    if (f.failed && j === Math.min(f.station, LOCKS - 1)) color = mix(wall, cs.error, f.bad[j]);
-    p.fill({ x: x - GATE / 2, y: floor - height, w: GATE, h: height + 2 }, color, GATE / 2);
-    p.fill({ x: x - GATE, y: floor - height - 3, w: GATE * 2, h: 7 }, color, 3.5);
-  }
-  p.fill({ x: left - 8, y: floor, w: LOCKS * width + 16, h: 6 }, cs.outlineVariant, 3);
+/** Steps what the locks remember to this frame, and works out where everything stands. */
+export function prepare(l: LockScene): void {
+  const { f, st } = l;
+  l.cyc = newCycle();
+  l.poses = Array.from({ length: POSES }, newPose);
+  st.begin(f.now, f.still, f.energy);
+  story(l);
+  l.touch();
+  l.lights();
+  fleet(l);
 }
 
-// The versions that are installed, in the reservoir, the newest on top.
-function versions(s: Painting, box: Rect): void {
-  const { f, p, texts } = s;
-  const { cs } = p;
-  const landed = f.pipeline.ended.filter((parcel) => parcel.status === "succeeded" && !(f.done && parcel.task === f.parcel?.task));
-  if (f.done && f.parcel && f.over[STATION.done] > 0.3) landed.unshift(f.parcel);
-  const height = 22 * f.text;
-  const shown = landed.slice(0, Math.max(Math.trunc((box.h - 10) / (height + 4)), 0));
-  shown.forEach((parcel, i) => {
-    const y = box.y + box.h - 8 - (shown.length - i) * (height + 4) + 4;
-    const pill = { x: box.x + 6, y, w: box.w - 12, h: height };
-    const latest = f.done && parcel.task === f.parcel?.task;
-    p.fill(pill, latest ? cs.tertiary : cs.tertiaryContainer, height / 2);
-    p.clip(pill, height / 2, () => {
-      const version = shorten(parcel.version, Math.max(Math.trunc((box.w - 16) / (6.4 * f.text)), 4));
-      p.label(version, pill.x + pill.w / 2, pill.y + pill.h / 2, 10.5 * f.text, 700, latest ? cs.onTertiary : cs.onTertiaryContainer);
-    });
-  });
-  if (texts.shelf) s.text(texts.shelf, box.x + box.w / 2, box.y - 10 * f.text, 11, 600, cs.onSurfaceVariant, 0.5);
+/**
+ * Moves the springs of the story to the task that is shown, and works out how full each chamber is, how far each gate is lowered and
+ * where the water stands. Where the task runs, the water and the gates are those of the cycle; where it does not, they are where it
+ * left them: shut, and drained, but where a gate jammed.
+ */
+export function story(l: LockScene): void {
+  const { s, f, st, g } = l;
+  l.run = st.ease(LK.run, f.running ? 1 : 0, SPRINGS.defaultEffects);
+  l.done = st.ease(LK.done, f.done ? 1 : 0, SPRINGS.defaultEffects);
+  l.fail = st.ease(LK.fail, f.failed ? 1 : 0, SPRINGS.defaultEffects);
+  l.halt = st.ease(LK.halt, f.cancelled ? 1 : 0, SPRINGS.defaultEffects);
+  l.queue = st.ease(LK.queue, f.pipeline.queue.length > 0 ? 1 : 0, SPRINGS.defaultEffects);
+  l.flag = st.ease(LK.flag, f.done ? 1 : 0, SPRINGS.defaultSpatial);
+  l.sign = st.ease(LK.sign, 0, SPRINGS.fastSpatial);
+  l.puff = st.ease(LK.house, 0, SPRINGS.defaultSpatial);
+  let phase = s.spin;
+  if (f.still) phase = 0;
+  cycle(l, phase);
+  for (let i = 1; i <= g.n; i++) {
+    let target = l.run * l.cyc.fill[i];
+    if (i === g.jam) target += (1 - l.run) * l.fail * 0.5;
+    l.fill[i] = st.ease(LK.fill + i - 1, target, SPRINGS.defaultSpatial);
+  }
+  for (let j = 0; j <= g.n; j++) {
+    let target = l.run * l.cyc.open[j];
+    if (j === g.jam) target += (1 - l.run) * l.fail * 0.42;
+    l.open[j] = st.ease(LK.open + j, target, SPRINGS.fastSpatial);
+  }
+  for (let k = 0; k < 2; k++) l.swell[k] = st.ease(LK.swell + k, 0, SPRINGS.defaultSpatial);
+  // Where the task ended, the water sloshes as the gates settle.
+  if (!st.rest && !st.fresh) {
+    if (f.failed && !st.failed) {
+      st.kick(LK.fill + g.jam - 1, 4);
+      st.kick(LK.open + g.jam, 90);
+    }
+    if (f.done && !st.done) {
+      st.kick(LK.swell + 1, 90);
+      st.kick(LK.sign, 120);
+      st.kick(LK.house, 80);
+    }
+  }
+  st.failed = f.failed;
+  st.done = f.done;
+  l.levels();
 }
 
-// The boat of the installation on the water where it has got to, and in the reservoir once it succeeded; where it failed,
-// it sinks.
-function boat(s: Painting, canal: Canal): void {
-  const { f, p } = s;
-  const { cs } = p;
-  const { left, width, floor, reservoir } = canal;
-  const at = Math.min(Math.max(f.at, 0), LOCKS);
-  // Within its lock, it goes on as the stage does.
-  const j = Math.min(Math.trunc(at), LOCKS - 1);
-  const along = f.done ? 0.5 : 0.28 + 0.44 * lockRise(f, j);
-  let x = left + (Math.min(at, LOCKS - 1) + along) * width;
-  const surface = (lock: number) => floor - level(f, canal, lock);
-  let y = surface(j);
-  const next = Math.ceil(at);
-  // Between two locks, as it passes the gate.
-  if (next !== j && next < LOCKS) y = surface(j) * (1 - (at - j)) + surface(next) * (at - j);
-  y -= 8;
-  let opacity = 1;
-  if (f.done) {
-    // Into the reservoir.
-    const t = clamp01(f.over[STATION.done]);
-    x = x * (1 - t) + (reservoir.x + reservoir.w / 2) * t;
-    y = y * (1 - t) + (reservoir.y + 14) * t;
-    opacity = clamp01(1 - (t - 0.6) * 2.5);
-    if (opacity < 0.02) return;
+/** The words of the status of a task, in the language of the page: the words of the tasks. */
+function statusWord(status: string): string {
+  switch (status) {
+    case "queued":
+      return t("statusQueued");
+    case "running":
+      return t("statusRunning");
+    case "succeeded":
+      return t("statusDone");
+    case "failed":
+      return t("statusFailed");
+    case "cancelled":
+      return t("statusCancelled");
   }
-  if (f.failed) y += (floor - 14 - y) * (f.still ? 1 : smooth(elapsed(f.now, f.ended) / SINK));
-  const sway = f.failed ? 0.45 : Math.sin(s.spin * 2.2) * 0.2;
-  p.fill({ x: x - 22, y, w: 44, h: 15 }, alpha(mix(cs.onPrimaryContainer, cs.error, f.errored), opacity), 7.5);
-  s.avatar(f.parcel!.sdk, { x, y: y - 9 }, 24, sway, opacity);
+  return "";
+}
+
+/** Writes what the picture says: how the task stands, how many wait, the folder that the versions go to and, where it failed, what vfox said of it. */
+export function words(l: LockScene): void {
+  const { s, g } = l;
+  const r = g.r;
+  const y = r.y + g.top / 2 + 2;
+  const end = s.queued(r.x + r.w - 12, y);
+  status(l, r.x + 12, y, end);
+  failure(l);
+  s.burst({ x: (g.pier[g.n] + r.x + r.w) / 2, y: g.coping - 28 }, 120);
+}
+
+/** Draws the chip that says how the task stands, in the words of the tasks, with the icon of what became of it. */
+export function status(l: LockScene, x: number, y: number, end: number): void {
+  const { f, cs, p, g } = l;
+  if (!f.parcel) return;
+  const word = statusWord(f.parcel.status);
+  if (word === "") return;
+  let name = "#i-drive-file-move-fill";
+  if (f.failed) name = "#i-error-fill";
+  else if (f.done) name = "#i-check-fill";
+  else if (f.cancelled) name = "#i-close";
+  const background = mix(mix(mix(cs.primaryContainer, cs.tertiaryContainer, l.done), cs.errorContainer, l.fail), cs.surfaceContainerHighest, l.halt);
+  const foreground = mix(mix(mix(cs.onPrimaryContainer, cs.onTertiaryContainer, l.done), cs.onErrorContainer, l.fail), cs.onSurfaceVariant, l.halt);
+  const face = { size: 12 * f.text, weight: 700 };
+  const { w, h } = p.measure(word, face.size, face.weight);
+  const size = 16 * f.text;
+  const box = { x, y: y - Math.max(h, 23 * f.text) / 2, w: 8 + size + 6 + w + 12, h: Math.max(h, 23 * f.text) };
+  const room = Math.min(end, g.r.x + g.r.w - 12) - x;
+  if (box.w > room && room > 0) box.w = room;
+  p.fill(box, background, box.h / 2);
+  p.icon(name, box.x + 8 + size / 2, y, size, foreground);
+  p.text(word, box.x + 8 + size + 6, y - h / 2, face.size, face.weight, foreground);
+}
+
+/** Writes what vfox said of a task that failed, as short data in the ground under the water: the first line of it, in a pill, cut to fit. */
+export function failure(l: LockScene): void {
+  const { f, cs, p, g } = l;
+  if (!f.failed || !f.parcel || !f.parcel.error || l.fail < 0.02) return;
+  const line = f.parcel.error.split("\n")[0];
+  // The face of the desktop's span is the regular weight of the mono family, which the web names.
+  const face = { size: 11 * f.text, weight: 400 };
+  const room = g.r.w - 56;
+  let text = line;
+  let { w, h } = p.measure(text, face.size, face.weight, p.res.mono);
+  if (w > room) {
+    text = shorten(line, Math.max(Math.trunc((Array.from(line).length * room) / w) - 1, 4));
+    ({ w, h } = p.measure(text, face.size, face.weight, p.res.mono));
+  }
+  const height = Math.max(h + 8, 20 * f.text);
+  const box = { x: g.r.x + (g.r.w - w - 20) / 2, y: g.floor + (g.soil - height) / 2 + 1, w: w + 20, h: height };
+  p.fill(box, alpha(cs.errorContainer, l.fail), height / 2);
+  p.text(text, box.x + 10, box.y + (height - h) / 2, face.size, face.weight, alpha(cs.onErrorContainer, l.fail), p.res.mono);
 }

@@ -14,20 +14,12 @@
  * limitations under the License.
  */
 
-// How the overview pictures the installations on their way, which the person chooses and the browser keeps
-// (docs/en/dev/ui-spec.md#overview): a conveyor, an orbit, a loom, locks or a rhythm.
+// The pictures that the overview draws of the work that the computer runs as tasks: a conveyor, an orbit, a loom, locks or a
+// rhythm. Which of them it draws is not chosen by the person: the family of the task that it shows says it (family.ts,
+// docs/en/dev/ui-spec.md#overview).
 
-import type { Key } from "./i18n";
-import { update } from "./render";
-
-/** The modes of the picture of the installations, with their icons and names, in the order that the choice offers them. */
-export const ACTIVITY_MODES = [
-  { mode: "conveyor", icon: "conveyor-belt", label: "activityConveyor" },
-  { mode: "orbit", icon: "orbit", label: "activityOrbit" },
-  { mode: "loom", icon: "table-rows", label: "activityLoom" },
-  { mode: "locks", icon: "water", label: "activityLocks" },
-  { mode: "rhythm", icon: "graphic-eq", label: "activityRhythm" },
-] as const satisfies readonly { mode: string; icon: string; label: Key }[];
+/** The pictures of the overview, in the order of the families that they show (scene.Families). */
+export const ACTIVITY_MODES = [{ mode: "conveyor" }, { mode: "orbit" }, { mode: "loom" }, { mode: "locks" }, { mode: "rhythm" }] as const;
 
 export type ActivityMode = (typeof ACTIVITY_MODES)[number]["mode"];
 
@@ -36,28 +28,15 @@ export function parseMode(name: unknown): ActivityMode {
   return ACTIVITY_MODES.find((entry) => entry.mode === name)?.mode ?? "conveyor";
 }
 
-const STORED = "vfox-plus-activity-view";
+// Where the versions before this one kept the choice of the picture of the installations, which nobody makes now.
+const RETIRED = "vfox-plus-activity-view";
 
-// The choice while no storage keeps it, as in private modes.
-let chosen: ActivityMode | null = null;
-
-/** The mode that the person chose last, or the conveyor when they chose none. */
-export function chosenMode(): ActivityMode {
-  if (chosen) return chosen;
+/** Removes what an older version kept in the browser of the choice of the picture of the installations (the choice is gone: the
+ * family of the task that the overview shows says the picture), so that it is read by nobody and written again by nobody. */
+export function forgetRetiredChoice(): void {
   try {
-    return parseMode(localStorage.getItem(STORED));
+    localStorage.removeItem(RETIRED);
   } catch {
-    return "conveyor";
+    /* private mode, or no storage */
   }
-}
-
-/** Keeps the mode that the person chose, and draws the page with it. */
-export function chooseMode(mode: ActivityMode): void {
-  chosen = mode;
-  try {
-    localStorage.setItem(STORED, mode);
-  } catch {
-    /* private mode */
-  }
-  update();
 }

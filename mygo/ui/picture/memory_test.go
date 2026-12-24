@@ -63,8 +63,7 @@ func TestOnAPhoneThePicturesTakeNoLargeMasks(t *testing.T) {
 	crowded := spec
 	crowded.Map = officialMap()
 	for _, mode := range picture.Modes {
-		activity := conveyorSpec(history())
-		activity.Mode = mode
+		activity := modeSpec(mode, history())
 		for _, shown := range []struct {
 			name string
 			spec picture.AtlasSpec
@@ -102,8 +101,7 @@ func TestThePicturesWithoutMasksLookAsThoseWithPaths(t *testing.T) {
 				share = 300
 			}
 			for _, stage := range stages {
-				spec := conveyorSpec(stage.pipeline)
-				spec.Mode = mode
+				spec := modeSpec(mode, stage.pipeline)
 				alike(t, string(mode)+" "+stage.name+" "+window.name, window.width, window.dark, share, func(k kit.Ctx) {
 					picture.Activity(k, spec)
 				})

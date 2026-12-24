@@ -24,10 +24,10 @@ import {
   farthestFirst,
   foot,
   labelRunes,
+  LAND_HALF_D,
   LAND_HALF_W,
   LAND_NARROW_W,
   lineageOf,
-  LINGERING,
   move,
   NARROW_PITCH,
   newAtlasState,
@@ -45,6 +45,7 @@ import {
   type AtlasState,
   type Direction,
 } from "./atlas-model";
+import { ENTRANCE_RELEASE, GRACE, WEB_TAIL } from "./awake";
 import type { Size } from "./camera";
 import { shorten, stableHash } from "./dom";
 import { RIVER_WIDEST, see } from "./river";
@@ -97,6 +98,17 @@ describe("the view of the map", () => {
       for (const yaw of [-1, -0.5, 0.5, 1]) expect(atlasCamera(size, yaw, PITCH_LOW).scale).toBeLessThanOrEqual(rest);
       expect(atlasCamera(size, -YAW, PITCH).scale).toBeLessThanOrEqual(rest);
     }
+  });
+
+  it("turns the ground of the life of the map by its yaw, and stands a node where the map does", () => {
+    for (const yaw of [0, 0.4, -1.1, 2.5]) {
+      const camera = atlasCamera(sizes[0], yaw, PITCH);
+      expect([camera.sinYaw, camera.cosYaw]).toEqual([Math.sin(yaw), Math.cos(yaw)]);
+      for (const node of map.nodes) expect(camera.foot(node)).toEqual(foot(node, camera.halfWidth, null));
+    }
+    // The depth of a land is its own, and a crowded one has the depth that it was arranged to.
+    expect(atlasCamera(sizes[0], 0, PITCH).halfDepth).toBe(LAND_HALF_D);
+    expect(atlasCamera(sizes[2], 0, PITCH).halfWidth).toBe(LAND_NARROW_W);
   });
 
   it("faces straight on, and in a narrow picture has a narrower land that it looks down on more", () => {
@@ -260,46 +272,169 @@ describe("the keyboard", () => {
 
 describe("the water", () => {
   const options = { still: false, watched: false, installing: false };
+  /** The map as it is first drawn at `now`. */
   const born = (now = 0) => {
     const state = newAtlasState();
     tick(state, now, options);
     return state;
   };
+  /** Draws the map every 50 ms from `from` to `to`, and says how the last frame found its water. */
+  const run = (state: AtlasState, from: number, to: number, water: Parameters<typeof tick>[2] = options) => {
+    let last = tick(state, from, water);
+    for (let now = from + 50; now <= to; now += 50) last = tick(state, now, water);
+    return last;
+  };
+  /**
+   * The time after its first frame that the water of a map that nothing touches comes to rest at: its entrance, which holds the water
+   * for the burst and lets go of it in a quick release that ends with it (kit.Awake), and a frame or two. It has no tail of its own: the
+   * tail is for what a person touches.
+   */
+  const RESTS = ARRIVAL + 100;
+  /** How long the energy of the entrance is whole. */
+  const BURST = ARRIVAL - ENTRANCE_RELEASE;
 
-  it("flows in as the map appears, goes on for a while, and then rests", () => {
+  it("flows in as the map appears, keeps flowing as its entrance ends, and then rests, with no tail that nothing touched", () => {
     const state = born(1000);
     expect(tick(state, 1000, options)).toMatchObject({ reveal: 0, flowing: true });
     expect(tick(state, 1000 + ARRIVAL / 2, options).reveal).toBeCloseTo(0.5);
-    expect(tick(state, 1000 + ARRIVAL, options)).toMatchObject({ reveal: 1, flowing: true });
-    expect(tick(state, 1000 + ARRIVAL + LINGERING - 1, options).flowing).toBe(true);
-    expect(tick(state, 1000 + ARRIVAL + LINGERING, options)).toMatchObject({ reveal: 1, flowing: false });
+    // It flows through the burst of its entrance, and in the quick release that follows, which ends with it.
+    expect(run(state, 1000 + ARRIVAL / 2 + 50, 1000 + BURST).flowing).toBe(true);
+    expect(run(state, 1000 + BURST + 50, 1000 + ARRIVAL - 100).flowing).toBe(true);
+    expect(tick(state, 1000 + ARRIVAL, options).reveal).toBe(1);
+    expect(run(state, 1000 + ARRIVAL + 50, 1000 + RESTS + 50)).toMatchObject({ reveal: 1, flowing: false, energy: 0 });
+    // It stays at rest, for as long as nothing touches it.
+    expect(run(state, 1000 + RESTS + 100, 1000 + RESTS + 3 * WEB_TAIL)).toMatchObject({ reveal: 1, flowing: false, energy: 0 });
+  });
+
+  it("takes what touches it as it appears into its entrance, and gives what touches it later, or goes on, the tail", () => {
+    const passing = { ...options, watched: true };
+    // A key, a change and a pointer that passes over it in the burst are the page arriving: the entrance does not get longer.
+    const arriving = born();
+    run(arriving, 50, 300);
+    arriving.wake.poke("key", 500);
+    run(arriving, 350, 900, passing);
+    arriving.wake.poke("state", 1000);
+    expect(run(arriving, 950, RESTS + 50)).toMatchObject({ flowing: false, energy: 0 });
+    // A pointer that stays over it beyond the burst is a touch of a person, which has the tail follow it as it leaves.
+    const staying = born();
+    run(staying, 50, 300);
+    run(staying, 350, ARRIVAL + 500, passing);
+    expect(run(staying, ARRIVAL + 550, ARRIVAL + 500 + WEB_TAIL / 2).flowing).toBe(true);
+    expect(run(staying, ARRIVAL + 600 + WEB_TAIL / 2, ARRIVAL + 500 + WEB_TAIL + 500)).toMatchObject({ flowing: false, energy: 0 });
+    // A key after the entrance, which is no page arriving, has the tail follow too.
+    const later = born();
+    run(later, 50, RESTS + 1000);
+    later.wake.poke("key", RESTS + 1050);
+    expect(run(later, RESTS + 1100, RESTS + 1000 + WEB_TAIL / 2).flowing).toBe(true);
+    expect(run(later, RESTS + 1050 + WEB_TAIL / 2, RESTS + 1000 + WEB_TAIL + 1000).flowing).toBe(false);
+  });
+
+  it("slows as it settles after a touch, and rests on a finished composition", () => {
+    const state = born();
+    run(state, 50, RESTS + 1000);
+    // The pointer is on the map for a while, and leaves.
+    run(state, RESTS + 1050, RESTS + 3000, { ...options, watched: true });
+    const left = RESTS + 3050;
+    const before = tick(state, left, options).flow;
+    // The water moves on by less and less over the tail: its current slows before it stops.
+    const moved = (from: number) => {
+      const start = tick(state, from, options).flow;
+      return run(state, from + 50, from + 1000).flow - start;
+    };
+    run(state, left + 50, left + 1000);
+    const early = moved(left + 1050);
+    run(state, left + 2100, left + 5000);
+    const late = moved(left + 5050);
+    expect(early).toBeGreaterThan(late);
+    expect(late).toBeGreaterThan(0);
+    run(state, left + 6100, left + WEB_TAIL + 500);
+    const rested = tick(state, left + WEB_TAIL + 600, options);
+    expect(rested.flowing).toBe(false);
+    expect(rested.flow).toBeGreaterThan(before);
+    // It rests where it came to, whatever the time that passes.
+    expect(tick(state, left + WEB_TAIL + 60000, options)).toEqual(rested);
   });
 
   it("flows while the map is watched or something installs", () => {
-    const later = ARRIVAL + LINGERING + 5000;
+    const later = RESTS + 5000;
     expect(tick(born(), later, { ...options, watched: true }).flowing).toBe(true);
     expect(tick(born(), later, { ...options, installing: true }).flowing).toBe(true);
     expect(tick(born(), later, options).flowing).toBe(false);
   });
 
+  it("goes on for a tail after what watches it ends, and that touches it again", () => {
+    const state = born();
+    run(state, 50, RESTS + 1000);
+    expect(tick(state, RESTS + 1100, options).flowing).toBe(false);
+    run(state, RESTS + 1150, RESTS + 3000, { ...options, watched: true });
+    expect(tick(state, RESTS + 3050, { ...options, watched: true })).toMatchObject({ flowing: true });
+    // The pointer leaves: the water goes on for the tail, and then rests.
+    const left = RESTS + 3100;
+    expect(run(state, left, left + WEB_TAIL - GRACE - 200).flowing).toBe(true);
+    expect(run(state, left + WEB_TAIL - GRACE - 150, left + WEB_TAIL + GRACE).flowing).toBe(false);
+    // A key that touches it wakes it, for a moment and then for the tail.
+    state.wake.poke("key", left + WEB_TAIL + 1000);
+    expect(tick(state, left + WEB_TAIL + 1050, options).flowing).toBe(true);
+    expect(tick(state, left + WEB_TAIL + 1050 + 2 * WEB_TAIL, options).flowing).toBe(false);
+  });
+
   it("moves on by the time that passed, a tenth of a second at most, and not while it rests", () => {
     const state = born();
-    expect(tick(state, 40, options).flow).toBeCloseTo(0.04);
-    expect(tick(state, 80, options).flow).toBeCloseTo(0.08);
-    // A frame that comes late moves it on by a tenth of a second.
-    expect(tick(state, 2000, options).flow).toBeCloseTo(0.18);
+    let last = tick(state, 0, options).flow;
+    // While it flows its phase only grows, by no more than the time between frames.
+    for (let now = 16; now <= ARRIVAL; now += 16) {
+      const flow = tick(state, now, options).flow;
+      expect(flow).toBeGreaterThanOrEqual(last);
+      expect(flow - last).toBeLessThanOrEqual(0.016 + 1e-9);
+      last = flow;
+    }
+    // A frame that comes late moves it on by a tenth of a second at most.
+    expect(tick(state, ARRIVAL + 3000, options).flow - last).toBeLessThanOrEqual(0.1 + 1e-9);
+    run(state, ARRIVAL + 3050, RESTS + 500);
     const rested = tick(state, 20000, options);
     expect(rested.flowing).toBe(false);
     // It goes on where it was, without a jump for the time that it rested.
     const resumed = tick(state, 40000, { ...options, watched: true });
     expect(resumed.flow).toBeCloseTo(rested.flow);
-    expect(tick(state, 40040, { ...options, watched: true }).flow).toBeCloseTo(rested.flow + 0.04);
+    expect(tick(state, 40040, { ...options, watched: true }).flow - rested.flow).toBeLessThanOrEqual(0.04 + 1e-9);
+  });
+
+  it("is as awake as it is touched: full while the pointer is on it, easing to nothing over the tail, and nothing at rest", () => {
+    const state = born();
+    // The energy rises as the map appears, is whole through the burst of its entrance, and eases to nothing in the quick release that
+    // ends it, in a quarter of a second, where what a person touched eases off across the tail.
+    const entering = run(state, 50, BURST - 50);
+    expect(entering.energy).toBeGreaterThan(0.99);
+    expect(entering.energy).toBeLessThanOrEqual(1);
+    const releasing = tick(state, BURST + 100, options);
+    expect(releasing.energy).toBeGreaterThan(0);
+    expect(releasing.energy).toBeLessThan(0.5);
+    expect(run(state, BURST + 150, RESTS + 50)).toMatchObject({ flowing: false, energy: 0 });
+    // The pointer is on it for a while: it is whole, and stays so.
+    const watched = { ...options, watched: true };
+    run(state, RESTS + 100, ARRIVAL + 3000, watched);
+    expect(tick(state, ARRIVAL + 3050, watched).energy).toBeGreaterThan(0.99);
+    // It leaves: the energy eases down, never up, never below 0, past the first moments of full energy, and is 0 when the water rests.
+    const left = ARRIVAL + 3100;
+    let last = 1;
+    let eased = false;
+    for (let now = left; now <= left + WEB_TAIL + 2000; now += 50) {
+      const water = tick(state, now, options);
+      expect(water.energy).toBeLessThanOrEqual(last + 1e-9);
+      expect(water.energy).toBeGreaterThanOrEqual(0);
+      if (water.energy > 0.05 && water.energy < 0.95) eased = true;
+      if (!water.flowing) expect(water.energy).toBe(0);
+      last = water.energy;
+    }
+    expect(eased).toBe(true);
+    expect(last).toBe(0);
+    expect(tick(state, left + 10 * WEB_TAIL, options)).toMatchObject({ flowing: false, energy: 0 });
   });
 
   it("stands still, filled in, while the system asks for less motion", () => {
     const state = newAtlasState();
     for (const [now, watched] of [[0, false], [40, true], [5000, true]] as const) {
-      expect(tick(state, now, { still: true, watched, installing: true })).toEqual({ reveal: 1, flow: 0, flowing: false });
+      expect(tick(state, now, { still: true, watched, installing: true })).toEqual({ reveal: 1, flow: 0, flowing: false, energy: 0 });
     }
   });
 
@@ -340,13 +475,17 @@ describe("the frame of the map", () => {
     expect(at(keyed({ focused: false, byKeys: true })).ring).toBe("");
   });
 
-  it("flows while the pointer is on it, wherever it points", () => {
+  it("flows while the pointer is on it, wherever it points, and for the tail after it leaves", () => {
+    // A map where nothing installs: what wakes the water here is the pointer.
+    const quiet: SceneMap = { nodes: map.nodes.filter((node) => node.state !== "installing"), links: [] };
     const state = keyed({ over: true });
-    at(state, new Motions(), 0);
-    expect(at(state, new Motions(), 20000).flowing).toBe(true);
+    const frame = (now: number) => atlasFrame(quiet, state, new Motions(), now, { size: sizes[0], yaw: 0, pitch: PITCH, text: 1, still: false });
+    frame(0);
+    expect(frame(20000).flowing).toBe(true);
     state.over = false;
-    expect(at(state, new Motions(), 20040).flowing).toBe(true);
-    expect(at({ ...state, born: 0 }, new Motions(), 40000).flowing).toBe(true);
+    expect(frame(20040).flowing).toBe(true);
+    expect(frame(20040 + WEB_TAIL - 1000).flowing).toBe(true);
+    expect(frame(20040 + WEB_TAIL + 1000).flowing).toBe(false);
   });
 
   it("rests with nothing to watch and nothing to install", () => {
@@ -354,11 +493,14 @@ describe("the frame of the map", () => {
     const state = newAtlasState();
     const frame = (now: number) => atlasFrame(quiet, state, new Motions(), now, { size: sizes[0], yaw: 0, pitch: PITCH, text: 1, still: false });
     frame(0);
-    expect(frame(10000).flowing).toBe(false);
+    expect(frame(ARRIVAL + WEB_TAIL + 1000).flowing).toBe(false);
+    const later = ARRIVAL + WEB_TAIL + 2000;
     state.over = true;
-    expect(frame(11000).flowing).toBe(true);
+    expect(frame(later).flowing).toBe(true);
     state.over = false;
-    expect(frame(11040).flowing).toBe(false);
+    // The pointer has left: a moment of full flow, then the tail.
+    expect(frame(later + 40).flowing).toBe(true);
+    expect(frame(later + 40 + WEB_TAIL + 1000).flowing).toBe(false);
   });
 
   it("grows what is lit and fades what is not linked to it, on the springs", () => {
@@ -414,6 +556,16 @@ describe("the rivers", () => {
         expect(widest, `${size.w} px`).toBeGreaterThan(2);
       }
     }
+  });
+
+  it("know their place in the links of the map, which the life of the map keeps what it knows of a river by", () => {
+    const rivers = frame(1);
+    expect(rivers.map((river) => river.index)).toEqual(map.links.map((_, i) => i));
+    rivers.forEach((river, i) => expect(map.links[river.index]).toBe(rivers[i].link));
+    // A river that is lit is drawn last, and keeps its place.
+    const lit = frame(1, "plugin:java");
+    expect(lit.map((river) => river.index).sort((a, b) => a - b)).toEqual(map.links.map((_, i) => i));
+    for (const river of lit) expect(map.links[river.index]).toBe(river.link);
   });
 
   it("keep apart where they meet a node, and meander by their ends", () => {

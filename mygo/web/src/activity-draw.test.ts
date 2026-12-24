@@ -16,26 +16,24 @@
 
 import { describe, expect, it } from "vitest";
 import { drawActivity } from "./activity-draw";
-import { activityFrame, newMemory, NOTE_BURST, NOTE_FALL, remember, type ActivityFrame } from "./activity-model";
-import { Painting, type ActivityTexts } from "./activity-paint";
+import { activityFrame, newMemory, remember, type ActivityFrame } from "./activity-model";
+import type { ActivityTexts } from "./activity-paint";
 import { ACTIVITY_MODES, type ActivityMode } from "./activity-view";
+import type { Pulse } from "./awake";
 import { recordingPainter } from "./canvas-recorder";
 import type { Size } from "./camera";
 import { conveyorFrame, restart } from "./conveyor-model";
-import { lockRise } from "./locks-draw";
-import { loomRows, rowFront } from "./loom-draw";
-import { orbitRing, orbitShape, stageAngle, STAGE_ARC } from "./orbit-draw";
-import { ambientNotes } from "./rhythm-draw";
 import { shownParcel, type Parcel, type Pipeline } from "./scene";
 import { Motions } from "./spring";
 
-const texts: ActivityTexts = {
+const words: ActivityTexts = {
   stages: ["Resolve", "Download", "Verify", "Unpack", "Installed"],
   failed: "Failed",
   cancelled: "Cancelled",
   shelf: "Versions",
   percent: (percent) => percent + "%",
   queued: (count) => count + " waiting",
+  status: { queued: "Waiting", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" },
 };
 
 const parcel = (over: Partial<Parcel> = {}): Parcel => ({ task: 9, environment: "local", sdk: "java", version: "21-tem", status: "running", ...over });
@@ -64,6 +62,34 @@ const pipelines: Record<string, Pipeline> = {
 const wide = { w: 900, h: 300 };
 const narrow = { w: 340, h: 260 };
 
+// The tests that go through every picture are written with the pipelines of the installations above; a picture of another function
+// is given the parcels of its own family, as the host gives them (docs/en/dev/design-system.md#the-pictures-of-the-functions), and
+// inFamily makes them from the same pipeline, as inFamily of mygo/ui/picture/families_helpers_test.go does on the desktop. The
+// pictures are tested one by one in their own files (orbit-draw.test.ts, loom-draw.test.ts, locks-draw.test.ts, rhythm-draw.test.ts).
+
+/** The operation that the parcels of the family of each picture carry: the conveyor's are those of an installation, which have none. */
+const OPERATION: Record<ActivityMode, string | undefined> = { conveyor: undefined, orbit: "use", loom: "addPlugin", locks: "migrate", rhythm: "uninstall" };
+
+/** The folder that the parcels of a migration move the versions to. */
+const MIGRATION_TARGET = "/data/sdks";
+
+/**
+ * The pipeline of installations as the parcels of the family that a picture shows: the same tasks, statuses, lines and errors, with
+ * the operation of the family, and none of the stages and the progress that only an installation has; a parcel of a plugin names the
+ * plugin and no version, and one of a migration no SDK and no version but the folder, as the tasks of vfox do.
+ */
+function inFamily(mode: ActivityMode, pipeline: Pipeline): Pipeline {
+  if (mode === "conveyor") return pipeline;
+  const convert = (installation: Parcel): Parcel => {
+    const { stage: _stage, progress: _progress, ...rest } = installation;
+    const converted: Parcel = { ...rest, operation: OPERATION[mode] };
+    if (mode === "loom") converted.version = "";
+    if (mode === "locks") Object.assign(converted, { sdk: "", version: "", target: installation.target ?? MIGRATION_TARGET });
+    return converted;
+  };
+  return { current: pipeline.current && convert(pipeline.current), queue: pipeline.queue.map(convert), ended: pipeline.ended.map(convert) };
+}
+
 interface Options {
   /** The milliseconds since the picture learned of the pipeline, which moved to it from the start of its installation. */
   after?: number;
@@ -71,19 +97,21 @@ interface Options {
   size?: Size;
   theme?: "light" | "dark";
   text?: number;
+  /** What the clock of the picture says, where it is not the one of a picture that has none: at full energy while something runs. */
+  pulse?: Pulse;
 }
 
 /** The frame of a pipeline that moved to where it is from the beginning of its installation, `after` ms ago. */
 function frameOf(mode: ActivityMode, pipeline: Pipeline, options: Options = {}): ActivityFrame {
-  const { after = 0, still = false, text = 1 } = options;
+  const { after = 0, still = false, text = 1, pulse } = options;
   const memory = newMemory();
   const motions = new Motions(() => still);
+  pipeline = inFamily(mode, pipeline);
   const shown = shownParcel(pipeline);
+  const settings = { text, still, pulse };
   const frame = (at: number, from: Pipeline) =>
-    mode === "conveyor"
-      ? conveyorFrame(from, memory, motions, at, { yaw: 0.2, text, still })
-      : activityFrame(mode, from, memory, motions, at, { text, still });
-  const start: Pipeline = { current: parcel({ task: shown?.task ?? 9 }), queue: [], ended: [] };
+    mode === "conveyor" ? conveyorFrame(from, memory, motions, at, { yaw: 0.2, ...settings }) : activityFrame(mode, from, memory, motions, at, settings);
+  const start = inFamily(mode, { current: parcel({ task: shown?.task ?? 9 }), queue: [], ended: [] });
   if (remember(memory, shown && start.current!, 0)) restart(motions, 0);
   frame(0, start);
   remember(memory, shown, 0);
@@ -95,7 +123,7 @@ function frameOf(mode: ActivityMode, pipeline: Pipeline, options: Options = {}):
 function draw(mode: ActivityMode, pipeline: Pipeline, options: Options = {}) {
   const { size = wide, theme = "light" } = options;
   const recording = recordingPainter(theme);
-  drawActivity(recording.painter, frameOf(mode, pipeline, options), size, texts);
+  drawActivity(recording.painter, frameOf(mode, pipeline, options), size, words);
   return recording;
 }
 
@@ -142,64 +170,78 @@ describe("every mode", () => {
     }
   });
 
-  it("is complete with less motion: each stage as it is reached", () => {
+  it("is complete with less motion: each state as it is reached", () => {
     for (const mode of modes.filter((mode) => mode !== "conveyor")) {
       expect(draw(mode, pipelines.failed, { still: true }).texts.join(" "), mode).toContain("Failed");
-      expect(draw(mode, pipelines.download, { still: true }).texts.join(" "), mode).toContain("42%");
+    }
+  });
+
+  // A picture of another function shows no stage and no percentage that it was not told (docs/en/dev/design-system.md#the-pictures-of-the-functions):
+  // given the parcel of an installation, with its stage and how far its download has come, it says none of them, as it would not if a computer
+  // that is newer sent them with the parcels of another kind.
+  it("says no stage and no percentage of a task that has none, even where the parcel carries them", () => {
+    for (const mode of modes.filter((mode) => mode !== "conveyor")) {
+      for (const name of ["resolve", "download", "verify", "unpack", "done", "failed"]) {
+        const pipeline = pipelines[name];
+        const withStages = (parcel: Parcel): Parcel => ({ ...parcel, operation: OPERATION[mode] });
+        const given: Pipeline = {
+          current: pipeline.current && withStages(pipeline.current),
+          queue: pipeline.queue.map(withStages),
+          ended: pipeline.ended.map(withStages),
+        };
+        const frame = (from: Pipeline) => {
+          const memory = newMemory();
+          const motions = new Motions(() => true);
+          remember(memory, shownParcel(from), 0);
+          return activityFrame(mode, from, memory, motions, 60000, { text: 1, still: true });
+        };
+        const recording = recordingPainter();
+        drawActivity(recording.painter, frame(given), wide, words);
+        const written = recording.texts.filter((text) => words.stages.includes(text) || /\b\d+%/.test(text.replace(/Downloading\.\.\. \d+%/, "")));
+        expect(written, `${mode} ${name}`).toEqual([]);
+      }
+    }
+  });
+});
+
+describe("the clock of the picture", () => {
+  const pulse = (energy: number, phase: number): Pulse => ({ energy, phase, age: 5, awake: energy > 0, touched: false });
+  const resting = pulse(0, 3.7);
+
+  it("moves what goes by itself by the phase, which is the time that the picture has been awake and not that of the page", () => {
+    for (const mode of modes) {
+      const at = (phase: number) => draw(mode, pipelines.download, { after: 5000, pulse: pulse(0.8, phase) }).log;
+      expect(at(2), mode).toEqual(at(2));
+      expect(at(2), mode).not.toEqual(at(2.4));
+    }
+  });
+
+  it.each(modes)("draws the %s at rest the same whenever it is drawn, from the phase that the clock stopped at", (mode) => {
+    for (const name of ["waiting", "done", "failed", "cancelled"]) {
+      const at = (after: number) => draw(mode, pipelines[name], { after, pulse: resting }).log;
+      expect(at(60000), `${mode} ${name}`).toEqual(at(90000));
+    }
+  });
+
+  it("draws a picture that runs with the energy that it is given as it rests, and a fuller one with more", () => {
+    for (const mode of modes) {
+      const calls = (energy: number) => draw(mode, pipelines.download, { after: 5000, pulse: pulse(energy, 2) }).calls();
+      expect(calls(0), mode).toBeGreaterThan(0);
+      // The orbit draws the same things awake and at rest, and what is awake is a sky that twinkles and drifts: a few calls more or less,
+      // where a star is too dim to draw at one moment of its twinkle, say nothing of it (orbit-draw.test.ts holds that it is another picture).
+      if (mode !== "orbit") expect(calls(1), mode).toBeGreaterThanOrEqual(calls(0));
     }
   });
 });
 
 describe("what each mode writes", () => {
+  // What each picture writes of its task is held in its own test (orbit-draw.test.ts, loom-draw.test.ts, locks-draw.test.ts and
+  // rhythm-draw.test.ts), and those that are generic are here.
   const written = (mode: ActivityMode, name: string, options: Options = {}) => draw(mode, pipelines[name], { after: 60000, ...options }).texts;
-
-  it("names the stage and the parcel under the orbit, and how many wait", () => {
-    expect(written("orbit", "download")).toContain("Download 42% · java 21-tem");
-    expect(written("orbit", "resolve")).toContain("Resolve · java 21-tem");
-    expect(written("orbit", "done")).toContain("Installed · java 21-tem");
-    expect(written("orbit", "failed")).toContain("Failed · java 21-tem");
-    expect(written("orbit", "cancelled")).toContain("Cancelled · java 21-tem");
-    expect(written("orbit", "history")).toContain("2 waiting");
-    // The initials of those that wait go round the ring, and that of the parcel is in its middle.
-    expect(written("orbit", "history").filter((t) => ["Js", "Jv", "Py"].includes(t)).sort()).toEqual(["Js", "Jv", "Py"]);
-    expect(written("orbit", "waiting")).not.toContain("Jv");
-  });
-
-  it("weaves a named row for each installation of the loom, where it is wide", () => {
-    const wideRows = written("loom", "history");
-    for (const row of ["java 17.0.16", "ruby 3.4.7", "nodejs 22.21.1", "golang 1.25.4", "maven 3.9.16", "java 21-tem"]) expect(wideRows).toContain(row);
-    expect(wideRows).toContain("java 21-tem · Download 42%");
-    expect(written("loom", "history", { size: narrow })).not.toContain("maven 3.9.16");
-    expect(written("loom", "history", { size: narrow }).some((text) => text.startsWith("java 21-tem"))).toBe(true);
-  });
-
-  it("names the stages of the locks where there is room, and the versions of their reservoir", () => {
-    const wideNames = written("locks", "history");
-    for (const text of ["Resolve", "Download", "Verify", "Unpack", "Versions", "3.9.16", "22.21.1", "17.0.16", "java 21-tem · Download 42%", "2 waiting"]) expect(wideNames).toContain(text);
-    // The one that failed or was cancelled is not in the reservoir.
-    expect(wideNames).not.toContain("1.25.4");
-    expect(wideNames).not.toContain("3.4.7");
-    const narrowNames = written("locks", "history", { size: narrow });
-    expect(narrowNames).not.toContain("Verify");
-    expect(narrowNames).toContain("Versions");
-    expect(written("locks", "done")).toContain("21-tem");
-  });
-
-  it("writes the parcel, the percentage and the line that vfox said in the rhythm", () => {
-    const download = written("rhythm", "download");
-    for (const text of ["java 21-tem", "42%", "Downloading... 42%"]) expect(download).toContain(text);
-    // The error of a failure, in place of the last line.
-    const failed = written("rhythm", "failed");
-    expect(failed).toContain("Failed");
-    expect(failed).toContain("checksum mismatch");
-    expect(failed).not.toContain("Downloading... 20%");
-    expect(written("rhythm", "done")).toContain("Installed");
-    expect(written("rhythm", "waiting")).toEqual(["2 waiting"]);
-  });
 
   // The chip of those that wait stands beside the text and not over it.
   it("keeps its texts apart from the chip of those that wait", () => {
-    for (const mode of ["loom", "locks", "rhythm"] as const) {
+    for (const mode of ["orbit", "loom", "locks", "rhythm"] as const) {
       const recording = draw(mode, pipelines.history, { size: narrow, after: 60000 });
       const calls = recording.log.filter((call) => call.startsWith("fillText("));
       expect(calls.length).toBeGreaterThan(0);
@@ -207,122 +249,20 @@ describe("what each mode writes", () => {
     }
   });
 
+  it("counts those that wait, in every picture, and says no number of them where none waits", () => {
+    for (const mode of modes) {
+      expect(written(mode, "history"), mode).toContain("2 waiting");
+      expect(written(mode, "done").some((text) => /\d+ waiting/.test(text)), mode).toBe(false);
+    }
+  });
+
   it("cuts a text that the picture has no room for, with an ellipsis", () => {
-    const long = { current: parcel({ sdk: "a-plugin-with-a-very-long-name", version: "1.2.3-long-flavor", stage: "download" as const }), queue: [], ended: [] };
+    const target = "/home/someone/a-very-long-folder-name/with/many/parts/vfox";
+    const long = { current: parcel({ sdk: "a-plugin-with-a-very-long-name", version: "1.2.3-long-flavor", stage: "download" as const, target }), queue: [], ended: [] };
     for (const mode of ["orbit", "loom", "locks", "rhythm"] as const) {
       const recording = draw(mode, long, { size: { w: 240, h: 260 } });
-      expect(recording.texts.some((text) => text.endsWith("…")), mode).toBe(true);
+      // The locks cut a folder in its middle, where its end says which folder it is.
+      expect(recording.texts.some((text) => (mode === "locks" ? text.includes("…") : text.endsWith("…"))), mode).toBe(true);
     }
-  });
-});
-
-describe("the orbit", () => {
-  it("turns the stage that it is at to the top", () => {
-    for (let i = 0; i < 5; i++) expect(stageAngle(i, i)).toBeCloseTo(-Math.PI / 2);
-    expect(stageAngle(2, 1)).toBeCloseTo(-Math.PI / 2 + STAGE_ARC);
-    expect(STAGE_ARC).toBeCloseTo((2 * Math.PI) / 5);
-  });
-
-  it("keeps its ring clear of the chip of those that wait", () => {
-    const ring = (name: string, size: Size, text = 1) =>
-      orbitRing(new Painting(recordingPainter().painter, frameOf("orbit", pipelines[name], { text }), size, texts));
-    // A wide picture, and one without a chip, have the ring of the desktop: in the middle of the room over the name.
-    expect(ring("history", wide)).toEqual({ center: { x: 450, y: 140 }, radius: 108 });
-    expect(ring("download", { w: 288, h: 260 }, 1.3)).toEqual(ring("download", { w: 288, h: 260 }, 1.3));
-    const free = ring("download", { w: 288, h: 260 }, 1.3);
-    const under = ring("history", { w: 288, h: 260 }, 1.3);
-    expect(under.radius).toBeLessThanOrEqual(free.radius);
-    expect(under.center.y - under.radius * 1.12).toBeGreaterThanOrEqual(22 + (23 * 1.3) / 2 - 0.001);
-    expect(under.center.y + under.radius * 1.07).toBeLessThanOrEqual(260 - 32 * 1.3 - 3.9);
-  });
-
-  it("morphs the shape of its middle through four shapes, a spring each, and turns it", () => {
-    const [first, second] = [orbitShape(0), orbitShape(0.65)];
-    expect(first.turned).toBe(0);
-    expect(second.turned).toBeCloseTo(0.65 * 1.35);
-    // A shape ends as the next one begins, and the cycle of four begins anew.
-    expect(orbitShape(0.649).outline).not.toEqual(first.outline);
-    expect(orbitShape(4 * 0.65).outline).toEqual(first.outline);
-    const at = (spin: number) => JSON.stringify(orbitShape(spin).outline);
-    expect(new Set([at(0), at(0.65), at(1.3), at(1.95)]).size).toBe(4);
-    // The spring goes past its end, where the shapes stop.
-    for (let spin = 0; spin < 3; spin += 0.01) expect(orbitShape(spin).outline.every((cubic) => cubic.every(Number.isFinite))).toBe(true);
-  });
-});
-
-describe("the loom", () => {
-  const rows = pipelines.history;
-
-  it("weaves those that ended, the oldest first, and the shown one last", () => {
-    expect(loomRows(rows, shownParcel(rows)).map((p) => p.task)).toEqual([4, 5, 6, 7, 8, 9]);
-    const done = pipelines.done;
-    expect(loomRows(done, shownParcel(done)).map((p) => p.task)).toEqual([4, 9]);
-    expect(loomRows(pipelines.waiting, null)).toEqual([]);
-  });
-
-  it("weaves the shown row as far as it has come, and the others as they ended", () => {
-    const painting = new Painting(recordingPainter().painter, frameOf("loom", rows, { after: 3000 }), wide, texts);
-    expect(rowFront(painting, shownParcel(rows)!, true)).toBeCloseTo(0.15 + 0.65 * 0.42);
-    expect(rowFront(painting, earlier[0], false)).toBe(1);
-    expect(rowFront(painting, earlier[3], false)).toBeCloseTo(0.15);
-    const done = new Painting(recordingPainter().painter, frameOf("loom", pipelines.done, { after: 3000 }), wide, texts);
-    expect(rowFront(done, shownParcel(pipelines.done)!, true)).toBe(1);
-  });
-
-  it("keeps only the rows that the picture has the height for", () => {
-    const many = { current: parcel(), queue: [], ended: Array.from({ length: 3 }, (_, i) => parcel({ task: i, version: `${i}.0.0`, status: "succeeded" })) };
-    const short = draw("loom", many, { size: { w: 900, h: 120 } }).texts;
-    // The oldest give way to the others: the last of those that ended is the oldest.
-    expect(short).toContain("java 21-tem");
-    expect(short).toContain("java 0.0.0");
-    expect(short).not.toContain("java 2.0.0");
-  });
-});
-
-describe("the locks", () => {
-  const rise = (name: string, options: Options = {}) => {
-    const frame = frameOf("locks", pipelines[name], { after: 60000, ...options });
-    return [0, 1, 2, 3].map((j) => lockRise(frame, j));
-  };
-
-  it("fill the locks of the stages that are over, and as far as the one that runs has come", () => {
-    expect(rise("done")).toEqual([1, 1, 1, 1]);
-    const [resolve, download, verify, unpack] = rise("download");
-    expect([resolve, verify, unpack]).toEqual([1, 0, 0]);
-    expect(download).toBeCloseTo(0.42);
-    // Time goes on in the lock of a stage that does not say how far it is.
-    const early = lockRise(frameOf("locks", pipelines.verify, { after: 100 }), 2);
-    const later = lockRise(frameOf("locks", pipelines.verify, { after: 20000 }), 2);
-    expect(later).toBeGreaterThan(early);
-    expect(later).toBeCloseTo(1, 2);
-    expect(lockRise(frameOf("locks", pipelines.verify, { after: 20000, still: true }), 2)).toBe(0.5);
-  });
-
-  it("hold the water of a failed stage as high as it was", () => {
-    expect(rise("failed")).toEqual([1, expect.closeTo(0.2, 3), 0, 0]);
-    expect(rise("cancelled")).toEqual([1, 1, 0, 0]);
-  });
-});
-
-describe("the notes of the rhythm", () => {
-  const frame = (name: string, after: number, still = false) => frameOf("rhythm", pipelines[name], { after, still });
-
-  it("fall every so often while a stage runs, and faster while it downloads", () => {
-    const download = ambientNotes(frame("download", 5000));
-    const verify = ambientNotes(frame("verify", 5000));
-    expect(download.every((note) => note.lane === 1)).toBe(true);
-    expect(verify.every((note) => note.lane === 2)).toBe(true);
-    expect(download.length).toBeGreaterThan(verify.length);
-    for (const note of download) {
-      expect(5000 - note.born).toBeLessThanOrEqual(NOTE_FALL + NOTE_BURST + 320);
-      expect(5000 - note.born).toBeGreaterThanOrEqual(0);
-    }
-  });
-
-  it("stand where they are with less motion, and there are none once it is over", () => {
-    const still = ambientNotes(frame("download", 5000, true));
-    expect(still.map((note) => (5000 - note.born) / NOTE_FALL)).toEqual([0.25, 0.5, 0.75]);
-    expect(ambientNotes(frame("done", 5000))).toEqual([]);
-    expect(ambientNotes(frame("failed", 5000))).toEqual([]);
   });
 });
