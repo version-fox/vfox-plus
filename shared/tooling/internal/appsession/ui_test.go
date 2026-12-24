@@ -314,6 +314,52 @@ func TestPressReadsTheElementAgainWhenAFrameChangedIt(t *testing.T) {
 	expectPressed(t, app, "1", "2")
 }
 
+func TestClickButtonThatEndsTakesTheEndOfTheApplicationForTheAnswer(t *testing.T) {
+	// The application ends as it takes the press, and may end before it answers it: the connection closes. That is what the
+	// button is for, and not a failure: the scenario checks that the application ended.
+	s, app := newSession(t, node("1", "", "button", "Quit", press...))
+	app.onAct = func(*fakeApp, act) *automation.Error { return hangUp }
+	if message, failed := failsWith(t, func() { s.ClickButtonThatEnds("Quit") }); failed {
+		t.Fatalf("the end of the application is no failure: %q", message)
+	}
+	expectPressed(t, app, "1")
+
+	// An application that answers the press before it ends is as well.
+	s, app = newSession(t, node("1", "", "button", "Quit", press...))
+	if message, failed := failsWith(t, func() { s.ClickButtonThatEnds("Quit") }); failed {
+		t.Fatalf("an answer is no failure: %q", message)
+	}
+	expectPressed(t, app, "1")
+}
+
+func TestAButtonThatDoesNotEndTheApplicationFailsWhereTheApplicationEnds(t *testing.T) {
+	s, app := newSession(t, node("1", "", "button", "Go", press...))
+	app.onAct = func(*fakeApp, act) *automation.Error { return hangUp }
+	if message, failed := failsWith(t, func() { s.ClickButton("Go") }); !failed || !strings.Contains(message, `press the button "Go"`) || !strings.Contains(message, "EOF") {
+		t.Fatalf("got %q, %v, want the failure of a press that was not answered", message, failed)
+	}
+	expectPressed(t, app, "1")
+}
+
+func TestAButtonThatEndsTheApplicationFailsAtWhatTheApplicationRefuses(t *testing.T) {
+	s, app := newSession(t, node("1", "", "button", "Quit", press...))
+	app.onAct = func(*fakeApp, act) *automation.Error { return &automation.Error{Code: "failed", Message: "boom"} }
+	if message, failed := failsWith(t, func() { s.ClickButtonThatEnds("Quit") }); !failed || !strings.Contains(message, `press the button "Quit"`) || !strings.Contains(message, "boom") {
+		t.Fatalf("got %q, %v, want the refusal", message, failed)
+	}
+	expectPressed(t, app, "1")
+
+	// An element that went away is read again, three times, as for any button.
+	s, app = newSession(t, node("1", "", "button", "Quit", press...))
+	app.onAct = func(*fakeApp, act) *automation.Error {
+		return &automation.Error{Code: "no_element", Message: "no element"}
+	}
+	if message, failed := failsWith(t, func() { s.ClickButtonThatEnds("Quit") }); !failed || !strings.Contains(message, "no_element") {
+		t.Fatalf("got %q, %v", message, failed)
+	}
+	expectPressed(t, app, "1", "1", "1")
+}
+
 func TestPressGivesUpAfterThreeAttemptsOrAtOtherFailures(t *testing.T) {
 	s, app := newSession(t, node("1", "", "button", "Go", press...))
 	app.onAct = func(*fakeApp, act) *automation.Error {

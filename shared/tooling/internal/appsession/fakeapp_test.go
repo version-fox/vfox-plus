@@ -35,6 +35,9 @@ type act struct {
 	Text   string
 }
 
+// hangUp is what onAct returns for an application that ends as it takes the action: the connection closes with no answer.
+var hangUp = &automation.Error{Code: "hang_up", Message: "the application ended"}
+
 // fakeApp is an application that speaks the protocol of the automation plugin, with
 // a tree that the test sets and an action that may change it: what the window shows
 // after a press, as the application would.
@@ -151,6 +154,9 @@ func (f *fakeApp) serve(listener net.Listener) {
 					return
 				}
 				result, failure := f.handle(request.Method, request.Params)
+				if failure == hangUp {
+					return
+				}
 				response := map[string]any{"id": request.ID}
 				if failure != nil {
 					response["error"] = failure

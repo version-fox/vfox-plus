@@ -236,11 +236,13 @@ func (s *Session) WaitForTask(title string) {
 
 // pressWhere presses the first element that matches, once there is one.
 func (s *Session) pressWhere(description string, match func(automation.Tree, automation.Node) bool) {
-	s.pressWhereThen(description, match, true)
+	s.pressWhereThen(description, match, false)
 }
 
-// pressWhereThen presses what match finds, and reads the window again after it when settle is set.
-func (s *Session) pressWhereThen(description string, match func(automation.Tree, automation.Node) bool, settle bool) {
+// pressWhereThen presses what match finds, and reads the window again after it, unless the press ends the application: then the
+// window is gone, and so may be the connection before the answer to the press, which is the end that the press brings about (the
+// scenario checks with WaitExit that the application ended) and not a failure of it.
+func (s *Session) pressWhereThen(description string, match func(automation.Tree, automation.Node) bool, ends bool) {
 	var lastErr error
 	for range 3 {
 		var found automation.Node
@@ -254,9 +256,12 @@ func (s *Session) pressWhereThen(description string, match func(automation.Tree,
 		}
 		lastErr = s.client.Act(found.ID, automation.Press, "")
 		if lastErr == nil {
-			if settle {
+			if !ends {
 				s.Settle()
 			}
+			return
+		}
+		if ends && automation.Gone(lastErr) {
 			return
 		}
 		// The frame between the reading and the action may have changed the
@@ -304,12 +309,14 @@ func (s *Session) ClickButton(name string) {
 }
 
 // ClickButtonThatEnds presses the button that is called name, which ends the application as it is pressed: the
-// window is not read after it, since it is gone.
+// window is not read after it, since it is gone. The application may end before it has answered the press, so that the connection
+// closes with no answer (automation.Gone): that is taken for the end that the press asks for, and a scenario sees that the application
+// ended with WaitExit, as the one that chooses Quit in the menu of the tray does.
 func (s *Session) ClickButtonThatEnds(name string) {
 	// The choice that asked the question is taken on the main thread, so the window that shows it may come
 	// after the choice: a read of the window before it is there would fail at once, not wait.
 	s.WaitFor("the window that asks the question", defaultWait, s.HasWindow)
-	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) }, false)
+	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) }, true)
 }
 
 // ClickItem presses the list item whose title starts with title.
