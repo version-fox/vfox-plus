@@ -88,7 +88,11 @@ func (f *fakeApp) handle(method string, params map[string]any) (any, *automation
 		if f.windowless {
 			return nil, &automation.Error{Code: "no_window", Message: "the application has no window"}
 		}
-		return map[string]any{"windows": []map[string]any{{"id": 1, "title": "vfox+", "kind": "content"}}}, nil
+		window := map[string]any{
+			"id": 1, "title": "vfox+", "kind": "content", "focused": true, "visible": true,
+			"contentBounds": map[string]any{"x": 0, "y": 0, "width": 800, "height": 600},
+		}
+		return map[string]any{"windows": []map[string]any{window}}, nil
 	case "tree":
 		if f.treeFailure != nil {
 			return nil, f.treeFailure

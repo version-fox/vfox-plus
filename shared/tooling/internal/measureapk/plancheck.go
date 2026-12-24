@@ -176,7 +176,8 @@ func (s *session) planRunsAndUndoes(c config) (err error) {
 	fmt.Fprintf(s.log, "plan: applied: the list of tasks has the task that adds %s\n", planPlugin)
 
 	// The computer runs the task, and the app, which asks every two seconds, says that it is done for eight seconds with the button
-	// that undoes it: the screen is read without a pause to the next, and Undo is tapped as it is seen.
+	// that undoes it, which comes in with a rise: the screen is read with a short pause between the reads, and Undo is tapped where two
+	// reads in a row see it in the same place.
 	undo, err := s.awaitUndo(c)
 	if err != nil {
 		return err
@@ -204,17 +205,32 @@ func (s *session) planRunsAndUndoes(c config) (err error) {
 	return s.leavePages(c)
 }
 
-// awaitUndo reads the screen without a pause until it has the message that the tasks of the plan are done and the button Undo
-// beside it, and returns the button. A task that failed, or a message that was missed, is an error with the screen that says which.
+// awaitUndo reads the screen, with a short pause between the reads, until it has the message that the tasks of the plan are done and
+// the button Undo beside it in the same place in two reads in a row, and returns the button. The message of the app comes in with a
+// rise on a spring (and Undo pulses as it comes in), so the place that the first read gives is one that it passes on its way: a tap
+// there goes to where the button was, and the plan is not undone. A task that failed, or a message that was missed, is an error with
+// the screen that says which.
 func (s *session) awaitUndo(c config) (element, error) {
 	deadline := s.now().Add(planWait)
 	var last screen
+	// before is the button as the read before had it, and a read that has it in the same place is the one that it is tapped from.
+	// There is none where the read before did not have the message and the button, or failed.
+	var before *element
 	for {
-		if shot, err := s.dump(); err == nil {
+		shot, err := s.dump()
+		if err != nil {
+			before = nil
+		} else {
 			last = shot
-			if undo, ok := lowestClickable(shot.elements, undoLabel); ok && hasLabel(shot.elements, planDoneLabel) {
-				s.keepDump(c.shots, "plan-done", shot)
-				return undo, nil
+			undo, ok := lowestClickable(shot.elements, undoLabel)
+			if ok && hasLabel(shot.elements, planDoneLabel) {
+				if before != nil && before.rect() == undo.rect() {
+					s.keepDump(c.shots, "plan-done", shot)
+					return undo, nil
+				}
+				before = &undo
+			} else {
+				before = nil
 			}
 			for _, e := range shot.elements {
 				if addTaskLabel.MatchString(e.label) && taskFailedLabel.MatchString(e.label) {

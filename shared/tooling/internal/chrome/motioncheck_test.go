@@ -175,33 +175,158 @@ func page(content string) http.Handler {
 	})
 }
 
-// act runs the statements in the page, which the recorder watches, and lets the springs settle.
-func act(t *testing.T, tab context.Context, statements string) {
+// How long a page is watched, in frames and not in time: a computer that is busy draws fewer of them in a second and a spring of the same
+// time is seen in fewer, and what the checks need is that the frames came which they read a part in. The time that a spring takes is its own.
+const (
+	// framesAsItStands are the frames that the page is watched in before the action, in which the elements stand as they stood: the
+	// first of them says what the page runs at rest (Recording.Idle), and a part that the action moves is seen to begin in them.
+	framesAsItStands = 5
+	// framesAfterTheAction are the frames that it is watched in after the action at the least, whatever it ran: a page that moves nothing
+	// is seen for as many as one that moves, and a spring that the action starts is in the frames that follow it, within one or two.
+	framesAfterTheAction = 12
+	// framesAtRest are the frames at the end, in a row, in which the page runs no more animations than it did in the first.
+	framesAtRest = 6
+	// runningScript says how many animations run on the page now, whatever they run on, as the recorder reads them in each of its frames.
+	runningScript = `document.getAnimations().filter((one) => one.playState === "running").length`
+)
+
+// atRest waits, for within at the most, for the springs that an action started to come to rest: for the page to have drawn
+// framesAfterTheAction frames since the action (acted is what the recorder had read when it ran), and to have run no more animations than
+// it did in its first in each of the last framesAtRest. A spring ends in the time that the style sheet gave it, which is no time that the
+// test knows, and the page is not at rest before it does.
+func atRest(recorder *Recorder, acted watched, within time.Duration) error {
+	return waited(within, "the springs to come to rest", func() (bool, string) {
+		seen, err := recorder.peek()
+		if err != nil {
+			return false, err.Error()
+		}
+		since := seen.Frames - acted.Frames
+		return since >= framesAfterTheAction && seen.Calm >= framesAtRest,
+			fmt.Sprintf("the page drew %d frames since the action, want %d, and ran no more animations than at first in the last %d, want %d",
+				since, framesAfterTheAction, seen.Calm, framesAtRest)
+	})
+}
+
+// act runs the statements in the page, which the recorder watches, and waits for the springs that they start to come to rest.
+func act(t *testing.T, tab context.Context, recorder *Recorder, statements string) {
 	t.Helper()
 	if _, err := chromedp.Run(tab, chromedp.Evaluate[chromedp.Void]("(() => {"+statements+"})()")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(900 * time.Millisecond)
+	// What was read after the statements ran is what the frames since are counted from: a frame or two that the page drew between the
+	// two are not counted, which is a wait for a few frames more than asked and never for fewer.
+	acted, err := recorder.peek()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := atRest(recorder, acted, browserWait); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // watch starts the recorder on the selectors, runs what the page is to do, and returns what the page drew meanwhile.
 func watch(t *testing.T, tab context.Context, statements string, selectors ...string) Recording {
 	t.Helper()
+	// The page is at rest where the watching begins, so that what is seen moving is what the action moved: a part that was still coming
+	// in from the action before would be taken for one that this one moves.
+	waitFor(t, browserWait, "the page to be at rest before the action", func() (bool, string) {
+		running, err := chromedp.Run(tab, chromedp.Evaluate[int](runningScript))
+		if err != nil {
+			return false, err.Error()
+		}
+		return running == 0, fmt.Sprintf("%d animations run", running)
+	})
 	recorder, err := Record(tab, selectors...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Frames before the action: the elements as they stand.
-	time.Sleep(100 * time.Millisecond)
-	act(t, tab, statements)
+	waitFor(t, browserWait, fmt.Sprintf("the page to draw %d frames before the action", framesAsItStands), func() (bool, string) {
+		seen, err := recorder.peek()
+		if err != nil {
+			return false, err.Error()
+		}
+		return seen.Frames >= framesAsItStands, fmt.Sprintf("it drew %d", seen.Frames)
+	})
+	act(t, tab, recorder, statements)
 	recording, err := recorder.Stop()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(recording) < 10 {
-		t.Fatalf("the page drew %d frames in a second, which is too few to see a spring in", len(recording))
-	}
 	return recording
+}
+
+// The springs of an action are waited for until the page is at rest, whatever time they take, and for no longer than they are given
+// where the page never is: a spring of 600 ms is not at rest before it ends, a page that moves nothing is at rest as the frames that
+// are asked of it have come, and one that goes on moving fails the wait with what it did.
+func TestTheSpringsOfAnActionAreWaitedForUntilThePageIsAtRestAndNoLongerThanTheyAreGiven(t *testing.T) {
+	tab, base := serve(t, page(`<!doctype html><title>springs</title><link rel="icon" href="data:,">
+<style>
+  @keyframes grow { from { width: 10px; } to { width: 100px; } }
+  .runs { animation: grow 600ms linear; }
+  .goes-on { animation: grow 300ms linear infinite alternate; }
+</style>
+<div id="box" style="height: 10px"></div>`))
+	if err := chromedp.Do(tab, chromedp.Navigate(base+"/")); err != nil {
+		t.Fatal(err)
+	}
+	recorder, err := Record(tab, "#box")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, browserWait, "the page to draw the frames before the action", func() (bool, string) {
+		seen, err := recorder.peek()
+		if err != nil {
+			return false, err.Error()
+		}
+		return seen.Frames >= framesAsItStands, fmt.Sprintf("it drew %d", seen.Frames)
+	})
+	// try runs the statements, waits for the springs for within at the most, and says how long that took and how many frames the page drew
+	// from the action to the end of the wait.
+	try := func(statements string, within time.Duration) (took time.Duration, frames int, err error) {
+		t.Helper()
+		began := time.Now()
+		if _, err := chromedp.Run(tab, chromedp.Evaluate[chromedp.Void]("(() => {"+statements+"})()")); err != nil {
+			t.Fatal(err)
+		}
+		acted, err := recorder.peek()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = atRest(recorder, acted, within)
+		took = time.Since(began)
+		ended, readErr := recorder.peek()
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		return took, ended.Frames - acted.Frames, err
+	}
+
+	// A page that moves nothing is at rest once it has drawn the frames that are asked of it after the action.
+	if _, frames, err := try(`document.getElementById("box").dataset.nothing = "moves"`, browserWait); err != nil || frames < framesAfterTheAction {
+		t.Errorf("a page that moves nothing was at rest after %d frames, want %d: %v", frames, framesAfterTheAction, err)
+	}
+	// A spring of 600 ms is not at rest before it ends, and is when it has: it took the time that the style sheet gave it, and no animation runs.
+	took, _, err := try(`document.getElementById("box").className = "runs"`, browserWait)
+	if err != nil {
+		t.Errorf("a spring of 600 ms was never at rest: %v", err)
+	}
+	if took < 500*time.Millisecond {
+		t.Errorf("a spring of 600 ms was at rest after %v, before it ended", took)
+	}
+	if running, err := chromedp.Run(tab, chromedp.Evaluate[int](runningScript)); err != nil || running != 0 {
+		t.Errorf("the page that was at rest runs %d animations: %v", running, err)
+	}
+	// One that never ends is waited for as long as it was given and no longer, and the failure says what it did.
+	began := time.Now()
+	_, _, err = try(`document.getElementById("box").className = "goes-on"`, 700*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "the springs to come to rest did not come within 700ms") ||
+		!strings.Contains(err.Error(), "ran no more animations than at first in the last 0, want 6") {
+		t.Errorf("a spring that never ends was waited for with the result %v", err)
+	}
+	if lasted := time.Since(began); lasted < 700*time.Millisecond || lasted > 10*time.Second {
+		t.Errorf("a spring that never ends was waited for for %v, where it was given 700ms", lasted)
+	}
 }
 
 const slidePage = `<!doctype html><title>slide</title><link rel="icon" href="data:,">

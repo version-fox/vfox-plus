@@ -1082,6 +1082,9 @@ type flowOptions struct {
 	// nothingToDo has the preview of the plan say that there is nothing to do, taskFails the task fail, messageMissed the message that
 	// the plan is done not show at all, and noDeno leaves the plugin out of the registry.
 	nothingToDo, taskFails, messageMissed, noDeno bool
+	// undoRises has the message that the plan is done come in with a rise, as the snack bar of the app does: the first read of it
+	// puts Undo a way below its place, and the reads after it in its place.
+	undoRises bool
 	// noCtrlK is a system that does not give the app Ctrl+K as the shortcut, noInstallEntry a palette that offers nothing for the words
 	// of the install, noPlanEntry one that offers nothing in Chinese, and englishToo one that offers the entry in English as well.
 	noCtrlK, noInstallEntry, noPlanEntry, englishToo bool
@@ -1126,6 +1129,8 @@ func newFlowScene(opts flowOptions) *flowScene {
 		preview = cover("Preview a plan", flowNode("Nothing to do.", false, 40, 300, 1040, 360), flowNode("Back", true, 300, 1700, 500, 1800), flowNode("Apply", true, 600, 1700, 1000, 1800))
 	}
 	done := cover("Tasks", back, row("Add plugin deno, Done", 300), flowNode("1 command done.", false, 40, 2000, 700, 2100), flowNode("Undo", true, 900, 2000, 1040, 2100))
+	// The message on its way up: the same screen with the message and Undo 300 px below where they stay.
+	rising := cover("Tasks", back, row("Add plugin deno, Done", 300), flowNode("1 command done.", false, 40, 2300, 700, 2400), flowNode("Undo", true, 900, 2300, 1040, 2400))
 	switch {
 	case opts.taskFails:
 		done = cover("Tasks", back, row("Add plugin deno, Failed", 300))
@@ -1166,6 +1171,7 @@ func newFlowScene(opts flowOptions) *flowScene {
 			"tasks-queued": cover("Tasks", back, row("Add plugin deno, Queued", 300), flowNode("Queued 1 command.", false, 40, 2000, 700, 2100),
 				flowNode("Cancel", true, 800, 2000, 1040, 2100)),
 			"tasks-done":    done,
+			"tasks-rising":  rising,
 			"tasks-undone":  cover("Tasks", back, row("Remove deno, Done", 300), row("Add plugin deno, Done", 460)),
 			"tasks-list":    cover("Tasks", back, row("Add plugin deno, Done", 300)),
 			"palette":       palette("Command palette", "", flowNode("Go to Overview", true, 40, 300, 1040, 420)),
@@ -1187,7 +1193,7 @@ func newFlowScene(opts flowOptions) *flowScene {
 			"tasks-done":      {undoTap: "tasks-undone"},
 		},
 		back: map[string]string{
-			"registry": "toolchain", "registry-picked": "toolchain", "tasks-queued": "registry-picked", "tasks-done": "registry-picked",
+			"registry": "toolchain", "registry-picked": "toolchain", "tasks-queued": "registry-picked", "tasks-done": "registry-picked", "tasks-rising": "registry-picked",
 			"tasks-undone": "tasks-list", "tasks-list": "registry-picked",
 			"palette": "overview", "palette-found": "overview", "palette-zh": "overview-zh", "palette-zh-ok": "overview-zh",
 		},
@@ -1199,13 +1205,19 @@ func newFlowScene(opts flowOptions) *flowScene {
 			sc.appLanguage++
 		}
 	}
-	// The list of tasks shows the task as it runs, and its end a few looks later.
+	// The list of tasks shows the task as it runs, and its end a few looks later, with the message on its way up for one look where it
+	// rises.
 	sc.m.afterDump = func() {
-		if sc.m.now != "tasks-queued" {
-			return
-		}
-		if sc.looks++; sc.looks >= 3 {
+		switch sc.m.now {
+		case "tasks-rising":
 			sc.m.now = "tasks-done"
+		case "tasks-queued":
+			if sc.looks++; sc.looks >= 3 {
+				sc.m.now = "tasks-done"
+				if opts.undoRises {
+					sc.m.now = "tasks-rising"
+				}
+			}
 		}
 	}
 	sc.m.combined = func(keys string) {
@@ -1295,6 +1307,34 @@ func TestThePlanIsPickedPreviewedAppliedAndUndone(t *testing.T) {
 		}
 	}
 	exists(t, shots, "plan-preview.xml", "plan-preview.png", "plan-done.xml", "plan-undone.xml", "plan-undone.png")
+}
+
+// The message that the plan is done comes in with a rise, and Undo with it (the snack bar of the app rises from below the window on a
+// spring): a tap on the place that the first read gave goes to where the button was. The button is tapped where two reads in a row, with
+// the pause between them, put it in the same place.
+func TestUndoIsTappedWhereItStaysAndNotWhereItRises(t *testing.T) {
+	sc := newFlowScene(flowOptions{undoRises: true})
+	d, output, shots, err := sc.plan(t)
+	if err != nil {
+		t.Fatalf("planRunsAndUndoes = %v\n%s", err, output)
+	}
+	if !slices.Contains(d.taps, undoTap) {
+		t.Errorf("taps = %v, want Undo tapped where it stays (%s)", d.taps, undoTap)
+	}
+	if slices.Contains(d.taps, "970 2350") {
+		t.Errorf("taps = %v: Undo was tapped where it was on its way up (970 2350)", d.taps)
+	}
+	if sc.m.now != "toolchain" {
+		t.Errorf("the run ends on %q, want the toolchain, a page of a tab", sc.m.now)
+	}
+	// The dump that is kept as the evidence is the one that the tap was made from, with the button where it stays.
+	kept, err := os.ReadFile(filepath.Join(shots, "plan-done.xml"))
+	if err != nil {
+		t.Fatalf("the run left no plan-done.xml: %v", err)
+	}
+	if !strings.Contains(string(kept), `bounds="[900,2000][1040,2100]"`) {
+		t.Errorf("plan-done.xml is not the dump of the button where it stays:\n%s", kept)
+	}
 }
 
 func TestThePlanCheckFailsWithTheScreenThatIsNotAsItShouldBe(t *testing.T) {

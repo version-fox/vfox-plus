@@ -254,8 +254,12 @@ func TestRunScenarioReportsAFailureWithWhatTheWindowShows(t *testing.T) {
 	if err == nil || err.Error() != "Check failed: the page is right" {
 		t.Fatalf("got %v, want the failure of the scenario", err)
 	}
-	if !strings.Contains(out.String(), "e2e: scenario helper FAILED: Check failed: the page is right\ne2e: on screen:\ntext \"In use\"\n") {
-		t.Errorf("the failure is not reported with the screen:\n%s", out)
+	// The window is told first, with whether it is shown and has the keyboard, which a window that is drawn as inactive does not, and
+	// whose pictures are then paused; then what it shows.
+	if !strings.Contains(out.String(), "e2e: scenario helper FAILED: Check failed: the page is right\n"+
+		"e2e: the window \"vfox+\" is shown: true, has the keyboard: true, takes 800 by 600 dp\n"+
+		"e2e: on screen:\ntext \"In use\"\n") {
+		t.Errorf("the failure is not reported with the window and the screen:\n%s", out)
 	}
 }
 

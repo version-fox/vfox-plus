@@ -300,6 +300,12 @@ func (w *webCheck) scenario(s *appsession.Session) {
 	// and to go, and what is left is what the flows after it, and the census, find.
 	w.flow(tab, "record the plan going to its preview and back, and groups of projects made, filled and deleted, frame by frame", "flow-motion",
 		func() error { return w.motion(tab) })
+	w.flow(tab, "see the pictures of the overview ask for no frame at rest, for frames while touched, and for none while the tab is hidden or the motion reduced", "flow-awake",
+		func() error { return w.awake(tab) })
+	// What the pictures are drawn in once the theme is chosen in the settings, which fades every colour of the page (webtheme.go): the
+	// choice that the browser kept is put back, so that the flows after it load their pages as they would have.
+	w.flow(tab, "choose the dark theme in the settings and then the one that the browser kept, and see the map of the overview drawn in the colours of its page each time", "flow-theme",
+		func() error { return w.theme(tab) })
 	w.flow(tab, "make two groups of projects, delete the first, and put it back whole, in its place", "flow-groups",
 		func() error { return w.groups(tab) })
 	w.flow(tab, "export the settings, change a group, and import the file: its preview, its undo", "flow-backup",

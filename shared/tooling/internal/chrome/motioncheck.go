@@ -106,8 +106,28 @@ const stopScript = `(() => {
 	return JSON.stringify(recorder.frames);
 })()`
 
+// peekScript says what the recorder of the page has read so far, and leaves it going: how many frames it has, and in how many of the last
+// of them, in a row, the page ran no more animations than it did in the first, which is what Recording.Idle asks of the last.
+const peekScript = `(() => {
+	const recorder = window.__vfoxRecorder;
+	if (!recorder) return "";
+	const frames = recorder.frames;
+	let calm = 0;
+	while (calm < frames.length && frames[frames.length - 1 - calm].active <= frames[0].active) calm++;
+	return JSON.stringify({ frames: frames.length, calm });
+})()`
+
 // A Recorder is the recorder that watches a page.
 type Recorder struct{ tab context.Context }
+
+// watched is what a Recorder has read of its page so far.
+type watched struct {
+	// Frames is how many frames it has read.
+	Frames int `json:"frames"`
+	// Calm is in how many of the last of them, in a row, the page ran no more animations than it did in the first: the frames in which it
+	// was at rest, as Recording.Idle takes a page to be.
+	Calm int `json:"calm"`
+}
 
 // Record starts watching the elements that the selectors pick (the first that each picks, in each frame), and returns at once: the
 // page is watched until Stop. The recorder of the page that was started before is stopped.
@@ -120,6 +140,24 @@ func Record(tab context.Context, selectors ...string) (*Recorder, error) {
 		return nil, fmt.Errorf("starting to watch %s: %w", strings.Join(selectors, ", "), err)
 	}
 	return &Recorder{tab: tab}, nil
+}
+
+// peek reads what the recorder has seen of the page so far, and leaves it going: a check that waits for the page to come to rest reads it
+// until the page has, and takes the recording after that (Stop), where a wait of a time that the check made up would end too soon on a
+// computer that is busy and too late on one that is not.
+func (r *Recorder) peek() (watched, error) {
+	text, err := chromedp.Run(r.tab, chromedp.Evaluate[string](peekScript))
+	if err != nil {
+		return watched{}, fmt.Errorf("reading what the page has drawn so far: %w", err)
+	}
+	if text == "" {
+		return watched{}, fmt.Errorf("reading what the page has drawn so far: no recorder watches it")
+	}
+	var seen watched
+	if err := json.Unmarshal([]byte(text), &seen); err != nil {
+		return watched{}, fmt.Errorf("reading what the page has drawn so far: %w", err)
+	}
+	return seen, nil
 }
 
 // Stop ends the watching and gives the frames that the page drew since Record.

@@ -86,6 +86,7 @@ func (s *Session) dump() {
 	}
 	defer s.dumpLog()
 	defer s.dumpStage()
+	s.dumpWindows()
 	tree, err := s.client.Tree()
 	if err != nil {
 		Report("the window cannot be read: %v", err)
@@ -97,6 +98,18 @@ func (s *Session) dump() {
 		lines = append(lines[:limit], fmt.Sprintf("… and %d more", len(lines)-limit))
 	}
 	Report("on screen:\n%s", strings.Join(lines, "\n"))
+}
+
+// dumpWindows reports whether each window is shown and has the keyboard. A window that has not is drawn as inactive, which pauses its
+// pictures, and the desktop of a runner may not give it the keyboard: that is what a picture that does not move says nothing of.
+func (s *Session) dumpWindows() {
+	windows, err := s.client.Windows()
+	if err != nil {
+		return
+	}
+	for _, w := range windows {
+		Report("the window %q is shown: %t, has the keyboard: %t, takes %.0f by %.0f dp", w.Title, w.Visible, w.Focused, w.ContentBounds.Width, w.ContentBounds.Height)
+	}
 }
 
 // logLines is how many of the last lines of its log are reported of an application that runs.

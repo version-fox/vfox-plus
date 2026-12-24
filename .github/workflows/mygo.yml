@@ -119,6 +119,11 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: mygo/web/package-lock.json
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below. It comes before the tests of
+        # the web interface: those that hold the icons that the pictures draw to the filled files of the set (picture-icons.test.ts) read
+        # the icons that it cuts (mygo/assets/icons), and skip where there are none, which is no check.
+        uses: ./.github/actions/prepare-assets
       - name: Build and test the web interface
         # TypeScript and Vite, bundled into the single page that the gateway
         # embeds as mygo/gateway/webapp.html (no other requests, desktop and web
@@ -131,9 +136,6 @@ jobs:
           npm run build
       - name: The built page is committed
         run: git diff --exit-code -- mygo/gateway/webapp.html
-      - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
-        uses: ./.github/actions/prepare-assets
       - name: Verify the modules
         working-directory: mygo
         run: go mod verify
@@ -440,6 +442,13 @@ jobs:
         # fonts that the desktops of Linux set their text in installed.
         working-directory: mygo
         run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
+      - name: Hold the motion to what a frame allocates
+        # The tests that a frame of the motion allocates nothing of its own (the pulse, the calm mark, the awake tiles, the parts of a
+        # task, the controls of the kit) skip under the race detector, which the job unit runs these packages with, as it changes what
+        # they count: they run here without it. Their counts do not depend on how fast the runner is, as the times of the frames do,
+        # which a person runs on a machine of their own (docs/en/dev/memory.md#motion-and-memory).
+        working-directory: mygo
+        run: go test ./ui ./ui/pages ./ui/kit -run 'Allocate(s)?Nothing|KeepsNoBreath' -count=1
 
   wsl:
     name: Run vfox in WSL and from the installed package

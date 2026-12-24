@@ -44,7 +44,7 @@ func TestHelperInterruptedScenario(t *testing.T) {
 
 // scenarioSessions are the sessions that each scenario starts, in order.
 var scenarioSessions = map[string][]string{
-	"fake": {"fresh", "fake", "features"}, "real": {"real"}, "python": {"python"}, "plugins": {"plugins"},
+	"fake": {"fresh", "fake", "features", "motion", "motion-reduced"}, "real": {"real"}, "python": {"python"}, "plugins": {"plugins"},
 	"tray": {"tray", "tray-late", "lightweight"}, "tray-gnome": {"tray-gnome"},
 }
 
