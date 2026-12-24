@@ -289,6 +289,24 @@ export function drawn(part: unknown): string {
   return (strings ?? []).map((text, index) => text + (index < values.length ? drawn(values[index]) : "")).join("");
 }
 
+/**
+ * What the markup says between its tags: each tag, from a `<` to the next `>`, is taken out in one scan of the markup, and what stays is
+ * the text (a `<` that no `>` follows stays with what comes after it). The tests read what a template says with it; it makes nothing
+ * safe to put on a page, and none of them does, so that it is no replacement of a pattern, which leaves what the pattern makes of what it
+ * takes out (CodeQL: incomplete multi-character sanitization).
+ */
+export function textBetweenTags(markup: string): string {
+  let text = "";
+  let at = 0;
+  for (;;) {
+    const open = markup.indexOf("<", at);
+    const close = open < 0 ? -1 : markup.indexOf(">", open);
+    if (close < 0) return text + markup.slice(at);
+    text += markup.slice(at, open);
+    at = close + 1;
+  }
+}
+
 // What repeat(items, key, draw) or keyed(key, part) draws, and else the values of the directive.
 function directed(values: unknown[]): unknown[] {
   const [first, second, draw] = values;

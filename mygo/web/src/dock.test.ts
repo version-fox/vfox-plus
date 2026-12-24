@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task, TaskStatus } from "./api";
 import { counted } from "./dock-count";
 import { dockLine, forgetDock, lineOf, renderDock } from "./dock";
-import { drawn } from "./fake-page";
+import { drawn, textBetweenTags } from "./fake-page";
 import { setLang } from "./i18n";
 import { en } from "./i18n-en";
 import { rollDuration, ROLL_STEP } from "./motion";
@@ -99,7 +99,7 @@ function show(tasks: Task[], page = "registry"): string {
 }
 
 /** What is said between the tags of a piece of markup. */
-const textOf = (markup: string): string => markup.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+const textOf = (markup: string): string => textBetweenTags(markup).replace(/\s+/g, " ").trim();
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The line under the title

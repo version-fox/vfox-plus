@@ -24,7 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENTRANCE_DEFAULT, ENTRANCE_RELEASE, WEB_TAIL } from "./awake";
 import { BADGE_ICON, BADGE_SIZE, CALM_ICON, CALM_SIZE, CalmMark, calmMark, calmState, markCount, wireCalm } from "./calm";
 import { stableHash } from "./dom";
-import { drawn } from "./fake-page";
+import { drawn, textBetweenTags } from "./fake-page";
 import { BREATH_SCALE, BREATH_TURN, breathPhase } from "./motion";
 import { FakeDoc, FakeEl, FRAME, Screen } from "./overview-fake";
 
@@ -110,7 +110,7 @@ describe("what the page draws", () => {
     expect(markup).toContain('aria-hidden="true"');
     expect(markup).toContain("#i-check-circle");
     // It says nothing: what it stands for is said by the words beside it.
-    expect(markup.replace(/<[^>]*>/g, "").trim()).toBe("");
+    expect(textBetweenTags(markup).trim()).toBe("");
   });
 
   it("is the badge of an empty page above its title, which is the only words that it has", () => {
@@ -121,7 +121,7 @@ describe("what the page draws", () => {
     expect(markup).toContain('aria-hidden="true"');
     expect(markup).toContain("#i-notifications");
     expect(markup).toContain("<h2>No notices</h2>");
-    expect(markup.replace(/<[^>]*>/g, "").trim()).toBe("No notices");
+    expect(textBetweenTags(markup).trim()).toBe("No notices");
   });
 
   it("is 32 px with a 16 px icon beside a title, and 112 px with a 48 px icon on the page, in the container colours, clipped to the sunny shape", () => {

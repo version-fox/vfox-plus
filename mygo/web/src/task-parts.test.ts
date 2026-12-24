@@ -23,7 +23,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Awake, ENTRANCE_BURST, WEB_TAIL, type Pulse } from "./awake";
 import { sheetPalette } from "./canvas-recorder";
-import { drawn } from "./fake-page";
+import { drawn, textBetweenTags } from "./fake-page";
 import { Screen, Timers } from "./motion-fake";
 import { Colours, markRoom, MARK_REST_ROOM, type Look } from "./task-draw";
 import { AFTERGLOW, RING_DELAY, RING_SPAN, STAGES_HEIGHT, STAGES_WIDTH, WAVE_HEIGHT } from "./task-motion";
@@ -1353,7 +1353,7 @@ describe("what the pages draw of the parts", () => {
     expect(running).toContain("size=32");
     expect(running).not.toContain("tstatus");
     // The words of the row say what the mark shows: it has none of its own.
-    expect(running.replace(/<[^>]*>/g, "").trim()).toBe("");
+    expect(textBetweenTags(running).trim()).toBe("");
     const failed = drawn(taskMark({ status: "failed", progress: -1 }, 40));
     expect(failed).toContain("class=taskmark tstatus failed");
     expect(failed).toContain("size=40");
