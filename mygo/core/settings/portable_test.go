@@ -15,6 +15,7 @@
 package settings_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -94,6 +95,40 @@ func TestAnImportAddsAndChangesAndTakesNothingAway(t *testing.T) {
 	}
 	if again := settings.Differences(result, result); len(again) != 0 {
 		t.Errorf("%+v", again)
+	}
+}
+
+func TestAnImportOfAnOlderVersionThatChoseThePictureOfTheInstallationsStillComesIn(t *testing.T) {
+	// The older exports had activityView among the preferences. It is no choice now: the file is no less an export, what else it
+	// says comes in, and what is written afterwards, and what the next export holds, has no trace of it.
+	text := `{"app":"vfox-plus","kind":"settings","version":1,"settings":{"theme":"dark","activityView":"orbit","overviewList":true}}`
+	result, err := settings.Import([]byte(text), settings.DefaultSettings())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Theme != settings.ThemeDark || !result.OverviewList {
+		t.Errorf("the other preferences come in: %+v", result)
+	}
+	if _, kept := result.Unknown["activityView"]; kept {
+		t.Error("the choice is kept as an unknown key")
+	}
+	written, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := settings.Export(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, raw := range map[string]string{"the settings": string(written), "the next export": string(exported)} {
+		if strings.Contains(raw, "activityView") {
+			t.Errorf("%s hold the retired choice: %s", name, raw)
+		}
+	}
+	for _, one := range settings.Differences(settings.DefaultSettings(), result) {
+		if one.Field == "activityView" {
+			t.Errorf("the retired choice is listed as a difference: %+v", one)
+		}
 	}
 }
 

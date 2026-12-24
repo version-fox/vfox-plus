@@ -61,6 +61,15 @@ const (
 	OperationMigrate          VfoxOperation = "migrate"
 )
 
+// Operations are all the state-changing operations, in the order of the constants. A test keeps it to them, so that a place
+// that has to know every operation, such as the family that the picture of the overview gives each (core/scene), can be held
+// to it: a new operation that is added here and given no family fails there.
+var Operations = [...]VfoxOperation{
+	OperationInstall, OperationInstallUse, OperationUninstall, OperationUse, OperationUnuse,
+	OperationAddPlugin, OperationRemovePlugin, OperationUpdatePlugin, OperationUpdateAllPlugins,
+	OperationLink, OperationLinkDetect, OperationAliasSet, OperationAliasUnset, OperationDoctorAdopt, OperationMigrate,
+}
+
 // VfoxCommand is a state-changing vfox invocation.
 //
 // Commands are values: they are built by Client, queued and executed by the

@@ -119,9 +119,6 @@ type AppSettings struct {
 	RailExpanded bool
 	// Whether the overview lists what is in use rather than drawing its map.
 	OverviewList bool
-	// How the overview pictures the installations on their way, a mode of the
-	// picture (ui/picture), or empty for the conveyor.
-	ActivityView string
 	// Whether closing the window keeps the application running without it, with
 	// the other devices still connected, instead of quitting. It only means
 	// something while other devices may connect.
@@ -299,8 +296,10 @@ func DefaultSettings() AppSettings {
 }
 
 // knownKeys are the keys that this version reads. webInterface and remoteAccess are
-// retired: the application shows no web interface on this computer any more. They
-// are read only so that they are not kept as unknown keys, and they are never written.
+// retired: the application shows no web interface on this computer any more. So is
+// activityView, the choice of how the overview pictures the installations: the picture of
+// the overview is chosen by the kind of task that it shows now, and no person chooses it.
+// They are read only so that they are not kept as unknown keys, and they are never written.
 var knownKeys = map[string]bool{
 	"theme": true, "useSystemColor": true, "seedColor": true, "motion": true, "language": true,
 	"vfoxExecutable": true, "extraEnvironment": true, "railExpanded": true, "overviewList": true, "activityView": true,
@@ -422,9 +421,6 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	if list, ok := object["overviewList"].(bool); ok {
 		settings.OverviewList = list
 	}
-	if view, ok := object["activityView"].(string); ok {
-		settings.ActivityView = view
-	}
 	if lightweight, ok := object["lightweight"].(bool); ok {
 		settings.Lightweight = lightweight
 	}
@@ -529,10 +525,6 @@ func settingsJSON(settings AppSettings) string {
 	}
 	fmt.Fprintf(&out, ",%q:%v", "railExpanded", settings.RailExpanded)
 	fmt.Fprintf(&out, ",%q:%v", "overviewList", settings.OverviewList)
-	if settings.ActivityView != "" {
-		quoted, _ := json.Marshal(settings.ActivityView)
-		fmt.Fprintf(&out, ",%q:%s", "activityView", quoted)
-	}
 	fmt.Fprintf(&out, ",%q:%v", "lightweight", settings.Lightweight)
 	fmt.Fprintf(&out, ",%q:%v", "webRemote", settings.WebRemote)
 	if ValidWebPort(settings.WebPort) {
@@ -595,7 +587,7 @@ func (s AppSettings) Equal(other AppSettings) bool {
 	if s.Theme != other.Theme || s.UseSystemColor != other.UseSystemColor ||
 		s.SeedColor != other.SeedColor || s.Motion != other.Motion || s.Language != other.Language ||
 		s.VfoxExecutable != other.VfoxExecutable || s.RailExpanded != other.RailExpanded || s.OverviewList != other.OverviewList ||
-		s.ActivityView != other.ActivityView || s.Lightweight != other.Lightweight ||
+		s.Lightweight != other.Lightweight ||
 		s.WebRemote != other.WebRemote || s.EffectiveWebPort() != other.EffectiveWebPort() ||
 		s.WebCertificate != other.WebCertificate || s.WebKey != other.WebKey ||
 		s.EffectiveWebAddress() != other.EffectiveWebAddress() ||

@@ -48,7 +48,7 @@ var ErrNotExport = errors.New("this is not an export of the settings of vfox-plu
 
 // portableKeys are the keys of the settings that an export holds.
 var portableKeys = []string{
-	"theme", "useSystemColor", "seedColor", "motion", "language", "railExpanded", "overviewList", "activityView",
+	"theme", "useSystemColor", "seedColor", "motion", "language", "railExpanded", "overviewList",
 	"lightweight", "editor", "updateMirror", "searches", "extraEnvironment", "projects", "ignoredFindings", "groups",
 }
 
@@ -63,7 +63,7 @@ func Export(current AppSettings) ([]byte, error) {
 	portable := DefaultSettings()
 	portable.Theme, portable.UseSystemColor, portable.SeedColor = current.Theme, current.UseSystemColor, current.SeedColor
 	portable.Motion, portable.Language = current.Motion, current.Language
-	portable.RailExpanded, portable.OverviewList, portable.ActivityView = current.RailExpanded, current.OverviewList, current.ActivityView
+	portable.RailExpanded, portable.OverviewList = current.RailExpanded, current.OverviewList
 	portable.Lightweight, portable.Editor, portable.UpdateMirror = current.Lightweight, current.Editor, current.UpdateMirror
 	portable.Searches = maps.Clone(current.Searches)
 	if portable.Searches == nil {
@@ -145,9 +145,8 @@ func Import(data []byte, current AppSettings) (AppSettings, error) {
 	if has("overviewList") {
 		result.OverviewList = file.OverviewList
 	}
-	if has("activityView") {
-		result.ActivityView = file.ActivityView
-	}
+	// An export of an older version may name the choice of the picture of the installations (activityView): nobody chooses it
+	// now (the family of the task that the overview shows does), so the key is read, and nothing of it is taken in.
 	if has("lightweight") {
 		result.Lightweight = file.Lightweight
 	}
@@ -221,7 +220,6 @@ func Differences(before, after AppSettings) []Difference {
 	scalar("language", string(before.Language), string(after.Language))
 	scalar("railExpanded", strconv.FormatBool(before.RailExpanded), strconv.FormatBool(after.RailExpanded))
 	scalar("overviewList", strconv.FormatBool(before.OverviewList), strconv.FormatBool(after.OverviewList))
-	scalar("activityView", before.ActivityView, after.ActivityView)
 	scalar("lightweight", strconv.FormatBool(before.Lightweight), strconv.FormatBool(after.Lightweight))
 	scalar("editor", before.Editor, after.Editor)
 	scalar("updateMirror", before.UpdateMirror, after.UpdateMirror)
