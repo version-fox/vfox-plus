@@ -27,6 +27,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
 // The links that the user interface opens.
@@ -56,20 +57,22 @@ func (a *App) overviewPage(k kit.Ctx) {
 	em := a.mirror.env(model)
 	a.askAboutProjects(model)
 	has := em.installed.Select(func(r *resource[[]core.InstalledSdk]) bool { return r.Has })
+	// The parts of the page come in one after another, in the order that they are made in (overview_motion.go).
+	in := &arrivals{}
 	kit.Pane(k, func() {
 		mui.Show(has, func() {
 			mui.ScrollView().Style(s.Grow(1)).TrackScroll(a.pages.overviewScroll).Children(func() {
-				kit.PageHeader(k, func() string { return a.T("navOverview") }, "", nil, func() {
-					a.refreshButton(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { a.refreshOverview(model) })
-				})
+				in.rise(k, kit.PageHeader(k, func() string { return a.T("navOverview") }, "", nil, func() {
+					a.overviewRefresh(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { a.refreshOverview(model) })
+				}))
 				kit.ContentWidth(k, 1080, func() {
 					mui.Column().Style(s.Padding(0, gapXL, gapXL, gapXL)).Children(func() {
-						a.activitySection(k)
-						a.attentionSection(k, model)
-						a.inUseSection(k, model)
+						a.activitySection(k, in)
+						a.attentionSection(k, model, in)
+						a.inUseSection(k, model, in)
 						a.terminalsSection(k, model)
 						mui.Show(func() bool { return len(a.activeTasks()) == 0 }, func() {
-							a.taskSection(k, "recent", func() string { return a.T("overviewRecent") }, a.recentTasks)
+							a.taskSection(k, in, "recent", func() string { return a.T("overviewRecent") }, a.recentTasks)
 						})
 					})
 				})
@@ -119,26 +122,26 @@ func (a *App) recentTasks() []taskView {
 	return finished
 }
 
-// activitySection is what installs, in its picture, and the tasks that run and
-// wait; none without either.
-func (a *App) activitySection(k kit.Ctx) {
+// activitySection is the work that the application runs, in its picture (that of the family of the task that it shows), and the
+// tasks that run and wait; none without either.
+func (a *App) activitySection(k kit.Ctx, in *arrivals) {
 	type shape struct{ picture, active bool }
 	mui.DynamicOn(func() shape {
-		return shape{picture: !a.pipeline().IsEmpty(), active: len(a.activeTasks()) > 0}
+		return shape{picture: a.hasPicture(), active: len(a.activeTasks()) > 0}
 	}, func(now shape) {
 		switch {
 		case now.picture:
 			mui.Column().Key("activity").Children(func() {
-				a.activityHeader(k)
-				a.activityCard(k)
+				a.activityHeader(k, in)
+				a.activityCard(k, in)
 				if now.active {
-					a.atWork(k).Style(s.Margin(gapM, 0, 0, 0))
+					in.rise(k, a.atWork(k).Style(s.Margin(gapM, 0, 0, 0)))
 				}
 			})
 		case now.active:
 			mui.Column().Key("activity").Children(func() {
-				a.tasksHeader(k, func() string { return a.T("overviewActivity") })
-				a.atWork(k)
+				a.tasksHeader(k, in, func() string { return a.T("overviewActivity") })
+				in.rise(k, a.atWork(k))
 			})
 		}
 	})
@@ -152,18 +155,18 @@ func (a *App) atWork(k kit.Ctx) mui.Element {
 
 // taskSection is a group of tasks of the overview, under the way to all of them;
 // none without a task.
-func (a *App) taskSection(k kit.Ctx, id string, title func() string, tasks func() []taskView) {
+func (a *App) taskSection(k kit.Ctx, in *arrivals, id string, title func() string, tasks func() []taskView) {
 	mui.Show(func() bool { return len(tasks()) > 0 }, func() {
 		mui.Column().Key(id).Children(func() {
-			a.tasksHeader(k, title)
-			a.taskList(k, tasks)
+			a.tasksHeader(k, in, title)
+			in.rise(k, a.taskList(k, tasks))
 		})
 	})
 }
 
 // tasksHeader is the title of a group of tasks, with the way to all of them.
-func (a *App) tasksHeader(k kit.Ctx, title func() string) {
-	kit.SectionHeader(k, title, func() { a.allTasksButton(k) })
+func (a *App) tasksHeader(k kit.Ctx, in *arrivals, title func() string) {
+	in.rise(k, kit.SectionHeader(k, title, func() { a.allTasksButton(k) }))
 }
 
 // allTasksButton is the way to all tasks.
@@ -321,7 +324,7 @@ func (a *App) wideItems() bool { return a.pageWidth() >= a.wrapItemWidth() }
 // wrong with itself and the installed SDKs. It lists the first pages.OverviewShown of them, and the rest on request. Each has the
 // button of what puts it right, and one that marks it as read, which says so in a snack bar that can be undone; the page of all of
 // them, with those that were read and those that are resolved, is one press away.
-func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
+func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
 	em := a.mirror.env(model)
 	ready := func() bool { return em.vfox.Get().Availability == state.VfoxReady }
 	a.followNoticeSources(model)
@@ -434,20 +437,24 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 	}
 	mui.Show(func() bool { l := list(); return ready() || len(l.Shown) > 0 || l.Read > 0 }, func() {
 		// The title keeps its words whole, and the buttons go under it where the window is too narrow for both.
-		kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
+		in.rise(k, kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
 			a.attentionActions(k, model, ready, func() int { return list().Unread })
 		}, kit.WrapTrailing(), kit.Beside(func() {
+			// The check is a small picture of a shape that breathes while it is touched (calmMark).
 			mui.Show(calm, func() {
-				kit.Tip(k, kit.Icon(k, "current", 24, k.Colors().Primary, 1), func() string { return list().Empty(a.T) }).Key("attention-calm")
+				cs := k.Colors()
+				mark := calmMark(k, "attention-calm", calmMarkSize, calmMarkIcon, shapes.ShapeSunny, "current", cs.PrimaryContainer, cs.OnPrimaryContainer)
+				kit.Tip(k, mark, func() string { return list().Empty(a.T) }).Key("attention-calm")
 			})
-		}))
-		// A notice that is marked collapses out of the list and the rows after it follow, and Undo has it grow back.
+		})))
+		// The notices come in one after another, a notice that is marked collapses out of the list and the rows after it follow, and
+		// Undo has it grow back.
 		mui.Show(func() bool { return len(items()) > 0 }, func() {
-			kit.ListGroup(k, items, kit.CollapseRows())
+			arrivingList(k, in, items)
 		})
 	})
 	mui.Show(func() bool { return list().Unread > pages.OverviewShown }, func() {
-		mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+		in.rise(k, mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				label, icon := a.T("noticesShowAll", "count", list().Unread), "expandMore"
 				if a.pages.allNotices.Get() {
@@ -458,7 +465,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel) {
 					OnClick: func() { a.pages.allNotices.Set(!a.pages.allNotices.Peek()) },
 				}
 			})
-		})
+		}))
 	})
 	a.ignoredSection(k, model)
 }

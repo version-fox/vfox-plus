@@ -26,6 +26,7 @@ import { loadTasks, onTasks } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn, type Key } from "./i18n";
 import { openSheet } from "./overlay";
+import { watchSheet } from "./plan-motion";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
@@ -168,14 +169,22 @@ interface Sheeted {
 /** Opens the sheet of the plan, with the plugins that are picked in it. */
 export function openPlan(): void {
   const sheet: Sheeted = { view: "edit", text: picked.join("\n"), scope: USE_NOWHERE, plan: null, entries: [], sending: notSending() };
+  // What the sheet does as its step changes (plan-motion.ts): its height goes to the step's on a spring, and its buttons cross-fade.
+  let stopWatching = () => {};
   openSheet({
     title: () => t("planTitle"),
     icon: "checklist",
-    onClose: () => (sheet.sending.closed = true),
+    onClose: () => {
+      sheet.sending.closed = true;
+      stopWatching();
+    },
     // The preview comes from the end, and the field again from the start (overlay.ts).
     step: () => (sheet.view === "edit" ? 0 : 1),
     body: (close) => (sheet.view === "edit" ? editView(sheet, close) : previewView(sheet, close)),
   });
+  const dialog = document.querySelector<HTMLElement>("#sheet .dialog");
+  const body = document.getElementById("sheetBody");
+  if (dialog && body) stopWatching = watchSheet(dialog, body);
 }
 
 function editView(sheet: Sheeted, close: () => void) {

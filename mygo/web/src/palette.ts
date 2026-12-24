@@ -32,6 +32,7 @@ import { closeOnScrim, syncModality } from "./modal";
 import { markAllRead } from "./notices-actions";
 import { noticesOf, unreadOf } from "./notices-model";
 import { filterEntries, matchNames, matchVersions, parseIntent, sdkWords, startsWithNumbers, type Entry, type Group, type Intent } from "./palette-match";
+import { enterResults, followHeight, heightOf, highlightRanges, leavePanel, openPanel, pieces, RESULTS_AFTER } from "./palette-motion";
 import { openProject } from "./project-actions";
 import { openAddProject } from "./projects";
 import { openAddFromSource } from "./registry";
@@ -41,6 +42,7 @@ import { navigate } from "./router";
 import { detailFor } from "./sdk-data";
 import { openInstallByName } from "./sdk-dialogs";
 import { readOnly, serverHas, state } from "./state";
+import { takeOpener } from "./surfaces";
 import { installWithVfox } from "./system";
 import { clearFinished, hasEnded, runTask } from "./tasks";
 import { leaveCopy } from "./transition";
@@ -277,6 +279,12 @@ let query = "";
 let movedTo: string | null = null;
 // What had the focus before the palette opened.
 let before: HTMLElement | null = null;
+// The control that opened it, which it grows from and goes back into; none where the keys opened it.
+let openedBy: Element | null = null;
+// The keys of the entries that are drawn, which tell the entries that come from those that were there, and whether the palette is
+// being drawn for the first time since it opened.
+let drawnKeys = new Set<string>();
+let opening = false;
 
 const dialog = () => document.getElementById("palette");
 
@@ -297,6 +305,12 @@ export function openPalette(): void {
   const element = dialog();
   if (!element) return;
   if (!open) before = document.activeElement as HTMLElement | null;
+  const wasOpen = open;
+  const opener = wasOpen ? null : takeOpener();
+  if (!wasOpen) {
+    openedBy = opener?.element ?? null;
+    opening = true;
+  }
   open = true;
   query = "";
   movedTo = null;
@@ -306,6 +320,8 @@ export function openPalette(): void {
   element.onkeydown = onKey;
   element.addEventListener("focusin", keepField);
   renderPalette();
+  // It grows from the control that opened it, and its results come in once it has.
+  if (!wasOpen) openPanel(element, opener);
   syncModality();
   element.querySelector<HTMLElement>("#paletteInput")?.focus({ preventScroll: true });
   // The projects that it finds are read where no page has read them.
@@ -316,7 +332,9 @@ export function closePalette(): void {
   const element = dialog();
   if (!open || !element) return;
   open = false;
-  leaveCopy(element);
+  // It goes back into the control that it came from; where it cannot play, a copy that the style sheet moves goes instead.
+  if (!leavePanel(element, openedBy)) leaveCopy(element);
+  openedBy = null;
   element.classList.remove("open");
   closeOnScrim(element, null);
   element.onkeydown = null;
@@ -371,19 +389,26 @@ function onKey(event: KeyboardEvent): void {
   }
 }
 
+/** The label of an entry, with the words that were typed marked in it: plain text where none is. */
+function marked(label: string) {
+  const ranges = highlightRanges(label, query);
+  if (!ranges.length) return label;
+  return pieces(label, ranges).map((part, at) => (at % 2 === 1 ? html`<mark>${part}</mark>` : part));
+}
+
 function view() {
   const groups = paletteGroups(query);
   const items = groups.flatMap((group) => group.items);
   const active = highlighted(items);
   const option = (item: PaletteItem) => {
     const index = items.indexOf(item);
-    return html`<div class="paletteitem" role="option" id=${"palette-option-" + index} aria-selected=${index === active}
+    return html`<div class="paletteitem" role="option" id=${"palette-option-" + index} data-key=${item.id} aria-selected=${index === active}
       @pointermove=${() => {
         if (movedTo === item.id) return;
         movedTo = item.id;
         renderPalette();
       }}
-      @click=${() => choose(item)}>${item.avatar ? avatar(item.avatar) : icon(item.icon ?? "")}<span class="grow"><span>${item.label}</span>${item.detail
+      @click=${() => choose(item)}>${item.avatar ? avatar(item.avatar) : icon(item.icon ?? "")}<span class="grow"><span>${marked(item.label)}</span>${item.detail
         ? html`<span class="muted t-body">${item.detail}</span>`
         : nothing}</span></div>`;
   };
@@ -405,7 +430,7 @@ function view() {
             (group) => group.title,
             (group, at) => html`<div role="group" aria-labelledby=${group.title ? "palette-group-" + at : nothing}>
               ${group.title ? html`<div class="sectionlabel" id=${"palette-group-" + at}>${group.title}</div>` : nothing}
-              ${group.items.map(option)}
+              ${repeat(group.items, (item) => item.id, option)}
             </div>`,
           )
         : html`<p class="palettenothing muted t-body" role="status">${tf("paletteNothing", { query })}</p>`}
@@ -416,7 +441,23 @@ function view() {
 /** Draws the palette while it is open, with what the pages know now. */
 export function renderPalette(): void {
   const host = document.getElementById("paletteBody");
+  // The palette follows what it lists: it is drawn at the height that it had, and goes to the one that its entries give it.
+  const panel = open && host ? (host.closest?.(".palette") as HTMLElement | null) : null;
+  const height = panel ? heightOf(panel) : 0;
   if (host) render(open ? view() : nothing, host);
+  if (!open) {
+    drawnKeys = new Set();
+    opening = false;
+  } else if (host && typeof host.querySelectorAll === "function") {
+    // The entries that are new come in; those that were there stay as they are.
+    const first = opening;
+    opening = false;
+    const now = Array.from(host.querySelectorAll<HTMLElement>(".paletteitem"));
+    const fresh = now.filter((entry) => !drawnKeys.has(entry.dataset.key ?? ""));
+    drawnKeys = new Set(now.map((entry) => entry.dataset.key ?? ""));
+    if (fresh.length > 0) enterResults(fresh, first ? RESULTS_AFTER : 0);
+    if (panel && !first) followHeight(panel, height);
+  }
   // The title of the dialog is not drawn, and index.html cannot say it in the language of the page.
   document.getElementById("paletteDialog")?.setAttribute("aria-label", t("paletteTitle"));
 }

@@ -19,8 +19,11 @@ import { api, ApiError, showError, snack, type Task, type TaskStatus } from "./a
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
+import { setRenderer } from "./render";
+import { forgetRows } from "./row-memory";
 import { state } from "./state";
-import { atEnd, atWork, clearFinished, dismissResults, followLogs, installVersions, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
+import { AFTERGLOW } from "./task-motion";
+import { atEnd, atWork, clearFinished, dismissResults, followLogs, installVersions, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskList, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
@@ -174,6 +177,177 @@ describe("the buttons of a row of a task", () => {
     expect(drawn(row("cancelled"))).toContain("data-retry=1");
     expect(drawn(row("succeeded"))).not.toContain("data-retry");
     expect(drawn(row("succeeded"))).not.toContain("data-cancel");
+  });
+});
+
+// A row of a task was led by an icon, or by the avatar of its plugin, and said how far a task had come in a bar that was there while the task ran. It is led by the
+// mark of the task now (task-parts.ts), and the stages of an installation and a wave, which fold in as the task runs and fold away a moment after it ended, are
+// under what it says (mygo/ui/tasks.go has the same row). The parts are pictures, which the page draws; what the row has of them is read here.
+describe("the row of a task", () => {
+  // Each test its own tasks: the page remembers which have run, and for how long what they show stays.
+  let next = 600;
+  const make = (status: TaskStatus, extra: Partial<Task> = {}): Task => ({ ...task(status), id: ++next, progress: null, stage: "download", ...extra }) as Task;
+  const marks = (row: string) => row.match(/<vfox-task-mark/g)?.length ?? 0;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    forgetRows();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    setRenderer(() => {});
+  });
+
+  it("is touched and shaken as a whole: the page wakes what it shows where the pointer or the keyboard comes to it, and its mark shakes it as the task fails", () => {
+    for (const status of ["queued", "running", "succeeded", "failed", "cancelled"] as const) expect(drawn(taskRow(make(status)))).toContain('<div class="taskline" data-touch data-shake>');
+  });
+
+  it("is led by the mark of the task, which has a face for each way that a task can stand, and by no icon or avatar", () => {
+    for (const status of ["queued", "running", "succeeded", "failed", "cancelled"] as const) {
+      const row = drawn(taskRow(make(status, { progress: status === "running" ? 0.42 : null })));
+      expect(marks(row), status).toBe(1);
+      expect(row).toContain(`status=${status}`);
+      expect(row).toContain("size=32");
+      expect(row).toContain('aria-hidden="true"');
+      // What the row had before the mark: the icon of the status and the avatar of the plugin.
+      expect(row).not.toContain("#i-schedule");
+      expect(row).not.toContain("#i-task-alt");
+      expect(row).not.toContain("class=av ");
+    }
+    expect(drawn(taskRow(make("running", { progress: 0.42 })))).toContain("progress=0.42");
+  });
+
+  it("is led by its place in line, in a disc, where it waits in a line, and by its mark where it waits and has no place", () => {
+    const waiting = drawn(taskRow(make("queued"), 2));
+    expect(waiting).toContain('<span class="tstatus place" aria-hidden="true">2</span>');
+    expect(marks(waiting)).toBe(0);
+    const unplaced = drawn(taskRow(make("queued")));
+    expect(marks(unplaced)).toBe(1);
+    expect(unplaced).toContain("status=queued");
+    expect(unplaced).not.toContain("tstatus place");
+  });
+
+  // The checks of the page (shared/tooling/internal/gatewaycheck) find the row that failed by this class, and that which succeeded by its not having it.
+  it("has the class that the checks of the page find a failure by on the mark of a task that failed, and on no other", () => {
+    const failed = drawn(taskRow(make("failed", { errorMessage: "no such version" })));
+    expect(failed).toContain("class=taskmark tstatus failed");
+    for (const status of ["queued", "running", "succeeded", "cancelled"] as const) expect(drawn(taskRow(make(status)))).not.toContain("tstatus");
+    // The line that says it is the first that is muted, in what grows.
+    const done = drawn(taskRow(make("succeeded")));
+    expect(done.indexOf('<span class="grow">')).toBeLessThan(done.indexOf("muted>Done</span>"));
+    expect(done.slice(done.indexOf('<span class="grow">')).match(/muted>/g)).toHaveLength(1);
+  });
+
+  it("shows the stages of an installation, and a wave that is a progress bar named for the task, while the task runs", () => {
+    const row = drawn(taskRow(make("running", { progress: 0.42 })));
+    expect(row).toContain("class=taskfold open");
+    expect(row).toContain("<vfox-task-stages");
+    // The stages are a picture with no tooltip: no word is added to the row.
+    const stages = row.slice(row.indexOf("<vfox-task-stages"), row.indexOf("</vfox-task-stages>"));
+    expect(stages).not.toMatch(/\stitle=/);
+    expect(row).toContain("<vfox-task-wave");
+    expect(row).toContain('role="progressbar"');
+    expect(row).toContain("aria-label=Install java@21");
+    expect(row).toContain("aria-valuemin=0");
+    expect(row).toContain("aria-valuemax=100");
+    expect(row).toContain("aria-valuenow=42");
+    // They are under what the row says, in what grows, and no longer a bar of the old kind.
+    expect(row.indexOf("muted>Running")).toBeLessThan(row.indexOf("<vfox-task-wave"));
+    expect(row).not.toContain("wavy");
+    // A wave that does not know how far the task has come says no number.
+    expect(drawn(taskRow(make("running", { progress: null })))).not.toContain("aria-valuenow=4");
+    expect(drawn(taskRow(make("running", { progress: null })))).toContain('role="progressbar"');
+  });
+
+  it("has no stages for a task that is no installation, which has its wave", () => {
+    const row = drawn(taskRow(make("running", { operation: "use", progress: 0.2 })));
+    expect(row).not.toContain("<vfox-task-stages");
+    expect(row).toContain("<vfox-task-wave");
+    expect(row).toContain("class=taskfold open");
+  });
+
+  it("has room made for them folded where the task waits, and none where the task only ever was done: the rows of the history have no parts to draw", () => {
+    const waiting = drawn(taskRow(make("queued")));
+    expect(waiting).toContain("class=taskfold>");
+    expect(waiting).not.toContain("class=taskfold open");
+    for (const status of ["succeeded", "failed", "cancelled"] as const) expect(drawn(taskRow(make(status))), status).not.toContain("taskfold");
+  });
+
+  it("keeps them for the afterglow once the task has succeeded, while its mark rings the check, and folds them away after, asking for the page to be drawn", async () => {
+    const draws = vi.fn();
+    setRenderer(draws);
+    const running = make("running", { progress: 0.9 });
+    expect(drawn(taskRow(running))).toContain("class=taskfold open");
+    const ended = { ...running, status: "succeeded", progress: 1 } as Task;
+    expect(AFTERGLOW).toBe(1400);
+    expect(drawn(taskRow(ended))).toContain("class=taskfold open");
+    expect(drawn(taskRow(ended))).toContain("status=succeeded");
+    await vi.advanceTimersByTimeAsync(AFTERGLOW - 1);
+    expect(drawn(taskRow(ended))).toContain("class=taskfold open");
+    expect(draws).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2);
+    expect(draws).toHaveBeenCalledTimes(1);
+    const folded = drawn(taskRow(ended));
+    expect(folded).toContain("class=taskfold>");
+    // They stay in the row, folded away, with nothing left to run.
+    expect(folded).toContain("<vfox-task-wave");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("keeps them for a task that failed, too, while its mark shakes", async () => {
+    const running = make("running", { progress: 0.5 });
+    drawn(taskRow(running));
+    const failed = { ...running, status: "failed", errorMessage: "boom" } as Task;
+    expect(drawn(taskRow(failed))).toContain("class=taskfold open");
+    expect(drawn(taskRow(failed))).toContain("class=taskmark tstatus failed");
+    await vi.advanceTimersByTimeAsync(AFTERGLOW + 1);
+    expect(drawn(taskRow(failed))).toContain("class=taskfold>");
+  });
+
+  it("folds them away at once for a person who asks for less motion, with no timer", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const running = make("running", { progress: 0.9 });
+    expect(drawn(taskRow(running))).toContain("class=taskfold open");
+    const row = drawn(taskRow({ ...running, status: "succeeded", progress: 1 } as Task));
+    expect(row).toContain("class=taskfold>");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("starts the afterglow again where the task runs again, and keeps one timer for it", async () => {
+    const running = make("running", { progress: 0.3 });
+    drawn(taskRow(running));
+    drawn(taskRow({ ...running, status: "failed" } as Task));
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(AFTERGLOW / 2);
+    drawn(taskRow({ ...running, status: "running" } as Task));
+    expect(vi.getTimerCount()).toBe(0);
+    drawn(taskRow({ ...running, status: "succeeded" } as Task));
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(AFTERGLOW - 1);
+    expect(drawn(taskRow({ ...running, status: "succeeded" } as Task))).toContain("class=taskfold open");
+    await vi.advanceTimersByTimeAsync(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("rises into its place, on the springs of the page, where it comes after the list was shown, and not in the list as the page shows it first", () => {
+    const first = make("running", { progress: 0.1 });
+    const shown = drawn(taskList([first]));
+    expect(shown).toContain("class=nrow ?inert");
+    expect(shown).not.toContain("arriving");
+    const second = make("queued");
+    const later = drawn(taskList([first, second]));
+    expect(later.match(/class=nrow arriving/g)).toHaveLength(1);
+    expect(later.indexOf("class=nrow arriving")).toBeGreaterThan(later.indexOf(`data-open=${first.id}`));
+    // The row that was there before does not arrive again.
+    expect(drawn(taskList([first, second])).match(/class=nrow arriving/g)).toHaveLength(1);
+  });
+
+  it("does not arrive where the person asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const first = make("running", { progress: 0.1 });
+    drawn(taskList([first]));
+    expect(drawn(taskList([first, make("queued")]))).not.toContain("arriving");
   });
 });
 

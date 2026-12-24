@@ -105,8 +105,10 @@ type pairDesktop struct {
 	environments []remote.Environment
 	inventories  map[string]string
 	// holdStart, when set, keeps the computer from answering a start until it is
-	// closed.
-	holdStart chan struct{}
+	// closed. holdInventories keeps it from answering the inventory of an environment
+	// until the channel of that environment is (holdsInventoryOf).
+	holdStart       chan struct{}
+	holdInventories map[string]chan struct{}
 	// starts are the environments that the phone started, in order, and unreached
 	// why the computer cannot connect to the SSH hosts that it cannot reach.
 	starts    []string

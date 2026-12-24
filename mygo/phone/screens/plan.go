@@ -32,7 +32,12 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
+
+// planActionsGap is the gap between the buttons of the dialog of the plan, which the kit's dialog puts 8 dp apart: the width that a
+// step needs is measured with it (pages.StepRoom).
+const planActionsGap = 8
 
 // The values of the choice of where the versions of a plan are used.
 const (
@@ -163,51 +168,65 @@ func (r *Root) openPlan(names []string) {
 				ui.Column().Style(s.Gap(4)).Children(func() { r.planBody(k, plan.Peek()) })
 			})
 		}
+		// The buttons of the steps, which the width that the dialog needs for a step is measured from (pages.StepRoom).
+		var cancelButton, backButton, previewButton, applyButton ui.Element
+		buttonsWidth := func() float32 {
+			if stage.Peek() {
+				return pages.RowWidth(planActionsGap, cancelButton, backButton, applyButton)
+			}
+			return pages.RowWidth(planActionsGap, cancelButton, previewButton)
+		}
 		return kit.DialogSpec{
 			Icon: "plan", TitleFunc: msg("planTitle"), Tall: true,
 			OnClose: call.leave,
 			Content: func() {
 				// The field and what the plan comes to are the two steps of one flow: the preview comes in from the end, and the field again from
 				// the start, on the spring of a view that gives way to the details of its list (kit.SwitchView; docs/en/dev/design-system.md#motion).
-				// The dialog does not clip what moves in it, so the view does.
+				// The dialog does not clip what moves in it, so the view does. A dialog is as wide as what it holds, which is the field in the
+				// one step and the buttons, or the lines of the plan, in the other: it goes from the width of the one to that of the other on
+				// the default spatial spring, and does not jump (pages.StepRoom).
 				side := func() float32 {
 					if stage.Get() {
 						return 1
 					}
 					return -1
 				}
-				kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
-					if previewing {
-						preview()
-						return
-					}
-					edit()
-				}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
+				pages.StepRoom(k, stage.Get, func() float32 { return kit.DialogContentWidth(k, 0) }, buttonsWidth, func() ui.Element {
+					return kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
+						if previewing {
+							preview()
+							return
+						}
+						edit()
+					}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
+				})
 			},
+			// The buttons that change with the step swap as the rows of a list do: one grows in as the other collapses out, while it
+			// fades (pages.Crossfade).
 			Actions: []func(){
 				func() {
-					kit.Button(k, func() kit.ButtonSpec {
+					cancelButton = kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: tr("actionCancel"), OnClick: closeDialog}
 					})
 				},
 				func() {
 					ui.Show(stage.Get, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						backButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{ID: "plan-back", Kind: kit.TextButton, Icon: "back", Label: tr("actionBack"), OnClick: func() { stage.Set(false) }}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 				},
 				func() {
 					ui.Show(func() bool { return !stage.Get() }, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						previewButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "plan-preview", Kind: kit.FilledButton, Icon: "plan", Label: tr("planPreview"),
 								Disabled: len(parsePlanLines(text.Get())) == 0 || call.busy.Get(), OnClick: compute,
 							}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 					ui.Show(stage.Get, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						applyButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "plan-apply", Kind: kit.FilledButton, Icon: "check", Label: tr("planApply"),
 								Disabled: plan.Get().Empty() || readOnly(), OnClick: func() {
@@ -215,7 +234,7 @@ func (r *Root) openPlan(names []string) {
 									r.applyPlan(place, asked.Peek())
 								},
 							}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 				},
 			},

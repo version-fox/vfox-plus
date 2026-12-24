@@ -145,8 +145,11 @@ func (a *App) previewImport(data []byte) {
 				}
 				mui.ScrollView().Style(s.Grow(1)).Children(func() {
 					mui.Column().Style(s.Gap(gapXS)).Children(func() {
+						// The lines come in one after another, the first eight (kit.Stagger), each from a little below its place. A line
+						// follows the language, as the title does: it is a function, not the text of the moment that the dialog opened.
 						for i, one := range differences {
-							kit.Label(k, a.differenceText(one), kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable(), kit.Selectable()).Key("difference" + itoa(i))
+							line := kit.Label(k, func() string { return a.differenceText(one) }, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable(), kit.Selectable())
+							kit.Stagger(k, line, i).Key("difference" + itoa(i))
 						}
 					})
 				})

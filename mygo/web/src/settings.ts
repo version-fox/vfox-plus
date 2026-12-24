@@ -38,8 +38,10 @@ import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { LOCAL } from "./scope";
 import { sessionEnded } from "./session";
+import { lifting, pulseRow, rowOf } from "./settings-motion";
 import { state } from "./state";
 import { chooseMotion, chooseTheme, motionChoice, themeChoice, type MotionChoice, type ThemeChoice } from "./theme";
+import { fadeColours } from "./theme-fade";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
 
 /** The settings of the application that the page shows, as the computer has them, and the draft of the port that is typed into. */
@@ -84,17 +86,26 @@ export function forgetSettings(): void {
   stale = true;
 }
 
+const byId = (id: string) => (typeof document === "undefined" ? null : document.getElementById(id));
+
 async function loadSettings(): Promise<void> {
   // The executable and the variables of another environment than the computer are its own.
   const environment = state.environment;
   try {
     const settings = (await api("/api/settings")) as { vfoxExecutable?: string; language?: string; extraEnvironment?: Record<string, string> };
     if (environment !== state.environment) return;
+    const was = { ...fields };
     fields.vfoxExecutable = settings.vfoxExecutable || "";
     fields.language = settings.language || "system";
     fields.environment = formatEnvironmentLines(settings.extraEnvironment || {});
     fields.read = true;
     fields.problem = "";
+    // What the computer changed since the page read it pulses its row; what is read for the first time is no change.
+    if (was.read) {
+      if (was.vfoxExecutable !== fields.vfoxExecutable) pulseRow(byId("vfoxRow"));
+      if (was.environment !== fields.environment) pulseRow(byId("envRow"));
+      if (was.language !== fields.language) pulseRow(rowOf(byId("langSeg")));
+    }
     // The button that reads them again goes as they are read: where it has the focus, its row takes it.
     const focused = document.activeElement as HTMLElement | null;
     const row = focused?.matches("[data-reread]") ? focused.closest<HTMLElement>(".item") : null;
@@ -163,8 +174,10 @@ function webRow(row: WebRow) {
   </div>`;
 }
 
-const webSwitch = (id: string, on: boolean, title: string, toggle: () => void) =>
-  html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title} @click=${toggle}></button>`;
+// The control that was pressed gives its row, which pulses once the change is taken (settings-motion.ts).
+const webSwitch = (id: string, on: boolean, title: string, toggle: (row: HTMLElement | null) => void) =>
+  html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title}
+    @click=${(event?: Event) => toggle(rowOf(event?.currentTarget as Element | null | undefined))}></button>`;
 
 /** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
 export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
@@ -186,10 +199,11 @@ export async function putWeb(change: Record<string, unknown>): Promise<void> {
 }
 
 // Switches the lightweight mode, which the page shows at once, and takes back where the computer refuses it.
-async function toggleLight(web: WebState): Promise<void> {
+async function toggleLight(web: WebState, row: HTMLElement | null): Promise<void> {
   const lightweight = !web.lightweight;
   state.web = { ...web, lightweight };
   update();
+  pulseRow(row);
   const refusal = await changeWeb({ lightweight });
   if (refusal === null) return;
   // Only the switch goes back: what another change set meanwhile (the remote access, the port) stays.
@@ -201,7 +215,7 @@ async function toggleLight(web: WebState): Promise<void> {
 // Turning other devices off, and moving them to another port, end every session of the computer, this browser's too: the
 // computer answers first and ends them a moment later. Both ask first, and say that this browser and every paired device pair
 // again; once the computer has changed, the page says that it lost its connection, where it pairs again, instead of reconnecting.
-async function toggleRemote(web: WebState): Promise<void> {
+async function toggleRemote(web: WebState, row: HTMLElement | null): Promise<void> {
   if (web.remote) {
     if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRepairBody"), t("webRemoteOffOk"), true))) return;
     const refusal = await changeWeb({ remote: false });
@@ -215,7 +229,13 @@ async function toggleRemote(web: WebState): Promise<void> {
   }
   if (!(await confirmDlg(t("webRemoteTitle"), t("webRemoteBody"), t("webRemoteOk"), false))) return;
   state.pairing = null;
-  await putWeb({ remote: true });
+  const refusal = await changeWeb({ remote: true });
+  if (refusal !== null) {
+    showError(refusal);
+    update();
+    return;
+  }
+  pulseRow(row);
 }
 
 /** Moves other devices to another port, once that is confirmed. A port that the computer cannot listen on is refused and saved nowhere: the settings say why. */
@@ -274,7 +294,7 @@ function webRows(web: WebState) {
   const rowOf = (item: WebItem) => {
     switch (item) {
       case "remote":
-        return webRow({ icon: "devices", title: t("webRemote"), control: webSwitch("webRemote", web.remote, t("webRemote"), () => toggleRemote(web)) });
+        return webRow({ icon: "devices", title: t("webRemote"), control: webSwitch("webRemote", web.remote, t("webRemote"), (row) => toggleRemote(web, row)) });
       case "port":
         return webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem });
       case "error":
@@ -282,7 +302,7 @@ function webRows(web: WebState) {
       case "pair":
         return webRow({ icon: "hub", title: t("webPairBtn"), control: pair });
       case "light":
-        return webRow({ icon: "eco", title: t("webLight"), control: webSwitch("webLight", web.lightweight, t("webLight"), () => void toggleLight(web)) });
+        return webRow({ icon: "eco", title: t("webLight"), control: webSwitch("webLight", web.lightweight, t("webLight"), (row) => void toggleLight(web, row)) });
       case "quit":
         // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
         return webRow({
@@ -395,9 +415,10 @@ export function setPageLang(mode: string): void {
   rememberLanguage(mode);
 }
 
-function applicationLanguage(language: string): void {
+function applicationLanguage(language: string, row: HTMLElement | null): void {
   fields.language = language;
   update();
+  pulseRow(row);
   void api("/api/settings", { method: "PUT", body: JSON.stringify({ language }) })
     .catch((error: unknown) => showError(messageOf(error)))
     .finally(() => {
@@ -413,10 +434,12 @@ interface Choice {
   icon?: string;
 }
 
-function segment(id: string, label: string, choices: Choice[], chosen: string, choose: (value: string) => void) {
+// The choice is told the row that it is in, for the row to pulse (settings-motion.ts): none where the choice that was pressed is the one made.
+function segment(id: string, label: string, choices: Choice[], chosen: string, choose: (value: string, row: HTMLElement | null) => void) {
   return html`<div class="seg" id=${id} role="group" aria-labelledby=${label}>${choices.map(
     (one) =>
-      html`<button type="button" data-l=${one.value} aria-pressed=${chosen === one.value} @click=${() => choose(one.value)}>${one.icon ? icon(one.icon, "sm") : nothing}${one.label}</button>`,
+      html`<button type="button" data-l=${one.value} aria-pressed=${chosen === one.value}
+        @click=${(event?: Event) => choose(one.value, chosen === one.value ? null : rowOf(event?.currentTarget as Element | null | undefined))}>${one.icon ? icon(one.icon, "sm") : nothing}${one.label}</button>`,
   )}</div>`;
 }
 
@@ -440,9 +463,14 @@ function appearanceSection() {
         <span class="icon-tile">${icon("dark-mode")}</span>
         <div class="grow stack">
           <b id="l-theme">${t("settingsTheme")}</b>
-          ${segment("themeSeg", "l-theme", theme, themeChoice(), (value) => {
-            chooseTheme(value as ThemeChoice);
+          ${segment("themeSeg", "l-theme", theme, themeChoice(), (value, row) => {
+            // The colours of the page fade into the new ones (theme-fade.ts); what draws on a canvas reads them again once they have.
+            fadeColours(
+              () => chooseTheme(value as ThemeChoice),
+              () => chooseTheme(value as ThemeChoice),
+            );
             update();
+            pulseRow(row);
           })}
         </div>
       </div>
@@ -450,9 +478,11 @@ function appearanceSection() {
         <span class="icon-tile">${icon("animation")}</span>
         <div class="grow stack">
           <b id="l-motion">${t("settingsMotion")}</b>
-          ${segment("motionSeg", "l-motion", motion, motionChoice(), (value) => {
+          ${segment("motionSeg", "l-motion", motion, motionChoice(), (value, row) => {
             chooseMotion(value as MotionChoice);
             update();
+            // A page that is asked to move less does not pulse; one that is asked to move more shows that it does.
+            pulseRow(row);
           })}
         </div>
       </div>
@@ -465,8 +495,9 @@ const DOCS = "https://vfox.dev/";
 
 // What vfox+ is, and where to read more: the links open in a tab of their own, as on the desktop.
 function aboutSection() {
+  // Each link lifts while the pointer is over it or the keyboard has it (motion.ts: lift), as the buttons of the group do on the desktop.
   const link = (id: string, glyph: { icon: string }, title: string, address: string) =>
-    html`<a class="item setting" id=${id} href=${address} target="_blank" rel="noopener noreferrer">
+    html`<a class="item setting" id=${id} href=${address} target="_blank" rel="noopener noreferrer" ${lifting()}>
       <span class="icon-tile">${icon(glyph.icon)}</span>
       <span class="grow"><b>${title}</b><span class="muted t-body">${address}</span></span>
       ${icon("open-in-new", "muted")}
@@ -557,10 +588,11 @@ export function settingsPage() {
           <span class="icon-tile">${icon("language")}</span>
           <div class="grow stack">
             <b id="l-pageLang">${t("pageLang")}</b>
-            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: "English" }, { value: "zh", label: "简体中文" }], state.langMode, (value) => {
+            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: "English" }, { value: "zh", label: "简体中文" }], state.langMode, (value, row) => {
               setPageLang(value);
               update();
               void refreshAll();
+              pulseRow(row);
             })}
           </div>
         </div>

@@ -246,7 +246,7 @@ func (t noticeTargets) opens(n notice.Notice) bool {
 // marks them as read, those that were read the one that makes them new again, and those that were put right none. A row says when it came as the
 // minute of now is, which follows the clock of the page.
 func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.State) (pages.Group, bool), by func(string) notice.Notice, now func() time.Time,
-	target noticeTargets, ids func() []string, fallback func() *focusHandle) {
+	target noticeTargets, ids func() []string, fallback func() *focusHandle, arrival *pages.Arrival) {
 	// A notice that moves from one group to another collapses out of the one and grows into the other, on a spring that draws no layer
 	// (kit.CollapseRows), and the rows after each follow.
 	kit.ListGroup(k, func() []kit.ListItemSpec {
@@ -254,7 +254,7 @@ func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.
 		at := now()
 		rows := make([]kit.ListItemSpec, 0, len(g.Notices))
 		for _, n := range g.Notices {
-			rows = append(rows, r.pageRow(k, n, at, by, target, ids, fallback))
+			rows = append(rows, r.pageRow(k, n, at, by, target, ids, fallback, arrival))
 		}
 		return rows
 	}, kit.CollapseRows())
@@ -262,7 +262,7 @@ func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.
 
 // pageRow is the row of a notice on the page of the notices.
 func (r *Root) pageRow(k kit.Ctx, n notice.Notice, now time.Time, by func(string) notice.Notice, target noticeTargets, ids func() []string,
-	fallback func() *focusHandle) kit.ListItemSpec {
+	fallback func() *focusHandle, arrival *pages.Arrival) kit.ListItemSpec {
 	id, env := n.ID, k.Env
 	at := func() notice.Notice { return by(id) }
 	item := kit.ListItemSpec{
@@ -271,6 +271,9 @@ func (r *Root) pageRow(k kit.Ctx, n notice.Notice, now time.Time, by func(string
 		Title:    pages.Title(tr, n),
 		Subtitle: noticeLine(pages.Detail(tr, n), pages.When(tr, now, n)),
 		Leading:  r.noticeLeading(k, at),
+		// The row comes in on its turn as the page is shown, once, as it is made, among the titles of the groups, which are of the same
+		// arrival (comesIn).
+		Parts: func() []kit.Part { return arrival.Rise(k, arrivalKey) },
 	}
 	if target.opens(n) {
 		item.OnClick = func() { r.openNotice(env, at()) }

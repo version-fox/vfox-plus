@@ -38,6 +38,7 @@ import { readOnly, serverHas, state } from "./state";
 import { reconcileSystem } from "./system";
 import { installingAll, installVersions } from "./tasks";
 import { growFrom } from "./transition";
+import { afterNotices, beginNoticesVisit, emptyNotices } from "./overview-motion";
 import { avatar, groupHeader, icon, named, pageHeader, projectTile, spinner, stateBlock } from "./ui";
 
 export { folding, rowClock };
@@ -379,13 +380,17 @@ function pageBody() {
       actions: html`<button type="button" class="btn" id="noticesRetry" ?disabled=${store.loading} @click=${() => void loadNotices()}>${t("retry")}</button>`,
     });
   }
-  if (!notices.length) return stateBlock({ icon: "notifications", title: t("noticesEmptyTitle") });
+  // The badge of a page with none is a sun that breathes while it is touched (calm.ts), and rests exactly as it is drawn.
+  if (!notices.length) return emptyNotices(t("noticesEmptyTitle"));
   return groupList(notices);
 }
 
 /** The page of all the notices: what needed attention and what became of it, in groups, which a back button leaves to where it was opened from. */
 export function noticesPage() {
   const unread = unreadOf(noticesOf(state.notices));
+  // Once the page is drawn, the badge of a page with no notices follows what touches it (overview-motion.ts).
+  const first = beginNoticesVisit();
+  queueMicrotask(() => afterNotices(undefined, first));
   return html`${pageHeader({
     title: t("noticesTitle"),
     subtitle: t("noticesSubtitle"),

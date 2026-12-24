@@ -637,6 +637,11 @@ func (a *App) noticesPage(k kit.Ctx) {
 				}
 				return ids
 			}
+			// The titles of the groups and the notices settle in one after another as the page is shown (pages.Arrival): the first eight,
+			// from below, and the others are where they are; the title of the page, which the shell moves in with the page, stays. A row
+			// that is made after the page was shown, as one is when a notice is marked and takes its place in another group, is in its
+			// place at once.
+			var arrival pages.Arrival
 			var width listWidth
 			width.sized(mui.List(rows, func(e noticeEntry) noticeEntry { return e }, func(e noticeEntry, _ mui.ListRow) {
 				width.wide(func() {
@@ -644,12 +649,16 @@ func (a *App) noticesPage(k kit.Ctx) {
 					case entryHeader:
 						header()
 					case entryGroup:
-						a.noticeGroupHeader(k, model, e.state)
+						arrival.Hold(k, "notices", 0, func() { a.noticeGroupHeader(k, model, e.state) })
 					case entryIgnored:
-						mui.Column().Style(s.Margin(0, gapXL, 0, gapXL)).Children(func() { a.ignoredSection(k, model) })
+						arrival.Hold(k, "notices", 0, func() {
+							mui.Column().Style(s.Margin(0, gapXL, 0, gapXL)).Children(func() { a.ignoredSection(k, model) })
+						})
 					default:
-						a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order).
-							Style(s.Margin(0, gapXL, hairline, gapXL))
+						arrival.Hold(k, "notices", 0, func() {
+							a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order).
+								Style(s.Margin(0, gapXL, hairline, gapXL))
+						})
 					}
 				})
 			}).Style(s.Grow(1)).TrackScroll(a.pages.noticesList))
@@ -667,11 +676,8 @@ func (a *App) noticesPage(k kit.Ctx) {
 				})
 			default:
 				headerAndBody(header, func() {
-					kit.StatusMessage(k, func() kit.StatusSpec {
-						return kit.StatusSpec{
-							Icon: "notices", Shape: shapes.ShapeSunny, Title: a.T("noticesEmptyTitle"),
-						}
-					})
+					// The badge of the message is the small picture that is awake on touch (calmMark).
+					a.calmStatus(k, "notices-empty", "notices", shapes.ShapeSunny, func() string { return a.T("noticesEmptyTitle") })
 					mui.Column().Style(s.Margin(0, gapXL, gapL, gapXL)).Children(func() { a.ignoredSection(k, model) })
 				})
 			}

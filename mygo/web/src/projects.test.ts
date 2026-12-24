@@ -16,10 +16,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, confirmDlg, copyText, showError, snack, type Project } from "./api";
+import { Counters, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { loadTasks, reloadProjects } from "./data";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
+import { takeDrop } from "./project-motion";
 import { projectsPage } from "./projects";
 import { forgetRows } from "./row-memory";
 import { state } from "./state";
@@ -469,5 +471,209 @@ describe("a project with version files alone", () => {
     const page = drawn(projectsPage());
     expect(page).toContain("data-tool=nodejs");
     expect(page).not.toContain("No .vfox.toml yet");
+  });
+});
+
+// The projects are awake when they are touched (project-motion.ts, docs/en/dev/design-system.md#awake-on-touch): their rows are alive, the row
+// of a project that misses tools says so for its tile to shake, the rows come and go on the springs of the lists, a folder that is added
+// drops from the button that added it, and the version of a tool rolls to the one that replaces it.
+describe("the motion of the page of the projects", () => {
+  const timers: (() => void)[] = [];
+  const tool = (sdk: string, extra: object = {}) => ({ sdk, required: "22.21.0", plugin: true, ...extra });
+  const named = (name: string, tools: object[] = []) => ({ path: "/work/" + name, name, source: "added", loading: false, file: true, tools, missing: 0 }) as Project;
+  const projects = (...list: Project[]) => (state.projects = { projects: list, suggestions: [] });
+  const list = () => drawn(projectsPage()).replace(/\s+/g, " ");
+
+  beforeEach(() => {
+    timers.length = 0;
+    vi.stubGlobal("window", { setTimeout: (run: () => void) => timers.push(run), clearTimeout: () => {} });
+    // A page that opens from the element that was pressed asks what an element is.
+    vi.stubGlobal("Element", class {});
+    state.route = { page: "projects", project: null };
+  });
+
+  it("has the rows alive, and says of the row of a project that misses tools that it does, for its tile to shake", () => {
+    projects(named("app", [tool("nodejs")]), named("web", [tool("java", { current: "21" })]));
+    const page = list();
+    expect(page).toContain("data-container data-living data-missing=true data-project=/work/app>");
+    expect(page).toContain("data-container data-living data-missing= data-project=/work/web>");
+  });
+
+  it("has a project that is added after the list was shown grow in as a row that arrives, and one that goes fold away", () => {
+    projects(named("app"), named("web"));
+    expect(list()).not.toMatch(/arriving|leaving/);
+    projects(named("app"), named("web"), named("docs"));
+    expect(list()).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class=item linkrow data-container data-living data-missing= data-project=\/work\/docs>/);
+    projects(named("app"), named("docs"));
+    expect(list()).toMatch(/class=nrow leaving \?inert=true aria-hidden=true><div class="nclip"><div class=item linkrow data-container data-living data-missing= data-project=\/work\/web>/);
+    // It is kept for as long as it folds away, and is gone then.
+    expect(timers).toHaveLength(1);
+    timers[0]();
+    expect(list()).not.toContain("data-project=/work/web");
+  });
+
+  it("has every row in its place at once for a person who asks for less motion", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    projects(named("app"), named("web"));
+    list();
+    projects(named("app"), named("web"), named("docs"));
+    expect(list()).not.toMatch(/arriving|leaving/);
+    projects(named("app"));
+    expect(list()).not.toMatch(/arriving|leaving/);
+    expect(timers).toHaveLength(0);
+  });
+
+  it("remembers where the button of a suggested folder was pressed, for the project that it adds to drop from", async () => {
+    vi.mocked(api).mockReset().mockResolvedValue({ projects: [named("app"), named("docs")], suggestions: [] });
+    state.projects = { projects: [named("app")], suggestions: ["/work/docs"] };
+    const button = { getBoundingClientRect: () => ({ left: 500, top: 400, width: 80, height: 40 }) };
+    (bound(projectsPage(), "data-suggestion=", "@click=") as (event: unknown) => void)({ currentTarget: button });
+    await vi.waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(takeDrop("project:/work/docs")).toEqual({ left: 500, top: 400, width: 80, height: 40 });
+    // The place is taken once, and a press that says nothing of its button leaves none.
+    expect(takeDrop("project:/work/docs")).toBeNull();
+    state.projects = { projects: [named("app")], suggestions: ["/work/web"] };
+    (bound(projectsPage(), "data-suggestion=", "@click=") as () => void)();
+    expect(takeDrop("project:/work/web")).toBeNull();
+  });
+
+  it("has the suggestions alive as well: their tiles breathe, and the button is where the project that it adds comes from", () => {
+    state.projects = { projects: [named("app")], suggestions: ["/work/docs"] };
+    expect(list()).toContain('<div class="item suggestion" data-living>');
+  });
+
+  it("shows the version of a tool in an element that rolls it to the one that replaces it", () => {
+    projects(named("app", [tool("nodejs", { current: "22.21.0" })]));
+    state.route = { page: "projects", project: "/work/app" };
+    expect(list()).toMatch(/<b><code>nodejs<\/code> <span class="ver" 22\.21\.0><\/span><\/b>/);
+  });
+});
+
+// The number of what a project misses, in its row, says its words whole for assistive technology (in the row, as the label of its button and its title
+// say them), and rolls among the words as the project comes to miss more or less, as the chip of the desktop's row does (mygo/ui/projects_motion.go).
+// The page has no DOM here: the template is read, and the counters are those of motion.ts on fake elements that the test keeps, one for each row, as
+// lit-html keeps the nodes of a template that it renders again.
+describe("the count of what a project misses", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  /** A project that asks for `tools` and lacks `lacking` of them. */
+  const asking = (name: string, tools: number, lacking: number): Project =>
+    ({
+      path: "/work/" + name,
+      name,
+      source: "added",
+      loading: false,
+      file: true,
+      missing: lacking,
+      tools: Array.from({ length: tools }, (_, at) => ({ sdk: "tool" + at, required: "1", plugin: true, ...(at < lacking ? {} : { current: "1" }) })),
+    }) as Project;
+  const listed = (...projects: Project[]) => {
+    state.projects = { projects, suggestions: [] };
+    state.route = { page: "projects", project: null };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    // A row that goes is kept for the fold that takes it away, which has a timer of its own (row-memory.ts): that is no count.
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    state.projects = null;
+  });
+
+  it("says its words whole in the line of the row, in a text that is not seen, and in the label and the title that the row has, and has the number rolled among the words that are seen", () => {
+    listed(asking("shop", 3, 3));
+    const shown = drawn(projectsPage());
+    expect(shown).toContain('<span class="countspoken">3 missing</span><span aria-hidden="true"><span class="countnum" 3></span> missing</span>');
+    expect(shown).toContain("aria-label=shop, /work/shop, 3 missing");
+    expect(shown).toContain("title=3 missing>");
+    expect(numbersIn(projectsPage())).toEqual(["3"]);
+  });
+
+  it("says them in the language of the page, with the number where it puts it", () => {
+    listed(asking("shop", 3, 3));
+    setLang("zh");
+    const shown = drawn(projectsPage());
+    expect(shown).toContain('<span class="countspoken">缺 3 个版本</span><span aria-hidden="true">缺 <span class="countnum" 3></span> 个版本</span>');
+    expect(shown).toContain("aria-label=shop, /work/shop, 缺 3 个版本");
+  });
+
+  it("has no counter in a line that does not count what is missing: the tools that a project has, an error, a project that is read, and one with no file", () => {
+    listed(
+      asking("fine", 2, 0),
+      { ...broken, name: "broken" } as Project,
+      { ...asking("loading", 0, 0), loading: true, file: false } as Project,
+      { ...asking("bare", 0, 0), file: false } as Project,
+    );
+    const shown = drawn(projectsPage());
+    expect(numbersIn(projectsPage())).toEqual([]);
+    expect(shown).toContain("2 tools");
+    expect(shown).not.toContain("countspoken");
+  });
+
+  it("rolls the number of the row that comes to miss less, and leaves the number of the other rows where it is", () => {
+    listed(asking("shop", 3, 3), asking("api", 2, 2));
+    const [shop, api] = counters.draw(projectsPage());
+    expect([spokenOf(shop), spokenOf(api)]).toEqual(["3", "2"]);
+    expect([rolls(shop), rolls(api)]).toEqual([false, false]);
+    listed(asking("shop", 3, 2), asking("api", 2, 2));
+    const [next, other] = counters.draw(projectsPage());
+    expect([next, other]).toEqual([shop, api]);
+    expect(drawn(projectsPage())).toContain('<span class="countspoken">2 missing</span>');
+    expect(spokenOf(shop)).toBe("2");
+    expect(placesOf(shop)).toEqual([{ digit: "2", rolling: true, going: "3" }]);
+    expect(rolls(api)).toBe(false);
+    expect(api.animations).toHaveLength(0);
+  });
+
+  it("rolls it up as the project comes to miss more", () => {
+    listed(asking("shop", 3, 1));
+    const [host] = counters.draw(projectsPage());
+    listed(asking("shop", 3, 3));
+    counters.draw(projectsPage());
+    expect(placesOf(host)).toEqual([{ digit: "3", rolling: true, going: "1" }]);
+  });
+
+  it("comes in with no roll where the project that was right comes to miss a version, and goes where it is put right", () => {
+    listed(asking("shop", 3, 0));
+    expect(counters.draw(projectsPage())).toHaveLength(0);
+    listed(asking("shop", 3, 1));
+    const [host] = counters.draw(projectsPage());
+    expect(spokenOf(host)).toBe("1");
+    expect(placesOf(host)).toEqual([{ digit: "1", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
+    listed(asking("shop", 3, 0));
+    expect(counters.draw(projectsPage())).toHaveLength(0);
+    expect(drawn(projectsPage())).toContain("3 tools");
+  });
+
+  it("plays nothing where the page is drawn again with the same number", () => {
+    listed(asking("shop", 3, 2));
+    const [host] = counters.draw(projectsPage());
+    counters.draw(projectsPage());
+    counters.draw(projectsPage());
+    expect(host.animations).toHaveLength(0);
+    expect(rolls(host)).toBe(false);
+  });
+
+  it("is the new number at once for a person who asks for less motion", () => {
+    // What the person asks for is the less motion, and not the wide window that has the details beside the list.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion") }));
+    listed(asking("shop", 3, 3));
+    const [host] = counters.draw(projectsPage());
+    listed(asking("shop", 3, 2));
+    counters.draw(projectsPage());
+    expect(spokenOf(host)).toBe("2");
+    expect(placesOf(host)).toEqual([{ digit: "2", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
   });
 });

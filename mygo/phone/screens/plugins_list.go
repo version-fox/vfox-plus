@@ -29,6 +29,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The states of the registry under its search and its filter.
@@ -161,11 +162,15 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 	}
 	rest := func() int { return len(shown()) - min(len(shown()), st.limit.Get()) }
 	readOnly := r.readOnly(k)
+	// The cards settle in one after another as the registry is shown (pages.Arrival): the first eight, and the others where they are.
+	var arrival pages.Arrival
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)
-				r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
+				arrival.Hold(k, "cards", 0, func() {
+					r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
+				})
 			})
 			kit.Collapsible(k, "showMoreRow", func() bool { return rest() > 0 }, func() {
 				kit.Button(k, func() kit.ButtonSpec {

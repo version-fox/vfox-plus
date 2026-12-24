@@ -33,6 +33,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
 // The states of the notices that the computer lists: there are some, there are none, the computer has no route of them
@@ -301,13 +302,14 @@ func (r *Root) noticesPage(k kit.Ctx) {
 			case noticesListed:
 				r.noticeGroupsView(k, groups.Get, by, clock.Get, target, func() { r.ignoredSection(k, ignored.Get, ignoredOpen) })
 			case noticesNone:
-				empty := func() kit.StatusSpec {
-					return kit.StatusSpec{Icon: "notices", Title: tr("noticesEmptyTitle"), Body: tr("noticesEmptyBody")}
-				}
-				ui.Show(func() bool { return len(ignored.Get()) == 0 }, func() { statusView(k, empty) }, func() {
+				// The badge of the message is the small picture that is awake on touch (calmMark).
+				title, body := func() string { return tr("noticesEmptyTitle") }, func() string { return tr("noticesEmptyBody") }
+				ui.Show(func() bool { return len(ignored.Get()) == 0 }, func() {
+					calmStatusView(k, "notices-empty", "notices", shapes.ShapeSunny, title, body)
+				}, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 						ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
-							kit.StatusMessage(k, empty)
+							calmStatus(k, "notices-empty", "notices", shapes.ShapeSunny, title, body)
 							r.ignoredSection(k, ignored.Get, ignoredOpen)
 						})
 					})
@@ -365,14 +367,21 @@ func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(
 		}
 		return pages.Group{}, false
 	}
+	// The titles of the groups and the notices settle in one after another as the page is shown (pages.Arrival): the first eight, from
+	// below, and the others are where they are. A row that is made after the page was shown, as one is when a notice is marked and
+	// grows into another group, is in its place at once.
+	arrival := &pages.Arrival{}
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
 			for _, state := range noticeGroups {
 				ui.Show(func() bool { _, has := group(state); return has }, func() {
 					ui.Column().Key("group/" + string(state)).Style(s.Gap(2)).Children(func() {
-						r.noticeGroupHeader(k, state, group, resolvedOpen, func() bool { return len(groups()) == 1 })
+						// The title and the line under it come in as one part, 2 dp apart as they are in the group.
+						comesIn(k, arrival, func() {
+							r.noticeGroupHeader(k, state, group, resolvedOpen, func() bool { return len(groups()) == 1 })
+						}).Style(s.Gap(2))
 						ui.Show(func() bool { return state != notice.StateResolved || resolvedOpen.Get() || len(groups()) == 1 }, func() {
-							r.noticeGroupRows(k, state, group, by, now, target, ids, back)
+							r.noticeGroupRows(k, state, group, by, now, target, ids, back, arrival)
 						})
 					})
 				})

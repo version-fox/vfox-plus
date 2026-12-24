@@ -21,6 +21,7 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { VersionEntry } from "./api";
+import { countedText } from "./count-text";
 import { txt } from "./dom";
 import { getLang, t, tf, tn } from "./i18n";
 import { openMenu } from "./overlay";
@@ -34,6 +35,7 @@ import { progressText, taskTitle } from "./task-text";
 import { update } from "./render";
 import { chip, icon, named, pageHeader, spinner, stateBlock, tag, wavy } from "./ui";
 import { facetGroups, filterVersions, type Kind } from "./search-model";
+import { arrives, noteWork, stamped, workedRecently } from "./toolchain-motion";
 import { INSTALLS, versionTask } from "./version-model";
 
 /** Whether a chip of any facet is on. */
@@ -101,6 +103,10 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
   const task = versionTask(state.tasks, state.environment, detail.name, version.Version, INSTALLS);
   const additions = (version.Additions || []).map((a) => (a.Version ? a.Name + " " + a.Version : a.Name)).join(", ");
   const install = (use: boolean) => runTask({ operation: "install", sdk: detail.name, version: version.Version, ...(use ? { use } : {}) });
+  // The work ends before the list of what is installed is read again: the check that comes soon after the progress is stamped on where
+  // the progress was, and one that the row is made with is not (toolchain-motion.ts).
+  const work = detail.name + "@" + version.Version;
+  if (task) noteWork(work);
   return html`<div class="item vrow">
     <span class="grow">
       <span class="titleline">
@@ -112,7 +118,7 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
       ${additions ? html`<span class="muted t-body">${additions}</span>` : nothing}
     </span>
     ${task
-      ? html`<span class="busy" data-installing=${version.Version}>
+      ? html`<span class="busy" data-installing=${version.Version} ${arrives("self", 1)}>
           <span class="installing">
             ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
             <span class="t-label muted">${progressText(task)}</span>
@@ -121,7 +127,7 @@ function row(detail: DetailState, version: VersionEntry, installed: boolean, sou
             @click=${() => cancelTask(task.id)}>${icon("close", "sm")}</button>
         </span>`
       : installed
-        ? html`<button type="button" class="btn text installed" data-installed=${version.Version} disabled>
+        ? html`<button type="button" class="btn text installed" data-installed=${version.Version} disabled ${stamped(workedRecently(work))}>
             ${icon("check", "sm")}<span>${t("installed")}</span></button>`
         : readOnly()
           ? nothing
@@ -145,9 +151,9 @@ function list(detail: DetailState) {
   const showSource = !!choice?.everything;
   const shown = rows.slice(0, detail.limit);
   return html`${chips(detail)}
-    <div class="filterline"><span class="muted t-label-l" id="vCount" role="status">${tn("oneVersion", "nVersions", rows.length)}</span></div>
+    <div class="filterline"><span class="muted t-label-l" id="vCount" role="status">${countedText(tn("oneVersion", "nVersions", rows.length), rows.length)}</span></div>
     ${rows.length
-      ? html`<div id="vList" class="list">${repeat(
+      ? html`<div id="vList" class="list" ${arrives("rise")}>${repeat(
           shown,
           // A plugin may list one version more than once: each entry of the answer is a row of its own.
           (version) => version,

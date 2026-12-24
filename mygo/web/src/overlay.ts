@@ -27,7 +27,8 @@ import { closeOnScrim, focusInto, syncModality } from "./modal";
 import { giveBack } from "./page-focus";
 import { update } from "./render";
 import { state } from "./state";
-import { leaveCopy, lessMotion } from "./transition";
+import { popIn, popOut, roll, takeOpener, unroll } from "./surfaces";
+import { lessMotion } from "./transition";
 import { icon } from "./ui";
 
 export interface MenuItem {
@@ -101,6 +102,8 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
   menu.style.left = Math.max(MENU_EDGE, x) + "px";
   menu.style.top = top + "px";
   menu.style.maxHeight = maxHeight + "px";
+  // It grows from the point where its box meets that of its anchor (surfaces.ts: pivot), and its entries come after one another.
+  unroll(menu, box, alignEnd);
   // The focus starts on the choice of a menu of choices, and else on the first entry, which a long menu scrolls to.
   const first = menu.querySelector<HTMLElement>('button[aria-checked="true"]') ?? menu.querySelector<HTMLElement>("button");
   first?.focus({ preventScroll: true });
@@ -135,7 +138,7 @@ export function closeMenu(): void {
   opener?.setAttribute("aria-expanded", "false");
   const menu = menuElement();
   if (!menu?.classList.contains("open")) return;
-  leaveCopy(menu);
+  roll(menu);
   menu.classList.remove("open");
 }
 
@@ -183,6 +186,9 @@ function onEscape(event: KeyboardEvent): void {
 export function openSheet(sheet: Sheet): () => void {
   const element = scrim();
   if (!element) return () => {};
+  // The control that was pressed to open it, which the sheet grows from (surfaces.ts); none for a sheet that a timer or an answer opens.
+  const opener = takeOpener();
+  const coming = !element.classList.contains("open");
   if (!current) before = document.activeElement as HTMLElement | null;
   current?.sheet.onClose?.();
   const key = ++opened;
@@ -199,6 +205,8 @@ export function openSheet(sheet: Sheet): () => void {
     if (current?.key === key && dialog) focusInto(dialog);
   }, 50);
   update();
+  // A sheet that replaces one that is open does not come again; the one that is opened grows from its control.
+  if (coming) popIn(element, opener);
   return () => {
     if (current?.key === key) closeSheet();
   };
@@ -209,7 +217,8 @@ export function closeSheet(): void {
   if (!current || !element) return;
   const sheet = current.sheet;
   current = null;
-  leaveCopy(element);
+  // It goes back into the control that it grew from, on a copy of it (surfaces.ts), and is gone at once.
+  popOut(element);
   element.classList.remove("open");
   closeOnScrim(element, null);
   document.removeEventListener("keydown", onEscape);

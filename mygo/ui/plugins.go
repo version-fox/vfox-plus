@@ -27,6 +27,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The filters of the plugin registry.
@@ -171,6 +172,9 @@ func (a *App) pluginsPage(k kit.Ctx) {
 		return list
 	}, sameRows)
 	kit.Pane(k, func() {
+		// The cards settle in one row after another as the registry is shown (pages.Arrival): the first eight rows, which are rows of
+		// cards, as large as the window is: where the processor draws it they are in their places at once.
+		arrival := pages.Arrival{Heavy: true}
 		var width listWidth
 		width.sized(mui.List(rows, func(row registryRow) string {
 			if row.kind == "cards" {
@@ -191,16 +195,18 @@ func (a *App) pluginsPage(k kit.Ctx) {
 					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("pluginsNoMatch")} })
 				default:
 					names, per := strings.Fields(row.names), row.per
-					mui.Row().Style(s.Gap(cardGap), s.Align(s.Stretch), s.Margin(0, registryInset, cardGap, registryInset)).Children(func() {
-						for column := range per {
-							if column >= len(names) {
-								mui.Box().Style(s.Grow(1), s.Basis(0))
-								continue
+					arrival.Hold(k, "cards", 0, func() {
+						mui.Row().Style(s.Gap(cardGap), s.Align(s.Stretch), s.Margin(0, registryInset, cardGap, registryInset)).Children(func() {
+							for column := range per {
+								if column >= len(names) {
+									mui.Box().Style(s.Grow(1), s.Basis(0))
+									continue
+								}
+								name := names[column]
+								a.pluginCard(k, model, func() core.AvailablePlugin { return plugin(name) }).
+									Style(s.Grow(1), s.Basis(0), s.Height(func() float32 { return cardHeight + cardTextLines*(k.TextScale()-1) }))
 							}
-							name := names[column]
-							a.pluginCard(k, model, func() core.AvailablePlugin { return plugin(name) }).
-								Style(s.Grow(1), s.Basis(0), s.Height(func() float32 { return cardHeight + cardTextLines*(k.TextScale()-1) }))
-						}
+						})
 					})
 				}
 			})
@@ -275,6 +281,7 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 				})
 				mui.Spacer()
 				type button int
+				before := button(-1)
 				mui.DynamicOn(func() button {
 					switch {
 					case adding():
@@ -284,19 +291,28 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 					}
 					return 0
 				}, func(b button) {
+					was := before
+					before = b
 					switch b {
 					case 1:
 						kit.LoadingIndicator(k, func() kit.LoadingSpec {
 							return kit.LoadingSpec{ID: "adding", Size: 40, Label: a.T("loading")}
 						})
 					case 2:
-						// A check, which says that it is there; a press opens it.
-						kit.IconButton(k, func() kit.IconButtonSpec {
-							return kit.IconButtonSpec{
-								ID: "added", Icon: "check", Tooltip: a.T("pluginsAdded"),
-								OnClick: func() { a.showSdk(name) },
-							}
-						})
+						// A check, which says that it is there; a press opens it. It is stamped on where the work ends in it.
+						check := func() {
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{
+									ID: "added", Icon: "check", Tooltip: a.T("pluginsAdded"),
+									OnClick: func() { a.showSdk(name) },
+								}
+							})
+						}
+						if was == 1 {
+							pages.Stamp(k, check)
+						} else {
+							check()
+						}
 					default:
 						kit.IconButton(k, func() kit.IconButtonSpec {
 							return kit.IconButtonSpec{

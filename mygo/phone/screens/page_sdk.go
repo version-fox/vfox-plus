@@ -23,6 +23,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The tabs of the page of an SDK.
@@ -38,6 +39,12 @@ type sdkData struct {
 	view      func() environmentView
 	inventory func() app.Resource[remote.Inventory]
 	profile   func() app.Resource[*remote.Profile]
+	// arrival numbers the rows of the page that come in on their turns, and side is where those of the tab that is shown come from: the
+	// end, where the page comes from, or the start for the tab that is before the one that was shown.
+	arrival *pages.Arrival
+	side    float32
+	// visit counts the times that a tab was shown, which is the key of the arrival: a tab that comes back is a list that is shown anew.
+	visit int
 }
 
 // installed is the plugin of the page among those installed, which a binding follows.
@@ -78,6 +85,8 @@ func (r *Root) sdkPage(k kit.Ctx, page app.Page) {
 		}
 		return tab.Get()
 	}
+	data.arrival = &pages.Arrival{}
+	side, first, visit := float32(1), true, 0
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		r.sdkHeader(k, data)
 		r.sdkMissing(k, data)
@@ -85,11 +94,23 @@ func (r *Root) sdkPage(k kit.Ctx, page app.Page) {
 		r.sdkTabs(k, data, tab, options)
 		ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 			ui.DynamicOn(shown, func(shown string) {
+				// What the tab shows comes from the side that the tab is on: from the end for the options, which are after the
+				// versions, and from the start for the versions that the options are before.
+				if !first {
+					side = 1
+					if shown != sdkTabOptions {
+						side = -1
+					}
+				}
+				first = false
+				visit++
+				here := data
+				here.side, here.visit = side, visit
 				if shown == sdkTabOptions {
-					r.sdkOptionsTab(k, data)
+					pages.Slide(k, side, 0, func() { r.sdkOptionsTab(k, here) }).Style(s.Grow(1), s.Shrink(1))
 					return
 				}
-				r.sdkVersionsTab(k, data)
+				r.sdkVersionsTab(k, here)
 			})
 		})
 	})

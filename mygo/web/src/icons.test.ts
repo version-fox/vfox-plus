@@ -32,6 +32,9 @@ describe("icons", () => {
     for (const m of text.matchAll(/#(i-[a-z0-9-]+)/g)) referred.add(m[1]);
     for (const m of text.matchAll(/\bicon\(\s*["']([a-z0-9-]+)["']/g)) referred.add("i-" + m[1]);
     for (const m of text.matchAll(/\bicon:\s*["']([a-z0-9-]+)["']/g)) referred.add("i-" + m[1]);
+    // The icon of a calm state is the second argument of calmState(), and that of a destination of the palette the third of goTo().
+    for (const m of text.matchAll(/\bcalmState\(\s*["'][^"']*["'],\s*["']([a-z0-9-]+)["']/g)) referred.add("i-" + m[1]);
+    for (const m of text.matchAll(/\bgoTo\(\s*\{[^}]*\},\s*["'][^"']*["'],\s*["']([a-z0-9-]+)["']/g)) referred.add("i-" + m[1]);
   }
   // The icons of the kinds of environments, which environment-text.ts names.
   for (const kind of ["local", "wsl", "container", "ssh"]) referred.add("i-" + environmentIcon({ id: kind, kind, name: kind, running: true }));

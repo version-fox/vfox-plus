@@ -38,27 +38,35 @@ func (a *App) unavailablePage(k kit.Ctx) {
 			availability := vfox.Get().Availability
 			return availability == state.VfoxNotFound || availability == state.VfoxBroken
 		}, func() {
+			// The four ways out come in one after another (kit.Stagger), each in a holder of its own: the buttons keep the pose that
+			// their press gives them.
 			actions := []func(){
-				func() { a.installButton(k, model, kit.FilledButton) },
+				func() { comesInBox(k, 0, func() { a.installButton(k, model, kit.FilledButton) }) },
 				func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "locate", Kind: kit.TonalButton, Icon: "folder", Label: a.T("vfoxLocate"), OnClick: a.locateVfox}
+					comesInBox(k, 1, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "locate", Kind: kit.TonalButton, Icon: "folder", Label: a.T("vfoxLocate"), OnClick: a.locateVfox}
+						})
 					})
 				},
 				func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID: "retry", Kind: kit.OutlinedButton, Icon: "retry", Label: a.T("actionRetry"),
-							OnClick: func() { go model.Vfox.Apply(model.Preference()) },
-						}
+					comesInBox(k, 2, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "retry", Kind: kit.OutlinedButton, Icon: "retry", Label: a.T("actionRetry"),
+								OnClick: func() { go model.Vfox.Apply(model.Preference()) },
+							}
+						})
 					})
 				},
 				func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID: "guide", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("vfoxInstallGuide"),
-							OnClick: func() { a.openURL(linkVfoxInstall) },
-						}
+					comesInBox(k, 3, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "guide", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("vfoxInstallGuide"),
+								OnClick: func() { a.openURL(linkVfoxInstall) },
+							}
+						})
 					})
 				},
 			}

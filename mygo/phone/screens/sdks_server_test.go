@@ -112,9 +112,11 @@ type sdkFake struct {
 	desk   *noticeDesk
 	events chan [2]string
 
-	mu    sync.Mutex
-	gate  chan struct{}
-	calls []sdkCall
+	mu   sync.Mutex
+	gate chan struct{}
+	// releases let go of what Hold holds, each once, which the end of the test does for the ones that it did not.
+	releases []func()
+	calls    []sdkCall
 }
 
 // newSDKFake starts a computer on a local TLS server, which the test closes.
@@ -134,6 +136,17 @@ func newSDKFake(t *testing.T) *sdkFake {
 	}
 	fake.desk = newNoticeDesk(fake.noticeSources, fake.tellNotices)
 	fake.server = newTLSServer(t, http.HandlerFunc(fake.serve))
+	// A read that Hold holds waits in a handler, and closing the server waits for its handlers: a test that ends before it lets the read
+	// go (a failed one, which ends at its first failure) would not end. The cleanups run last to first, so this one runs before the
+	// server is closed.
+	t.Cleanup(func() {
+		fake.mu.Lock()
+		releases := slices.Clone(fake.releases)
+		fake.mu.Unlock()
+		for _, release := range releases {
+			release()
+		}
+	})
 	return fake
 }
 
@@ -166,13 +179,19 @@ func (f *sdkFake) tellNotices() {
 }
 
 // Hold makes GET /api/inventory wait until the returned function is called, so
-// that a test can see the loading state. The function may be called once.
+// that a test can see the loading state. The function may be called as often as
+// it is, and does what it does once: a test that is to end whichever way it ends
+// registers it with t.Cleanup, and calls it where the read is to go on. The end of
+// the test lets go of what it held in any case (newSDKFake).
 func (f *sdkFake) Hold() func() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gate = make(chan struct{})
 	gate := f.gate
-	return func() { close(gate) }
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	f.releases = append(f.releases, release)
+	return release
 }
 
 // Requests returns the requests of method whose path starts with prefix, in the

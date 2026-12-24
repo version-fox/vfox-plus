@@ -15,9 +15,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Counters, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { loadDoctor } from "./data";
+import { setLang } from "./i18n";
 import { reconcileToolchain, toolchainPage } from "./toolchain";
 import { drawn } from "./fake-page";
+import { forgetRows } from "./row-memory";
 import { emptyDoctor, state } from "./state";
 import type { Route } from "./route";
 
@@ -110,5 +113,87 @@ describe("the doctor of the toolchain", () => {
   it("is not asked by the list, which shows no version", () => {
     show({ page: "toolchain", sdk: null, download: false });
     expect(loadDoctor).not.toHaveBeenCalled();
+  });
+});
+
+// The count of the versions in the row of a plugin says its words whole for assistive technology, in the row that holds it, and rolls its number among
+// the words where a version comes or goes (count-text.ts). The page has no DOM here: the template is read, and the counters are those of motion.ts on fake
+// elements that the test keeps, one for each row, as lit-html keeps the nodes of a template that it renders again.
+describe("the count of versions in the row of a plugin", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const plugins = (...list: [name: string, versions: string[]][]) => {
+    state.route = { page: "toolchain", sdk: null, download: false };
+    state.inventory!.installed.value = list.map(([Name, Versions]) => ({ Name, Versions, HasCurrent: false, Current: "" }));
+  };
+  const rowsOf = () => drawn(toolchainPage());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    counters = new Counters();
+    forgetRows();
+  });
+
+  afterEach(() => {
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    setLang("en");
+  });
+
+  it("says its words whole in each row in a text that is not seen, which is one version for one and the number of them for the others", () => {
+    plugins(["java", ["21"]], ["nodejs", ["24.11.1", "22.21.0", "20.19.5"]], ["go", []]);
+    const shown = rowsOf();
+    expect(shown).toContain('<span class="countspoken">1 version</span><span aria-hidden="true"><span class="countnum" 1></span> version</span>');
+    expect(shown).toContain('<span class="countspoken">3 versions</span><span aria-hidden="true"><span class="countnum" 3></span> versions</span>');
+    expect(shown).toContain('<span class="countspoken">0 versions</span>');
+    expect(numbersIn(toolchainPage())).toEqual(["1", "3", "0"]);
+  });
+
+  it("says them in the language of the page, with the number where it puts it", () => {
+    plugins(["java", ["21"]], ["nodejs", ["24.11.1", "22.21.0"]]);
+    setLang("zh");
+    const shown = rowsOf();
+    expect(shown).toContain('<span class="countspoken">1 个版本</span><span aria-hidden="true"><span class="countnum" 1></span> 个版本</span>');
+    expect(shown).toContain('<span class="countspoken">2 个版本</span><span aria-hidden="true"><span class="countnum" 2></span> 个版本</span>');
+  });
+
+  it("has the number of the row that gains a version roll, and the number of the others stay where it is", () => {
+    plugins(["java", ["21"]], ["nodejs", ["24.11.1", "22.21.0"]]);
+    const [java, nodejs] = counters.draw(toolchainPage());
+    expect([spokenOf(java), spokenOf(nodejs)]).toEqual(["1", "2"]);
+    plugins(["java", ["21"]], ["nodejs", ["24.11.1", "22.21.0", "20.19.5"]]);
+    const [same, rolled] = counters.draw(toolchainPage());
+    expect([same, rolled]).toEqual([java, nodejs]);
+    expect(rolls(java)).toBe(false);
+    expect(java.animations).toHaveLength(0);
+    expect(spokenOf(nodejs)).toBe("3");
+    expect(placesOf(nodejs)).toEqual([{ digit: "3", rolling: true, going: "2" }]);
+  });
+
+  it("rolls it from many to one, where the words go from the many to the one, which the 1 is the number of", () => {
+    plugins(["nodejs", ["24.11.1", "22.21.0"]]);
+    const [host] = counters.draw(toolchainPage());
+    plugins(["nodejs", ["24.11.1"]]);
+    counters.draw(toolchainPage());
+    expect(drawn(toolchainPage())).toContain('<span class="countspoken">1 version</span>');
+    expect(placesOf(host)).toEqual([{ digit: "1", rolling: true, going: "2" }]);
+  });
+
+  it("is the new number at once for a person who asks for less motion", () => {
+    // What the person asks for is the less motion, and not the wide window that has the details beside the list.
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion") }));
+    plugins(["nodejs", ["24.11.1", "22.21.0"]]);
+    const [host] = counters.draw(toolchainPage());
+    plugins(["nodejs", ["24.11.1", "22.21.0", "20.19.5"]]);
+    counters.draw(toolchainPage());
+    expect(spokenOf(host)).toBe("3");
+    expect(placesOf(host)).toEqual([{ digit: "3", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
   });
 });

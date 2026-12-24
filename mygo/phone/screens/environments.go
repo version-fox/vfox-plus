@@ -411,7 +411,8 @@ func (r *Root) environmentChoices(c kit.Ctx, list func() remote.Environments, cl
 				kit.Label(c, msg("environmentDiscovering"), kit.Type(kit.BodyMedium), c.Colors().OnSurfaceVariant).Style(s.Grow(1), s.Shrink(1))
 			})
 		})
-		ui.ScrollView().Style(s.MaxHeight(360)).Children(func() {
+		// A finger pulls the list down to have the computer look for its environments again, as the button of the dialog does.
+		refreshable(ui.ScrollView().Style(s.MaxHeight(360)), func() bool { return list().Discovering }, r.refreshEnvironments).Children(func() {
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				ids := func() []string {
 					var ids []string

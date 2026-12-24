@@ -187,8 +187,9 @@ func (r *Root) showLicenses() {
 									OnClick:  func() { toggle(i) },
 								}}
 							}), func() bool { return isOpen(i) }, expandedWords)
-							// The notice grows under its name as it opens and collapses into it as it shuts (kit.Collapsible would show it at
-							// once: the phone draws no transition, whose layers cost memory), and the works after it follow.
+							// The notice grows under its name as it opens and collapses into it as it shuts, as what kit.Collapsible has
+							// grow does (it makes no layer: the phone draws no transition, whose layers cost memory), and the works after
+							// it follow.
 							ui.Show(func() bool { return isOpen(i) }, func() {
 								kit.Label(k, entries[i].text, style, cs.OnSurfaceVariant, kit.Selectable(), kit.Monospace(), kit.Breakable()).
 									Style(s.Padding(8, 16, 8, 16), kit.CollapseRoom(k))

@@ -21,11 +21,14 @@ import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
 import { foldNew, overviewPage, reconcileOverview } from "./overview";
+import { afterOverview } from "./overview-motion";
 import { forgetRows } from "./row-memory";
 import { emptyDoctor, emptyNotices, forgetEnvironmentData, state } from "./state";
 
 // The pictures of the overview are elements of the page, which a test has none of.
 vi.mock("./pictures", () => ({ chosenView: () => "list" }));
+// What brings the page alive once it is drawn needs the page: the test sees that it was asked, and for what.
+vi.mock("./overview-motion", async (original) => ({ ...(await original<typeof import("./overview-motion")>()), afterOverview: vi.fn() }));
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadDoctor: vi.fn(),
@@ -127,7 +130,7 @@ describe("the section of what needs attention", () => {
     expect(markup).not.toContain("old: 1 version is missing");
     expect((markup.match(/data-mark=/g) ?? []).length).toBe(3);
     // The hooks that the flows of the end-to-end build and the census press.
-    expect(markup).toContain("id=h-attention");
+    expect(markup).toContain('id="h-attention"');
     expect(markup).toContain('id="attentionList"');
     expect(markup).toContain("data-finding=sdk.drift");
     expect(markup).toContain('class="rowopen"');
@@ -212,8 +215,44 @@ describe("the section of what needs attention", () => {
     expect(markup).toContain("Nothing needs attention.");
     expect(markup).toContain('id="doctorCheck"');
     expect(rows(markup)).toBe(0);
+    // The title has the calm mark beside it, as the check of the desktop has: a small sun that breathes while it is touched, hidden from
+    // assistive technology and with no word of its own (its tooltip says what the row says). The row under it is as it was.
+    expect(markup).toContain('<span class="titlemark"><h2 class="sectiontitle" id="h-attention">Needs attention</h2><span class="calm" data-calm=attention-calm data-state=Nothing needs attention. title=Nothing needs attention. aria-hidden="true">');
+    expect(markup).toContain("#i-check-circle");
+    expect(markup).toContain('data-notices="empty"');
+    expect(markup).toContain("#i-verified");
     setLang("zh");
     expect(section()).toContain("没有需要处理的事项。");
+    expect(section()).toContain("data-state=没有需要处理的事项。 title=没有需要处理的事项。");
+  });
+
+  it("has the calm mark beside the title only where nothing is new, nothing that was read still needs attention, and the health is not being asked for", () => {
+    const mark = "class=\"calm\"";
+    withNotices();
+    expect(section()).toContain(mark);
+    // A notice that is new, one that was read and still needs attention, and the health that is being asked for again: none is calm.
+    withNotices(project("a"));
+    expect(section()).not.toContain(mark);
+    withNotices(asRead(project("a")));
+    expect(section()).not.toContain(mark);
+    expect(section()).toContain("Nothing new. 1 notice that you marked as read still needs attention.");
+    withNotices();
+    state.doctor = { ...state.doctor, loading: true };
+    expect(section()).not.toContain(mark);
+    state.doctor = { ...state.doctor, loading: false };
+    expect(section()).toContain(mark);
+    // Before the computer has said the notices, and where it could not, the section does not say that nothing needs attention.
+    state.notices = { ...emptyNotices(), loading: true };
+    expect(section()).not.toContain(mark);
+    state.notices = { ...emptyNotices(), error: "The notices are broken." };
+    expect(section()).not.toContain(mark);
+    // The title is the same node with and without the mark: only what is beside it changes, so that nothing that has the focus is made again.
+    withNotices();
+    const calm = section();
+    withNotices(project("a"));
+    const busy = section();
+    const head = (markup: string) => markup.slice(markup.indexOf('<div class="grouphead">'), markup.indexOf("</h2>") + 5);
+    expect(head(calm)).toBe(head(busy));
   });
 
   it("tells nothing new from what was read and still needs attention", () => {
@@ -320,5 +359,55 @@ describe("the section of what needs attention", () => {
     expect(markup).not.toContain("noticesAll");
     expect(markup).not.toContain("flutter");
     expect(markup).not.toContain("shop: 1 version is missing");
+  });
+});
+
+// What the overview does once it is drawn is the page's own (overview-motion.ts); here is only what the template gives it to work on.
+describe("the overview that comes alive once it is drawn", () => {
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+
+  beforeEach(() => {
+    vi.mocked(afterOverview).mockClear();
+    vi.stubGlobal("window", { setTimeout: vi.fn() });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    inventoryOf("ready");
+    forgetRows();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws the refresh icon with no class that turns it, as the work runs and as it does not: the icon turns by an animation that the page plays", () => {
+    const icon = /id="overviewRefresh"[^>]*> <svg class=ic aria-hidden="true">/;
+    expect(flat(overviewPage())).toMatch(icon);
+    refreshButton(overviewPage())!();
+    const working = flat(overviewPage());
+    expect(working).toMatch(icon);
+    expect(working).not.toContain("spin");
+  });
+
+  it("asks the page to come alive once for each drawing, the first after the page is shown being the one that brings its parts in, and with whether the work runs", async () => {
+    overviewPage();
+    overviewPage();
+    await Promise.resolve();
+    expect(vi.mocked(afterOverview).mock.calls.map(([drawn]) => drawn)).toEqual([
+      { first: true, spinning: false },
+      { first: false, spinning: false },
+    ]);
+    // The page is left and shown again: the first drawing is a first one again. A press of refresh starts the work, which the next drawing says.
+    forgetRows();
+    vi.mocked(afterOverview).mockClear();
+    refreshButton(overviewPage())!();
+    overviewPage();
+    await Promise.resolve();
+    expect(vi.mocked(afterOverview).mock.calls.map(([drawn]) => drawn)).toEqual([
+      { first: true, spinning: false },
+      { first: false, spinning: true },
+    ]);
+  });
+
+  it("holds what is in use in the place of its view, as a list where there is no map, with the list that it was", () => {
+    const markup = flat(overviewPage());
+    expect(markup).toMatch(/<div class="views"><div class=viewslot data-slot=list \?inert=false aria-hidden=>[\s\S]*id="inUseList"/);
+    expect(markup).not.toContain("data-slot=map");
+    expect(markup).not.toContain("leaving");
   });
 });

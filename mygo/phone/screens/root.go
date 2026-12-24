@@ -576,11 +576,34 @@ func (r *Root) route(k kit.Ctx, route *ui.Route) {
 	r.pageScreen(k, page)
 }
 
-// tabView is what the tabs show: a tab, of an environment. Switching either shows it
-// with a transition, and with the state of a new view.
-type tabView struct {
-	tab         app.Tab
-	environment string
+// tabSide tells where the tab that is shown now lies along the bar, from the one shown before it: -1 on the side of the start
+// of the bar, 1 on the side of its end, 0 where it is the same tab (the first one that is shown). The view of a tab slides in from
+// that side (kit.SharedAxisX), as the bar moves from one destination to the next; first is the tab shown as the view is made,
+// and now gives the tab shown, which tabSide reads as a view is made for it, once.
+func tabSide(first app.Tab, now func() app.Tab) func() float32 {
+	last := first
+	return func() float32 {
+		tab := now()
+		side := float32(0)
+		switch {
+		case tabIndex(tab) > tabIndex(last):
+			side = 1
+		case tabIndex(tab) < tabIndex(last):
+			side = -1
+		}
+		last = tab
+		return side
+	}
+}
+
+// tabIndex is where a tab is in the bar, from its start.
+func tabIndex(tab app.Tab) int {
+	for i, t := range app.Tabs() {
+		if t == tab {
+			return i
+		}
+	}
+	return -1
 }
 
 // tabShell is the root of the router: the page of the tab shown, above the dock of
@@ -599,15 +622,19 @@ func (r *Root) tabShell(k kit.Ctx) {
 			snapshot, _ := notices.Get().Value()
 			return pages.BadgeCount(snapshot)
 		}
-		shown := func() tabView { return tabView{tab: r.tab.Get(), environment: view().chosen.ID} }
-		kit.SwitchView(k, kit.FadeThrough, nil, shown, func(shown tabView) {
-			// The overview says so itself, beside the tasks of every environment, and the
-			// settings stay, where another executable of vfox can be named.
-			if shown.tab == app.TabOverview || shown.tab == app.TabSettings {
-				r.tabPage(k, shown.tab)
-				return
-			}
-			r.unlessUnavailable(k, func() string { return tabTitle(shown.tab) }, view, func() { r.tabPage(k, shown.tab) })
+		environment := func() string { return view().chosen.ID }
+		// Another environment is another set of tabs, which rise into their place; another tab of the same environment is a step
+		// along the bar, which slides in from the side that it is on (tabSide).
+		kit.SwitchView(k, kit.FadeThrough, nil, environment, func(string) {
+			kit.SwitchView(k, kit.SharedAxisX, tabSide(r.tab.Peek(), r.tab.Get), r.tab.Get, func(tab app.Tab) {
+				// The overview says so itself, beside the tasks of every environment, and the
+				// settings stay, where another executable of vfox can be named.
+				if tab == app.TabOverview || tab == app.TabSettings {
+					r.tabPage(k, tab)
+					return
+				}
+				r.unlessUnavailable(k, func() string { return tabTitle(tab) }, view, func() { r.tabPage(k, tab) })
+			}).Style(s.Grow(1), s.Shrink(1))
 		}).Style(s.Grow(1), s.Shrink(1))
 		r.taskDock(k, func() bool { return tabHasDock(r.tab.Get()) }, 8)
 		kit.NavBar(k, func() kit.NavBarSpec {

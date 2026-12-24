@@ -58,23 +58,26 @@ func (r *Root) projectsTab(k kit.Ctx) {
 // cannot: a computer with an older vfox+ has no projects to show.
 func (r *Root) projectsBody(k kit.Ctx, res func() app.Resource[remote.Projects]) {
 	r.projectList(k, res, func(list func() remote.Projects) {
+		rows := r.projectRows(k)
 		empty := func() bool { return len(list().Projects) == 0 && len(list().Suggestions) == 0 }
 		ui.Show(empty, func() {
-			statusView(k, r.noProjects(k))
+			// A finger pulls the message down as it does the list: a project may have been added on the computer since.
+			pullableStatus(k, r.noProjects(k), func() bool { return res().Loading() }, r.service.RefreshProjects)
 		}, func() {
-			ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+			// A finger pulls the list down to have the computer read the projects again, and the indicator spins while it does.
+			refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1)), func() bool { return res().Loading() }, r.service.RefreshProjects).Children(func() {
 				ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(8)).Children(func() {
 					ui.Show(func() bool { return len(list().Projects) == 0 }, func() {
 						kit.StatusMessage(k, r.noProjects(k))
 					}, func() {
-						kit.ListGroup(k, func() []kit.ListItemSpec {
+						rows.List(func() []kit.ListItemSpec {
 							projects := list().Projects
-							rows := make([]kit.ListItemSpec, 0, len(projects))
+							items := make([]kit.ListItemSpec, 0, len(projects))
 							for _, project := range projects {
-								rows = append(rows, r.projectRow(k, project, itemOf(func() []remote.Project { return list().Projects },
+								items = append(items, r.projectRow(k, rows, project, itemOf(func() []remote.Project { return list().Projects },
 									projectPath, project.Path)))
 							}
-							return rows
+							return items
 						})
 					})
 					ui.Show(func() bool { return len(list().Suggestions) > 0 }, func() {
@@ -133,6 +136,22 @@ func (r *Root) projectList(k kit.Ctx, res func() app.Resource[remote.Projects], 
 	})
 }
 
+// pullableStatus is statusView that a finger pulls down to have what the view lists read again (refreshable), as it does the list that the
+// message stands in for: busy says that it is being read, and refresh asks for it. The message is in a scroll container of its own, which
+// the finger pulls: in the middle of the view where the text is small, as statusView has it, and at the top of what scrolls where the text
+// is large, so that a message that is larger than the view is reached from its top (a scroll container that centers what overflows it
+// cuts it off at both ends).
+func pullableStatus[M kit.StatusValue](k kit.Ctx, spec M, busy func() bool, refresh func()) {
+	message := func() { kit.StatusMessage(k, spec) }
+	ui.DynamicOn(func() bool { return k.TextScale() <= largeText }, func(small bool) {
+		if small {
+			refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Justify(s.Center)), busy, refresh).Children(message)
+			return
+		}
+		refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1)), busy, refresh).Children(message)
+	})
+}
+
 // noProjects is the message that there are no projects, which offers to add one, as a
 // spec that follows the language.
 func (r *Root) noProjects(k kit.Ctx) func() kit.StatusSpec {
@@ -155,17 +174,30 @@ func (r *Root) addProjectButton(k kit.Ctx, kind kit.ButtonKind) {
 	})
 }
 
+// projectRows makes the rows of a list of the tab: they come in one after the other, a project that is added drops into the list from
+// the button that added it and one that goes collapses out, and the tile of each is alive for the tail of a finger (pages.Rows).
+func (r *Root) projectRows(k kit.Ctx) *pages.Rows {
+	return pages.NewRows(k, pages.RowsSpec{Tail: kit.PhoneTail, Drop: projectDrops.Take})
+}
+
+// projectDrops are where the buttons were that added the projects that are being added, as they were pressed: the button of a suggested
+// folder, which goes with its row.
+var projectDrops pages.DropPlaces
+
 // projectRow is the item of a project: its name, its folder and how it stands, with
 // the mark of the project of a development container. It opens the project. project is
 // the project as a binding makes the row, and now gives it as it is, which the parts of
-// the row follow.
-func (r *Root) projectRow(k kit.Ctx, project remote.Project, now func() remote.Project) kit.ListItemSpec {
+// the row follow. Its tile is that of rows: it breathes while the row is touched, turns while it
+// is pressed, and shakes once where the project misses tools.
+func (r *Root) projectRow(k kit.Ctx, rows *pages.Rows, project remote.Project, now func() remote.Project) kit.ListItemSpec {
 	cs := k.Colors()
 	state, _ := projectState(project)
 	return kit.ListItemSpec{
-		ID:      project.Path,
-		Name:    sdkJoin(", ", project.Name, state),
-		Leading: func(func() kit.Color) { projectBadge(k, project.Name, 40) },
+		ID:   project.Path,
+		Name: sdkJoin(", ", project.Name, state),
+		Leading: func(func() kit.Color) {
+			rows.Tile(project.Path, pages.TileSpec{Name: project.Name, Size: 40, Missing: func() bool { return now().Missing > 0 }})
+		},
 		TitleWidget: func(foreground func() kit.Color) {
 			ui.Row().Style(s.Gap(8), s.GapY(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				kit.Label(k, func() string { return now().Name }, kit.Type(kit.BodyLarge), foreground, kit.Breakable())
@@ -183,10 +215,19 @@ func (r *Root) projectRow(k kit.Ctx, project remote.Project, now func() remote.P
 					}
 					return foreground()
 				}
-				kit.Label(k, func() string {
-					state, _ := projectState(now())
-					return state
-				}, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
+				state := func() string {
+					text, _ := projectState(now())
+					return text
+				}
+				// Where tools are missing the number rolls as one is installed, in the colour of a problem, as the tile of the desktop's does and the
+				// web interface's line does; the line is named by the whole of it. Every other line is a text: how many tools a file names changes
+				// with the file and not while it is watched.
+				ui.Show(func() bool { return projectMisses(now()) }, func() {
+					pages.Counted(k, state, func() int { return now().Missing }, kit.Type(kit.BodyMedium), cs.Error)
+				})
+				ui.Show(func() bool { return !projectMisses(now()) }, func() {
+					kit.Label(k, state, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
+				})
 			})
 		},
 		Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
@@ -204,10 +245,16 @@ func projectState(project remote.Project) (text string, bad bool) {
 		return tr("loading"), false
 	case !asksForTools(project):
 		return tr("projectsNoFile"), false
-	case project.Missing > 0:
+	case projectMisses(project):
 		return tr("projectsMissing", "count", project.Missing), true
 	}
 	return tr("projectsTools", "count", len(project.Tools)), false
+}
+
+// projectMisses reports whether the state of a project is that it misses tools: it has no error, is not being read, names versions to
+// use, and some of them are not installed.
+func projectMisses(project remote.Project) bool {
+	return project.Error == "" && !project.Loading && asksForTools(project) && project.Missing > 0
 }
 
 // asksForTools reports whether the project names versions to use: in its .vfox.toml, or in the version files such as

@@ -24,6 +24,7 @@ import { notSending, sendRequest } from "./dialog-send";
 import { t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { update } from "./render";
+import { onTurn } from "./settings-motion";
 import { icon } from "./ui";
 
 /** A change that an import makes (core/settings Difference). */
@@ -109,8 +110,9 @@ export async function importSettings(file: File, changed: () => void): Promise<v
             snack(t("backupApplied"), t("actionUndo"), () => void undoImport(changed), false, true);
           },
         );
+      // The lines of what would change come in one after another as the sheet opens, the first eight (settings-motion.ts), as they do on the desktop.
       return html`${differences.length
-          ? html`<div class="list" id="backupDifferences">${differences.map((one) => html`<div class="item"><span class="grow t-body">${differenceText(one)}</span></div>`)}</div>`
+          ? html`<div class="list" id="backupDifferences">${differences.map((one, turn) => html`<div class="item" ${onTurn(turn)}><span class="grow t-body">${differenceText(one)}</span></div>`)}</div>`
           : html`<p class="t-body muted" id="backupNothing">${t("backupNothing")}</p>`}
         ${sending.refusal ? html`<p class="t-label bad" id="backupProblem" role="alert">${sending.refusal}</p>` : nothing}
         <div class="actions">

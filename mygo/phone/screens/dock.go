@@ -98,7 +98,10 @@ func taskInfo(task remote.Task) pages.TaskInfo { return taskInfoBy(tr, task) }
 
 // taskInfoBy is taskInfo with the title said by say, such as once for a message that stays in the language it was said in.
 func taskInfoBy(say sayer, task remote.Task) pages.TaskInfo {
-	about := pages.TaskInfo{Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage}
+	about := pages.TaskInfo{
+		Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage,
+		Install: task.Operation == remote.OperationInstall, Stage: task.Stage,
+	}
 	if task.Progress != nil {
 		about.Progress = *task.Progress
 	}
@@ -133,7 +136,7 @@ func (r *Root) dockSays(task remote.Task) bool {
 // not. bottom is the room under it. The snack bars of the window stay above it.
 func (r *Root) taskDock(k kit.Ctx, here func() bool, bottom float32) {
 	r.bottomRoom(k, func() {
-		pages.TaskDock(k, tr, r.queue(k), here, pages.DockInset{Top: 8, Side: 16, Bottom: bottom})
+		pages.TaskDock(k, tr, r.queue(k), here, pages.DockInset{Top: 8, Side: 16, Bottom: bottom}, pages.DockMotion(pages.Motion{Tail: kit.PhoneTail}))
 	})
 }
 

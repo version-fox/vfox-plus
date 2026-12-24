@@ -75,7 +75,7 @@ vi.mock("./system", () => ({ reconcileSystem: vi.fn(), renderSelectionBar: vi.fn
 vi.mock("./tasks", () => ({ dismissResults: vi.fn(), followLogs: vi.fn(), refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
 vi.mock("./theme", () => ({ followAppearance: vi.fn() }));
 vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.fn() }));
-vi.mock("./transition", () => ({ leaveCopy: vi.fn(), takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
+vi.mock("./transition", () => ({ leaveCopy: vi.fn(), lessMotion: () => false, takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
 
 // The stream of the events, as the browser opens it: one that the tests end by hand. It reads no status, as none does.
 class FakeEventSource {

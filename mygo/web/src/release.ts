@@ -26,6 +26,7 @@ import { openSheet } from "./overlay";
 import { update } from "./render";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
+import { onTurn } from "./settings-motion";
 import { icon } from "./ui";
 
 interface ReleaseState {
@@ -83,23 +84,26 @@ const pageOf = (release: Release): string => (/^https:\/\//.test(release.page ??
 
 /** The notes of the release, in a sheet. */
 export function openNotes(release: Release): void {
-  const lines = noteLines(release.notes ?? []);
+  // The lines come in one after another as the sheet opens, the first eight (settings-motion.ts), as they do on the desktop: the
+  // gaps between paragraphs take no turn, and the line that says that there is more is in its place from the start.
+  let turns = 0;
+  const lines = noteLines(release.notes ?? []).map((line, at) => ({ line, at, turn: line.kind === "gap" ? -1 : turns++ }));
   const page = pageOf(release);
   openSheet({
     title: () => tf("updateNotesTitle", { version: release.version }),
     icon: "update",
     body: (close) => html`<div class="notes" id="releaseNotes">
         ${repeat(
-          lines.map((line, at) => ({ line, at })),
+          lines,
           (one) => one.at,
-          ({ line }) =>
+          ({ line, turn }) =>
             line.kind === "gap"
               ? html`<span class="notegap"></span>`
               : line.kind === "heading"
-                ? html`<b class="noteline">${line.text}</b>`
+                ? html`<b class="noteline" ${onTurn(turn)}>${line.text}</b>`
                 : line.kind === "bullet"
-                  ? html`<span class="noteline bullet">${line.text}</span>`
-                  : html`<span class="noteline">${line.text}</span>`,
+                  ? html`<span class="noteline bullet" ${onTurn(turn)}>${line.text}</span>`
+                  : html`<span class="noteline" ${onTurn(turn)}>${line.text}</span>`,
         )}
         ${release.truncated ? html`<span class="muted t-body">${t("updateNotesMore")}</span>` : nothing}
       </div>

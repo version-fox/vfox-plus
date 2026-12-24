@@ -27,12 +27,20 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // planMods and planKey open the plan.
 var (
 	planMods = mui.Alt
 	planKey  = mui.KeyP
+)
+
+// planWidth is the widest that the dialog of the plan gets, in dp, and planActionsGap the gap between its buttons (the kit's dialog
+// puts them 8 dp apart), which the width that a step needs is measured with.
+const (
+	planWidth      = 680
+	planActionsGap = 8
 )
 
 // parsePlanLines reads the entries of the field of the plan: a plugin on each line, or several on one, separated by spaces or
@@ -118,7 +126,7 @@ func (a *App) askPlan(model *state.EnvModel) {
 						return kit.TextFieldSpec{ID: "plan-text", Label: a.T("planEntries"), Hint: "nodejs@22\njava@21", AutoFocus: true, Text: text, Lines: 4, MaxLines: 10, Monospace: true}
 					})
 					kit.Dropdown(k, func() kit.DropdownSpec {
-						return kit.DropdownSpec{ID: "plan-scope", Value: scope.Get(), Choices: choices(), OnSelect: scope.Set, Width: kit.DialogContentWidth(k, 680)}
+						return kit.DropdownSpec{ID: "plan-scope", Value: scope.Get(), Choices: choices(), OnSelect: scope.Set, Width: kit.DialogContentWidth(k, planWidth)}
 					})
 				})
 			})
@@ -128,50 +136,64 @@ func (a *App) askPlan(model *state.EnvModel) {
 				mui.Column().Style(s.Gap(gapXS)).Children(func() { a.planBody(k, plan.Peek()) })
 			})
 		}
+		// The buttons of the steps, which the width that the dialog needs for a step is measured from (pages.StepRoom).
+		var cancelButton, backButton, previewButton, applyButton mui.Element
+		buttonsWidth := func() float32 {
+			if stage.Peek() {
+				return pages.RowWidth(planActionsGap, cancelButton, backButton, applyButton)
+			}
+			return pages.RowWidth(planActionsGap, cancelButton, previewButton)
+		}
 		return kit.DialogSpec{
-			Icon: "plan", TitleFunc: func() string { return a.T("planTitle") }, MaxWidth: 680, Tall: true,
+			Icon: "plan", TitleFunc: func() string { return a.T("planTitle") }, MaxWidth: planWidth, Tall: true,
 			Content: func() {
 				// The field and what the plan comes to are the two steps of one flow: the preview comes in from the end, and the field again from
 				// the start, on the spring of a view that gives way to the details of its list (kit.SwitchView; docs/en/dev/design-system.md#motion).
-				// The dialog does not clip what moves in it, so the view does.
+				// The dialog does not clip what moves in it, so the view does. A dialog is as wide as what it holds, which is the field in the
+				// one step and the buttons, or the lines of the plan, in the other: it goes from the width of the one to that of the other on
+				// the default spatial spring, and does not jump (pages.StepRoom).
 				side := func() float32 {
 					if stage.Get() {
 						return 1
 					}
 					return -1
 				}
-				kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
-					if previewing {
-						preview()
-						return
-					}
-					edit()
-				}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
+				pages.StepRoom(k, stage.Get, func() float32 { return kit.DialogContentWidth(k, planWidth) }, buttonsWidth, func() mui.Element {
+					return kit.SwitchView(k, kit.SharedAxisX, side, stage.Get, func(previewing bool) {
+						if previewing {
+							preview()
+							return
+						}
+						edit()
+					}).Style(s.Grow(1), s.Shrink(1), s.MinHeight(0), s.Overflow(s.ClipX))
+				})
 			},
+			// The buttons that change with the step swap as the rows of a list do: one grows in as the other collapses out, while it
+			// fades (pages.Crossfade).
 			Actions: []func(){
 				func() {
-					kit.Button(k, func() kit.ButtonSpec {
+					cancelButton = kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{ID: "cancel", Kind: kit.TextButton, Label: a.T("actionCancel"), OnClick: closeDialog}
 					})
 				},
 				func() {
 					mui.Show(stage.Get, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						backButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{ID: "plan-back", Kind: kit.TextButton, Icon: "back", Label: a.T("actionBack"), OnClick: func() { stage.Set(false) }}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 				},
 				func() {
 					mui.Show(func() bool { return !stage.Get() }, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						previewButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "plan-preview", Kind: kit.FilledButton, Icon: "plan", Label: a.T("planPreview"),
 								Disabled: len(parsePlanLines(text.Get())) == 0, OnClick: compute,
 							}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 					mui.Show(stage.Get, func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						applyButton = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "plan-apply", Kind: kit.FilledButton, Icon: "check", Label: a.T("planApply"),
 								Disabled: plan.Get().Empty() || a.readOnly(model), OnClick: func() {
@@ -179,7 +201,7 @@ func (a *App) askPlan(model *state.EnvModel) {
 									a.applyPlan(model, plan.Peek())
 								},
 							}
-						})
+						}).Style(pages.Crossfade(k))
 					})
 				},
 			},

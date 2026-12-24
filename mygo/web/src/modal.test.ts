@@ -14,17 +14,30 @@
  * limitations under the License.
  */
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { confirmDlg, dismissConfirm } from "./api";
 import { computedStyle, overlaidPage } from "./fake-page";
 import { focusInto } from "./modal";
-import { closeOverlays, closeSheet, openMenu, openSheet, sheetOpen } from "./overlay";
+import { closeMenu, closeOverlays, closeSheet, openMenu, openSheet, sheetOpen } from "./overlay";
+import { type Opener, popIn, popOut, roll, takeOpener, unroll } from "./surfaces";
 
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
+// What the dialogs and the menu do as they come and go is surfaces.ts', and has its tests there: the calls are what these read, and they go
+// on to the real ones, which play nothing on a page that cannot animate and make the copy that is left behind.
+vi.mock("./surfaces", async (original) => {
+  const real = await original<typeof import("./surfaces")>();
+  return { ...real, popIn: vi.fn(real.popIn), popOut: vi.fn(real.popOut), unroll: vi.fn(real.unroll), roll: vi.fn(real.roll), takeOpener: vi.fn(real.takeOpener) };
+});
 
 let on: ReturnType<typeof overlaidPage>;
 
 beforeEach(() => {
+  // Their calls are this test's own, and what was queued for the call of a test that failed is not queued for the next.
+  for (const spy of [popIn, popOut, unroll, roll, takeOpener] as unknown as Mock[]) {
+    const real = spy.getMockImplementation();
+    spy.mockReset();
+    if (real) spy.mockImplementation(real);
+  }
   vi.useFakeTimers();
   on = overlaidPage();
   vi.stubGlobal("document", on.page);
@@ -130,6 +143,104 @@ describe("the keys of a menu", () => {
     expect(menu.classes.has("open")).toBe(true);
     on.page.press("Escape");
     expect(menu.classes.has("open")).toBe(false);
+  });
+});
+
+// The dialogs and the menu come and go on springs (surfaces.ts has the tests of how). Here it is that the page asks them to, in the order
+// that they need: opened and with its words when it is asked to come, and still open when it is asked to go (a copy of it is what goes).
+describe("the motion of a dialog and of a menu", () => {
+  const pressed = (): Opener => ({ element: on.button as unknown as Element, box: { left: 20, top: 700, width: 96, height: 40 } });
+  /** Whether the next call of a spy finds the element open: filled in when the call comes, and then goes on to the real function. */
+  const openAtCall = (spy: typeof popIn | typeof popOut | typeof roll | typeof unroll) => {
+    const seen: boolean[] = [];
+    const real = vi.mocked(spy).getMockImplementation() as (...args: unknown[]) => void;
+    vi.mocked(spy).mockImplementationOnce(((element: { classes: Set<string> }, ...rest: unknown[]) => {
+      seen.push(element.classes.has("open"));
+      return real(element, ...rest);
+    }) as never);
+    return seen;
+  };
+
+  it("has a confirmation grow from the control that asked, once it is open, and go back into the control when it is answered", async () => {
+    const opener = pressed();
+    vi.mocked(takeOpener).mockReturnValueOnce(opener);
+    const comes = openAtCall(popIn);
+    const goes = openAtCall(popOut);
+    const answer = confirmDlg("Uninstall", "22.21.0", "Uninstall", true);
+    expect(vi.mocked(popIn).mock.calls.length).toBe(1);
+    expect(vi.mocked(popIn).mock.calls[0][0]).toBe(on.scrim);
+    expect(vi.mocked(popIn).mock.calls[0][1]).toBe(opener);
+    expect(comes).toEqual([true]);
+    expect(on.page.getElementById("dlgTitle")!.textContent).toBe("Uninstall");
+    expect(vi.mocked(popOut)).not.toHaveBeenCalled();
+    on.page.press("Escape");
+    await expect(answer).resolves.toBe(false);
+    expect(vi.mocked(popOut).mock.calls.length).toBe(1);
+    expect(vi.mocked(popOut).mock.calls[0][0]).toBe(on.scrim);
+    expect(goes).toEqual([true]);
+    expect(on.scrim.classes.has("open")).toBe(false);
+  });
+
+  it("has a confirmation that no control asked grow from itself", async () => {
+    void confirmDlg("Uninstall", "22.21.0", "Uninstall", true);
+    expect(vi.mocked(popIn).mock.calls[0][1]).toBeNull();
+    dismissConfirm();
+  });
+
+  it("has a sheet grow from the control that opened it, once, and not again where it takes the place of one that is open", () => {
+    const opener = pressed();
+    vi.mocked(takeOpener).mockReturnValueOnce(opener);
+    const comes = openAtCall(popIn);
+    openSheet({ title: () => "Install by name", body: () => "" });
+    expect(vi.mocked(popIn).mock.calls.length).toBe(1);
+    expect(vi.mocked(popIn).mock.calls[0][0]).toBe(on.sheet);
+    expect(vi.mocked(popIn).mock.calls[0][1]).toBe(opener);
+    expect(comes).toEqual([true]);
+    // The sheet that takes its place is the same panel, with other words: it does not come again, and the control that was pressed is used up.
+    openSheet({ title: () => "Alias", body: () => "" });
+    expect(vi.mocked(popIn).mock.calls.length).toBe(1);
+  });
+
+  it("has a sheet that no control opened (a timer, an answer) grow from itself, and go while it is still open", () => {
+    const goes = openAtCall(popOut);
+    const close = openSheet({ title: () => "C library", body: () => "" });
+    expect(vi.mocked(popIn).mock.calls[0][1]).toBeNull();
+    expect(vi.mocked(popOut)).not.toHaveBeenCalled();
+    close();
+    expect(vi.mocked(popOut).mock.calls.length).toBe(1);
+    expect(vi.mocked(popOut).mock.calls[0][0]).toBe(on.sheet);
+    expect(goes).toEqual([true]);
+    expect(on.sheet.classes.has("open")).toBe(false);
+    // A second close of what is closed asks for nothing more.
+    closeSheet();
+    expect(vi.mocked(popOut).mock.calls.length).toBe(1);
+  });
+
+  it("has a menu hang from the corner of its anchor, once it is open, and go back into it while it is still open", () => {
+    const menu = on.page.getElementById("menu")!;
+    Object.assign(menu, { offsetWidth: 240, offsetHeight: 300 });
+    vi.stubGlobal("window", { innerWidth: 1280, innerHeight: 800, setTimeout: () => 0 });
+    const box = { top: 100, bottom: 140, left: 700, right: 740, width: 40, height: 40 };
+    const anchor = { getBoundingClientRect: () => box, setAttribute: () => {}, focus: () => {} } as unknown as Element;
+    const comes = openAtCall(unroll);
+    const goes = openAtCall(roll);
+    openMenu(anchor, [{ icon: "check", label: "Use 4.0.0" }], { alignEnd: true });
+    expect(vi.mocked(unroll).mock.calls.length).toBe(1);
+    const [hung, from, alignEnd] = vi.mocked(unroll).mock.calls[0];
+    expect(hung).toBe(menu);
+    expect(from).toBe(box);
+    expect(alignEnd).toBe(true);
+    expect(comes).toEqual([true]);
+    // Placed where it is going to be shown, before it comes: its box is what it grows from.
+    expect(menu.style).toMatchObject({ left: "500px", top: "146px" });
+    closeMenu();
+    expect(vi.mocked(roll).mock.calls.length).toBe(1);
+    expect(vi.mocked(roll).mock.calls[0][0]).toBe(menu);
+    expect(goes).toEqual([true]);
+    expect(menu.classes.has("open")).toBe(false);
+    // A menu that is closed is not closed again.
+    closeMenu();
+    expect(vi.mocked(roll).mock.calls.length).toBe(1);
   });
 });
 

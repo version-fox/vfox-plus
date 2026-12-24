@@ -96,6 +96,9 @@ func (a *App) systemPage(k kit.Ctx) {
 		}
 	}, nil)
 	selected := func() []foundSDK { return a.selectedFound(found(system.Get())) }
+	// The parts of the page settle in one after another as it is shown (pages.Arrival): the first eight, from below, and the others are
+	// where they are. What comes after the page was shown, as the look of a plugin ends, is in its place at once.
+	arrival := &pages.Arrival{Heavy: true}
 	kit.Pane(k, func() {
 		mui.ScrollView().Style(s.Grow(1)).Children(func() {
 			back := func() {
@@ -114,7 +117,7 @@ func (a *App) systemPage(k kit.Ctx) {
 			}
 			kit.PageHeader(k, func() string { return a.T("systemTitle") }, "", back, scanning)
 			kit.ContentWidth(k, 840, func() {
-				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() { a.systemBody(k, model) })
+				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() { a.systemBody(k, model, arrival) })
 			})
 		})
 		mui.Show(func() bool { return len(selected()) > 0 }, func() { a.selectionBar(k, model, selected) })
@@ -189,19 +192,21 @@ func (a *App) unselect(keys ...string) {
 }
 
 // systemBody is what the page of the SDKs of the system holds.
-func (a *App) systemBody(k kit.Ctx, model *state.EnvModel) {
+func (a *App) systemBody(k kit.Ctx, model *state.EnvModel, arrival *pages.Arrival) {
 	cs := k.Colors()
 	system := a.mirror.env(model).system
 	mui.Show(func() bool { return system.Get().Err != nil }, func() {
-		kit.ListGroup(k, func() []kit.ListItemSpec {
-			return []kit.ListItemSpec{{
-				ID: "system-error", Title: a.T("sdksLoadError"), Subtitle: a.errorText(system.Get().Err), SubtitleLines: 3, Leading: icon(k, "error"),
-				Trailing: func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "system-retry", Kind: kit.TonalButton, Label: a.T("actionRetry"), OnClick: func() { model.System.Rescan() }}
-					})
-				},
-			}}
+		arrival.Hold(k, "system", 0, func() {
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				return []kit.ListItemSpec{{
+					ID: "system-error", Title: a.T("sdksLoadError"), Subtitle: a.errorText(system.Get().Err), SubtitleLines: 3, Leading: icon(k, "error"),
+					Trailing: func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "system-retry", Kind: kit.TonalButton, Label: a.T("actionRetry"), OnClick: func() { model.System.Rescan() }}
+						})
+					},
+				}}
+			})
 		})
 	}, func() {
 		looking := func() ([]string, bool) {
@@ -224,37 +229,41 @@ func (a *App) systemBody(k kit.Ctx, model *state.EnvModel) {
 			snapshot := system.Get()
 			return len(names) > 0 || snapshot.Scanning && len(snapshot.Outside) == 0
 		}, func() {
-			kit.Label(k, func() string {
-				names, _ := looking()
-				if len(names) > 0 && len(names) <= 4 {
-					return a.T("systemScanningPlugins", "names", strings.Join(names, ", "))
-				}
-				return a.T("systemScanning")
-			}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Margin(0, gapL, gapS, gapL))
+			arrival.Hold(k, "system", 0, func() {
+				kit.Label(k, func() string {
+					names, _ := looking()
+					if len(names) > 0 && len(names) <= 4 {
+						return a.T("systemScanningPlugins", "names", strings.Join(names, ", "))
+					}
+					return a.T("systemScanning")
+				}, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Margin(0, gapL, gapS, gapL))
+			})
 		})
 		mui.Show(func() bool { snapshot := system.Get(); return len(snapshot.Outside) == 0 && !snapshot.Scanning }, func() {
 			none := func() bool { return len(system.Get().Plugins) == 0 }
-			kit.StatusMessage(k, func() kit.StatusSpec {
-				spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: a.T("systemNothing")}
-				if none() {
-					spec.Actions = []func(){func() {
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{ID: "system-add", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry}
-						})
-					}}
-				}
-				return spec
-			}).Style(s.Margin(func() s.Edges {
-				if _, troubled := looking(); troubled {
-					return s.Pad(gapS, 0)
-				}
-				return s.Pad(gapXL, 0)
-			}))
+			arrival.Hold(k, "system", 0, func() {
+				kit.StatusMessage(k, func() kit.StatusSpec {
+					spec := kit.StatusSpec{Icon: "detect", Shape: shapes.ShapeClover4, Title: a.T("systemNothing")}
+					if none() {
+						spec.Actions = []func(){func() {
+							kit.Button(k, func() kit.ButtonSpec {
+								return kit.ButtonSpec{ID: "system-add", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry}
+							})
+						}}
+					}
+					return spec
+				}).Style(s.Margin(func() s.Edges {
+					if _, troubled := looking(); troubled {
+						return s.Pad(gapS, 0)
+					}
+					return s.Pad(gapXL, 0)
+				}))
+			})
 		})
-		a.systemFound(k, model)
-		a.systemSuggestions(k, model)
-		a.systemWithoutLook(k, model)
-		a.systemSkipped(k, model)
+		a.systemFound(k, model, arrival)
+		a.systemSuggestions(k, model, arrival)
+		a.systemWithoutLook(k, model, arrival)
+		a.systemSkipped(k, model, arrival)
 	})
 }
 
@@ -386,7 +395,7 @@ func (a *App) shownOutside(model *state.EnvModel) []state.OutsideSDK {
 
 // systemFound lists the installs besides those of vfox, by SDK; a press selects
 // one that can be linked.
-func (a *App) systemFound(k kit.Ctx, model *state.EnvModel) {
+func (a *App) systemFound(k kit.Ctx, model *state.EnvModel, arrival *pages.Arrival) {
 	system := a.mirror.env(model).system
 	linkable := func() []foundSDK {
 		var linkable []foundSDK
@@ -403,29 +412,32 @@ func (a *App) systemFound(k kit.Ctx, model *state.EnvModel) {
 	mui.Show(func() bool {
 		return slices.ContainsFunc(system.Get().Outside, func(sdk state.OutsideSDK) bool { return len(sdk.Installs) > 0 })
 	}, func() {
-		a.sourceFilter(k, model)
-		kit.GroupHeader(k, func() string { return a.T("systemFound") }, func() {
-			// Said once, for every SDK in such a folder, where it is looked for.
-			mui.Show(func() bool {
-				return slices.ContainsFunc(a.shownOutside(model), func(sdk state.OutsideSDK) bool {
-					return slices.ContainsFunc(sdk.Installs, func(install state.OutsideInstall) bool { return install.Shared })
+		// The filter and the title of the group come in as one part, and each SDK, with its title and its installs, as another.
+		arrival.Hold(k, "system", 0, func() {
+			a.sourceFilter(k, model)
+			kit.GroupHeader(k, func() string { return a.T("systemFound") }, func() {
+				// Said once, for every SDK in such a folder, where it is looked for.
+				mui.Show(func() bool {
+					return slices.ContainsFunc(a.shownOutside(model), func(sdk state.OutsideSDK) bool {
+						return slices.ContainsFunc(sdk.Installs, func(install state.OutsideInstall) bool { return install.Shared })
+					})
+				}, func() {
+					kit.Tip(k, kit.Icon(k, "info", 24, k.Colors().OnSurfaceVariant, 0), func() string { return a.T("systemSharedNote") }).
+						Style(s.Margin(0, gapS, 0, 0))
 				})
-			}, func() {
-				kit.Tip(k, kit.Icon(k, "info", 24, k.Colors().OnSurfaceVariant, 0), func() string { return a.T("systemSharedNote") }).
-					Style(s.Margin(0, gapS, 0, 0))
-			})
-			mui.Show(func() bool { return len(linkable()) > 0 }, func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					label := a.T("systemSelectAll")
-					if all() {
-						label = a.T("systemSelectNone")
-					}
-					return kit.ButtonSpec{ID: "system-select-all", Kind: kit.TextButton, Label: label, OnClick: func() {
-						every := mui.Untrack(all)
-						for _, f := range mui.Untrack(linkable) {
-							a.selectFound(f.key(), !every)
+				mui.Show(func() bool { return len(linkable()) > 0 }, func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						label := a.T("systemSelectAll")
+						if all() {
+							label = a.T("systemSelectNone")
 						}
-					}}
+						return kit.ButtonSpec{ID: "system-select-all", Kind: kit.TextButton, Label: label, OnClick: func() {
+							every := mui.Untrack(all)
+							for _, f := range mui.Untrack(linkable) {
+								a.selectFound(f.key(), !every)
+							}
+						}}
+					})
 				})
 			})
 		})
@@ -437,13 +449,15 @@ func (a *App) systemFound(k kit.Ctx, model *state.EnvModel) {
 			return names
 		}
 		mui.For(plugins, func(plugin string) string { return plugin }, func(plugin string) {
-			a.systemSDK(k, model, func() state.OutsideSDK {
-				for _, sdk := range a.shownOutside(model) {
-					if sdk.Plugin == plugin {
-						return sdk
+			arrival.Hold(k, "system", 0, func() {
+				a.systemSDK(k, model, func() state.OutsideSDK {
+					for _, sdk := range a.shownOutside(model) {
+						if sdk.Plugin == plugin {
+							return sdk
+						}
 					}
-				}
-				return state.OutsideSDK{Plugin: plugin}
+					return state.OutsideSDK{Plugin: plugin}
+				})
 			})
 		})
 	})
@@ -722,7 +736,7 @@ func (a *App) installWithVfox(plugin, version string) {
 
 // systemSuggestions lists the plugins that could be added for the commands that
 // are there, of which no install was found.
-func (a *App) systemSuggestions(k kit.Ctx, model *state.EnvModel) {
+func (a *App) systemSuggestions(k kit.Ctx, model *state.EnvModel, arrival *pages.Arrival) {
 	system := a.mirror.env(model).system
 	items := func() []kit.ListItemSpec {
 		var items []kit.ListItemSpec
@@ -745,14 +759,16 @@ func (a *App) systemSuggestions(k kit.Ctx, model *state.EnvModel) {
 		return items
 	}
 	mui.Show(func() bool { return len(items()) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("systemSuggestions") }, nil)
-		kit.ListGroup(k, items)
+		arrival.Hold(k, "system", 0, func() {
+			kit.GroupHeader(k, func() string { return a.T("systemSuggestions") }, nil)
+			kit.ListGroup(k, items)
+		})
 	})
 }
 
 // systemWithoutLook lists the plugins that cannot look, whose SDKs are linked by
 // hand, and those whose look failed.
-func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel) {
+func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel, arrival *pages.Arrival) {
 	system := a.mirror.env(model).system
 	manual := func(name string) func() {
 		return func() {
@@ -813,29 +829,33 @@ func (a *App) systemWithoutLook(k kit.Ctx, model *state.EnvModel) {
 	}
 	unsupported := func() []kit.ListItemSpec { return items(state.DetectionUnsupported) }
 	mui.Show(func() bool { return len(failed()) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("systemFailed") }, func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{
-					ID: "retry-failed", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
-					OnClick: func() {
-						for _, plugin := range failedAll() {
-							name := plugin.Plugin
-							go func() { _, _ = model.System.Detect(name) }()
-						}
-					},
-				}
+		arrival.Hold(k, "system", 0, func() {
+			kit.GroupHeader(k, func() string { return a.T("systemFailed") }, func() {
+				kit.Button(k, func() kit.ButtonSpec {
+					return kit.ButtonSpec{
+						ID: "retry-failed", Kind: kit.TonalButton, Icon: "retry", Label: a.T("actionRetry"),
+						OnClick: func() {
+							for _, plugin := range failedAll() {
+								name := plugin.Plugin
+								go func() { _, _ = model.System.Detect(name) }()
+							}
+						},
+					}
+				})
 			})
+			kit.ListGroup(k, failed)
 		})
-		kit.ListGroup(k, failed)
 	})
 	mui.Show(func() bool { return len(unsupported()) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("systemUnsupported") }, nil)
-		kit.ListGroup(k, unsupported)
+		arrival.Hold(k, "system", 0, func() {
+			kit.GroupHeader(k, func() string { return a.T("systemUnsupported") }, nil)
+			kit.ListGroup(k, unsupported)
+		})
 	})
 }
 
 // systemSkipped lists what the plugins find and vfox leaves out, with why.
-func (a *App) systemSkipped(k kit.Ctx, model *state.EnvModel) {
+func (a *App) systemSkipped(k kit.Ctx, model *state.EnvModel, arrival *pages.Arrival) {
 	system := a.mirror.env(model).system
 	items := func() []kit.ListItemSpec {
 		var items []kit.ListItemSpec
@@ -847,8 +867,10 @@ func (a *App) systemSkipped(k kit.Ctx, model *state.EnvModel) {
 		return items
 	}
 	mui.Show(func() bool { return len(items()) > 0 }, func() {
-		kit.GroupHeader(k, func() string { return a.T("systemSkipped") }, nil)
-		kit.ListGroup(k, items)
+		arrival.Hold(k, "system", 0, func() {
+			kit.GroupHeader(k, func() string { return a.T("systemSkipped") }, nil)
+			kit.ListGroup(k, items)
+		})
 	})
 }
 

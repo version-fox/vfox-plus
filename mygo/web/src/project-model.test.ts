@@ -121,15 +121,34 @@ describe("the state of a project", () => {
     expect(projectState(list.projects[3])).toEqual({ text: "the folder is not there", error: true });
     expect(projectState(project("new", [], { loading: true }))).toEqual({ text: "Loading…", error: false });
     expect(projectState(list.projects[2])).toEqual({ text: "No .vfox.toml", error: false });
-    expect(projectState(list.projects[1])).toEqual({ text: "3 missing", error: true });
+    expect(projectState(list.projects[1])).toEqual({ text: "3 missing", error: true, count: 3 });
     expect(projectState(list.projects[0])).toEqual({ text: "1 tool", error: false });
     expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }]))).toEqual({ text: "2 tools", error: false });
+  });
+  // The number of what a project misses is the one that rolls (the desktop's chip does the same, mygo/ui/projects_motion.go), in a line that
+  // has none of the others: the count of the tools that it has is no count of what is wrong, and the words of an error are nobody's number.
+  it("has the number that it counts where it says what is missing, and none in what else it says", () => {
+    expect(projectState(list.projects[1]).count).toBe(3);
+    expect(projectState(project("legacy", [{ ...absent, legacy: true }], { file: false })).count).toBe(1);
+    expect(projectState(list.projects[0]).count).toBeUndefined();
+    expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }])).count).toBeUndefined();
+    expect(projectState(list.projects[2]).count).toBeUndefined();
+    expect(projectState(list.projects[3]).count).toBeUndefined();
+    expect(projectState(project("new", [], { loading: true })).count).toBeUndefined();
+  });
+  it("has the number in the words that count it, in either language", () => {
+    for (const lang of ["en", "zh"] as const) {
+      setLang(lang);
+      const { text, count } = projectState(list.projects[1]);
+      expect(text, lang).toContain(String(count));
+      expect(count).toBe(3);
+    }
   });
   // A folder with a .tool-versions alone has no project file, and what it asks for was said to be none: "No .vfox.toml",
   // while a notice said that one of its versions was missing.
   it("is what version files ask for where there is no .vfox.toml", () => {
     const legacy = project("legacy", [{ ...absent, legacy: true }], { file: false });
-    expect(projectState(legacy)).toEqual({ text: "1 missing", error: true });
+    expect(projectState(legacy)).toEqual({ text: "1 missing", error: true, count: 1 });
     expect(projectsWithTools({ projects: [legacy], suggestions: [] })).toEqual([legacy]);
   });
   it("is in the language of the page", () => {

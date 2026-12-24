@@ -102,18 +102,41 @@ func (r *Root) tasksPage(k kit.Ctx) {
 						kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Style(s.Margin(0, 16, 8, 16))
 					})
 					ids := func() []int { return listing.Get().ids }
+					// A task that is queued after the list was shown rises into it; those that were there are in their places.
+					arrives := newcomers(func() []int { return ui.Untrack(ids) })
 					ui.List(ids, func(id int) int { return id }, func(id int, _ ui.ListRow) {
 						position := func() kit.Position {
 							l := listing.Get()
 							return kit.PositionOf(slices.Index(l.ids, id), len(l.ids))
 						}
 						place := ui.NewMemo(func() int { return listing.Get().places[id] })
-						r.taskRow(k, id, position, place.Get).Style(s.Margin(0, 16, 2, 16))
+						r.taskRow(k, id, position, place.Get, arrives(id)).Style(s.Margin(0, 16, 2, 16))
 					}).Style(s.Grow(1))
 				}
 			})
 		})
 	})
+}
+
+// newcomers tells of the row of a task, as it is made, whether the task was queued after the list was shown: it is not among those that the list was made with.
+// The rows of a virtual list are made as they come into view, so a task that was there, and is scrolled to, is not a newcomer.
+func newcomers(ids func() []int) func(id int) bool {
+	known := map[int]bool{}
+	for _, id := range ids() {
+		known[id] = true
+	}
+	var shown bool
+	ui.OnFrame(func(ui.Frame) bool {
+		shown = true
+		return false
+	})
+	return func(id int) bool {
+		if !shown || known[id] {
+			return false
+		}
+		known[id] = true
+		return true
+	}
 }
 
 // announceTasks shows a snack bar for each task that succeeded, failed or was

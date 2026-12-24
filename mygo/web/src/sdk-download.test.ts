@@ -16,6 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task, VersionEntry } from "./api";
+import { Counters, numbersIn, placesOf, rolls, settle, spokenOf } from "./count-fake";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import type { DetailState } from "./sdk-data";
@@ -69,7 +70,8 @@ function java(over: Partial<DetailState> = {}): DetailState {
 }
 
 const listed = (detail: DetailState) => ["21.0.5", "23.0.1", "17.0.13"].filter((version) => drawn(downloadView(detail)).includes(`<code>${version}</code>`));
-const count = (detail: DetailState) => /id="vCount" role="status">([^<]*)</.exec(drawn(downloadView(detail)))?.[1];
+// The count says its words whole in a text that is not seen (which the live region announces), and rolls its number among the words that are seen.
+const count = (detail: DetailState) => /id="vCount" role="status"><span class="countspoken">([^<]*)</.exec(drawn(downloadView(detail)))?.[1];
 const press = (detail: DetailState, mark: string, index = 0) => (allBound(downloadView(detail), mark, "@click=")[index] as () => void)();
 
 beforeEach(() => {
@@ -279,5 +281,119 @@ describe("a version that is installed", () => {
     expect(shown).toContain("data-installed=17.0.13 disabled");
     expect(shown).toContain("aria-label=Install: 21.0.5");
     expect(shown).toContain("aria-label=More ways to install this version: 23.0.1");
+  });
+});
+
+// The count of the versions that are listed says its words whole for assistive technology, in the live region that holds it, and rolls its number
+// among the words as the list is narrowed and widened (count-text.ts). The page has no DOM here: the template is read, and its counter is the one of
+// motion.ts on a fake element that the test keeps, as lit-html keeps the nodes of a template that it renders again.
+describe("the count of the versions that are listed", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  /** Draws the view as the page does and gives the elements of its counters. */
+  const draw = (detail: DetailState) => counters.draw(downloadView(detail));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("is the live region still, which holds the words whole in a text that is not seen and the number rolled among the words that are", () => {
+    expect(drawn(downloadView(java()))).toContain(
+      '<span class="muted t-label-l" id="vCount" role="status"><span class="countspoken">3 versions</span><span aria-hidden="true"><span class="countnum" 3></span> versions</span></span>',
+    );
+  });
+
+  it("says its words whole in the language of the page, with the number where the language has it", () => {
+    setLang("zh");
+    expect(count(java())).toBe("3 个版本");
+    expect(drawn(downloadView(java()))).toContain('<span aria-hidden="true"><span class="countnum" 3></span> 个版本</span>');
+    const detail = java({ kind: "installed" });
+    expect(count(detail)).toBe("1 个版本");
+    expect(numbersIn(downloadView(detail))).toEqual(["1"]);
+  });
+
+  it("has the number of one version in a counter too, which the words of one have no {n} for", () => {
+    const detail = java({ kind: "installed" });
+    expect(count(detail)).toBe("1 version");
+    expect(numbersIn(downloadView(detail))).toEqual(["1"]);
+    expect(drawn(downloadView(detail))).toContain('<span aria-hidden="true"><span class="countnum" 1></span> version</span>');
+  });
+
+  // The list shows its first rows and offers the rest ("Show more"); the count is of all that it is narrowed to, which is what rolls.
+  it("counts all of the versions that the list is narrowed to, and not the rows of it that are shown", () => {
+    const versions = Array.from({ length: 250 }, (_, at) => entry("1." + at, {}));
+    const detail = java({ versions, limit: 200 });
+    expect(count(detail)).toBe("250 versions");
+    expect(numbersIn(downloadView(detail))).toEqual(["250"]);
+    expect(drawn(downloadView(detail))).toContain('<span aria-hidden="true"><span class="countnum" 250></span> versions</span>');
+    // A number of three places rolls in its places that change: 250 to 251 has the last of them roll.
+    const [host] = draw(detail);
+    detail.versions = [...versions, entry("2.0", {})];
+    draw(detail);
+    expect(spokenOf(host)).toBe("251");
+    expect(placesOf(host).map((place) => place.rolling)).toEqual([false, false, true]);
+  });
+
+  it("has no counter of its own where the list is not shown: no versions are no count", () => {
+    expect(numbersIn(downloadView(java({ versions: null })))).toEqual([]);
+  });
+
+  it("rolls the number as the list is narrowed and widened, in the one element that the page keeps, and its words are whole for assistive technology at once", () => {
+    const detail = java();
+    const [host] = draw(detail);
+    expect(counters.hosts).toHaveLength(1);
+    expect(spokenOf(host)).toBe("3");
+    expect(rolls(host)).toBe(false);
+    // Narrowed to the versions that have a note: 3 to 2.
+    press(detail, "data-kind=", 1);
+    expect(draw(detail)[0]).toBe(host);
+    expect(count(detail)).toBe("2 versions");
+    expect(spokenOf(host)).toBe("2");
+    expect(placesOf(host)).toEqual([{ digit: "2", rolling: true, going: "3" }]);
+    settle(host);
+    // To those that are installed: 2 to 1, which is said in the words of one.
+    press(detail, "data-kind=", 2);
+    draw(detail);
+    expect(count(detail)).toBe("1 version");
+    expect(placesOf(host)).toEqual([{ digit: "1", rolling: true, going: "2" }]);
+    settle(host);
+    // And to all of them: 1 to 3, the number rolls up, and the words are those of many again.
+    press(detail, "data-kind=", 0);
+    draw(detail);
+    expect(count(detail)).toBe("3 versions");
+    expect(placesOf(host)).toEqual([{ digit: "3", rolling: true, going: "1" }]);
+  });
+
+  it("plays nothing where the list is drawn again with the same number of versions", () => {
+    const detail = java();
+    const [host] = draw(detail);
+    detail.limit = 400;
+    draw(detail);
+    draw(detail);
+    expect(rolls(host)).toBe(false);
+    expect(host.animations).toHaveLength(0);
+  });
+
+  it("is the new number at once for a person who asks for less motion", () => {
+    const detail = java();
+    const [host] = draw(detail);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    press(detail, "data-kind=", 1);
+    draw(detail);
+    expect(spokenOf(host)).toBe("2");
+    expect(placesOf(host)).toEqual([{ digit: "2", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
   });
 });

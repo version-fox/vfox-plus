@@ -610,6 +610,8 @@ func TestAMarkedNoticeCollapsesOutOfTheListAndMakesNoLayer(t *testing.T) {
 	fd.doctor = reportOf(t, drifted("zig", "error"), drifted("deno", "warn"), drifted("clang", "info"))
 	_, tt := noticesPaired(t, fd)
 	pairWaitFor(t, tt, "clang@1.0.0 changed")
+	// The rows come in one after another as the page is shown, which fades them in (kit.Entrance): the collapse is what is counted.
+	tt.Advance(2 * time.Second)
 	top := func(text string) float32 {
 		box, ok := tt.Find(text)
 		if !ok {

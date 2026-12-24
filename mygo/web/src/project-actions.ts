@@ -20,6 +20,7 @@ import { api, ApiError, confirmDlg, messageOf, showError, snack, type Project, t
 import { loadProjects, loadTasks, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { findProject, installableTools, toolTask } from "./project-model";
+import { forgetDrop } from "./project-motion";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
@@ -173,6 +174,8 @@ export async function addProject(path: string): Promise<boolean> {
  * which opens the project again.
  */
 export async function removeProject(path: string): Promise<void> {
+  // The project that Undo puts back rises into its place: it has no button that added it, and none of an earlier adding is left for it.
+  forgetDrop("project:" + path);
   const environment = state.environment;
   const listed = state.projects?.projects ?? [];
   const project = listed.find((one) => one.path === path);

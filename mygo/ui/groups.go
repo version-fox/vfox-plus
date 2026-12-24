@@ -31,6 +31,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // groupsOf are the groups of model, which a binding follows.
@@ -67,7 +68,7 @@ func (a *App) groupSection(k kit.Ctx, model *state.EnvModel) {
 	mui.Show(func() bool { return len(a.groupsOf(model)) > 0 }, func() {
 		mui.Column().Style(kit.CollapseRoom(k)).Children(func() {
 			kit.GroupHeader(k, func() string { return a.T("projectGroups") }, nil)
-			kit.ListGroup(k, func() []kit.ListItemSpec {
+			a.projectRows(k).List(func() []kit.ListItemSpec {
 				var items []kit.ListItemSpec
 				for _, group := range a.groupsOf(model) {
 					name := group.Name
@@ -79,7 +80,7 @@ func (a *App) groupSection(k kit.Ctx, model *state.EnvModel) {
 					})
 				}
 				return items
-			}, kit.CollapseRows())
+			})
 		})
 	})
 }
@@ -470,7 +471,10 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 								kit.Label(k, func() string { return a.T("projectGroupEmpty") }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).
 									Style(s.Padding(0, 0, gapM, 0), kit.CollapseRoom(k))
 							})
-							kit.ListGroup(k, func() []kit.ListItemSpec {
+							// The projects of the group come in one after the other as the dialog opens, drop in as one joins, collapse out
+							// as one leaves, and the others follow the room that opens or closes.
+							people := a.projectRows(k)
+							people.List(func() []kit.ListItemSpec {
 								var items []kit.ListItemSpec
 								for _, path := range members() {
 									ref := state.ProjectRef{Path: path}
@@ -479,9 +483,10 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 									if problem != "" {
 										subtitle = problem + " " + path
 									}
+									id := "member:" + path
 									items = append(items, kit.ListItemSpec{
-										ID: "member:" + path, Title: ref.Name(), Subtitle: subtitle, SubtitleLines: 2, Wrap: a.itemWraps(),
-										Leading: func(func() kit.Color) { projectTile(k, ref.Name(), 40) },
+										ID: id, Title: ref.Name(), Subtitle: subtitle, SubtitleLines: 2, Wrap: a.itemWraps(),
+										Leading: func(func() kit.Color) { people.Tile(id, pages.TileSpec{Name: ref.Name(), Size: 40}) },
 										Trailing: func() {
 											kit.IconButton(k, func() kit.IconButtonSpec {
 												return kit.IconButtonSpec{ID: "leave:" + path, Icon: "removeProject", Tooltip: a.T("projectGroupRemoveMember"), OnClick: func() { a.leaveGroup(model, path) }}
@@ -490,9 +495,9 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 									})
 								}
 								return items
-							}, kit.CollapseRows())
+							})
 						})
-						kit.ListGroup(k, func() []kit.ListItemSpec {
+						a.projectRows(k).List(func() []kit.ListItemSpec {
 							held := group()
 							var items []kit.ListItemSpec
 							for _, sdk := range sortedKeys(held.Versions) {
@@ -511,7 +516,7 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 								})
 							}
 							return items
-						}, kit.CollapseRows())
+						})
 					})
 				})
 			},

@@ -24,6 +24,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -206,9 +207,25 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 		return projectsMissing(listed, name)
 	}, func(a, b map[string][]string) bool { return maps.EqualFunc(a, b, slices.Equal) })
 	// The versions that a task installs. The rows are made again only as this set changes,
-	// and not at each step of the progress of a task.
+	// and not at each step of the progress of a task. It notes when a version leaves the set,
+	// which is when its work ended (worked), as the row of the desktop does for itself: a row
+	// here is made again with the set, and does not keep it.
+	was, worked := map[string]bool{}, map[string]time.Time{}
 	busy := ui.NewMemoFunc(func() map[string]bool {
-		return installingVersions(r.tasks.Get().Tasks, r.place.Get().Environment, name)
+		set := installingVersions(r.tasks.Get().Tasks, r.place.Get().Environment, name)
+		now := ui.Current().Now()
+		for version := range was {
+			if !set[version] {
+				worked[version] = now
+			}
+		}
+		for version, ended := range worked {
+			if now.Sub(ended) >= pages.CheckWindow {
+				delete(worked, version)
+			}
+		}
+		was = set
+		return set
 	}, maps.Equal[map[string]bool, map[string]bool])
 	groups := ui.NewMemoFunc(func() []availFacet {
 		return availFacets(prof(), versions())
@@ -225,6 +242,19 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 		})
 	})
 	rest := func() int { return len(rows.Get()) - min(len(rows.Get()), st.limit.Get()) }
+	// The versions rise one after another as they are listed (pages.Arrival).
+	var arrival pages.Arrival
+	// The check of a version that is installed is stamped on as it comes where its work is on, or ended a moment ago (pages.CheckWindow),
+	// as the desktop does it. A row that is made at any other time has its check as it is: the rows that a filter, a search and "show
+	// more" make are not the end of any work. It first brings busy up to date, so that it does not matter which of the tasks and the
+	// installed versions the phone has read first.
+	stamped := func(version string) bool {
+		if ui.Untrack(busy.Get)[version] {
+			return true
+		}
+		ended, ok := worked[version]
+		return ok && ui.Current().Now().Sub(ended) < pages.CheckWindow
+	}
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			availKinds(k, st)
@@ -233,7 +263,7 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 				r.availNothing(k, name, st, prof, readOnly)
 			}, func() {
-				kit.ListGroup(k, func() []kit.ListItemSpec {
+				arrival.Group(k, "available", 0, func() []kit.ListItemSpec {
 					shown := rows.Get()
 					if len(shown) > st.limit.Get() {
 						shown = shown[:st.limit.Get()]
@@ -242,7 +272,8 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 					for _, version := range shown {
 						now := itemOf(rows.Get, availVersion, version.Version)
 						neededBy := func() []string { return needed.Get()[version.Version] }
-						items = append(items, r.availRowItem(k, name, version, now, showSource, installed, neededBy, readOnly, busy.Get()[version.Version]))
+						items = append(items, r.availRowItem(k, name, version, now, showSource, installed, neededBy, readOnly, busy.Get()[version.Version],
+							func() bool { return stamped(version.Version) }))
 					}
 					return items
 				})
@@ -372,7 +403,7 @@ func availCopy(chosen availChosen) availChosen {
 // as a binding makes the row, and now gives it as it is, which the parts of the row
 // follow.
 func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVersion, now func() remote.AvailableVersion,
-	showSource func() bool, installed func() map[string]bool, neededBy func() []string, readOnly func() bool, busy bool,
+	showSource func() bool, installed func() map[string]bool, neededBy func() []string, readOnly func() bool, busy bool, stamped func() bool,
 ) kit.ListItemSpec {
 	isInstalled := func() bool { return installed()[version.Version] }
 	installing := func() (remote.Task, bool) {
@@ -402,6 +433,12 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 					return tags
 				}
 				ui.For(func() []indexedTag { return indexTags(tags()) }, func(tag indexedTag) indexedTag { return tag }, func(tag indexedTag) {
+					// The check of the version that the work ended in is stamped on where the progress was, and is there at once where the
+					// row is made with it.
+					if tag.tag.Icon == "check" && stamped() {
+						pages.Stamp(k, func() { kit.Tag(k, tag.tag) })
+						return
+					}
 					kit.Tag(k, tag.tag)
 				})
 			})
@@ -419,7 +456,10 @@ func (r *Root) availRowItem(k kit.Ctx, name string, version remote.AvailableVers
 					task, _ := installing()
 					return task
 				}
-				pages.TaskProgress(k, tr, func() pages.TaskInfo { return taskInfo(task()) }, func() { r.taskCancel(ui.Untrack(task).ID) })
+				// The buttons give way to the progress, which comes in from the end.
+				pages.Slide(k, 1, 0, func() {
+					pages.TaskProgress(k, tr, func() pages.TaskInfo { return taskInfo(task()) }, func() { r.taskCancel(ui.Untrack(task).ID) })
+				})
 				return
 			}
 			ui.Show(func() bool { return !isInstalled() && !readOnly() }, func() {

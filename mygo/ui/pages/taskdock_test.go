@@ -17,6 +17,7 @@ package pages_test
 import (
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,23 +203,148 @@ func TestTheDockShutsSayingWhatItSaidLast(t *testing.T) {
 	if !shown() || !shows(tt, "Downloading 42%") {
 		t.Fatalf("the dock does not say what runs: %s", showing(tt))
 	}
-	// The task ends: the dock shuts, and says what it said meanwhile. What goes is no longer among the texts of the window
-	// that a person acts on (ui.Tester.Texts), and is drawn until it is gone.
+	// The task ends well: the dock does not shut at once, but stays on it for the afterglow, saying that it is done while its mark rings the check, and then
+	// shuts, saying what it said meanwhile. What goes is no longer among the texts of the window that a person acts on (ui.Tester.Texts), and is
+	// drawn until it is gone.
 	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
 		tasks[0].Status = pages.Succeeded
 		return tasks
 	})
 	tt.Frame()
-	if shown() {
-		t.Error("the dock of a task that ended says that it shows it")
+	if !shown() || !shows(tt, "Done") || !shows(tt, "Install nodejs@24.11.0") {
+		t.Fatalf("the dock of a task that ended well does not stay on it: shown %v, %s", shown(), showing(tt))
 	}
-	if drawn := drawnTexts(env, tt); !slices.Contains(drawn, "Install nodejs@24.11.0") || !slices.Contains(drawn, "Downloading 42%") {
+	if tt.HasText("Cancel") || !tt.HasText("View") {
+		t.Errorf("the dock of a task that ended offers Cancel, or does not offer View: %s", showing(tt))
+	}
+	tt.Advance(pages.Afterglow - 100*time.Millisecond)
+	tt.Frame()
+	if !shown() {
+		t.Error("the dock shut before the afterglow was over")
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Frame()
+	if shown() {
+		t.Error("the dock of a task that ended says that it shows it after the afterglow")
+	}
+	if drawn := drawnTexts(env, tt); !slices.Contains(drawn, "Install nodejs@24.11.0") {
 		t.Errorf("the dock that shuts does not say what it said last: %q", drawn)
 	}
 	tt.Advance(2 * time.Second)
 	tt.Frame()
 	if drawn := drawnTexts(env, tt); tt.HasText("Install nodejs@24.11.0") || slices.Contains(drawn, "Install nodejs@24.11.0") {
 		t.Errorf("the dock that has shut says %s, %q", showing(tt), drawn)
+	}
+}
+
+// A task that was cancelled has nothing to ring: the dock shuts at once, saying what it said meanwhile; and a task that ends well while another one waits
+// is followed by the dock of that one at once, without an afterglow.
+func TestTheDockShutsAtOnceOnATaskThatWasCancelledAndMovesOnToTheNext(t *testing.T) {
+	queue := newQueue(task(4, pages.Running, "Install nodejs@24.11.0", "", 0.42))
+	here := ui.NewSignal(true)
+	tt, _, shown := dockWindow(t, textIn(t, i18n.English), queue, true, here)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
+		tasks[0].Status = pages.Cancelled
+		return tasks
+	})
+	tt.Frame()
+	if shown() {
+		t.Error("the dock of a task that was cancelled stays on it")
+	}
+
+	queue = newQueue(task(4, pages.Running, "Install nodejs@24.11.0", "", 0.42), task(5, pages.Queued, "Install deno@2", "", -1))
+	tt, _, shown = dockWindow(t, textIn(t, i18n.English), queue, true, here)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
+		tasks[0].Status = pages.Succeeded
+		return tasks
+	})
+	tt.Frame()
+	if !shown() || !shows(tt, "Install deno@2") || tt.HasText("Done") {
+		t.Errorf("the dock does not move on to the task that waits: %s", showing(tt))
+	}
+}
+
+// The card of the dock is one card for a task that runs, one that failed and one that succeeded, so that its mark, its stages and its wave follow the task and animate as it
+// changes: the card that the person sees is the same element from the first to the last, and a card that is made new for each would show none of it.
+func TestTheDockIsOneCardForATaskThatRunsFailsAndSucceeds(t *testing.T) {
+	card := func(tt *ui.Tester, env *kit.Env, title string) ui.Element {
+		t.Helper()
+		var found []ui.Element
+		for _, n := range env.Reg.Snapshot(tt.Frame) {
+			if n.Role == kit.RoleButton && strings.Contains(n.Name, title) && strings.Contains(n.Name, ",") {
+				found = append(found, n.El)
+			}
+		}
+		if len(found) != 1 {
+			t.Fatalf("the window has %d cards that say %q: %s", len(found), title, showing(tt))
+		}
+		return found[0]
+	}
+	queue := newQueue(task(4, pages.Running, "Install nodejs@24.11.0", "", 0.42))
+	here := ui.NewSignal(true)
+	tt, env, _ := dockWindow(t, textIn(t, i18n.English), queue, true, here)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	running := card(tt, env, "Install nodejs@24.11.0")
+
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
+		tasks[0].Status = pages.Succeeded
+		return tasks
+	})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if got := card(tt, env, "Install nodejs@24.11.0"); got != running {
+		t.Error("the card of a task that succeeded is made new: its mark does not ring the check where the task changed")
+	}
+
+	// Another task runs and fails: the dock that had folded away comes again, and a task that fails while the dock shows it does not make it new either.
+	queue = newQueue(task(5, pages.Running, "Install deno@2", "", 0.2))
+	tt, env, _ = dockWindow(t, textIn(t, i18n.English), queue, true, here)
+	tt.Frame()
+	tt.Advance(2 * time.Second)
+	running = card(tt, env, "Install deno@2")
+	queue.update(func(tasks []pages.TaskInfo) []pages.TaskInfo {
+		tasks[0].Status = pages.Failed
+		tasks[0].Error = "checksum mismatch"
+		return tasks
+	})
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	if got := card(tt, env, "Install deno@2"); got != running {
+		t.Error("the card of a task that failed is made new: its mark does not shake where the task changed")
+	}
+}
+
+// The card of the dock can be pressed, and shows a pointer over it as every card that can be pressed does, by a state layer. The touches that
+// wake the parts of the card (the mark, the stages, the wave) listen on the element around it: the card has one handler of the pointer, which
+// it draws its layer by, and one given to it would take its place.
+func TestTheCardOfTheDockShowsAPointerOverItByAStateLayer(t *testing.T) {
+	queue := newQueue(task(4, pages.Queued, "Install nodejs@24.11.0", "Ubuntu", -1))
+	here := ui.NewSignal(true)
+	tt, _, _ := dockWindow(t, textIn(t, i18n.English), queue, false, here)
+	tt.Frame()
+	tt.Advance(3 * time.Second)
+	before := tt.Image()
+	if err := tt.Hover("Install nodejs@24.11.0 · Ubuntu"); err != nil {
+		t.Fatalf("Hover: %v; the window shows %s", err, showing(tt))
+	}
+	tt.Advance(time.Second)
+	after := tt.Image()
+	// Just inside the top edge of the card there is nothing but its fill, which the layer tints by about 30 levels of a channel (the card of
+	// the same colour that nothing else touches); a card that lost its handler of the pointer does not change by one.
+	changed := 0
+	for _, y := range []int{10, 12, 14} {
+		at, now := before.PixOffset(200, y), after.PixOffset(200, y)
+		for i := range 3 {
+			changed = max(changed, int(before.Pix[at+i])-int(after.Pix[now+i]), int(after.Pix[now+i])-int(before.Pix[at+i]))
+		}
+	}
+	if changed < 12 {
+		t.Errorf("the card of the dock changes by %d levels of a channel under a pointer: it shows no state layer", changed)
 	}
 }
 

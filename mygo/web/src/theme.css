@@ -150,8 +150,26 @@ body{background:var(--m3-surface);color:var(--m3-on-surface);font:400 .875rem/1.
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 /* the border of a field is what tells where it is, as its fill is hardly lighter or darker than the page (1.2 to 1.5): it is the outline,
    which is 3:1 and more against both in the light and in the dark (WCAG 1.4.11), not the variant that is 1.6 and 2.0 */
-input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline);border-radius:12px;padding:10px 14px}
-input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--m3-primary);outline-offset:2px}
+input,select,textarea{font:inherit;color:var(--m3-on-surface);background:var(--m3-surface-container-highest);border:1px solid var(--m3-outline);border-radius:12px;padding:10px 14px;box-shadow:inset 0 0 0 0 var(--m3-primary)}
+/* the ring of the keyboard grows out of the control as the ring of the desktop does (kit: drawRing): 3 px wide and 2 px away from it, from
+   none and none, on the default spatial spring and with no overshoot, and it shows as it grows: its colour is whole once it has grown by
+   0.625 (1.6 times the way that it has grown is its opacity) (surfaces.ts: FOCUS_RING_WIDTH, FOCUS_RING_OFFSET). A browser draws an
+   outline in whole pixels, in its width and in its distance, and rounds them down: on a spring that gives (3.05 px at the most, then
+   2.9999 px in the last 5 ms) the ring would go from 3 px to 2 px and back. So it takes the rise of the spring and stops where the spring
+   first reaches its target, 214 ms (43.86 %) in: the same spring, without its give (surfaces.test.ts recomputes both curves from it).
+   Each control that has transitions of its own ends them with var(--ring) */
+html{--ring-rise:var(--sp-default-effects);--ring-show:var(--sp-default-effects);--ring:outline-width var(--sp-default-spatial-t) var(--ring-rise),outline-offset var(--sp-default-spatial-t) var(--ring-rise),outline-color var(--sp-default-spatial-t) var(--ring-show)}
+@supports (transition-timing-function:linear(0,1)){html{--ring-rise:linear(0,.016,.058,.119,.19,.268,.348,.428,.504,.575,.641,.701,.754,.801,.842,.877,.907,.932,.952,.969,.982,.992,1 43.86%,1);--ring-show:linear(0,.025,.089,.182,.292,.413,.538,.662,.782,.895,1 19.43%,1)}}
+input,select,textarea,button{outline:0 solid transparent;outline-offset:0;transition:var(--ring)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline-width:3px;outline-offset:2px}
+button:focus-visible{outline-color:var(--m3-primary)}
+/* the outline of a field is drawn on springs (surfaces.ts): from the outline to the primary colour on the fast effects spring, and from
+   1 px to 2 px on the fast spatial spring, as a line of 1 px that grows inside the border, so that nothing around it moves */
+input,select,textarea{transition:var(--ring),border-color var(--sp-fast-effects-t) var(--sp-fast-effects),box-shadow var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+input:focus,select:focus,textarea:focus{border-color:var(--m3-primary);box-shadow:inset 0 0 0 1px var(--m3-primary)}
+.search input:focus,.palettesearch input:focus{box-shadow:none}
+/* that outline is the ring of a field, as it is on the desktop: no second one around it (forced colours draw no shadow, and give it back) */
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-width:0;outline-offset:0}
 a{color:var(--m3-primary)}
 code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.8125rem}
 .ic{width:24px;height:24px;flex:none;fill:currentColor;display:inline-block;vertical-align:middle}
@@ -189,12 +207,12 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .rail.expanded .wordmark{display:block}
 .rail .iconbtn{align-self:flex-start;margin-left:12px;transition:margin var(--sp-default-spatial-t) var(--sp-default-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .rail.expanded .iconbtn{margin-left:4px}
-.rail nav{display:flex;flex-direction:column;gap:4px;margin-top:8px}
-.dest{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 8px;border-radius:16px;color:var(--m3-on-surface-variant);min-height:64px;justify-content:center}
+.rail nav{position:relative;display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.dest{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:6px 0 8px;border-radius:16px;color:var(--m3-on-surface-variant);min-height:64px;justify-content:center;transition:color var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .rail.expanded .dest{flex-direction:row;justify-content:flex-start;gap:12px;padding:0 16px 0 0;min-height:56px;border-radius:28px}
 .dest .pill{position:relative;display:flex;align-items:center;justify-content:center;width:56px;height:32px;border-radius:16px;transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .rail.expanded .dest .pill{width:56px}
-.dest .pill .ic{position:absolute;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.dest .pill .ic{position:absolute;transform-origin:50% 50%;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects),transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .dest .pill .fill{opacity:0}
 .dest[aria-current="page"]{color:var(--m3-on-surface)}
 .dest[aria-current="page"] .pill{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
@@ -203,6 +221,18 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 .dest:active .pill{border-radius:8px}
 .dest .lbl{font-size:min(.75rem,15.6px);font-weight:500;line-height:1.2}
 .rail.expanded .dest .lbl{font-size:min(.875rem,18.2px)}
+/* the pill of the open destination is one element behind them all, which the script moves from a destination to the next (rail-motion.ts);
+   with it the pill of the destination has no background of its own, and without it (no script, forced colours) it draws itself */
+.indicator{position:absolute;left:0;top:0;width:56px;height:32px;border-radius:16px;background:var(--m3-secondary-container);pointer-events:none;contain:layout style;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.indicator[hidden]{display:none}
+.indicated .dest[aria-current="page"] .pill{background:transparent}
+.indicated:has(.dest[aria-current="page"]:active) .indicator{border-radius:8px}
+/* an icon rises a little under the pointer */
+@media (hover:hover){.dest:hover .pill .ic{transform:translateY(-2px)}}
+/* while the rail glides to its new state the script moves its parts and the style sheet moves none: they are laid out as in the new state, whose width is --rail-final */
+.rail.gliding,.rail.gliding .brand{transition:none}
+.rail.gliding .iconbtn{transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.rail.gliding>.brand,.rail.gliding>nav,.rail.gliding>.envswitch{width:calc(var(--rail-final) - 24px - var(--sai-left))}
 /* a window too short for the whole rail, such as that of a phone in landscape, drops the logo and draws the rest closer */
 @media (max-height:560px){
   .rail{gap:0;padding-top:calc(8px + var(--sai-top));padding-bottom:calc(8px + var(--sai-bottom))}
@@ -218,7 +248,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:
 /* the pages, and the dock under them */
 .column{flex:1;min-width:0;display:flex;flex-direction:column}
 /* icon buttons: expressive sizes/shapes */
-.iconbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;color:var(--m3-on-surface-variant);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.iconbtn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:48px;height:48px;border-radius:50%;color:var(--m3-on-surface-variant);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),var(--ring)}
 .iconbtn:hover{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
 .iconbtn:active{border-radius:12px}
 .iconbtn.sm{width:40px;height:40px}
@@ -240,7 +270,7 @@ main{flex:1;min-width:0;padding:20px calc(20px + var(--sai-right)) calc(20px + v
 @keyframes fadeThrough{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 /* buttons: full at rest, 8dp corners while pressed */
-.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 20px;border-radius:20px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 20px;border-radius:20px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
 .btn:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .btn:active{border-radius:8px}
 .btn.primary{background:var(--m3-primary);color:var(--m3-on-primary)}
@@ -256,7 +286,7 @@ a.btn{text-decoration:none}
    4 dp. A group never outgrows its container: the buttons that do not fit in a line go on to the next one, whole, and
    those of a line share its width. */
 .seg{display:inline-flex;flex-wrap:wrap;max-width:100%;gap:2px}
-.seg button{display:inline-flex;flex:1 1 auto;justify-content:center;align-items:center;gap:6px;min-width:48px;min-height:40px;padding:0 16px;border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.seg button{display:inline-flex;flex:1 1 auto;justify-content:center;align-items:center;gap:6px;min-width:48px;min-height:40px;padding:0 16px;border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
 .seg button:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .seg button:first-child{border-radius:20px 8px 8px 20px}
 .seg button:last-child{border-radius:8px 20px 20px 8px}
@@ -274,7 +304,7 @@ a.btn{text-decoration:none}
 .search input{flex:1;background:none;border:0;padding:10px 0;outline:none;min-width:0}
 /* segmented lists: 20 outer / 4 inner, inner grows to 12 on hover */
 .list{display:flex;flex-direction:column;gap:2px}
-.list .item{--pad-y:12px;--pad-x:16px;display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--m3-surface-container);padding:var(--pad-y) var(--pad-x);color:var(--m3-on-surface);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.list .item{--pad-y:12px;--pad-x:16px;display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--m3-surface-container);padding:var(--pad-y) var(--pad-x);color:var(--m3-on-surface);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
 .list a.item{text-decoration:none}
 .list .item:first-child{border-radius:20px 20px 4px 4px}
 .list .item:last-child{border-radius:4px 4px 20px 20px}
@@ -320,6 +350,21 @@ a.btn{text-decoration:none}
 .state .shape{width:96px;height:96px;display:flex;align-items:center;justify-content:center;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:48% 52% 55% 45%/52% 45% 55% 48%}
 .state .shape .ic{width:40px;height:40px}
 .state.err .shape{background:var(--m3-error-container);color:var(--m3-on-error-container)}
+/* the mark of what has nothing to do (calm.ts): the sunny shape of the shape library, the clip path of the avatars, with an icon on it, as
+   large as the line of a title (a check beside the title of a section) or as the badge of a page; it breathes by scale and rotate while it is
+   touched, and rests exactly as it is drawn here */
+.calm{display:flex;flex:none;align-items:center;justify-content:center;width:32px;height:32px;background:var(--m3-primary-container);color:var(--m3-on-primary-container);clip-path:url(#av-shape-2)}
+.calm .ic{width:16px;height:16px}
+.calm.badge{width:112px;height:112px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
+.calm.badge .ic{width:48px;height:48px}
+/* the title of a section with the mark beside it: they stay together, the title keeps its words whole, and the buttons of the section are
+   at the other end of the header, or under the title, at its end, where the room is too narrow for both (WrapTrailing of the desktop) */
+.titlemark{display:flex;align-items:center;gap:12px;min-width:0}
+.titlemark .sectiontitle{white-space:nowrap}
+.grouphead:has(>.titlemark){flex-wrap:wrap}
+/* the views of what is in use (overview-motion.ts): the one that leaves lies over the one that comes, out of the reach of the pointer, while it fades */
+.views{position:relative}
+.viewslot.leaving{position:absolute;top:0;right:0;left:0;pointer-events:none}
 .state h2{margin:8px 0 0;max-width:100%;overflow-wrap:anywhere;color:var(--m3-on-surface);font-size:1.375rem;line-height:1.2727;font-weight:500}
 .state .t-body{max-width:36em;overflow-wrap:anywhere}
 .state .stateextra{display:flex;flex-direction:column;gap:8px;width:100%;max-width:36em;min-width:0;text-align:left}
@@ -338,17 +383,28 @@ a.btn{text-decoration:none}
 /* loading indicator: morph + slow rotation */
 .loader{width:48px;height:48px;margin:0 auto;flex:none;animation:spin 4666ms linear infinite}
 .loader.sm{width:32px;height:32px;margin:0}
-.loader .blob{width:100%;height:100%;background:var(--m3-primary);animation:morph 650ms ease-in-out infinite alternate}
+/* an indicator that comes is not there at its full size in its first frame: the shape grows from LOADING_ENTRANCE (surfaces.ts) of its size on the
+   default spatial spring, which gives a little, as it keeps morphing and turning; and the waves swell from flat on the default effects spring.
+   For a person who asks for less motion both stand at their size at once (below) */
+.loader .blob{width:100%;height:100%;background:var(--m3-primary);animation:morph 650ms ease-in-out infinite alternate,loaderIn var(--sp-default-spatial-t) var(--sp-default-spatial)}
+@keyframes loaderIn{from{scale:.4}}
+.wavy .fill path{animation:swell var(--sp-default-effects-t) var(--sp-default-effects)}
+@keyframes swell{from{d:path("M0 4 Q 10 4 20 4 T 40 4 T 60 4 T 80 4 T 100 4 T 120 4")}to{d:path("M0 4 Q 10 0 20 4 T 40 4 T 60 4 T 80 4 T 100 4 T 120 4")}}
 @keyframes morph{from{border-radius:50% 38% 55% 45%/48% 55% 45% 52%}50%{border-radius:38% 62% 42% 58%/58% 42% 58% 42%}to{border-radius:20px}}
 @keyframes spin{to{transform:rotate(360deg)}}
-/* dialogs: scale spring + fade */
-.scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
+/* depth: the shadows of the scale of elevation, as the desktop casts them (kit.Elevation: a sharp one under the edge and a soft one
+   around), and the light that the top edge of a raised surface catches, which shows in the dark where a shadow does not */
+html{--elev-1:0 1px 2px rgba(0,0,0,.3),0 .5px 1px rgba(0,0,0,.15);--elev-2:0 2px 4px rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.15);--elev-3:0 3px 6px rgba(0,0,0,.3),0 1.5px 3px rgba(0,0,0,.15);--rim:rgba(255,255,255,.55);--rim-inverse:rgba(255,255,255,.12)}
+html[data-theme=dark]{--rim:rgba(255,255,255,.1);--rim-inverse:transparent}
+/* dialogs: a container transform that the script plays (surfaces.ts). The panel grows from the control that opened it on the
+   default spatial spring while it fades in, and the backdrop is a layer of its own that fades on the effects springs, so that it
+   does not fade the panel with it */
+.scrim{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
+.scrim::before{content:"";position:absolute;inset:0;z-index:-1;background:rgba(0,0,0,.45)}
 .scrim.open{display:flex}
-.dialog{background:var(--m3-surface-container-high);border-radius:28px;padding:24px;max-width:min(27.5rem,100%);width:100%;box-shadow:0 8px 32px rgba(0,0,0,.3)}
+.dialog{background:var(--m3-surface-container-high);border-radius:28px;padding:24px;max-width:min(27.5rem,100%);width:100%;box-shadow:var(--elev-3),inset 0 1px 0 var(--rim)}
 /* a dialog takes the focus where nothing in it can (modal.ts), and draws no ring around itself for it */
 .dialog:focus{outline:none}
-.scrim.open .dialog{animation:scaleIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
-@keyframes scaleIn{from{transform:scale(.8)}to{transform:scale(1)}}
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 .dialog h2{margin:0 0 8px;font-size:1.5rem;line-height:1.3333;font-weight:400;overflow-wrap:anywhere}
 .dialog .actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
@@ -356,27 +412,24 @@ a.btn{text-decoration:none}
 #scrim .dialog{display:flex;flex-direction:column;max-height:min(88vh,720px)}
 #scrim .dialog>h2,#scrim .dialog>.actions{flex:none}
 #dlgBody{min-height:0;overflow-y:auto}
-/* what is closed leaves on the springs: the element is gone at once, and a copy of it fades and shrinks, or on a phone, as a
-   dialog or a sheet at the bottom of the screen, slides down (transition.ts, leaveCopy) */
+/* what is closed leaves on the springs: the element is gone at once, and a copy of it, which takes no input, plays the leaving
+   (surfaces.ts: a dialog goes back into its control, a menu shrinks into its corner, a snack bar sinks). The copy of the command
+   palette goes back into its button by the script (palette-motion.ts, the `flying` copy), and is moved by these rules only where
+   the script cannot */
 .leaving{pointer-events:none!important}
-.scrim.open.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards}
-.scrim.open.leaving .dialog,.scrim.open.leaving .palette{animation:shrinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
-.menu.open.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards,shrinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
-.snack.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards,sinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
+.scrim.palettescrim.open.leaving{animation:fadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) forwards}
+.scrim.palettescrim.open.leaving .palette{animation:shrinkOut var(--sp-fast-spatial-t) var(--sp-fast-effects) forwards}
+.scrim.palettescrim.open.leaving.flying,.scrim.palettescrim.open.leaving.flying .palette{animation:none}
 @keyframes fadeOut{to{opacity:0}}
 @keyframes shrinkOut{to{transform:scale(.9)}}
-@keyframes sinkOut{to{transform:translateY(16px)}}
-@keyframes slideDown{to{transform:translateY(100%)}}
-@media (max-width:599.98px){
-  #scrim.open.leaving .dialog,#sheet.open.leaving .dialog{animation:slideDown var(--sp-default-effects-t) var(--sp-default-effects) forwards}
-}
-/* the command palette: near the top of the window, so that what a phone's keyboard covers is the end of it. It comes in on the
-   slow spatial spring, the emphasized motion of Material 3 Expressive */
+/* the backdrop of the palette fades in as the palette comes, which the script does not play */
+.scrim.palettescrim.open::before{animation:fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+.scrim.palettescrim.open.leaving::before{animation:none}
+/* the command palette: near the top of the window, so that what a phone's keyboard covers is the end of it. It grows from the
+   button that opened it (a container transform) on the default spatial spring, which the script plays */
 .scrim.palettescrim{align-items:flex-start;padding:10vh 16px 16px}
-.palette{display:flex;flex-direction:column;width:100%;max-width:min(40rem,100%);max-height:min(72vh,40rem);margin:0 auto;overflow:hidden;border-radius:28px;background:var(--m3-surface-container-high);box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.palette{display:flex;flex-direction:column;width:100%;max-width:min(40rem,100%);max-height:min(72vh,40rem);margin:0 auto;overflow:hidden;border-radius:28px;background:var(--m3-surface-container-high);box-shadow:var(--elev-3),inset 0 1px 0 var(--rim)}
 .palette:focus{outline:none}
-.scrim.open .palette{animation:paletteIn var(--sp-slow-spatial-t) var(--sp-slow-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
-@keyframes paletteIn{from{transform:translateY(-24px) scale(.96)}to{transform:none}}
 #paletteBody{display:flex;flex-direction:column;min-height:0}
 .palettesearch{display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--m3-outline-variant)}
 .palettesearch input{flex:1;min-width:0;background:none;border:0;outline:none;padding:14px 0;font-size:1rem}
@@ -389,6 +442,10 @@ a.btn{text-decoration:none}
 .paletteitem .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}
 .paletteitem[aria-selected="true"]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .paletteitem[aria-selected="true"]>.ic,.paletteitem[aria-selected="true"] .muted{color:var(--m3-on-secondary-container)}
+/* the words that were typed, marked in the entries that they match: the mark sweeps in along the word, on a spring */
+mark{--mark:color-mix(in srgb,var(--m3-primary) 24%,transparent);background:linear-gradient(var(--mark),var(--mark)) no-repeat 0 50%/100% 100%;color:inherit;border-radius:4px;padding:0 2px;margin:0 -2px;animation:markIn var(--sp-default-spatial-t) var(--sp-default-spatial) both}
+.paletteitem[aria-selected="true"] mark{--mark:color-mix(in srgb,var(--m3-on-secondary-container) 22%,transparent)}
+@keyframes markIn{from{background-size:0 100%}}
 .palettenothing{margin:16px 12px}
 .palettekeys{padding:8px 20px;border-top:1px solid var(--m3-outline-variant)}
 @media (max-width:599.98px){
@@ -399,11 +456,14 @@ a.btn{text-decoration:none}
 @media (forced-colors:active){
   .paletteitem[aria-selected="true"]{forced-color-adjust:none;background:Highlight;color:HighlightText}
   .paletteitem[aria-selected="true"]>.ic,.paletteitem[aria-selected="true"] .muted{color:HighlightText}
+  /* a mark is an underline, which shows on the selected row too, whose fill is Highlight */
+  mark{background:transparent;text-decoration:underline 2px;text-underline-offset:3px}
 }
 /* menus */
 /* a menu is as tall as the room beside its button at most, and scrolls (overlay.ts) */
-.menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;max-width:calc(100% - 16px);overflow:hidden auto;overscroll-behavior:contain;box-shadow:0 4px 16px rgba(0,0,0,.3);display:none}
-.menu.open{display:block;animation:scaleIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.menu{position:fixed;z-index:40;background:var(--m3-surface-container-high);border-radius:12px;padding:8px 0;min-width:200px;max-width:calc(100% - 16px);overflow:hidden auto;overscroll-behavior:contain;box-shadow:var(--elev-2),inset 0 1px 0 var(--rim);display:none}
+/* it grows from the corner of its anchor, which the script plays (surfaces.ts) */
+.menu.open{display:block}
 .menu button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;text-align:left;padding:10px 16px;border-radius:4px}
 .menu button>span{min-width:0;overflow-wrap:anywhere}
 .menu button:hover,.menu button:focus-visible{background:color-mix(in srgb,var(--m3-on-surface) 8%,transparent)}
@@ -414,7 +474,7 @@ a.btn{text-decoration:none}
 /* the messages at the foot of the page, one stack of snack bars and of the message of an error, above the dock and the
    toolbar of a selection, which are as high as they are (chrome.ts sets --foot-room) */
 #snacks{position:fixed;left:50%;transform:translateX(-50%);bottom:max(calc(24px + var(--sai-bottom)),calc(var(--foot-room,0px) + 8px));z-index:50;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:92vw}
-.snack{display:flex;align-items:center;gap:12px;background:var(--m3-inverse-surface);color:var(--m3-inverse-on-surface);border-radius:12px;padding:12px 16px;box-shadow:0 4px 16px rgba(0,0,0,.35);animation:riseIn var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
+.snack{display:flex;align-items:center;gap:12px;background:var(--m3-inverse-surface);color:var(--m3-inverse-on-surface);border-radius:12px;padding:12px 16px;box-shadow:var(--elev-3),inset 0 1px 0 var(--rim-inverse)}
 @keyframes riseIn{from{transform:translateY(16px)}to{transform:none}}
 .snack button{color:var(--m3-inverse-primary);font-weight:500}
 .snack>span{min-width:0;max-height:40vh;overflow-y:auto;white-space:pre-line;overflow-wrap:anywhere}
@@ -422,22 +482,41 @@ a.btn{text-decoration:none}
 /* stat tiles: container colour + decorative shape */
 /* the switch of Material 3 (kit.Switch of the desktop): off, a small thumb on an outlined track; on, a larger one with a
    check on the filled track; the thumb grows while it is pressed */
-.switch{position:relative;box-sizing:border-box;width:52px;height:32px;flex:none;border:2px solid var(--m3-outline);border-radius:16px;background:var(--m3-surface-container-highest);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.switch::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:50%;background:var(--m3-outline);transform:scale(.6667);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
-.switch::before{content:"";position:absolute;z-index:1;top:6px;left:26px;width:16px;height:16px;background:var(--m3-on-primary-container);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;opacity:0;transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.switch{--st:calc(8px * 24 / 28);position:relative;box-sizing:border-box;width:52px;height:32px;flex:none;border:2px solid var(--m3-outline);border-radius:16px;background:var(--m3-surface-container-highest);box-shadow:inset 0 1px 2px rgba(0,0,0,.14);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects),box-shadow var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
+/* the thumb is 24 px, shown at 16 off, at 24 on and at 28 while it is pressed (SWITCH_THUMB_OFF, SWITCH_THUMB_ON, SWITCH_THUMB_PRESSED), and
+   while it is pressed it is 8 px longer toward the side that it will travel to (SWITCH_STRETCH, which is 8 * 24 / 28 before the scale), the
+   edge that it comes from where it was: the box grows on that side, and the scale is about the centre of the circle, which is 12 px from its start */
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:24px;height:24px;border-radius:12px;background:var(--m3-outline);box-shadow:0 1px 2px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.14);transform-origin:12px 50%;transform:scale(.6667);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),width var(--sp-fast-spatial-t) var(--sp-fast-spatial),left var(--sp-fast-spatial-t) var(--sp-fast-spatial),transform-origin var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),box-shadow var(--sp-fast-effects-t) var(--sp-fast-effects)}
+/* the check travels with the thumb and morphs as the thumb arrives (the desktop's: it grows from 0.4 of its size, turns in from a quarter
+   of a turn back, and fades in, on the spring of the thumb, which overshoots a little, so that it settles) */
+.switch::before{content:"";position:absolute;z-index:1;top:6px;left:6px;width:16px;height:16px;background:var(--m3-on-primary-container);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -960 960 960'%3E%3Cpath d='m378-332 363-363q9-9 21.5-9t21.5 9q9 9 9 21.5t-9 21.5L399-267q-9 9-21 9t-21-9L175-449q-9-9-8.5-21.5T176-492q9-9 21.5-9t21.5 9l159 160Z'/%3E%3C/svg%3E") center/contain no-repeat;opacity:0;transform:translateX(0) scale(.4) rotate(-90deg);transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),opacity var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .switch:disabled{opacity:.38;cursor:default}
 .switch:hover::after{background:var(--m3-on-surface-variant)}
-.switch:active::after{transform:scale(1.1667)}
-.switch[aria-checked="true"]{border-color:var(--m3-primary);background:var(--m3-primary)}
-.switch[aria-checked="true"]::after{background:var(--m3-on-primary);transform:translateX(20px)}
+.switch:active::after{width:calc(24px + var(--st));transform:scale(1.1667);box-shadow:0 2px 4px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.14)}
+.switch[aria-checked="true"]{border-color:var(--m3-primary);background:var(--m3-primary);box-shadow:none}
+.switch[aria-checked="true"]::after{background:var(--m3-on-primary);box-shadow:0 1px 2px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.35);transform:translateX(20px)}
 .switch[aria-checked="true"]:hover::after{background:var(--m3-primary-container)}
-.switch[aria-checked="true"]:active::after{transform:translateX(20px) scale(1.1667)}
-.switch[aria-checked="true"]::before{opacity:1}
+/* while it is on and pressed, the thumb is longer toward the start: its box grows there, and it is scaled about the circle, which is then 12 px + the stretch from the start of the box */
+.switch[aria-checked="true"]:active::after{left:calc(2px - var(--st));width:calc(24px + var(--st));transform-origin:calc(12px + var(--st)) 50%;transform:translateX(20px) scale(1.1667);box-shadow:0 2px 4px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.35)}
+.switch[aria-checked="true"]::before{opacity:1;transform:translateX(20px) scale(1) rotate(0deg)}
+.switch[aria-checked="true"]:active::before{transform:translateX(16px) scale(1) rotate(0deg)}
+.switch:active::before{transform:translateX(4px) scale(.4) rotate(-90deg)}
 /* fields */
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
-.field label{font-size:.75rem;font-weight:500;color:var(--m3-on-surface-variant)}
+.field label{font-size:.75rem;font-weight:500;color:var(--m3-on-surface-variant);transform-origin:left top;transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.field:focus-within>label{color:var(--m3-primary)}
+/* the label floats (surfaces.ts gives a field that has no placeholder one of a space, so that an empty field says so): while the field is
+   empty and has no focus the label lies in it, at the size of the text that is typed there (7/6 of its own), and else it is at its place above
+   it. Only the two sizes, which the transform scales: a font that changes its size moves in each frame. The line that it leaves is its own, so
+   nothing around it moves, and the placeholder, which would lie under it, shows once it has gone up */
+.field>label:has(+input:is(:not([type]),[type=text],[type=search],[type=url],[type=email],[type=password],[type=number]):placeholder-shown:not(:focus)){transform:translate(15px,calc(1.5em + 17px)) scale(1.1667);pointer-events:none}
+.field>input::placeholder{transition:opacity var(--sp-fast-effects-t) var(--sp-fast-effects);transition-delay:calc(var(--sp-fast-spatial-t) / 3)}
+.field>label:has(+input:placeholder-shown:not(:focus))+input::placeholder{opacity:0;transition-delay:initial}
 .qr{width:min(248px,100%);border-radius:12px;overflow:hidden;background:#fff;line-height:0}
 .qr svg{display:block;width:100%;height:auto}
+/* the code of a pairing scales in, and a band of light passes over it once (arrivals.ts) */
+.qr{position:relative}
+.qr .sheen{position:absolute;top:0;bottom:0;left:0;width:45%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent);opacity:0}
 .list .item input[type=number]{width:7em;flex:none}
 .list .item>span{min-width:0}
 .list .item code{overflow-wrap:anywhere}
@@ -452,12 +531,17 @@ pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height
 .btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 /* a split button: the action, and the way to the others, 2 px apart; the corners that face each other are small */
 .split{display:inline-flex;gap:2px;flex:none}
-.split>.btn{border-radius:4px 999px 999px 4px;padding:0 10px;min-width:40px}
-.split>.btn:first-child{border-radius:999px 4px 4px 999px;padding:0 16px}
-.split>.btn:only-child{border-radius:999px}
+.split>.btn{border-radius:4px 20px 20px 4px;padding:0 10px;min-width:40px}
+.split>.btn:first-child{border-radius:20px 4px 4px 20px;padding:0 16px}
+.split>.btn:only-child{border-radius:20px}
 .split.primary{display:flex;margin:4px 0 12px}
-.split.primary>.btn{min-height:48px;justify-content:center}
-.split.primary>.btn:first-child{padding:0 24px}
+.split.primary>.btn{min-height:48px;justify-content:center;border-radius:4px 24px 24px 4px}
+.split.primary>.btn:first-child{padding:0 24px;border-radius:24px 4px 4px 24px}
+.split.primary>.btn:only-child{border-radius:24px}
+/* a pressed button of a split pinches its outer corners to 8 px, and lets them go as it is let go */
+.split>.btn:active{border-radius:4px 8px 8px 4px}
+.split>.btn:first-child:active{border-radius:8px 4px 4px 8px}
+.split>.btn:only-child:active{border-radius:8px}
 .btn.outline{background:transparent;border:1px solid var(--m3-outline);color:var(--m3-on-surface-variant)}
 .btn.outline:hover{background:color-mix(in srgb,var(--m3-on-surface-variant) 8%,transparent)}
 .btn .ic.sm{width:20px;height:20px}
@@ -466,9 +550,22 @@ pre.log{background:#111;color:#e8e8e8;border-radius:12px;padding:12px;max-height
 .actions.row,.row.actions{margin-bottom:12px;gap:12px}
 .chips{gap:8px;align-items:center;margin:0 0 8px}
 .chiplabel{margin:0 4px 0 0}
-.chip{display:inline-flex;align-items:center;min-height:32px;padding:2px 12px;border-radius:8px;border:1px solid var(--m3-outline-variant);color:var(--m3-on-surface-variant);font-size:.875rem;font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.chip{display:inline-flex;align-items:center;min-height:32px;padding:2px 12px;border-radius:8px;border:1px solid var(--m3-outline-variant);color:var(--m3-on-surface-variant);font-size:.875rem;font-weight:500;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),border-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
 .chip .ck{display:inline-flex;width:0;opacity:0;overflow:hidden;margin-right:0;transition:width var(--sp-fast-spatial-t) var(--sp-fast-spatial),opacity var(--sp-fast-effects-t) var(--sp-fast-effects),margin var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
 .chip .ck .ic{width:18px;height:18px}
+/* ripples (surfaces.ts): a press spreads a circle of the colour of the content from where it was pressed, which the shape of the
+   control clips; it is made as the press begins, and taken away once it has faded */
+.btn,.chip,.seg button,.connected button,.menu button,.list button.item,.list a.item,.list .item:has(>.rowopen),.paletteitem{position:relative}
+.ripple{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none}
+.ripple>span{position:absolute;border-radius:50%;background:currentColor;transform:scale(0)}
+/* the light under the pointer (surfaces.ts): a soft round spot of the colour of the content, over the state layer, which the shape of the
+   control clips. It is made as the pointer first moves over the control, drawn at the point that --lx and --ly give (the pointer, kept in
+   the box of the control), from 120 px of radius to nothing; its opacity is its alpha at the pointer, 1.2 times that of the state layer,
+   which the script fades on the fast effects spring as the layer fades. It is gone once the pointer has left and it has faded */
+.glow{position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;opacity:0;background:radial-gradient(circle 120px at var(--lx,50%) var(--ly,50%),currentColor,transparent)}
+/* the chevron of a control that opens a menu turns over while the menu is open (overlay.ts sets aria-expanded), on the fast spatial spring */
+.ic.chev{transition:transform var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+[aria-haspopup="menu"][aria-expanded="true"] .ic.chev{transform:rotate(180deg)}
 .chip:hover{background:color-mix(in srgb,var(--m3-on-surface-variant) 8%,transparent)}
 .chip[aria-pressed="true"]{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-color:transparent;border-radius:16px}
 .chip[aria-pressed="true"] .ck{width:18px;opacity:1;margin-right:8px}
@@ -524,10 +621,18 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
   .scrim .dialog{max-width:none;border-radius:28px 28px 0 0;padding:24px 24px calc(24px + var(--sai-bottom))}
 }
 @media (prefers-reduced-motion:reduce){
-  :root:not([data-motion-pref=full]) *,:root:not([data-motion-pref=full]) *::before,:root:not([data-motion-pref=full]) *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+  /* nothing waits to move either (a delay holds a change back as long as it says), and the placeholder of a field, which is neither a ::before
+     nor an ::after, goes as soon as the rest does */
+  :root:not([data-motion-pref=full]) *,:root:not([data-motion-pref=full]) *::before,:root:not([data-motion-pref=full]) *::after,:root:not([data-motion-pref=full]) *::placeholder{animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}
+  /* what goes on for ever stands still: in a duration that short it would turn at each frame of the screen, and keep the page awake. The
+     waves of a bar that comes are the wave from the first frame: an animation of .01 ms still shows its first frame, which is flat */
+  :root:not([data-motion-pref=full]) :is(.loader,.loader .blob,.wavy.ind .fill,.wavy .fill path,.spin){animation:none}
+  :root:not([data-motion-pref=full]) .loader .blob{border-radius:50% 38% 55% 45%/48% 55% 45% 52%}
 }
 /* the person asks for less in the settings of this browser */
-:root[data-motion-pref=reduced] *,:root[data-motion-pref=reduced] *::before,:root[data-motion-pref=reduced] *::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+:root[data-motion-pref=reduced] *,:root[data-motion-pref=reduced] *::before,:root[data-motion-pref=reduced] *::after,:root[data-motion-pref=reduced] *::placeholder{animation-duration:.01ms!important;transition-duration:.01ms!important;transition-delay:0s!important}
+:root[data-motion-pref=reduced] :is(.loader,.loader .blob,.wavy.ind .fill,.wavy .fill path,.spin){animation:none}
+:root[data-motion-pref=reduced] .loader .blob{border-radius:50% 38% 55% 45%/48% 55% 45% 52%}
 
 
 /* ---------- the desktop's layout, at web widths ---------- */
@@ -639,7 +744,9 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 .pcard .lead .names .muted{font-size:.75rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pcard .actions{display:flex;align-items:center;gap:8px;margin-top:10px}
 .pcard .actions .grow{flex:1}
-.btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:999px;min-height:40px}
+.btn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);border-radius:20px;min-height:40px}
+/* a radius that is half of the height, not 999px, so that the shape begins to move as the button is pressed, not at the end of the spring */
+.btn.tonal:active{border-radius:8px}
 .btn.tonal:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 /* ---------- settings (settings.ts): rows of segmented lists ---------- */
 /* a row of the settings goes under its text, its control, where there is no room beside it; a row with a field has it
@@ -687,6 +794,19 @@ input.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font
 /* the start of what vfox says, which is read whole where it opens */
 .excerpt{display:block;align-self:stretch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stateline{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow-wrap:anywhere}
+/* a count among words that rolls (count-text.ts): the words say themselves whole to assistive technology in a text that is not seen, which is transparent
+   (opacity 0: it is left to assistive technology and kept out of the census of the words that a person reads, which are those that are seen), and the number
+   that is seen is in a counter whose places are of one width, so that the words round it do not move as its digits roll */
+.countspoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;opacity:0}
+.countnum{display:inline-block;font-variant-numeric:tabular-nums}
+/* the counter holds its number in a text of its own that is not seen (its first span, with no aria-hidden, a pixel wide and clipped); what holds it is hidden from
+   assistive technology already, and the words are said whole by .countspoken, so it is transparent too: the census of the words that a person reads would
+   count it as a word, and as a text that is cut where it is in a button */
+.countnum>span:not([aria-hidden]){opacity:0}
+/* the digits stand on the top of the line that they are in, and not on its baseline: a number that loses a place (12 to 3) has the place that goes first in its
+   box of digits, with no glyph in the flow of its own while it rolls, and the browser takes the baseline of the box from its bottom edge: the number would stand
+   7 px higher than its words, and they 7 px lower, for as long as it rolls. A box of the height of the line, on its top, is where the text of the line is */
+.countnum>[aria-hidden]{vertical-align:top}
 /* a path or a key in a line of a row is code in the size of code, beside the body medium of the other lines; the path under
    the name of a project, in its header, is small, as the desktop draws it (body small) */
 code.path{overflow-wrap:anywhere;color:var(--m3-on-surface-variant)}
@@ -706,9 +826,9 @@ code.key{overflow-wrap:anywhere}
 .list .item .rowopen{position:absolute;top:var(--pad-y);bottom:var(--pad-y);left:var(--pad-x);right:var(--pad-x);border-radius:inherit}
 .list .item .rowopen::after{content:"";position:absolute;top:calc(-1 * var(--pad-y));bottom:calc(-1 * var(--pad-y));left:calc(-1 * var(--pad-x));right:calc(-1 * var(--pad-x));border-radius:inherit}
 /* a row that takes the focus, as the one whose button read its settings again and went */
-.list .item[tabindex="-1"]:focus-visible{outline:2px solid var(--m3-primary);outline-offset:-2px}
+.list .item[tabindex="-1"]:focus-visible{outline:3px solid var(--m3-primary);outline-offset:-3px}
 .list .item .rowopen:focus-visible{outline:none}
-.list .item .rowopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
+.list .item .rowopen:focus-visible::after{outline:3px solid var(--m3-primary);outline-offset:-3px}
 .linkrow>.btn,.linkrow>.busy{position:relative;z-index:1;margin-left:auto}
 /* what a tool of a project offers, and its menu, which goes under it where there is no room beside */
 .linkrow>.trail{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;margin-left:auto;position:relative;z-index:1}
@@ -837,12 +957,11 @@ vfox-activity:focus-visible,vfox-atlas:focus-visible{outline:3px solid var(--m3-
 .step.current{background:var(--m3-primary-container);color:var(--m3-on-primary-container)}
 .step.failed{background:var(--m3-error-container);color:var(--m3-on-error-container)}
 vfox-activity~.tasklist{margin-top:12px}
-/* the choice of how the installations are pictured, in the header of their section: a connected button group, which gives
-   up its icons and some padding to fit, or a tonal button with a menu where there is no room (activity-choice.ts) */
+/* the actions in the header of a section; and the connected button group of Material 3 Expressive, which no header uses now that
+   the picture of the overview is chosen by the family of its task and not by a choice of the person */
 .groupactions{display:flex;align-items:center;gap:8px;margin-left:auto}
-vfox-activity-choice{display:flex;--segment-pad:16px}
-.connected{display:flex;flex:none;gap:2px}
-.connected button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:48px;min-height:40px;padding:0 var(--segment-pad);border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;white-space:nowrap;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.connected{display:flex;flex:none;gap:2px;--segment-pad:16px}
+.connected button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:48px;min-height:40px;padding:0 var(--segment-pad);border-radius:8px;background:var(--m3-secondary-container);color:var(--m3-on-secondary-container);font-weight:500;white-space:nowrap;transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),background-color var(--sp-fast-effects-t) var(--sp-fast-effects),color var(--sp-fast-effects-t) var(--sp-fast-effects),var(--ring)}
 .connected button:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .connected button:first-child{border-radius:20px 8px 8px 20px}
 .connected button:last-child{border-radius:8px 20px 20px 8px}
@@ -852,14 +971,9 @@ vfox-activity-choice{display:flex;--segment-pad:16px}
 .connected button:active{border-radius:4px}
 .connected button:first-child:active{border-radius:20px 4px 4px 20px}
 .connected button:last-child:active{border-radius:4px 20px 20px 4px}
-vfox-activity-choice[data-fit="1"],vfox-activity-choice[data-fit="3"]{--segment-pad:12px}
-vfox-activity-choice[data-fit="4"]{--segment-pad:8px}
-vfox-activity-choice:is([data-fit="2"],[data-fit="3"],[data-fit="4"]) .connected .ic{display:none}
 .iconbtn.tonal{background:var(--m3-secondary-container);color:var(--m3-on-secondary-container)}
 .iconbtn.tonal:hover{background:color-mix(in srgb,var(--m3-on-secondary-container) 8%,var(--m3-secondary-container))}
 .iconbtn.tonal:active{border-radius:12px}
-.modemenu,vfox-activity-choice[data-fit=menu] .connected{display:none}
-vfox-activity-choice[data-fit=menu] .modemenu{display:inline-flex}
 /* the choice between the map and the list */
 .viewseg{flex:none}
 .viewseg button{padding:0 12px}
@@ -889,7 +1003,7 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .dockopen{position:absolute;inset:var(--pad) var(--pad) var(--pad) 16px;border-radius:inherit}
 .dockopen::after{content:"";position:absolute;inset:calc(-1 * var(--pad)) calc(-1 * var(--pad)) calc(-1 * var(--pad)) -16px;border-radius:inherit}
 .dockopen:focus-visible{outline:none}
-.dockopen:focus-visible::after{outline:2px solid var(--m3-primary);outline-offset:-2px}
+.dockopen:focus-visible::after{outline:3px solid var(--m3-primary);outline-offset:-3px}
 .docklead{display:inline-flex;flex:none}
 .dock.failed .docklead{color:var(--m3-error)}
 .docktext{flex:1 1 12rem;min-width:0;display:flex;flex-direction:column}
@@ -928,13 +1042,16 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 ::view-transition-group(*){animation-duration:var(--sp-default-spatial-t);animation-timing-function:var(--sp-default-spatial)}
 ::view-transition-group(page),::view-transition-group(detail){animation:none}
 ::view-transition-old(page),::view-transition-old(detail){animation:vtFadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) both}
-::view-transition-new(page),::view-transition-new(detail){animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects) both}
-:root[data-motion="forward"]::view-transition-new(page){animation:vtFromEnd var(--sp-default-spatial-t) var(--sp-default-spatial) both,fadeIn var(--sp-default-effects-t) var(--sp-default-effects) both}
-:root[data-motion="back"]::view-transition-new(page){animation:vtFromStart var(--sp-default-spatial-t) var(--sp-default-spatial) both,fadeIn var(--sp-default-effects-t) var(--sp-default-effects) both}
+/* the elements of the page that comes enter by themselves, one after the other (page-motion.ts): the page itself only fades, and the one that goes slides away along the line of the step */
+::view-transition-new(page),::view-transition-new(detail){animation:fadeIn var(--sp-default-effects-t) var(--sp-default-effects) both}
+:root[data-motion="forward"]::view-transition-old(page){animation:vtFadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) both,vtToStart var(--sp-fast-spatial-t) var(--sp-fast-spatial) both}
+:root[data-motion="back"]::view-transition-old(page){animation:vtFadeOut var(--sp-fast-effects-t) var(--sp-fast-effects) both,vtToEnd var(--sp-fast-spatial-t) var(--sp-fast-spatial) both}
 ::view-transition-old(container),::view-transition-new(container){width:100%;height:100%;object-fit:cover;object-position:left top}
 @keyframes vtFadeOut{to{opacity:0}}
 @keyframes vtFromEnd{from{transform:translateX(40px)}to{transform:none}}
 @keyframes vtFromStart{from{transform:translateX(-40px)}to{transform:none}}
+@keyframes vtToStart{to{transform:translateX(-16px)}}
+@keyframes vtToEnd{to{transform:translateX(16px)}}
 /* a browser without the API moves the new page in by the same springs */
 #pages.enter-destination{animation:fadeThrough var(--sp-slow-effects-t) var(--sp-slow-effects)}
 #pages.enter-forward{animation:vtFromEnd var(--sp-default-spatial-t) var(--sp-default-spatial),fadeIn var(--sp-default-effects-t) var(--sp-default-effects)}
@@ -979,10 +1096,15 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .pairing .actions{align-self:stretch}
 /* ---------- environments ---------- */
 /* the switcher of the rail: a tile with the name under it, and a bar with the state while the rail is expanded */
-.envswitch{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;margin:4px 0 8px;color:var(--m3-on-surface)}
+.envswitch{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;margin:4px 0 8px;color:var(--m3-on-surface);transition:background-color var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .envswitch[hidden],.envstrip[hidden],.envbanner[hidden],.envblock[hidden]{display:none}
-.envtile{position:relative;display:flex;align-items:center;justify-content:center;flex:none;width:56px;height:56px;border-radius:16px;background:var(--m3-surface-container-highest);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial)}
+.envtile{position:relative;display:flex;align-items:center;justify-content:center;flex:none;width:56px;height:56px;border-radius:16px;background:var(--m3-surface-container-highest);transition:border-radius var(--sp-fast-spatial-t) var(--sp-fast-spatial),transform var(--sp-fast-spatial-t) var(--sp-fast-spatial),box-shadow var(--sp-fast-effects-t) var(--sp-fast-effects)}
 .envswitch:active .envtile,.envpick:active .envtile{border-radius:8px}
+/* the tile of an environment rises a little under the pointer, and casts a shadow where it is a tile of its own */
+@media (hover:hover){
+  .envswitch:hover .envtile,.envstrip:hover .envtile{transform:translateY(-2px)}
+  .rail:not(.expanded) .envswitch:hover .envtile,.envstrip:hover .envtile{box-shadow:var(--elev-1)}
+}
 .envtext{display:flex;flex-direction:column;min-width:0;max-width:100%}
 .envname{overflow-wrap:anywhere;line-height:1.3}
 .envstate,.envabout{overflow-wrap:anywhere}
@@ -1058,7 +1180,10 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 /* ---------- the notices (docs/en/dev/ui-spec.md#notices) ---------- */
 /* the badge of the overview in the navigation: how many notices are new, on the corner of its icon, in the colours of errors, springing
    in as the check mark of a selected SDK does. Its room does not grow with the text beyond 130 %, as the labels of the navigation do */
-.dest .pill .badge{position:absolute;top:0;left:calc(50% + 6px);display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--m3-error);color:var(--m3-on-error);font-size:min(.6875rem,14.3px);line-height:1;font-weight:500;font-variant-numeric:tabular-nums;pointer-events:none;animation:selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)}
+.dest .pill .badge{position:absolute;top:0;left:calc(50% + 6px);display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--m3-error);color:var(--m3-on-error);font-size:min(.6875rem,14.3px);line-height:1;font-weight:500;font-variant-numeric:tabular-nums;pointer-events:none;transform-origin:50% 50%}
+/* the number of the badge is rolled by the counter, whose own text of the number (not seen, a pixel wide and clipped) is transparent: the badge is hidden from
+   assistive technology and described by the button, and the census would count that text as a word and as one that is cut, where it is in a button */
+.dest .pill .badge>span:not([aria-hidden]){opacity:0}
 /* a row of a list of notices is in a wrapper that folds its height away on the default spatial spring as the row leaves, and grows
    it from nothing as the row arrives, while its colour goes and comes on the effects spring: the rows below follow it. A row that is
    leaving is kept for as long as that takes (row-memory.ts), and cannot be reached meanwhile. The groups of the page do the same */
@@ -1074,6 +1199,9 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 /* the corners of a segmented list are those of its rows by their place in it: here each row is alone in its wrapper, so the wrapper
    has the place. The corners of the row that is pressed or pointed at are the middle ones, as in .list .item */
 .nlist>.nrow .item{border-radius:4px}
+/* the row of a device that has just paired is lit by a layer of the colour of a container, behind what the row says, which the script fades (arrivals.ts) */
+.item.device{position:relative;isolation:isolate}
+.flash{position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--m3-primary-container);pointer-events:none;opacity:0}
 .nlist>.nrow:first-child .item{border-radius:20px 20px 4px 4px}
 .nlist>.nrow:last-child .item{border-radius:4px 4px 20px 20px}
 .nlist>.nrow:only-child .item{border-radius:20px}
@@ -1128,6 +1256,11 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
 @media (forced-colors:active){
   /* a button has an edge, as the fill that gave it its shape is gone, and so has the bar of a search */
   .btn,.iconbtn,.seg button,.connected button,.search,.dest .pill .badge{border:1px solid ButtonText}
+  /* the light under the pointer is a decoration, a tint of the colour of the text, which the system does not leave to the page */
+  .glow,.sheen,.flash{display:none}
+  /* the pill of the open destination, in the colours of what is selected: the element behind them all gives up and the pill draws itself */
+  .indicator{display:none}
+  nav .dest[aria-current="page"] .pill,.indicated .dest[aria-current="page"] .pill{forced-color-adjust:none;background:Highlight;color:HighlightText}
   /* the choice that is made, in the colours of what is selected. Left to the system, its text would get a box in the colour of the
      page behind it, over the Highlight, and read as nothing: so these colours are not forced, and its ring is Highlight too */
   .seg button[aria-pressed="true"],.seg button[aria-selected="true"],.connected button[aria-pressed="true"],.seg button[aria-pressed="true"]:hover,.seg button[aria-selected="true"]:hover,.connected button[aria-pressed="true"]:hover{forced-color-adjust:none;background:Highlight;color:HighlightText}
@@ -1140,7 +1273,9 @@ h1[tabindex="-1"]:focus,h2[tabindex="-1"]:focus{outline:none}
   .envlist .envitem.chosen{border-inline-start:4px solid Highlight}
   .envlist .envitem.chosen .envpick{padding-inline-start:12px}
   .menu button[aria-checked=true]{border-inline-start:4px solid Highlight;padding-inline-start:12px}
-  .menu button:focus-visible{outline-offset:-2px}
+  .menu button:focus-visible{outline-offset:-2px;outline-width:2px}
+  /* a field draws its ring as its outline, which is a shadow and so is gone: the ring that goes around it comes back */
+  input:focus-visible,select:focus-visible,textarea:focus-visible{outline-width:3px;outline-offset:2px;outline-color:Highlight}
   /* a loading indicator and the dot of an environment whose vfox is ready are a fill and nothing else: without one they are gone,
      and with the indicator what says that something is being read */
   .loader .blob,.health.good{background:CanvasText}

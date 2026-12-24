@@ -21,7 +21,7 @@ import { closeOnScrim, syncModality } from "./modal";
 import { refusalText } from "./refusals";
 import { scopedPath } from "./scope";
 import { state } from "./state";
-import { leaveCopy } from "./transition";
+import { arrive, depart, popIn, popOut, takeOpener } from "./surfaces";
 
 // Typed shapes of the JSON the application serves. Only the fields the page
 // reads are listed; the server may send more.
@@ -880,6 +880,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   text.textContent = msg;
   d.appendChild(text);
   if (action || stays) d.dataset.kept = "";
+  let button: HTMLButtonElement | null = null;
   if (action) {
     const b = document.createElement("button");
     b.type = "button";
@@ -889,12 +890,14 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
       if (onclick) onclick();
     };
     d.appendChild(b);
+    button = b;
   }
   let gone = false;
   const dismiss = () => {
     if (!gone) {
       gone = true;
-      leaveCopy(d);
+      // It sinks away on a copy of itself (surfaces.ts), as it is gone at once.
+      depart(d);
       d.remove();
     }
   };
@@ -910,8 +913,10 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
     d.appendChild(close);
   }
   box.appendChild(d);
+  // It rises into its place, and its action, if it has one, pulses once (surfaces.ts).
+  arrive(d, button);
   if (action || stays) {
-    // Not the copy that plays the leaving of one that was closed (leaveCopy), which is none of those that are shown.
+    // Not the copy that plays the leaving of one that was closed (depart), which is none of those that are shown.
     const kept = box.querySelectorAll(".snack[data-kept]:not(.leaving)");
     for (let i = 0; i < kept.length - KEPT_SNACKS; i++) kept[i].remove();
   }
@@ -934,6 +939,8 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     const scrim = document.getElementById("scrim");
     if (!scrim) return resolve(false);
     dismissConfirm();
+    // The control that was pressed to ask, which the dialog grows from and goes back into (surfaces.ts).
+    const opener = takeOpener();
     const before = document.activeElement as HTMLElement | null;
     (document.getElementById("dlgTitle") as HTMLElement).textContent = title;
     (document.getElementById("dlgBody") as HTMLElement).textContent = body;
@@ -942,6 +949,7 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     ok.className = "btn " + (danger ? "danger" : "primary");
     scrim.classList.add("open");
     syncModality();
+    popIn(scrim, opener);
     const dialog = scrim.querySelector<HTMLElement>(".dialog");
     // The focus is in the dialog from the start, and on the button that changes nothing once the dialog is shown.
     dialog?.focus({ preventScroll: true });
@@ -954,7 +962,7 @@ export function confirmDlg(title: string, body: string, okLabel: string, danger:
     const done = (v: boolean) => {
       dismissDialog = null;
       document.removeEventListener("keydown", keys);
-      leaveCopy(scrim);
+      popOut(scrim);
       scrim.classList.remove("open");
       syncModality();
       ok.onclick = null;

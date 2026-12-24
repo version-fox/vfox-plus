@@ -24,9 +24,11 @@ import { api, messageOf, showError, snack, type Group, type GroupMember, type Gr
 import { loadGroups, onTasks, reloadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn } from "./i18n";
+import { flip } from "./motion";
 import { openMenu, openSheet } from "./overlay";
 import { findProject } from "./project-model";
-import { update } from "./render";
+import { dropFrom } from "./project-motion";
+import { renderNow, update } from "./render";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { state } from "./state";
@@ -56,12 +58,22 @@ export function problemText(member: GroupMember): string {
 
 // ---- asking the computer ----
 
+/** The rows of the groups and of the members of the group that is open, as the page draws them: those that change place as the groups change glide to it. */
+const glidingRows = (): Iterable<HTMLElement> => globalThis.document?.querySelectorAll?.<HTMLElement>("#groupList .item, #groupMembers .item") ?? [];
+
 /** Asks for a change of the groups, which answers them as they are then; what the computer refused with, in its words, or null where it took it. */
 async function change(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<string | null> {
   const environment = state.environment;
   try {
     const answer = (await api(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })) as { groups?: Group[] };
-    if (environment === state.environment && answer?.groups) state.groups = answer.groups;
+    if (environment === state.environment && answer?.groups) {
+      const groups = answer.groups;
+      // The page is drawn at once, so that the rows that the change puts in other places can glide to them (FLIP) and do not jump.
+      flip(glidingRows, () => {
+        state.groups = groups;
+        renderNow();
+      });
+    }
   } catch (error) {
     void loadGroups();
     return messageOf(error);
@@ -419,7 +431,7 @@ function versionView(sheet: Sheeted) {
 
 function memberRow(member: GroupMember) {
   const problem = problemText(member);
-  return html`<div class="item" data-member=${member.path}>
+  return html`<div class="item" data-living data-member=${member.path}>
     ${projectTile(member.name)}
     <span class="grow"><b>${member.name}</b>
       <span class="muted t-label pathline" title=${member.path}>${member.path}</span>
@@ -443,19 +455,25 @@ function groupView(sheet: Sheeted, close: () => void) {
   const group = groupsShown().find((one) => one.name === sheet.name);
   if (!group) return nothing;
   const free = (state.projects?.projects ?? []).filter((project) => !group.projects.some((member) => member.path === project.path));
-  const add = (event: Event) =>
-    openMenu(
-      event.currentTarget as Element,
+  const add = (event: Event) => {
+    const button = event.currentTarget as Element;
+    return openMenu(
+      button,
       free.map((project) => {
         const other = groupOfProject(project.path);
         return {
           id: "member-add",
           icon: "folder-code",
           label: other ? tf("projectGroupAddFrom", { name: project.name, group: other }) : project.name,
-          onclick: () => void joinGroup(group.name, project.path),
+          // The member that this makes flies into its place in the list from the button that opened the menu.
+          onclick: () => {
+            dropFrom("member:" + project.path, button);
+            void joinGroup(group.name, project.path);
+          },
         };
       }),
     );
+  };
   const versions = Object.keys(group.versions).sort();
   // The rows are drawn for each drawing of the sheet, whether or not the list that holds them is: what a list does not hold any more folds
   // away in it, and the line that says there is none grows in as the last of them goes, the other way round as the first one comes.

@@ -15,11 +15,15 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type Group, type Task } from "./api";
+import { api, type Group, type Project, type Task } from "./api";
 import { bound, drawn } from "./fake-page";
-import { groupSection, groupStep, openGroup, openNewGroup } from "./groups";
+import { groupSection, groupStep, joinGroup, openGroup, openNewGroup } from "./groups";
 import { setLang } from "./i18n";
-import { openSheet, type Sheet } from "./overlay";
+import { settleTime } from "./motion";
+import { SPRINGS } from "./spring";
+import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
+import { takeDrop } from "./project-motion";
+import { setRenderer } from "./render";
 import { forgetRows } from "./row-memory";
 import { state } from "./state";
 
@@ -178,9 +182,9 @@ describe("the sheet of a group", () => {
     openGroup("web");
     view();
     state.groups = [joined("a", "b", "c")];
-    expect(view()).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class="item" data-member=\/work\/c>/);
+    expect(view()).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class="item" data-living data-member=\/work\/c>/);
     state.groups = [joined("a", "c")];
-    expect(view()).toMatch(/class=nrow leaving \?inert=true aria-hidden=true><div class="nclip"><div class="item" data-member=\/work\/b>/);
+    expect(view()).toMatch(/class=nrow leaving \?inert=true aria-hidden=true><div class="nclip"><div class="item" data-living data-member=\/work\/b>/);
   });
 
   it("folds the last project away in its list, which stays for that long, as the line that says there is none grows in", () => {
@@ -206,7 +210,7 @@ describe("the sheet of a group", () => {
     state.groups = [joined("a")];
     const markup = view();
     expect(markup).toMatch(/class=nrow leaving \?inert=true aria-hidden=true><div class="nclip"><p class="t-body muted">/);
-    expect(markup).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class="item" data-member=\/work\/a>/);
+    expect(markup).toMatch(/class=nrow arriving \?inert=false aria-hidden=><div class="nclip"><div class="item" data-living data-member=\/work\/a>/);
   });
 
   it("grows a version in as it is set, where the group kept one or none before, and has the list come with the first", () => {
@@ -287,5 +291,68 @@ describe("the steps of the sheet of a group", () => {
     expect(sheet().step).toBeTypeOf("function");
     openNewGroup();
     expect(sheet().step).toBeTypeOf("function");
+  });
+});
+
+// A project that a group takes flies into the list of its sheet from the button that opened the menu that added it (project-motion.ts), and the
+// rows that a change of the groups puts in other places glide to them (FLIP, motion.ts) and do not jump.
+describe("the project that a group takes", () => {
+  const project = (name: string): Project => ({ path: "/work/" + name, name, source: "added", loading: false, file: true, tools: [], missing: 0 }) as Project;
+
+  it("flies into the list of the sheet from the button that opened the menu that added it", () => {
+    state.projects = { projects: [project("a"), project("c")], suggestions: [] };
+    openGroup("web");
+    const button = { getBoundingClientRect: () => ({ left: 20, top: 10, width: 120, height: 40 }) };
+    (bound(sheet().body(() => {}), 'id="groupAddProject"', "@click=") as (event: unknown) => void)({ currentTarget: button });
+    const items = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    expect(vi.mocked(openMenu).mock.lastCall![0]).toBe(button);
+    // Only the project that is not in the group is offered, and it is the one that has the place.
+    expect(items).toHaveLength(1);
+    items[0].onclick!();
+    expect(takeDrop("member:/work/c")).toEqual({ left: 20, top: 10, width: 120, height: 40 });
+    expect(takeDrop("member:/work/c")).toBeNull();
+  });
+});
+
+describe("the rows that a change of the groups moves", () => {
+  const row = (top: number) => {
+    const found = { top, animate: vi.fn(() => ({}) as Animation), getBoundingClientRect: () => ({ left: 0, top: found.top, width: 300, height: 60 }) };
+    return found;
+  };
+  afterEach(() => setRenderer(() => {}));
+
+  it("glide to their new places, from where they were drawn, and the rows that stay do not move", async () => {
+    // The summary of a group says more, which makes its row taller and pushes the row below it down.
+    const rows = [row(100), row(164)];
+    vi.stubGlobal("document", { documentElement: {}, querySelectorAll: () => rows });
+    setRenderer(() => void (rows[1].top = 200));
+    vi.mocked(api).mockResolvedValue({ groups: [web, api2] });
+    await joinGroup("web", "/work/c");
+    // What the computer said is shown, drawn at once.
+    expect(state.groups).toEqual([web, api2]);
+    expect(rows[0].animate).not.toHaveBeenCalled();
+    expect(rows[1].animate).toHaveBeenCalledTimes(1);
+    const [keyframes, options] = rows[1].animate.mock.calls[0] as unknown as [Keyframe[], KeyframeAnimationOptions];
+    // It sets off where it was drawn, 36 px above where it is, and ends where it is, on the default spatial spring.
+    expect(keyframes[0].transform).toBe("translate(0px,-36px)");
+    expect(keyframes[keyframes.length - 1].transform).toBe("translate(0px,0px)");
+    expect(options.duration).toBeCloseTo(settleTime(SPRINGS.defaultSpatial) * 1000, 6);
+  });
+
+  it("do not glide for a person who asks for less motion, which has the page drawn at once all the same", async () => {
+    const rows = [row(100), row(164)];
+    vi.stubGlobal("document", { documentElement: {}, querySelectorAll: () => rows });
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    setRenderer(() => void (rows[1].top = 200));
+    vi.mocked(api).mockResolvedValue({ groups: [web, api2] });
+    await joinGroup("web", "/work/c");
+    expect(state.groups).toEqual([web, api2]);
+    expect(rows[1].animate).not.toHaveBeenCalled();
+  });
+
+  it("are none where the page has no rows to ask for, as in a test that draws without a page", async () => {
+    vi.mocked(api).mockResolvedValue({ groups: [web, api2] });
+    await joinGroup("web", "/work/c");
+    expect(state.groups).toEqual([web, api2]);
   });
 });

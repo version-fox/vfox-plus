@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/camera"
@@ -66,6 +67,15 @@ type pairReading struct {
 	camOn  *ui.Signal[bool]
 	camera pairCamera
 	shown  *ui.Signal[bool]
+	// frame is the frame of the preview, which marks where the code goes while the preview shows, and field is the field of the
+	// link: the code that was read flies from the one to the other (pairing_flight.go). flying is the flight that there is, nil
+	// for none, and layer the box that it flies in. moves says whether the window moves anything.
+	frame, field, layer ui.Element
+	flying              *ui.Signal[*codeFlight]
+	moves               func() bool
+	// photo is the button that opens the camera, and entries the box of the three buttons that read a link: the preview opens out
+	// of the one, in the room of the other (pairOpening).
+	photo, entries ui.Element
 }
 
 // The size of the preview of the camera, in dp, and of the frame that marks where the code goes.
@@ -76,7 +86,8 @@ const (
 
 // idleReading returns the reads of a page that reads nothing yet.
 func idleReading() *pairReading {
-	return &pairReading{busy: ui.NewSignal(false), note: ui.NewSignal(""), camOn: ui.NewSignal(false), shown: ui.NewSignal(false)}
+	return &pairReading{busy: ui.NewSignal(false), note: ui.NewSignal(""), camOn: ui.NewSignal(false), shown: ui.NewSignal(false),
+		flying: ui.NewSignal[*codeFlight](nil)}
 }
 
 // release turns the camera off, and destroys it.
@@ -101,6 +112,8 @@ func (p *pairReading) Close() error {
 // another page opens its own: one camera is open at a time.
 func (r *Root) newPairReading(k kit.Ctx) *pairReading {
 	p := idleReading()
+	window := ui.Current()
+	p.moves = func() bool { return !stillIn(k, window) }
 	ui.Watch(p.camOn.Get, func(on, _ bool) {
 		switch {
 		case !on:
@@ -157,8 +170,23 @@ func (r *Root) pairFinish(p *pairReading, link, note string) {
 		return
 	}
 	p.note.Set("")
+	// The code flies from where the frame of the preview is, which the camera goes with the preview, to the field, where the link
+	// is put as it lands; where nothing flies the link is put at once.
+	asked := r.pairAsked.Peek()
+	flight := p.flightOf(func() {
+		// A link that the dialog was asked about while the code flew, as a deep link does, is the last word: this one is let go.
+		if r.pairAsked.Peek() == asked {
+			r.pairConnectText(link)
+		}
+	})
+	// The flight is set before the camera goes: the preview waits for a code that flies, and goes at once where none does (pairOpening).
+	if flight != nil {
+		p.flying.Set(flight)
+	}
 	p.camOn.Set(false)
-	r.pairConnectText(link)
+	if flight == nil {
+		r.pairConnectText(link)
+	}
 }
 
 // pairAnswer takes the answer to the request for the camera. A failed request is a
@@ -208,14 +236,21 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 	ui.Show(p.shown.Get, func() {
 		cam := p.camera
 		ui.Box().Key("viewfinder").Style(s.Height(pairPreviewHeight), s.NoShrink(true), s.Width(s.Fill),
-			s.Radius(kit.CornerExtraLarge), k.Background(cs.SurfaceContainerHighest)).Children(func() {
+			s.Radius(kit.CornerExtraLarge), k.Background(cs.SurfaceContainerHighest), pairOpening(k, p)).Children(func() {
 			if cam != nil {
 				cam.preview()
 			}
 			// The frame is a mark and no control: it takes no touch, and TalkBack reads the line under it.
 			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(24), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Box().Key("viewfinderFrame").Style(s.Width(pairFrameSize), s.Height(pairFrameSize), s.Radius(kit.CornerLarge),
+				frame := ui.Box().Key("viewfinderFrame").Style(s.Width(pairFrameSize), s.Height(pairFrameSize), s.Radius(kit.CornerLarge),
 					s.BorderWidth(3), s.BorderColor(k.Color(cs.Primary)))
+				// The code that is read flies from the frame (pairing_flight.go): the frame that was is let go as the preview goes.
+				p.frame = frame
+				ui.OnCleanup(func() {
+					if p.frame == frame {
+						p.frame = ui.Element{}
+					}
+				})
 			})
 			ui.Column().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Gap(8)).Children(func() {
 				ui.Row().Style(s.Justify(s.Center)).Children(func() {
@@ -252,6 +287,46 @@ func (r *Root) pairCameraPage(k kit.Ctx, p *pairReading) {
 		})
 	})
 }
+
+// pairOpening is how the preview of the camera comes and goes (docs/en/dev/design-system.md#phone-app): it opens out of the button
+// that asked for it, as a container does that turns into another (a container transform). Its room grows from nothing on the default
+// spatial spring, as that of the rows of a list does, the buttons after it following, and what it holds is clipped to that room (a
+// native preview of the camera is laid out at its own size, and the window shows it clipped and moved where the room and the pose
+// put it); it comes from the width and the place of the button of the photo, widening and sinking into its place as the room grows,
+// and goes back into the button as it goes: at once where it is turned off, and after the moment that a code that was read takes to
+// pop out of its frame where one was (pairing_flight.go). It lays out no more than the room, makes no layer (no opacity, no colour is
+// animated: a layer costs memory, docs/en/dev/memory.md#motion-and-memory), and asks for frames while it moves. Where the theme or the
+// system asks for less motion it is there at once. The button is read as the preview is made, where the layout of the page is that of
+// the button.
+func pairOpening(k kit.Ctx, p *pairReading) s.Attr {
+	window := ui.Current()
+	away := s.Of(s.Collapse(true))
+	from, room := p.photo.LayoutBounds(), p.entries.LayoutBounds()
+	if from.W > 0 && from.H > 0 && room.W > 0 {
+		// Its room takes the space that it has above it as it grows (the space of the page between the parts), so that it begins right
+		// under the three buttons: the pose moves it up from there to the top of the button, and narrows it to the width of the
+		// button around the middle of the button.
+		away = s.Of(s.Collapse(true), s.ScaleX(from.W/room.W), s.Origin((from.X+from.W/2-room.X)/room.W, 0), s.Y(from.Y-(room.Y+room.H)))
+	}
+	return s.Dynamic(func() s.Attr {
+		theme := k.Theme()
+		if theme.Still(ui.Untrack(window.Preferences).ReduceMotion) {
+			return s.Of()
+		}
+		// It waits for a code that flies, which is set as the code is read, and goes at once where it is turned off, as by *Cancel*.
+		var hold time.Duration
+		if p.flying.Get() != nil {
+			hold = pairOpeningHold
+		}
+		return s.Of(s.Enter(away), s.Exit(away), ui.Animate(&ui.Transition{
+			Animation: theme.Motion.DefaultSpatial.Anim(), Pose: true, ExitDelay: hold,
+		}))
+	})
+}
+
+// pairOpeningHold is how long the preview that goes waits before it closes into its button, when a code that was read pops out of
+// its frame meanwhile (pairing_flight.go), which the preview that is gone would leave nowhere to pop out of.
+const pairOpeningHold = 100 * time.Millisecond
 
 // pairOpenCamera makes the camera of a pairing page. It returns nil, and says so in
 // the note, when the phone has no camera to use.

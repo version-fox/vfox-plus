@@ -173,12 +173,16 @@ func (a *App) showReleaseNotes(release update.Release) {
 			Content: func() {
 				mui.ScrollView().Style(s.Grow(1)).Children(func() {
 					mui.Column().Style(s.Gap(gapXS), s.Margin(0, gapL, 0, gapL)).Children(func() {
+						// The lines of the notes come in one after another, the first eight (kit.Stagger), as the dialog opens on its
+						// spring; the blank lines between the paragraphs take no turn.
+						turn := 0
 						for i, line := range lines {
 							if line == "" {
 								kit.Gap(k, 0, gapS)
 								continue
 							}
-							kit.Label(k, line, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable(), kit.Selectable()).Key("line" + itoa(i))
+							kit.Stagger(k, kit.Label(k, line, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable(), kit.Selectable()), turn).Key("line" + itoa(i))
+							turn++
 						}
 						if truncated {
 							kit.Label(k, func() string { return a.T("updateNotesMore") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())

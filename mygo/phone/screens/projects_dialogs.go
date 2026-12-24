@@ -28,26 +28,31 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // suggestions lists the folders that the computer suggests to add, which folders gives,
 // each with the button that adds it, after which added runs.
 func (r *Root) suggestions(k kit.Ctx, folders func() []string, added func()) {
-	kit.ListGroup(k, func() []kit.ListItemSpec {
+	rows := r.projectRows(k)
+	rows.List(func() []kit.ListItemSpec {
 		all := folders()
-		rows := make([]kit.ListItemSpec, 0, len(all))
+		items := make([]kit.ListItemSpec, 0, len(all))
 		for _, folder := range all {
-			rows = append(rows, kit.ListItemSpec{
+			items = append(items, kit.ListItemSpec{
 				ID:       folder,
 				Name:     folder,
-				Leading:  func(func() kit.Color) { projectBadge(k, folderName(folder), 40) },
+				Leading:  func(func() kit.Color) { rows.Tile(folder, pages.TileSpec{Name: folderName(folder), Size: 40}) },
 				Title:    folderName(folder),
 				Subtitle: folder,
 				Trailing: func() {
-					kit.Button(k, func() kit.ButtonSpec {
+					// The project that is added drops into the list from the button that added it, which goes with its row.
+					var add ui.Element
+					add = kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add", Kind: kit.TonalButton, Label: tr("projectsAddSuggestion"),
 							OnClick: func() {
+								projectDrops.From(folder, add)
 								r.Do(func(ctx context.Context) error {
 									return r.sayRefusal(r.service.AddProject(ctx, folder))
 								}, "")
@@ -58,7 +63,7 @@ func (r *Root) suggestions(k kit.Ctx, folders func() []string, added func()) {
 				},
 			})
 		}
-		return rows
+		return items
 	})
 }
 
@@ -102,6 +107,8 @@ func (r *Root) openAddProject() {
 // removed, with the button that puts it back (the computer remembers the project for a while, and adds it again where the undo was
 // started: see Service.AddProjectAt).
 func (r *Root) removeProject(path string) {
+	// The project comes back by an undo and rises from below: it leaves no button that added it before.
+	projectDrops.Forget(path)
 	place := r.service.Place()
 	name := folderName(path)
 	r.Do(func(ctx context.Context) error {

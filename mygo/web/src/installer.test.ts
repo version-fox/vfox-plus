@@ -718,7 +718,9 @@ describe("what the pages offer", () => {
   function drawPages() {
     const elements = new Map<string, Record<string, unknown>>();
     const element = (id: string) => {
-      if (!elements.has(id)) elements.set(id, { id, hidden: false, title: "", setAttribute: () => {}, classList: { toggle: () => {} } });
+      // The tile of the switcher turns in as another environment is shown (environments.ts: arrive), which looks for its icon.
+      if (!elements.has(id))
+        elements.set(id, { id, hidden: false, title: "", setAttribute: () => {}, classList: { toggle: () => {} }, querySelector: () => null, querySelectorAll: () => [] });
       return elements.get(id)!;
     };
     const classes = new Map<string, boolean>();

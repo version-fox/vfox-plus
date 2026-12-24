@@ -47,6 +47,8 @@ export interface ProjectState {
   text: string;
   /** Whether it is something to put right, which the error colour marks. */
   error: boolean;
+  /** The number that the text counts where it counts what is missing, which rolls as the project comes to miss more or less (count-text.ts). */
+  count?: number;
 }
 
 export function projectState(project: Project): ProjectState {
@@ -54,7 +56,7 @@ export function projectState(project: Project): ProjectState {
   if (project.loading && !project.tools.length) return { text: t("loading"), error: false };
   if (!project.file && !project.tools.length) return { text: t("noProjectFile"), error: false };
   const missing = missingTools(project).length;
-  if (missing) return { text: tf("nMissing", { n: missing }), error: true };
+  if (missing) return { text: tf("nMissing", { n: missing }), error: true, count: missing };
   return { text: tn("oneTool", "nTools", project.tools.length), error: false };
 }
 

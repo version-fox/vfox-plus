@@ -179,7 +179,9 @@ func TestTheGroupsOfTheProjectsGrowInAndCollapseOutOnASpringAndMakeNoLayer(t *te
 	groupRest(t, ta, layers)
 }
 
-// A window that was made with groups has them in place: they do not grow in as the page arrives as a whole.
+// A window that was made with groups has them in place: they do not grow in as the page arrives as a whole. Its rows come in on their
+// pose (projects_motion_test.go), which moves no layout, and the window rests once the rows have settled and the tiles have breathed
+// for their tail.
 func TestTheGroupsThatTheProjectsAreMadeWithAreInPlace(t *testing.T) {
 	box := testsupport.NewFakeEnvironment(env.Info{
 		ID: boxID, Kind: env.KindContainer, Name: "payments-api", Project: projectFolder(t, ""), Instance: "1",
@@ -198,8 +200,15 @@ func TestTheGroupsThatTheProjectsAreMadeWithAreInPlace(t *testing.T) {
 	ta.mustText("web")
 	first := groupTop(ta)
 	ta.tester.Frame()
-	if got := groupTop(ta); math.Abs(float64(got-first)) > 0.01 || ta.tester.Animating() {
-		t.Errorf("a group that the page was made with moves: %.1f, from %.1f (animating %v)", got, first, ta.tester.Animating())
+	if got := groupTop(ta); math.Abs(float64(got-first)) > 0.01 {
+		t.Errorf("a group that the page was made with moves in the layout: %.1f, from %.1f", got, first)
+	}
+	// The entrance burst of the tiles and the tail after it (kit.AvatarEntrance, kit.DesktopTail) are over after 3 s; the rows settled
+	// within 1.4 s.
+	ta.tester.Advance(kit.AvatarEntrance + kit.DesktopTail + time.Second)
+	if got := groupTop(ta); math.Abs(float64(got-first)) > 0.01 || ta.tester.Animating() || ta.tester.FrameRequested() {
+		t.Errorf("the groups that the page was made with are not at rest: %.1f, from %.1f (animating %v, frame requested %v)",
+			got, first, ta.tester.Animating(), ta.tester.FrameRequested())
 	}
 }
 

@@ -17,6 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError, snack, type Project, type Projects } from "./api";
 import { addProject, removeProject } from "./project-actions";
+import { dropFrom, takeDrop } from "./project-motion";
 import { navigate } from "./router";
 import { state } from "./state";
 
@@ -24,7 +25,7 @@ vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api"
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./render", () => ({ update: vi.fn() }));
 vi.mock("./router", () => ({ navigate: vi.fn() }));
-vi.mock("./transition", () => ({ growFrom: vi.fn() }));
+vi.mock("./transition", async (original) => ({ ...(await original<typeof import("./transition")>()), growFrom: vi.fn() }));
 
 const project = (path: string, name: string): Project => ({ path, name, source: "added", loading: false, file: true, tools: [], missing: 0 }) as Project;
 
@@ -110,6 +111,14 @@ describe("removing a project", () => {
     await removeProject("/work/app");
     expect(vi.mocked(snack)).not.toHaveBeenCalled();
     expect(vi.mocked(showError)).toHaveBeenCalledTimes(1);
+  });
+
+  // The project that Undo puts back rises into its place: no button added it, and none that added it before is remembered.
+  it("forgets where the button was that added the project, so that the project that Undo puts back has no place to drop from", async () => {
+    dropFrom("project:/work/app", { getBoundingClientRect: () => ({ left: 1, top: 2, width: 30, height: 40 }) } as Element);
+    vi.mocked(api).mockResolvedValueOnce({ projects: [project("/work/web", "web")], suggestions: [] });
+    await removeProject("/work/app");
+    expect(takeDrop("project:/work/app")).toBeNull();
   });
 
   it("is put back by the same call that adds a folder that the computer suggests", async () => {

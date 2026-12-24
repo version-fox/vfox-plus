@@ -108,6 +108,8 @@ describe("reading the scene", () => {
     state.environment = "local";
     forgetEnvironmentData();
     state.pipeline = null;
+    state.doing = null;
+    state.picture = null;
   });
 
   it("keeps the conveyor, which is that of every environment, and the map of the one that is shown", async () => {
@@ -118,6 +120,29 @@ describe("reading the scene", () => {
     expect([state.scene?.map.nodes.length, state.pipeline?.ended[0].task, state.sceneFailed]).toEqual([1, 1, false]);
     forgetEnvironmentData();
     expect([state.scene, state.pipeline?.ended[0].task]).toEqual([null, 1]);
+  });
+
+  // The picture of the overview is chosen by the family of the task that it shows (family.ts), made once as the scene is read, so that
+  // what draws it is not given a new pipeline each time that the page is drawn.
+  it("makes the picture of the overview of what the computer says, the conveyor where it says only the installations", async () => {
+    const asked = answers();
+    let loading = loadScene();
+    asked[0](sceneOf(1));
+    await loading;
+    expect([state.doing, state.picture?.family, state.picture?.pipeline.ended[0].task]).toEqual([null, "install", 1]);
+    // Another kind of task that ended after the installation: the picture of its family, which holds its own parcels only.
+    const moved = { task: 3, environment: "local", sdk: "", version: "", operation: "migrate", target: "/data/sdks", status: "succeeded" } as const;
+    loading = loadScene();
+    asked[1]({ ...sceneOf(1), doing: { queue: [], ended: [moved] } });
+    await loading;
+    expect([state.doing?.ended[0].task, state.picture?.family, state.picture?.pipeline.ended.map((parcel) => parcel.task)]).toEqual([3, "migrate", [3]]);
+    // The map and the conveyor of the installations are what they were: the installations only.
+    expect([state.pipeline?.ended.map((parcel) => parcel.task), state.scene?.pipeline.ended.length]).toEqual([[1], 1]);
+    // The tasks of the other functions that were there and are gone: the conveyor again.
+    loading = loadScene();
+    asked[2](sceneOf(1));
+    await loading;
+    expect([state.doing, state.picture?.family]).toEqual([null, "install"]);
   });
 
   it("reads another environment at once, and drops the answer about the one that is shown no longer", async () => {

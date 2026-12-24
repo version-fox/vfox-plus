@@ -101,16 +101,21 @@ func (a *App) settingsPage(k kit.Ctx) {
 		mui.ScrollView().Style(s.Grow(1)).Children(func() {
 			kit.PageHeader(k, func() string { return a.T("navSettings") }, "", nil)
 			kit.ContentWidth(k, 840, func() {
+				// Each group comes in on its turn, the first eight one after another (comesIn).
 				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() {
-					a.appearanceSection(k)
-					a.webSection(k)
-					a.sshSection(k)
-					a.vfoxSection(k, model)
-					a.editorSection(k)
-					a.backupSection(k)
-					a.updateSection(k)
-					a.configSection(k, model)
-					a.aboutSection(k)
+					for i, section := range []func(){
+						func() { a.appearanceSection(k) },
+						func() { a.webSection(k) },
+						func() { a.sshSection(k) },
+						func() { a.vfoxSection(k, model) },
+						func() { a.editorSection(k) },
+						func() { a.backupSection(k) },
+						func() { a.updateSection(k) },
+						func() { a.configSection(k, model) },
+						func() { a.aboutSection(k) },
+					} {
+						comesIn(k, i, section)
+					}
 				})
 			})
 		})
@@ -150,9 +155,15 @@ func (a *App) appearanceSection(k kit.Ctx) {
 	kit.GroupHeader(k, func() string { return a.T("settingsAppearance") }, nil)
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		wrap := a.wideSettingsWrap()
+		themeNow := func() settings.ThemePreference { return current.Get().Theme }
+		motionNow := func() settings.MotionPreference { return current.Get().Motion }
+		systemColorNow := func() bool { return current.Get().UseSystemColor }
+		seedNow := func() uint32 { return current.Get().SeedColor }
+		languageNow := func() settings.LanguagePreference { return current.Get().Language }
 		items := []kit.ListItemSpec{
 			{
-				ID: "theme", Title: a.T("settingsTheme"), Leading: icon(k, "darkMode"), Wrap: wrap,
+				ID: "theme", Title: a.T("settingsTheme"), Wrap: wrap,
+				Leading: pulsingIcon(k, "darkMode", themeNow), Parts: kit.PulsingParts(k, themeNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -171,7 +182,8 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 			{
-				ID: "motion", Title: a.T("settingsMotion"), Leading: icon(k, "motion"), Wrap: wrap,
+				ID: "motion", Title: a.T("settingsMotion"), Wrap: wrap,
+				Leading: pulsingIcon(k, "motion", motionNow), Parts: kit.PulsingParts(k, motionNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -190,7 +202,8 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 			{
-				ID: "system-color", Title: a.T("settingsSystemColor"), Leading: icon(k, "systemMode"),
+				ID: "system-color", Title: a.T("settingsSystemColor"),
+				Leading: pulsingIcon(k, "systemMode", systemColorNow), Parts: kit.PulsingParts(k, systemColorNow),
 				Trailing: func() {
 					kit.Switch(k, func() kit.SwitchSpec {
 						return kit.SwitchSpec{
@@ -204,26 +217,33 @@ func (a *App) appearanceSection(k kit.Ctx) {
 				},
 			},
 			{
-				ID: "color", Title: a.T("settingsColor"), Leading: icon(k, "palette"),
+				ID: "color", Title: a.T("settingsColor"),
+				Leading: pulsingIcon(k, "palette", seedNow), Parts: kit.PulsingParts(k, seedNow),
 				SubtitleWidget: func(func() kit.Color) {
 					mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
 						for i, seed := range seedColors {
-							kit.ColorSwatch(k, func() kit.SwatchSpec {
+							chosen := func() bool {
 								now := current.Get()
-								return kit.SwatchSpec{
-									ID: "swatch" + itoa(i), Seed: seed, Label: a.T(seedColorNames[i]),
-									Selected: !now.UseSystemColor && now.SeedColor == seed,
-									OnClick: func() {
-										a.updateSettings(func(s *settings.AppSettings) { s.SeedColor, s.UseSystemColor = seed, false })
-									},
-								}
+								return !now.UseSystemColor && now.SeedColor == seed
+							}
+							// Each swatch pops in on its turn, pops again where it is chosen, and the one that is chosen has a ring.
+							swatchSlot(k, i, seed, chosen, func() {
+								kit.ColorSwatch(k, func() kit.SwatchSpec {
+									return kit.SwatchSpec{
+										ID: "swatch" + itoa(i), Seed: seed, Label: a.T(seedColorNames[i]), Selected: chosen(),
+										OnClick: func() {
+											a.updateSettings(func(s *settings.AppSettings) { s.SeedColor, s.UseSystemColor = seed, false })
+										},
+									}
+								})
 							})
 						}
 					})
 				},
 			},
 			{
-				ID: "language", Title: a.T("settingsLanguage"), Leading: icon(k, "language"), Wrap: wrap,
+				ID: "language", Title: a.T("settingsLanguage"), Wrap: wrap,
+				Leading: pulsingIcon(k, "language", languageNow), Parts: kit.PulsingParts(k, languageNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -367,10 +387,14 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 		if v.HasVersion {
 			parts = append(parts, a.T("settingsVfoxVersion", "version", v.Version))
 		}
+		executableNow := func() string { return em.vfox.Get().Executable }
+		extraNow := func() string {
+			return settings.FormatEnvironmentLines(a.mirror.settings.Get().Environment(model.ID()).ExtraEnvironment)
+		}
 		return []kit.ListItemSpec{
 			{
 				ID: "executable", Title: a.T("settingsExecutable"), Subtitle: strings.Join(parts, " · "), Wrap: a.wideSettingsWrap(),
-				Leading: icon(k, "terminal"),
+				Leading: pulsingIcon(k, "terminal", executableNow), Parts: kit.PulsingParts(k, executableNow),
 				Trailing: func() {
 					mui.Row().Style(s.Gap(gapXS)).Children(func() {
 						type mark int
@@ -414,7 +438,8 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 				},
 			},
 			{
-				ID: "environment", Title: a.T("settingsEnvironment"), Leading: icon(k, "environment"),
+				ID: "environment", Title: a.T("settingsEnvironment"),
+				Leading: pulsingIcon(k, "environment", extraNow), Parts: kit.PulsingParts(k, extraNow),
 				SubtitleWidget: func(func() kit.Color) {
 					// The field has a width of its own: it was as wide as the line of help above it, and got narrower when the
 					// line did.
@@ -484,9 +509,10 @@ func (a *App) updateSection(k kit.Ctx) {
 				},
 			})
 		}
+		mirrorNow := func() string { return a.mirror.settings.Get().UpdateMirror }
 		return append(items, kit.ListItemSpec{
 			ID: "update-mirror", Title: a.T("updateMirror"),
-			Leading: icon(k, "mirror"), Wrap: wrap,
+			Leading: pulsingIcon(k, "mirror", mirrorNow), Parts: kit.PulsingParts(k, mirrorNow), Wrap: wrap,
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					spec := kit.TextFieldSpec{
@@ -894,7 +920,7 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName strin
 		a.chooseConfig(store, config, key, boolText(!mui.Untrack(on)))
 	}
 	return kit.ListItemSpec{
-		ID: key, Title: title(), Leading: configLeading(k, iconName),
+		ID: key, Title: title(), Leading: configLeadingFor(k, iconName, on), Parts: configPartsFor(k, iconName, on),
 		OnClick: toggle, Unavailable: a.readOnly(model),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
@@ -927,9 +953,10 @@ func (a *App) configOn(model *state.EnvModel, key string) bool {
 func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, iconName, title string, choices func() []kit.Choice, off func() bool) kit.ListItemSpec {
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
+	chosen := func() string { return a.chosenValue(store, key) }
 	return kit.ListItemSpec{
 		ID: key, Title: title, Wrap: a.wideSettingsWrap(),
-		Leading: configLeading(k, iconName), Unavailable: off != nil && off(),
+		Leading: configLeadingFor(k, iconName, chosen), Parts: configPartsFor(k, iconName, chosen), Unavailable: off != nil && off(),
 		Trailing: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
 				return kit.DropdownSpec{
@@ -1017,7 +1044,7 @@ func (a *App) configText(
 	var input mui.Element
 	return kit.ListItemSpec{
 		ID: key, Title: title(), Wrap: a.wideSettingsWrap(),
-		Leading: configLeading(k, iconName),
+		Leading: configLeadingFor(k, iconName, stored), Parts: configPartsFor(k, iconName, stored),
 		Trailing: func() {
 			if memory.text == nil {
 				memory.text = mui.NewSignal(mui.Untrack(stored))
@@ -1059,13 +1086,14 @@ func (a *App) configList(k kit.Ctx, model *state.EnvModel, key, title, iconName 
 	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	value := store.Get().valueFor(key)
+	valueNow := func() string { return store.Get().valueFor(key) }
 	subtitle := a.T("configListReadOnly")
 	if value != "" && value != "[]" {
 		subtitle = value + "\n" + subtitle
 	}
 	item := kit.ListItemSpec{
 		ID: key, Title: title, Subtitle: subtitle, SubtitleLines: 4, Wrap: a.wideSettingsWrap(),
-		Leading: configLeading(k, iconName),
+		Leading: configLeadingFor(k, iconName, valueNow), Parts: configPartsFor(k, iconName, valueNow),
 	}
 	memory := a.configFor(key)
 	if memory.resetting == nil {
@@ -1120,16 +1148,21 @@ func (a *App) aboutSection(k kit.Ctx) {
 			},
 			Trailing: func() {
 				mui.Row().Style(s.Gap(gapXS), s.Wrap(true)).Children(func() {
+					// Each link lifts while the pointer is over it or the keyboard has it (liftedLink).
 					for _, link := range []struct{ id, icon, name, url string }{
 						{"source", "sourceCode", "aboutSource", linkRepository},
 						{"docs", "docs", "aboutDocs", linkVfoxDocs},
 					} {
-						kit.IconButton(k, func() kit.IconButtonSpec {
-							return kit.IconButtonSpec{ID: link.id, Icon: link.icon, Tooltip: a.T(link.name), OnClick: func() { a.openURL(link.url) }}
+						liftedLink(k, func() mui.Element {
+							return kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{ID: link.id, Icon: link.icon, Tooltip: a.T(link.name), OnClick: func() { a.openURL(link.url) }}
+							})
 						})
 					}
-					kit.IconButton(k, func() kit.IconButtonSpec {
-						return kit.IconButtonSpec{ID: "licenses", Icon: "license", Tooltip: a.T("aboutLicenses"), OnClick: a.showLicenses}
+					liftedLink(k, func() mui.Element {
+						return kit.IconButton(k, func() kit.IconButtonSpec {
+							return kit.IconButtonSpec{ID: "licenses", Icon: "license", Tooltip: a.T("aboutLicenses"), OnClick: a.showLicenses}
+						})
 					})
 				})
 			},
@@ -1160,8 +1193,10 @@ func (a *App) editorSection(k kit.Ctx) {
 	}
 	kit.GroupHeader(k, func() string { return a.T("settingsEditorTitle") }, nil)
 	kit.ListGroup(k, func() []kit.ListItemSpec {
+		editorNow := func() string { return a.mirror.settings.Get().Editor }
 		return []kit.ListItemSpec{{
-			ID: "editor", Title: a.T("settingsEditor"), Subtitle: a.T("settingsEditorHelp"), Leading: icon(k, "editor"), Wrap: a.wideSettingsWrap(),
+			ID: "editor", Title: a.T("settingsEditor"), Subtitle: a.T("settingsEditorHelp"), Wrap: a.wideSettingsWrap(),
+			Leading: pulsingIcon(k, "editor", editorNow), Parts: kit.PulsingParts(k, editorNow),
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					return kit.TextFieldSpec{

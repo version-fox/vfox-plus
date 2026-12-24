@@ -29,7 +29,9 @@ export function named(action: string, name: string): string {
 }
 
 export function icon(name: string, cls = "") {
-  return html`<svg class=${cls ? "ic " + cls : "ic"} aria-hidden="true"><use href=${"#i-" + name}></use></svg>`;
+  // The chevron of a control that opens a menu turns over while its menu is open, on the fast spatial spring (theme.css).
+  const look = name === "keyboard-arrow-down" ? "ic chev" : "ic";
+  return html`<svg class=${cls ? look + " " + cls : look} aria-hidden="true"><use href=${"#i-" + name}></use></svg>`;
 }
 
 /** The avatar of a plugin. */

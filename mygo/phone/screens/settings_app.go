@@ -56,7 +56,9 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 			return settingsShown{Text: value.VfoxExecutable, Mono: true}
 		}, loaded)
 		settingsCard(k, func() {
-			settingsHeader(k, "language", msg("phoneApplicationLanguage"), nil)
+			settingsHeaderSaying(k, "language", msg("phoneApplicationLanguage"), nil, func() settingsSaid {
+				return settingsSaid{text: chosenValue(picked, language()), said: loaded()}
+			})
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				settingsChoice(k, func() kit.ButtonGroupSpec {
 					group := kit.ButtonGroupSpec{
@@ -79,7 +81,9 @@ func (r *Root) settingsAppSection(k kit.Ctx) {
 			})
 		})
 		settingsCard(k, func() {
-			settingsHeader(k, "globalScope", msg("phoneSetUILanguage"), msg("phoneSetUILanguageHelp"))
+			settingsHeaderSaying(k, "globalScope", msg("phoneSetUILanguage"), msg("phoneSetUILanguageHelp"), func() settingsSaid {
+				return settingsSaid{text: string(screenLanguage.Get()), said: true}
+			})
 			ui.Column().Style(s.Width(s.Fill)).Children(func() {
 				settingsChoice(k, func() kit.ButtonGroupSpec {
 					return kit.ButtonGroupSpec{
@@ -119,7 +123,8 @@ type settingsShown struct {
 func settingsOnComputer(k kit.Ctx, icon string, title func() string, shown func() settingsShown, loaded func() bool) {
 	cs := k.Colors()
 	settingsCard(k, func() {
-		settingsHeader(k, icon, title, nil)
+		// Its icon pulses where the computer says another thing than it did: what it says first is what the card is made with.
+		settingsHeaderSaying(k, icon, title, nil, func() settingsSaid { return settingsSaid{text: shown().Text, said: loaded()} })
 		ui.Show(loaded, func() {
 			ui.DynamicOn(func() bool { return shown().Mono }, func(mono bool) {
 				options := []kit.LabelOption{kit.Breakable(), kit.Selectable()}
@@ -175,12 +180,17 @@ func settingsChoice(k kit.Ctx, group func() kit.ButtonGroupSpec) {
 	})
 }
 
-// settingsHeader is the title of a card that holds a choice, with its icon and, under
-// it, what the choice changes.
-func settingsHeader(k kit.Ctx, icon string, title, help func() string) {
+// settingsHeaderSaying is the title of a card that holds a choice, with its icon and, under it, what the choice changes. The icon pulses
+// once whenever said, the setting that the card holds as the computer says it (and as the person chose it, until the computer
+// answers), changes to another thing than the card was made with (settingsChanged); said is nil where the card holds no setting
+// that changes.
+func settingsHeaderSaying(k kit.Ctx, icon string, title, help func() string, said func() settingsSaid) {
 	cs := k.Colors()
 	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
-		kit.Icon(k, icon, 24, cs.OnSurfaceVariant, 0)
+		el := kit.Icon(k, icon, 24, cs.OnSurfaceVariant, 0)
+		if said != nil {
+			settingsPulseOn(k, icon, el, said, settingsChanged)
+		}
 		kit.Label(k, title, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
 	})
 	if help != nil {

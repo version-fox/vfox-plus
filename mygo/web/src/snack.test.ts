@@ -18,9 +18,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dismissEnvironmentSnacks, snack } from "./api";
 import { selectEnvironment } from "./environments";
 import { state } from "./state";
+import { arrive, depart } from "./surfaces";
 
 // What lies over the pages is none of these tests'.
 vi.mock("./overlay", () => ({ closeOverlays: vi.fn(), openSheet: vi.fn() }));
+// How a bar comes and goes is surfaces.ts' and has its tests there: the calls are what these read, and they go on to the real ones, which
+// play nothing on a page that cannot animate and make the copy that is left behind.
+vi.mock("./surfaces", async (original) => {
+  const real = await original<typeof import("./surfaces")>();
+  return { ...real, arrive: vi.fn(real.arrive), depart: vi.fn(real.depart) };
+});
 
 // The little of the page that a snack bar needs: the stack of the messages, and elements that can be added to it and taken away.
 class Node {
@@ -197,5 +204,66 @@ describe("a snack bar", () => {
     expect(dismiss).toBeTypeOf("function");
     expect(() => dismiss()).not.toThrow();
     expect(timers).toEqual([]);
+  });
+});
+
+// How a bar comes and goes is surfaces.ts' (it has the tests of how); here it is that the page asks it to, in the order that it needs.
+describe("the motion of a snack bar", () => {
+  beforeEach(() => {
+    vi.mocked(arrive).mockClear();
+    vi.mocked(depart).mockClear();
+  });
+
+  it("rises into its place when it is added, and its action, if it has one, pulses once", () => {
+    // It is in the stack when it is asked to come: its place is what it rises into.
+    const placed: boolean[] = [];
+    const real = vi.mocked(arrive).getMockImplementation()!;
+    vi.mocked(arrive).mockImplementationOnce((bar, action) => {
+      placed.push(stack!.children.includes(bar as unknown as Node));
+      real(bar, action);
+    });
+    snack("Copied");
+    snack("Marked as read", "Undo", () => {});
+    const [plain, asked] = stack!.children;
+    const calls = vi.mocked(arrive).mock.calls;
+    expect(calls.length).toBe(2);
+    expect(calls[0][0]).toBe(plain);
+    expect(calls[0][1] ?? null).toBeNull();
+    expect(placed).toEqual([true]);
+    expect(calls[1][0]).toBe(asked);
+    expect(calls[1][1]).toBe(asked.children[1]);
+    expect((calls[1][1] as unknown as Node).tag).toBe("button");
+  });
+
+  it("sinks away on a copy of itself when it is dismissed, once, while it is still in the stack, and goes at once", () => {
+    const seen: boolean[] = [];
+    const real = vi.mocked(depart).getMockImplementation()!;
+    vi.mocked(depart).mockImplementationOnce((bar) => {
+      seen.push((bar as unknown as Node).removed);
+      real(bar);
+    });
+    const dismiss = snack("Copied");
+    const [bar] = stack!.children;
+    dismiss();
+    dismiss();
+    expect(vi.mocked(depart).mock.calls.length).toBe(1);
+    expect(vi.mocked(depart).mock.calls[0][0]).toBe(bar);
+    // It is asked to go before it is taken out, as the copy that plays it is put after it; and it is out of the stack as it goes.
+    expect(seen).toEqual([false]);
+    expect(bar.removed).toBe(true);
+    expect(stack!.children.filter((one) => one.className === "snack leaving")).toHaveLength(1);
+  });
+
+  it("leaves as it does when its own action is pressed, and when a newer bar takes its place", () => {
+    snack("Marked as read", "Undo", () => {});
+    stack!.children[0].children[1].onclick!();
+    expect(vi.mocked(depart).mock.calls.length).toBe(1);
+    snack("Copied");
+    snack("Copied");
+    expect(vi.mocked(depart).mock.calls.length).toBe(1);
+    // The bar that a newer one replaces is taken out of the stack where it is, and has no leaving of its own to play: the copy that is
+    // left is the one of the bar whose action was pressed.
+    expect(stack!.children.filter((one) => !one.removed && one.className === "snack").map((one) => one.children[0].textContent)).toEqual(["Copied"]);
+    expect(stack!.children.filter((one) => one.className === "snack leaving")).toHaveLength(1);
   });
 });

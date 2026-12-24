@@ -21,6 +21,7 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { copyText, type InstalledSdk, type Project, type ProjectTool } from "./api";
+import { countedText } from "./count-text";
 import { loadProjects, reloadProjects } from "./data";
 import { t, tf } from "./i18n";
 import { twoPanes } from "./layout";
@@ -36,10 +37,12 @@ import {
   installableTools,
   isInstallable,
   isMissing,
+  missingTools,
   projectState,
   toolDetail,
   toolTask,
 } from "./project-model";
+import { dropFrom, rolled } from "./project-motion";
 import { renderNow, update } from "./render";
 import { goUp, navigate } from "./router";
 import { RowMemory } from "./row-memory";
@@ -76,17 +79,19 @@ const toolRows = new RowMemory<ProjectTool>(rowClock);
 
 const containerTag = (project: Project) => (project.source === "container" ? tag(t("devContainer")) : nothing);
 
+// The row of a project is alive (project-motion.ts): its tile breathes while the row is touched, leans out of it, sinks and turns while it
+// is pressed, and shakes once where the project misses tools, which its `data-missing` says.
 function listRow(project: Project, selected: boolean) {
   const line = projectState(project);
   const container = project.source === "container" ? t("devContainer") : "";
-  return html`<div class=${selected ? "item linkrow selected" : "item linkrow"} data-container data-project=${project.path}>
+  return html`<div class=${selected ? "item linkrow selected" : "item linkrow"} data-container data-living data-missing=${missingTools(project).length ? "true" : nothing} data-project=${project.path}>
     <button type="button" class="rowopen" aria-current=${selected} aria-label=${[project.name, container, project.path, line.text].filter(Boolean).join(", ")}
       @click=${(event: Event) => openProject(project.path, event.currentTarget)}></button>
     ${projectTile(project.name)}
     <span class="grow">
       <span class="titleline"><b>${project.name}</b>${containerTag(project)}${groupTag(project.path)}</span>
       <span class="muted t-label pathline" title=${project.path}>${project.path}</span>
-      <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.text}</span>
+      <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.count === undefined ? line.text : countedText(line.text, line.count)}</span>
     </span>
     ${icon("chevron-right", "sm muted chevron")}
   </div>`;
@@ -108,12 +113,17 @@ async function refreshProjects(): Promise<void> {
 }
 
 // The folders that the computer suggests: the projects of development containers.
-function suggestionRow(path: string, add: () => void, busy = false) {
+function suggestionRow<R>(path: string, add: () => R, busy = false) {
   const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || path;
-  return html`<div class="item suggestion">
+  // The project that this makes drops into the list from this button, which goes with its row or with the sheet that holds it.
+  const press = (event?: Event) => {
+    dropFrom("project:" + path, event?.currentTarget as Element | null | undefined);
+    return add();
+  };
+  return html`<div class="item suggestion" data-living>
     ${projectTile(name)}
     <span class="grow"><b>${name}</b><code class="path">${path}</code></span>
-    <button type="button" class="btn tonal" data-suggestion=${path} aria-label=${named(t("addSuggested"), name)} ?disabled=${busy} @click=${add}>${t("addSuggested")}</button>
+    <button type="button" class="btn tonal" data-suggestion=${path} aria-label=${named(t("addSuggested"), name)} ?disabled=${busy} @click=${press}>${t("addSuggested")}</button>
   </div>`;
 }
 
@@ -240,7 +250,7 @@ function toolRow(project: Project, tool: ProjectTool) {
       : nothing}
     ${avatar(tool.sdk)}
     <span class="grow">
-      <b><code>${tool.sdk}</code> ${tool.required}</b>
+      <b><code>${tool.sdk}</code> <span class="ver" ${rolled(tool.required)}></span></b>
       <span class=${isMissing(tool) ? "t-body bad" : "t-body muted"}>${tool.legacy ? icon("description", "sm") : nothing}${toolDetail(tool)}</span>
     </span>
     <span class="trail">${trailing(project, tool)}${toolMenu(project, tool)}</span>

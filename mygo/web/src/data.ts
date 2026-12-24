@@ -20,6 +20,7 @@
 // once more, not once for each.
 
 import { api, ApiError, messageOf, showError, type DoctorReport, type Group, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
+import { scenePicture } from "./family";
 import { normalizeNotices } from "./notices-model";
 import { update } from "./render";
 import type { Scene } from "./scene";
@@ -322,6 +323,9 @@ export const loadScene = coalesced(async () => {
     if (environment !== state.environment) return;
     state.scene = scene;
     state.pipeline = scene.pipeline;
+    // A computer that says only the installations has no `doing`: its picture is the conveyor, as before.
+    state.doing = scene.doing ?? null;
+    state.picture = scenePicture(scene);
     state.sceneFailed = false;
   } catch {
     if (environment !== state.environment) return;

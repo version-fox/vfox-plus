@@ -16,7 +16,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { alpha, avatarColors, css, mix, parseColor, readPalette, ROLES, shade, variableOf } from "./color";
+import { alpha, avatarColors, BLACK, css, mix, parseColor, readPalette, ROLES, shade, variableOf } from "./color";
 import { avatarClass } from "./dom";
 
 const sheet = readFileSync(new URL("./theme.css", import.meta.url), "utf8");
@@ -52,6 +52,91 @@ describe("the colours of the pictures", () => {
     expect(alpha(alpha(a, 0.5), 0.5).a).toBe(0.25);
     expect(alpha(a, 7).a).toBe(1);
     expect(css(alpha(a, 1 / 3))).toBe("rgba(0,100,200,0.3333)");
+  });
+
+  // What Chrome 156 gives back of a colour that it knows (a property registered as a <color>, which theme-fade.ts does with every role at
+  // the first change of the theme): `getPropertyValue` no longer says `#88521c`, it says `rgb(136, 82, 28)`, and the palette that was
+  // read from it was black, in every picture and every part that draws on a canvas, until the page was loaded again.
+  it("are read as the browser says them once it knows them for colours", () => {
+    // The roles of the real style sheet, as the browser wrote them back: in the dark, in the light, and half way between.
+    expect(parseColor("rgb(255, 183, 121)")).toEqual({ r: 255, g: 183, b: 121, a: 1 });
+    expect(parseColor("rgb(25, 18, 12)")).toEqual({ r: 25, g: 18, b: 12, a: 1 });
+    expect(parseColor("rgb(136, 82, 28)")).toEqual({ r: 0x88, g: 0x52, b: 0x1c, a: 1 });
+    expect(parseColor("rgb(57, 57, 57)")).toEqual({ r: 57, g: 57, b: 57, a: 1 });
+    // With an opacity: a hex colour of eight digits, and a colour that was mixed with the transparent.
+    expect(parseColor("rgba(0, 0, 0, 0.32)")).toEqual({ r: 0, g: 0, b: 0, a: 0.32 });
+    expect(parseColor("rgba(103, 80, 164, 0.5)")).toEqual({ r: 103, g: 80, b: 164, a: 0.5 });
+    expect(parseColor("color(srgb 1 0 0 / 0.4)")).toEqual({ r: 255, g: 0, b: 0, a: 0.4 });
+    // A mix of two colours, whose channels are fractions of 1 (127.5 is rounded up, as a hexadecimal colour of that half would be).
+    expect(parseColor("color(srgb 0.5 0 0.5)")).toEqual({ r: 128, g: 0, b: 128, a: 1 });
+    expect(parseColor("color(srgb 0.0235294 0.7 1)")).toEqual({ r: 6, g: 179, b: 255, a: 1 });
+    expect(parseColor("color(srgb 1e-7 0.5 1)")).toEqual({ r: 0, g: 128, b: 255, a: 1 });
+    // The other ways that CSS writes the same colours.
+    expect(parseColor("rgb(103 80 164)")).toEqual({ r: 103, g: 80, b: 164, a: 1 });
+    expect(parseColor("rgb(103 80 164 / 50%)")).toEqual({ r: 103, g: 80, b: 164, a: 0.5 });
+    expect(parseColor("rgb(103 80 164 / 0.25)")).toEqual({ r: 103, g: 80, b: 164, a: 0.25 });
+    expect(parseColor("rgba(103 80 164 / .5)")).toEqual({ r: 103, g: 80, b: 164, a: 0.5 });
+    expect(parseColor("rgb(10% 20% 30%)")).toEqual({ r: 26, g: 51, b: 77, a: 1 });
+    expect(parseColor("color(srgb 50% 0% 100%)")).toEqual({ r: 128, g: 0, b: 255, a: 1 });
+    expect(parseColor("  RGB( 103 ,80 ,  164 )  ")).toEqual({ r: 103, g: 80, b: 164, a: 1 });
+    // A colour that is on its way between two has fractions, which are rounded, and one that is out of the range is held in it.
+    expect(parseColor("rgb(103.5, 80.4, 164.6)")).toEqual({ r: 104, g: 80, b: 165, a: 1 });
+    expect(parseColor("rgb(300, -5, 255.4)")).toEqual({ r: 255, g: 0, b: 255, a: 1 });
+    expect(parseColor("rgba(1, 2, 3, 7)")).toEqual({ r: 1, g: 2, b: 3, a: 1 });
+    expect(parseColor("rgba(1, 2, 3, -1)")).toEqual({ r: 1, g: 2, b: 3, a: 0 });
+  });
+
+  it("are not read where they are written in what is no colour of the screen, or is no colour", () => {
+    for (const text of [
+      "",
+      "red",
+      "transparent",
+      "rgb()",
+      "rgb(1, 2)",
+      "rgb(1, 2, 3, 4, 5)",
+      "rgb(a, b, c)",
+      "rgb(1 2 3 / 0.5 / 1)",
+      "rgb(1 2 3 / x)",
+      "rgb(1, 2, 3",
+      "rgb 1 2 3",
+      "color(srgb 1 0)",
+      "color(srgb 0.5 0 0.5 0.5)",
+      "color(display-p3 1 0 0)",
+      "color(0.5 0 0.5)",
+      "oklab(0.539974 0.0962086 -0.0928316)",
+      "hsl(210 50% 40%)",
+      "#12",
+      "#12345",
+    ]) {
+      expect(parseColor(text), JSON.stringify(text)).toBeNull();
+    }
+  });
+
+  it("that the style sheet writes are the same colours when the browser says them back", () => {
+    for (const theme of ["light", "dark"] as const) {
+      const value = themeBlock(theme);
+      for (const role of ROLES) {
+        const written = parseColor(value(variableOf(role)));
+        expect(written, `${theme} ${role}`).not.toBeNull();
+        const { r, g, b } = written!;
+        expect(parseColor(`rgb(${r}, ${g}, ${b})`), `${theme} ${role} as rgb()`).toEqual(written);
+        expect(parseColor(`rgb(${r} ${g} ${b} / 100%)`), `${theme} ${role} with a space`).toEqual(written);
+        expect(parseColor(`color(srgb ${r / 255} ${g / 255} ${b / 255})`), `${theme} ${role} as color(srgb)`).toEqual(written);
+      }
+      // A palette that is read after the roles were made colours is the one that was read before, and no role is black for being unread.
+      const known = (property: string) => {
+        const c = parseColor(value(property));
+        return c ? `rgb(${c.r}, ${c.g}, ${c.b})` : "";
+      };
+      const palette = readPalette(known);
+      expect(palette).toEqual(readPalette(value));
+      for (const role of ROLES) expect(palette[role], `${theme} ${role}`).not.toEqual({ ...BLACK });
+    }
+  });
+
+  it("that cannot be read are black, as they always were", () => {
+    const palette = readPalette(() => "color(display-p3 1 0 0)");
+    for (const role of ROLES) expect(palette[role]).toEqual(BLACK);
   });
 
   it("of an avatar are those of the avatar of the page", () => {

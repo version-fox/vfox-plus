@@ -16,6 +16,7 @@
 
 import type { Device, DoctorReport, Environments, Group, Installer, Inventory, Notices, Pairing, Projects, Shells, StorageFolder, SystemSDKs, Task, TaskStatus, WebState } from "./api";
 import type { Route } from "./route";
+import type { Pictured } from "./family";
 import type { Pipeline, Scene } from "./scene";
 import { LOCAL } from "./scope";
 import type { DetailState } from "./sdk-data";
@@ -104,6 +105,10 @@ export const state = {
   shownProject: null as string | null,
   /** The installations of the conveyor, those of every environment, as the scene said them last. */
   pipeline: null as Pipeline | null,
+  /** The tasks of the other functions that have a picture, those of every environment, as the scene said them last. */
+  doing: null as Pipeline | null,
+  /** The picture of the overview, which the family of the task that it shows chooses (family.ts), made once as the scene is read. */
+  picture: null as Pictured | null,
   /** What the pictures of the overview show of the environment, and whether it could not be read. */
   scene: null as Scene | null,
   sceneFailed: false,

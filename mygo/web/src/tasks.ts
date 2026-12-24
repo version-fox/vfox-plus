@@ -18,6 +18,7 @@
 // what the page asks the application to do.
 
 import { html, nothing } from "lit-html";
+import "./tasks.css";
 import { api, ApiError, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
 import { loadTasks } from "./data";
 import { dockSays } from "./dock";
@@ -28,8 +29,10 @@ import { goBack, navigate } from "./router";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { readOnlyIn, serverHas, state } from "./state";
+import { isInstall, Linger, lookOfTask, taskMark, taskStages, taskWave } from "./task-parts";
 import { statusLine, taskTitle } from "./task-text";
-import { avatar, icon, named, pageHeader, spinner, stateBlock, wavy } from "./ui";
+import { lessMotion } from "./transition";
+import { icon, named, pageHeader, spinner, stateBlock } from "./ui";
 import { INSTALLS, versionTask } from "./version-model";
 
 export function isActive(task: Pick<Task, "status">): boolean {
@@ -44,18 +47,6 @@ export function hasEnded(task: Pick<Task, "status" | "finishedAt">): boolean {
 /** Whether a task of the environment that is shown adds the plugin of this name, and waits or runs. */
 export function addingPlugin(name: string): boolean {
   return state.tasks.some((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "addPlugin" && task.sdk === name);
-}
-
-const STATUS: Record<Task["status"], { icon: string }> = {
-  queued: { icon: "hourglass-empty" },
-  running: { icon: "schedule" },
-  succeeded: { icon: "task-alt" },
-  failed: { icon: "error" },
-  cancelled: { icon: "close" },
-};
-
-function statusIcon(status: Task["status"]): string {
-  return STATUS[status]?.icon ?? STATUS.queued.icon;
 }
 
 /** The output of a task whose row is open: the answer of the application, or why there is none. */
@@ -192,12 +183,49 @@ export function atWork(tasks: Task[]): { listed: Task[]; more: number } {
   return { listed: ordered.slice(0, ordered.length - waiting + shown), more: waiting - shown };
 }
 
-// What a row of a task starts with: its place in line while it waits, its status while it runs or where it failed, and
-// else the avatar of the plugin that it was about, which tells the rows of many installations apart.
+// What a row of a task starts with: its place in line while it waits, and else its mark (task-parts.ts), which says in a face of its own whether the
+// task waits, runs, succeeded, failed or was cancelled, and rings its check or shakes as the task ends (mygo/ui/tasks.go does the same).
 function leading(task: Task, place: number | undefined) {
   if (task.status === "queued" && place) return html`<span class="tstatus place" aria-hidden="true">${place}</span>`;
-  if (task.sdk && task.status !== "running" && task.status !== "failed" && task.status !== "queued") return avatar(task.sdk);
-  return html`<span class=${"tstatus " + task.status}>${icon(statusIcon(task.status))}</span>`;
+  return taskMark(lookOfTask(task));
+}
+
+// What shows how far a task has come stays for a moment after the task ended, while its mark rings the check or shakes, and folds away after
+// (pages.Linger of the desktop). The tasks that have had it show, so that it can fold away: those that only ever were done have no room made for it.
+const afterglow = new Linger(
+  { set: (run, ms) => globalThis.setTimeout(run, ms), clear: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>) },
+  () => update(),
+  lessMotion,
+);
+const folded = new Set<number>();
+
+/**
+ * Forgets what is kept of the tasks that the computer does not list any more (cleared, or no longer held by it): the room that was made for
+ * what they show, and the time that it is held for. Those that it lists keep theirs, so that a row that folded away does not make room again,
+ * and so does a row that is leaving, which draws what it had until it has folded away: it is forgotten once it has gone, at the drawing that
+ * follows. `shown` are the tasks that the list that is drawn has, which the computer may not have listed yet.
+ */
+function forgetGone(shown: Task[]): void {
+  if (folded.size === 0) return;
+  const listed = new Set([...state.tasks, ...shown].map((task) => task.id));
+  for (const id of [...folded]) {
+    if (listed.has(id) || [...taskRows.values()].some((rows) => rows.holds(String(id)))) continue;
+    folded.delete(id);
+    afterglow.forget(id);
+  }
+}
+
+/** How many tasks have room made for what they show: the ones that have run, and the ones that wait. */
+export const foldsKept = (): number => folded.size;
+
+/** The stages of an installation and the wave of a task, which fold in under its status while it runs and a moment after. */
+function progressRow(task: Task, title: string) {
+  afterglow.follow(task.id, task.status === "running");
+  const open = task.status === "running" || afterglow.holds(task.id);
+  if (isActive(task) || open) folded.add(task.id);
+  if (!folded.has(task.id)) return nothing;
+  const look = lookOfTask(task);
+  return html`<div class=${open ? "taskfold open" : "taskfold"}><div><div class="taskrun">${isInstall(task) ? taskStages(look) : nothing}${taskWave(look, title)}</div></div></div>`;
 }
 
 // What a row of a task ends with: the button that cancels one that waits or runs, or retries one that failed or was cancelled.
@@ -218,13 +246,13 @@ export function taskRow(task: Task, place?: number) {
   const output = outputs.get(task.id);
   const line = statusLine(task, taskPlace(state.environments, task.environment));
   const title = taskTitle(task);
-  return html`<div class="taskline">
+  return html`<div class="taskline" data-touch data-shake>
       <button type="button" class="taskrow" data-open=${task.id} aria-expanded=${!!output} @click=${() => toggleOutput(task.id)}>
         ${leading(task, place)}
         <span class="grow">
           <b>${title}</b>
           <span class=${task.status === "failed" ? "t-body muted failure" : "t-body muted"}>${line}</span>
-          ${task.status === "running" ? wavy(task.progress ?? null, title) : nothing}
+          ${progressRow(task, title)}
         </span>
         ${icon("keyboard-arrow-down", "sm muted turn")}
       </button>
@@ -250,6 +278,7 @@ export function taskList(tasks: Task[], id?: string, more = 0) {
   const name = id ?? "taskList";
   let rows = taskRows.get(name);
   if (!rows) taskRows.set(name, (rows = new RowMemory(rowClock)));
+  forgetGone(tasks);
   return html`<div class="list grouped tasklist" id=${name}>${foldingList(rows, tasks, (task) => String(task.id), (task) => taskRow(task, places.get(task.id)))}${rest}</div>`;
 }
 

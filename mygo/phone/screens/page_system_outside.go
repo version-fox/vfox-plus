@@ -30,6 +30,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -134,27 +135,34 @@ func (r *Root) systemListed(
 	}, func(a, b shownGroups) bool { return reflect.DeepEqual(a, b) })
 	groups := func() []systemGroup { return shown.Get().groups }
 	busy := r.systemBusyNow
+	// The parts of the page settle in one after another as it is shown (pages.Arrival): the first eight, from below, and the others are
+	// where they are. What comes after the page was shown, as the look of a plugin ends, is in its place at once.
+	arrival := &pages.Arrival{}
 	ui.Column().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
 		ui.ScrollView().Style(mygostyle.Grow(1), mygostyle.Shrink(1)).Children(func() {
 			ui.Column().Style(mygostyle.Padding(0, 16, 24, 16), mygostyle.Gap(8)).Children(func() {
-				kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Margin(0, 16))
+				comesIn(k, arrival, func() {
+					kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(mygostyle.Margin(0, 16))
+				})
 				ui.Show(func() bool { return len(sources()) > 1 }, func() {
-					systemChips(k, sources, source, choice)
+					comesIn(k, arrival, func() { systemChips(k, sources, source, choice) })
 				})
 				looking := func() []string { return problems().looking }
-				systemLookingLine(k, looking)
+				systemLookingLine(k, looking, arrival)
 				ui.Show(func() bool { return value().Scanning && len(value().Outside) == 0 && len(looking()) == 0 }, func() {
-					systemStillLooking(k)
+					comesIn(k, arrival, func() { systemStillLooking(k) })
 				})
 				ui.Show(nothing, func() {
-					kit.StatusMessage(k, func() kit.StatusSpec { return r.systemNothing(k, value()) }).Style(mygostyle.Margin(16, 0))
+					comesIn(k, arrival, func() {
+						kit.StatusMessage(k, func() kit.StatusSpec { return r.systemNothing(k, value()) }).Style(mygostyle.Margin(16, 0))
+					})
 				})
 				ui.Show(func() bool {
 					return slices.ContainsFunc(groups(), func(group systemGroup) bool { return hasShared(group.installs) })
 				}, func() {
-					systemSharedNote(k)
+					comesIn(k, arrival, func() { systemSharedNote(k) })
 				})
-				systemReady(k, groups, choice, readOnly)
+				systemReady(k, groups, choice, readOnly, arrival)
 				ui.For(func() []string {
 					var plugins []string
 					for _, group := range groups() {
@@ -163,14 +171,14 @@ func (r *Root) systemListed(
 					return plugins
 				}, func(plugin string) string { return plugin }, func(plugin string) {
 					group := itemOf(groups, func(g systemGroup) string { return g.sdk.Plugin }, plugin)
-					r.systemGroupView(k, group, choice, busy, readOnly)
+					comesIn(k, arrival, func() { r.systemGroupView(k, group, choice, busy, readOnly) })
 				})
 				rest := func() int { return shown.Get().rest }
 				ui.Show(func() bool { return rest() > 0 }, func() {
 					sdkShowMore(k, "systemInstalls", rest, choice.limit)
 				})
-				r.systemToAdd(k, func() []remote.OutsideSDK { return value().Outside }, busy, readOnly)
-				systemGroups(k, problems)
+				r.systemToAdd(k, func() []remote.OutsideSDK { return value().Outside }, busy, readOnly, arrival)
+				systemGroups(k, problems, arrival)
 			})
 		})
 		picks := func() []systemPick {
@@ -296,7 +304,7 @@ func hasShared(installs []remote.OutsideInstall) bool {
 // systemReady is the title above the installs that can be linked, with the button
 // that selects all of those shown, or clears them once all are selected, where vfox
 // is not too old to link them.
-func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice, readOnly func() bool) {
+func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice, readOnly func() bool, arrival *pages.Arrival) {
 	linkable := func() []systemPick {
 		var linkable []systemPick
 		for _, group := range shown() {
@@ -308,19 +316,21 @@ func systemReady(k kit.Ctx, shown func() []systemGroup, choice *systemChoice, re
 		return !slices.ContainsFunc(linkable(), func(pick systemPick) bool { return !choice.selected.Has(pick.key()) })
 	}
 	ui.Show(func() bool { return len(linkable()) > 0 }, func() {
-		kit.GroupHeader(k, msg("systemFound"), func() {
-			ui.Show(func() bool { return !readOnly() }, func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					label := tr("systemSelectAll")
-					if all() {
-						label = tr("systemSelectNone")
-					}
-					return kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
-						every := all()
-						for _, pick := range linkable() {
-							choice.selected.Set(pick.key(), !every)
+		comesIn(k, arrival, func() {
+			kit.GroupHeader(k, msg("systemFound"), func() {
+				ui.Show(func() bool { return !readOnly() }, func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						label := tr("systemSelectAll")
+						if all() {
+							label = tr("systemSelectNone")
 						}
-					}}
+						return kit.ButtonSpec{ID: "systemSelectAll", Kind: kit.TextButton, Label: label, OnClick: func() {
+							every := all()
+							for _, pick := range linkable() {
+								choice.selected.Set(pick.key(), !every)
+							}
+						}}
+					})
 				})
 			})
 		})
@@ -558,7 +568,7 @@ func (r *Root) outsideAction(k kit.Ctx, pick func() systemPick, busy func() syst
 
 // systemToAdd lists the plugins to add for the commands that are on the computer, of
 // the SDKs of which it has no install.
-func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy func() systemBusy, readOnly func() bool) {
+func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy func() systemBusy, readOnly func() bool, arrival *pages.Arrival) {
 	items := func() []kit.ListItemSpec {
 		var items []kit.ListItemSpec
 		for _, sdk := range outside() {
@@ -570,8 +580,10 @@ func (r *Root) systemToAdd(k kit.Ctx, outside func() []remote.OutsideSDK, busy f
 		return items
 	}
 	ui.Show(func() bool { return len(items()) > 0 }, func() {
-		kit.GroupHeader(k, msg("systemSuggestions"), nil)
-		kit.ListGroup(k, items)
+		comesIn(k, arrival, func() {
+			kit.GroupHeader(k, msg("systemSuggestions"), nil)
+			kit.ListGroup(k, items)
+		})
 	})
 }
 

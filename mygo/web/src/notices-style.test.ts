@@ -134,9 +134,12 @@ describe("the badge of the overview", () => {
     }
   });
 
-  it("springs in where it comes, as the check mark of a selected SDK does, on the springs of the design system", () => {
-    expect(badge.animation).toBe("selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)");
-    expect(of(".selectmark .ic").animation).toBe(badge.animation);
+  // It pops in and out by the script of the navigation (nav-motion.ts), from nothing and with no fade, on the quick spring of space, and
+  // rolls its number as it changes (chrome.ts): the style sheet has no animation for it, which would play as the script's does.
+  it("has no animation of its own, which the script of the navigation plays from its centre; the check mark of a selected SDK springs in by the style sheet", () => {
+    expect(badge.animation).toBeUndefined();
+    expect(badge["transform-origin"]).toBe("50% 50%");
+    expect(of(".selectmark .ic").animation).toBe("selectIn var(--sp-fast-spatial-t) var(--sp-fast-spatial),fadeIn var(--sp-fast-effects-t) var(--sp-fast-effects)");
   });
 
   it("is on the type scale, and grows with the text up to 130 % as the labels of the navigation do", () => {

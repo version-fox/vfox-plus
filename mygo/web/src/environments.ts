@@ -38,14 +38,22 @@ import {
 } from "./environment-text";
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
+import { Arrival, slideOf, TILE_SCALE, TILE_TURN } from "./env-motion";
+import { spinIcon } from "./icon-motion";
 import { computerBlock, installButton, installOffered } from "./installer";
 import { closeOverlays, openSheet } from "./overlay";
+import { enterResults } from "./palette-motion";
+import { enterPage } from "./page-motion";
 import { update } from "./render";
 import { LOCAL } from "./scope";
 import { forgetEnvironmentData, state } from "./state";
+import { forgetToolchain } from "./toolchain-motion";
 import { icon, spinner, stateBlock } from "./ui";
 
 const STORED = "vfox-plus-env";
+
+// What the choice of another environment moves, and which way (env-motion.ts).
+const arrival = new Arrival();
 
 // The page shows another environment: the module that shows the pages is told.
 let changed: () => void = () => {};
@@ -98,21 +106,31 @@ export async function loadEnvironments(): Promise<void> {
   update();
 }
 
+// What the pages showed of an environment, and what they knew of what was new in it (which version became the global one of a plugin),
+// which another one starts anew: its first drawing of a plugin is no change from what the other had.
+function forgetEnvironment(): void {
+  forgetEnvironmentData();
+  forgetToolchain();
+}
+
 export function selectEnvironment(id: string): void {
   if (id === state.environment) return;
   // What is over the pages is about the environment that they showed: it would change the next one, as the button of a
   // snack bar that undoes what was done there would.
   closeOverlays();
   dismissEnvironmentSnacks();
+  arrival.choose(slideOf((state.environments?.environments ?? []).map((e) => e.id), state.environment, id), now());
   state.environment = id;
   try {
     localStorage.setItem(STORED, id);
   } catch {
     /* private mode */
   }
-  forgetEnvironmentData();
+  forgetEnvironment();
   changed();
 }
+
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 function healthMark(health: Health) {
   if (health === "warning" || health === "error") return html`<span class=${"health " + health}>${icon("warning", "sm")}</span>`;
@@ -242,6 +260,21 @@ export function renderEnvironments(): void {
   document.body.classList.toggle("env-blocked", blocked || computer || unread);
   block.hidden = !blocked && !computer && !unread;
   render(blocked ? blockContent(e, vfox, availability) : computer ? computerBlock(vfox!, () => void discover()) : unread ? unreadBlock() : nothing, block);
+  arrive(switcher, strip, block);
+}
+
+/**
+ * What comes of showing another environment: the tile of the switcher turns in as the one of the environment, and the pages come in
+ * along the line of the choice, element by element (page-motion.ts), once there is something to show. The pages are drawn after
+ * this, so that what comes in is what they drew.
+ */
+function arrive(switcher: HTMLElement, strip: HTMLElement, block: HTMLElement): void {
+  const turn = arrival.tile(state.environment);
+  if (turn !== 0) for (const host of [switcher, strip]) spinIcon(host.querySelector<HTMLElement>(".envtile .ic"), turn, TILE_TURN, TILE_SCALE);
+  const motion = arrival.pages(now(), !!state.inventory || !block.hidden);
+  if (!motion) return;
+  const pages = document.getElementById("pages");
+  queueMicrotask(() => enterPage(pages, motion));
 }
 
 // In place of the pages about vfox, why the inventory could not be read.
@@ -279,7 +312,7 @@ export async function startEnvironment(id: string): Promise<void> {
   try {
     state.environments = (await api("/api/environments/" + encodeURIComponent(id) + "/start", { method: "POST" })) as Environments;
     if (id === state.environment) {
-      forgetEnvironmentData();
+      forgetEnvironment();
       changed();
     }
   } catch (error) {
@@ -349,6 +382,9 @@ export function openEnvironmentPicker(): void {
         </div>`;
     },
   });
+  // Its rows come in one after the other, once the sheet has grown.
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("#envChoices .envitem"));
+  queueMicrotask(() => enterResults(rows, 110));
   void discover();
 }
 

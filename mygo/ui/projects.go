@@ -196,6 +196,7 @@ func (a *App) noProjects(k kit.Ctx, model *state.EnvModel) {
 // projectList is the list of the projects, under the button that adds one, and
 // above the folders that the computer suggests.
 func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) {
+	rows := a.projectRows(k)
 	mui.ScrollView().Style(s.Grow(1)).Children(func() {
 		kit.PageHeader(k, func() string { return a.T("navProjects") }, "", nil, func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
@@ -224,7 +225,7 @@ func (a *App) projectList(k kit.Ctx, model *state.EnvModel, selected func() stri
 					}
 				}).Style(s.Margin(0, 0, gapM, 0))
 			})
-			kit.ListGroup(k, func() []kit.ListItemSpec { return a.projectItems(k, model, selected, chevrons) }, kit.CollapseRows())
+			rows.List(func() []kit.ListItemSpec { return a.projectItems(k, model, selected, chevrons, rows) })
 			a.groupSection(k, model)
 			a.suggestionGroup(k, model)
 		})
@@ -238,8 +239,9 @@ const projectsSearched = 4
 func (v projectView) needsLook() bool { return v.err != nil || v.project.Missing() > 0 }
 
 // projectItems are the rows of the list of the projects: those that need a look first, under the search, and those that miss
-// nothing after them, folded under one row that counts them while the search is empty. A binding makes them.
-func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool) []kit.ListItemSpec {
+// nothing after them, folded under one row that counts them while the search is empty. A binding makes them. The tiles of the rows
+// are those of rows, which move the list.
+func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() string, chevrons bool, rows *pages.Rows) []kit.ListItemSpec {
 	needle := strings.ToLower(strings.TrimSpace(a.pages.projectsQuery.Get()))
 	var look, ready []projectView
 	for _, view := range a.projectViews(model) {
@@ -254,15 +256,29 @@ func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() str
 	}
 	var items []kit.ListItemSpec
 	for _, view := range look {
-		items = append(items, a.projectItem(k, model, view, selected, chevrons))
+		items = append(items, a.projectItem(k, model, view, selected, chevrons, rows))
 	}
 	// What is ready is folded under a row that says how many, as long as there is something else to look at; the one that is
 	// opened, or looked for, is shown.
 	folded := len(look) > 0 && needle == "" && len(ready) > 0
 	if folded {
 		open := a.pages.readyOpen.Get()
+		// The number of what is ready rolls as a project comes to miss nothing while the list is watched: the row is made once, and reads the
+		// projects as they are.
+		readyNow := func() int {
+			count := 0
+			for _, view := range a.projectViews(model) {
+				if !view.needsLook() {
+					count++
+				}
+			}
+			return count
+		}
 		items = append(items, kit.ListItemSpec{
-			ID: "projects-ready", Title: a.T("projectsReady", "count", len(ready)), OnClick: func() { a.pages.readyOpen.Set(!a.pages.readyOpen.Peek()) },
+			ID: "projects-ready", OnClick: func() { a.pages.readyOpen.Set(!a.pages.readyOpen.Peek()) },
+			TitleWidget: func(func() kit.Color) {
+				pages.Counted(k, func() string { return a.T("projectsReady", "count", readyNow()) }, readyNow, kit.Type(kit.BodyLarge), k.Colors().OnSurface)
+			},
 			Leading: icon(k, "current"),
 			Trailing: func() {
 				kit.Discloses(kit.Icon(k, "expandMore", 24, k.Colors().OnSurfaceVariant, 0), a.pages.readyOpen.Get, nil)
@@ -274,7 +290,7 @@ func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() str
 		}
 	}
 	for _, view := range ready {
-		items = append(items, a.projectItem(k, model, view, selected, chevrons))
+		items = append(items, a.projectItem(k, model, view, selected, chevrons, rows))
 	}
 	return items
 }
@@ -296,29 +312,25 @@ func (a *App) projectState(view projectView) (string, bool) {
 }
 
 // projectItem is a project of the list, highlighted where selected, which a binding follows, says that its details
-// show. A binding makes it.
-func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, selected func() string, chevron bool) kit.ListItemSpec {
+// show. A binding makes it. Its tile breathes while the pointer or the keyboard is on the row and shakes once where the project misses
+// tools (rows.Tile), and the chip after its name counts what it misses (projectTitle).
+func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, selected func() string, chevron bool, rows *pages.Rows) kit.ListItemSpec {
 	cs := k.Colors()
 	path := view.ref.Path
 	text, _ := a.projectState(view)
 	now := func() projectView { return a.projectOf(model, path) }
+	id := projectRowID(path)
 	item := kit.ListItemSpec{
-		ID: "project:" + path, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected() == path,
-		// The folder is the tip of the row, and what a project misses a badge on its name: the rest is on its page.
-		Tip:     path,
-		Leading: func(func() kit.Color) { projectTile(k, view.ref.Name(), 40) },
-		TitleWidget: func(foreground func() kit.Color) {
-			titleWithTags(k, func() string { return view.ref.Name() }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
-				var tags []kit.TagSpec
-				switch missing := now().project.Missing(); {
-				case now().err != nil:
-					tags = append(tags, kit.TagSpec{Icon: "error", Emphasized: true})
-				case missing > 0:
-					tags = append(tags, kit.TagSpec{Icon: "missingVersion", Label: itoa(missing), Emphasized: true})
-				}
-				return tags
-			})
+		ID: id, Title: view.ref.Name(), Name: view.ref.Name() + ", " + text, Selected: selected() == path,
+		// The folder is the tip of the row, and what a project misses a chip on its name: the rest is on its page.
+		Tip: path,
+		Leading: func(func() kit.Color) {
+			rows.Tile(id, pages.TileSpec{Name: view.ref.Name(), Size: 40, Missing: func() bool {
+				view := now()
+				return view.err == nil && view.project.Missing() > 0
+			}})
 		},
+		TitleWidget: a.projectTitle(k, view.ref.Name(), now),
 		// What is chosen in the list is not what was opened from elsewhere.
 		OnClick: func() {
 			a.shell.origin.Set(destNone)
@@ -337,20 +349,27 @@ func (a *App) suggestionGroup(k kit.Ctx, model *state.EnvModel) {
 	projects := a.mirror.env(model).projects
 	suggestions := func() []string { return projects.Get().Suggestions }
 	mui.Show(func() bool { return len(suggestions()) > 0 }, func() {
+		rows := a.projectRows(k)
 		kit.GroupHeader(k, func() string { return a.T("projectsSuggestions") }, nil)
-		kit.ListGroup(k, func() []kit.ListItemSpec {
+		rows.List(func() []kit.ListItemSpec {
 			list := suggestions()
 			items := make([]kit.ListItemSpec, len(list))
 			for i, folder := range list {
 				name := state.ProjectRef{Path: folder}.Name()
+				id := "suggestion:" + folder
 				items[i] = kit.ListItemSpec{
-					ID: "suggestion:" + folder, Title: name, Subtitle: folder, SubtitleLines: 2, Wrap: a.itemWraps(),
-					Leading: func(func() kit.Color) { projectTile(k, name, 40) },
+					ID: id, Title: name, Subtitle: folder, SubtitleLines: 2, Wrap: a.itemWraps(),
+					Leading: func(func() kit.Color) { rows.Tile(id, pages.TileSpec{Name: name, Size: 40}) },
 					Trailing: func() {
-						kit.Button(k, func() kit.ButtonSpec {
+						// The project that is added drops into the list from the button that added it.
+						var add mui.Element
+						add = kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
 								ID: "add:" + folder, Kind: kit.TonalButton, Label: a.T("projectsAddSuggestion"),
-								OnClick: func() { a.addProject(model, folder, nil) },
+								OnClick: func() {
+									dropFrom(folder, add)
+									a.addProject(model, folder, nil)
+								},
 							}
 						})
 					},
@@ -378,6 +397,12 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 			case err != nil && done == nil:
 				a.notify(a.describeProjectError(err))
 			case err == nil:
+				if done != nil {
+					// Asked for in the dialog of the page: the project drops from the button that opened it.
+					if from, ok := a.pages.opens[openerProject]; ok {
+						dropFrom(found, from)
+					}
+				}
 				model.Projects.Keep(found)
 				a.settingsSaved()
 				if a.model() == model {
@@ -417,7 +442,7 @@ func (a *App) projectHeader(k kit.Ctx, model *state.EnvModel, folder string, onB
 		})
 	}
 	name := func() {
-		projectTile(k, ref.Name(), 56)
+		pages.Tile(k, pages.TileSpec{Name: ref.Name(), Size: 56})
 		titles := mui.Column().Style(s.Grow(1), s.Shrink(1), s.Basis(0), s.MinWidth(0), s.Align(s.Start), s.Gap(gapXS))
 		titles.Children(func() {
 			kit.Label(k, ref.Name(), kit.Emph(kit.HeadlineMedium), cs.OnSurface, kit.Breakable())
@@ -504,6 +529,8 @@ func (a *App) projectMenu(model *state.EnvModel, ref state.ProjectRef) []kit.Men
 // removeProject forgets the project of ref, whose files stay, and says so with the button that puts it back: removing it asks nothing, as
 // one press undoes it (the computer remembers it for a while, so that another device may put it back too).
 func (a *App) removeProject(model *state.EnvModel, ref state.ProjectRef) {
+	// The project comes back by an undo and rises from below: it leaves no button that added it before.
+	dropPlaces.Forget(projectRowID(ref.Path))
 	model.Projects.Remove(ref.Path)
 	a.showProject("")
 	a.env.ShowSnackbar(kit.Snack{

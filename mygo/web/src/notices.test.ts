@@ -24,6 +24,7 @@ import { setLang } from "./i18n";
 import { adjacent, foldResolved, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
 import { markAllRead, markNotices } from "./notices-actions";
 import { absent, answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
+import { afterNotices } from "./overview-motion";
 import { openProject } from "./project-actions";
 import { navigate } from "./router";
 import { forgetRows } from "./row-memory";
@@ -33,6 +34,8 @@ vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api"
 vi.mock("./notices-actions", () => ({ markNotices: vi.fn(), markAllRead: vi.fn(), onUndone: vi.fn() }));
 vi.mock("./project-actions", () => ({ openProject: vi.fn(), installMissing: vi.fn(), installing: vi.fn(() => false) }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goBack: vi.fn() }));
+// What has the badge of an empty page follow what touches it needs the page: the test sees that it was asked.
+vi.mock("./overview-motion", async (original) => ({ ...(await original<typeof import("./overview-motion")>()), afterNotices: vi.fn() }));
 vi.mock("./findings", async (original) => ({ ...(await original<typeof import("./findings")>()), openFinding: vi.fn(), fixFinding: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadDoctor: vi.fn(), loadSystem: vi.fn() }));
 
@@ -483,8 +486,35 @@ describe("the page of the notices", () => {
     expect(markup).toContain("Nothing has needed your attention yet");
     expect(markup).toContain("#i-notifications");
     expect(markup).not.toContain("data-group");
+    // The icon is on the sunny mark that breathes while it is touched (calm.ts): the badge of the page, hidden from assistive technology,
+    // over the title, which is all that the page says.
+    expect(markup).toContain('<div class="state">');
+    expect(markup).toContain('<span class="calm badge" data-calm=notices-empty data-state=Nothing has needed your attention yet aria-hidden="true">');
+    expect(markup).toContain("<h2>Nothing has needed your attention yet</h2>");
     setLang("zh");
     expect(page()).toContain("还没有需要你处理的事项");
+  });
+
+  it("asks the badge to follow what touches it once the page is drawn, for every drawing of the page, and to wake for the first drawing of a visit", async () => {
+    vi.mocked(afterNotices).mockClear();
+    // The frame has every list forget what it drew as the page changes: the drawing after that is the page that is shown.
+    forgetRows();
+    withNotices();
+    page();
+    page();
+    expect(afterNotices).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(afterNotices).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(afterNotices).mock.calls).toEqual([
+      [undefined, true],
+      [undefined, false],
+    ]);
+    // Shown again: the first drawing of that visit wakes the badge again.
+    vi.mocked(afterNotices).mockClear();
+    forgetRows();
+    page();
+    await Promise.resolve();
+    expect(vi.mocked(afterNotices).mock.calls).toEqual([[undefined, true]]);
   });
 
   it("says that the computer could not give them, with what it said and a button that asks again", () => {

@@ -100,6 +100,11 @@ export class RowMemory<T> {
     return (this.shown?.length ?? 0) > 0;
   }
 
+  /** Whether the last drawing has the row with the key, one that is leaving included: what a row that leaves draws, it draws until it is gone. */
+  holds(key: string): boolean {
+    return this.shown?.some((row) => row.key === key) ?? false;
+  }
+
   // Starts the end of a row: once its fold is over it is not kept any more.
   private leave(key: string): void {
     const episode = ++this.count;

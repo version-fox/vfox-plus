@@ -20,6 +20,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
@@ -174,6 +175,10 @@ func (a *App) browse(d *detailState) {
 	d.controller.Versions.EnsureLoaded()
 }
 
+// modeOrder is the order of what the list of the details shows, which the rows that come in follow: they come from the end where
+// what is shown now comes after what was shown, and from the start where it comes before.
+var modeOrder = map[string]int{tabInstalled: 0, tabOptions: 1, "browsing": 2}
+
 // detailRow is a row of the list of the details: of what is above the versions, a version installed or to download, the
 // options, or the room at the end.
 type detailRow struct {
@@ -293,12 +298,21 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 		}
 		return d.tab.Get()
 	}
+	// The rows come in as the page does: one after another, from the end, where the page comes from; the rows of another tab come
+	// from the side that the tab is on (the versions installed, the options, the versions to download, in that order), as the
+	// tabs lead the way: those of the tab after come from the end, those of the tab before from the start.
+	var arrival pages.Arrival
+	side := float32(1)
 	mui.Watch(mode, func(now, before string) {
 		if before == "" {
 			return
 		}
 		d.places[before] = d.scroll.Y()
 		d.scroll.ScrollTo(0, d.places[now])
+		side = 1
+		if modeOrder[now] < modeOrder[before] {
+			side = -1
+		}
 	})
 	var width listWidth
 	width.sized(mui.List(rows, func(row detailRow) detailRow { return row }, func(row detailRow, _ mui.ListRow) {
@@ -330,8 +344,10 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 					}).Style(s.MinHeight(300))
 				})
 			case rowInstalled:
-				a.installedVersionRow(k, d, row.key, func() kit.Position { return position(row) }).
-					Style(s.Margin(0, gapXL, hairline, gapXL))
+				arrival.Hold(k, mui.Untrack(mode), side, func() {
+					a.installedVersionRow(k, d, row.key, func() kit.Position { return position(row) }, func() bool { return !arrival.Open() }).
+						Style(s.Margin(0, gapXL, hairline, gapXL))
+				})
 			case rowActions:
 				a.availableActions(k, d)
 			case rowStatus:
@@ -349,10 +365,14 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 					}
 					return core.AvailableVersion{}
 				}
-				a.availableVersionRow(k, d, version, func() kit.Position { return position(row) }).
-					Style(s.Margin(0, gapXL, hairline, gapXL))
+				// The versions to download rise as they are listed, and not from a side: they are not on a tab, and come where the
+				// list does.
+				arrival.Hold(k, mui.Untrack(mode), 0, func() {
+					a.availableVersionRow(k, d, version, func() kit.Position { return position(row) }).
+						Style(s.Margin(0, gapXL, hairline, gapXL))
+				})
 			case rowOptions:
-				a.optionsBody(k, d)
+				arrival.Hold(k, mui.Untrack(mode), side, func() { a.optionsBody(k, d) })
 			default:
 				kit.Gap(k, 0, gapXL)
 			}
@@ -655,13 +675,24 @@ func (a *App) itemWraps() bool { return a.detailWidth()-2*gapXL < a.wrapItemWidt
 
 // installedVersionRow is an installed version, with the buttons that use it,
 // copy its path, reinstall it, name an alias for it and uninstall it.
-func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, position func() kit.Position) mui.Element {
+//
+// stamped tells whether a mark that the row gets is stamped on: it is for a change that the page shows after it has arrived, and not
+// for the marks that the rows come with.
+func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, position func() kit.Position, stamped func() bool) mui.Element {
 	cs := k.Colors()
 	name := d.name
 	model := d.model
 	current := func() bool { sdk := a.sdkOf(d); return sdk.HasCurrent && sdk.Current == version }
+	// without is whether the row has been without the mark: the mark is stamped on where the version becomes the one in use while the row is
+	// there, and not where the row is made with it, as one that the list makes as it is scrolled to is.
+	without := false
 	busy := func() bool { return a.activeTask(model.ID(), "", name, version) != nil }
-	useGlobally := func() { a.queueIn(model)(model.Cli.Use(name, version, core.UseScopeGlobal, "")) }
+	// The button that uses the version fills across as it is pressed, and the row shows the work after that.
+	wipe := pages.NewWipe(k)
+	useGlobally := func() {
+		wipe.Play()
+		a.queueIn(model)(model.Cli.Use(name, version, core.UseScopeGlobal, ""))
+	}
 	marks := func() core.VersionMarks { return a.sdkOf(d).Marks[version] }
 	tags := func() []kit.TagSpec {
 		var tags []kit.TagSpec
@@ -746,23 +777,25 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 		)
 	}
 	trailing := func() {
-		mui.Show(busy, func() {
+		mui.Show(func() bool { return busy() && !wipe.Holding() }, func() {
 			kit.LoadingIndicator(k, func() kit.LoadingSpec {
 				return kit.LoadingSpec{ID: "busy", Size: 40, Label: a.T("taskStatusRunning")}
 			})
 		}, func() {
 			mui.Row().Style(s.Gap(gapXS)).Children(func() {
 				mui.Show(func() bool { return !current() }, func() {
-					kit.SplitButton(k, func() kit.SplitButtonSpec {
-						return kit.SplitButtonSpec{
-							ID: "use", Label: a.T("versionUse"), Icon: "check", MenuTooltip: a.T("versionUseOptions"), OnClick: useGlobally,
-							Disabled: a.readOnly(model),
-							Items: []kit.MenuItem{
-								{Label: a.T("versionUseGlobally"), Icon: "globalScope", OnClick: useGlobally},
-								{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
-							},
-						}
-					})
+					wipe.Over(func() {
+						kit.SplitButton(k, func() kit.SplitButtonSpec {
+							return kit.SplitButtonSpec{
+								ID: "use", Label: a.T("versionUse"), Icon: "check", MenuTooltip: a.T("versionUseOptions"), OnClick: useGlobally,
+								Disabled: a.readOnly(model),
+								Items: []kit.MenuItem{
+									{Label: a.T("versionUseGlobally"), Icon: "globalScope", OnClick: useGlobally},
+									{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
+								},
+							}
+						})
+					}, cs.Primary, cs.OnPrimary, "check")
 				})
 				kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
@@ -805,9 +838,18 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 			// say nothing of them.
 			Leading: func(func() kit.Color) {
 				mui.Show(current, func() {
-					// The mark is the global version, as its tip says: no tag repeats it in words.
-					kit.Tip(k, kit.Icon(k, "current", 24, cs.Primary, 1), func() string { return a.T("versionGlobal") })
+					// The mark is the global version, as its tip says: no tag repeats it in words. It is stamped on where the version
+					// becomes the one in use, and is there at once where the row is made with it.
+					mark := func() {
+						kit.Tip(k, kit.Icon(k, "current", 24, cs.Primary, 1), func() string { return a.T("versionGlobal") })
+					}
+					if without && stamped() {
+						pages.Stamp(k, mark)
+					} else {
+						mark()
+					}
 				}, func() {
+					without = true
 					mui.Box().Style(s.Width(24), s.Height(24), s.NoShrink(true))
 				})
 			},
@@ -848,6 +890,9 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 		present
 	)
 	trailing := func() {
+		// The work ends before the list of what is installed is read again, which is a moment in which the buttons that install are
+		// back: the check is stamped on where it comes soon after the progress went, and not where the version was always there.
+		before, worked := state(-1), time.Time{}
 		mui.DynamicOn(func() state {
 			switch {
 			case task() != nil:
@@ -857,30 +902,49 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 			}
 			return installable
 		}, func(now state) {
+			if before == installing && now != installing {
+				worked = mui.Current().Now()
+			}
+			before = now
 			switch now {
 			case installing:
-				a.installProgress(k, func() taskView {
-					if t := task(); t != nil {
-						return *t
-					}
-					return taskView{}
+				// The buttons give way to the progress, which comes in from the end.
+				pages.Slide(k, 1, 0, func() {
+					a.installProgress(k, func() taskView {
+						if t := task(); t != nil {
+							return *t
+						}
+						return taskView{}
+					})
 				})
 			case present:
-				mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true}
-					})
-					// What is installed is installed again as a copy, unless it links to what vfox does not own.
-					mui.Show(func() bool { return !a.readOnly(model) && a.sdkOf(d).Marks[version().Version].LinkedTo == "" }, func() {
-						kit.IconButton(k, func() kit.IconButtonSpec {
-							return kit.IconButtonSpec{
-								ID: "copy-version", Icon: "copyVersion", Tooltip: a.T("versionInstallCopy"),
-								Name:    a.T("copyTitle", "name", name, "version", version().Version),
-								OnClick: func() { a.askInstallCopy(d, version().Version) },
-							}
+				// The progress ends in the check, which is stamped where the progress was: the version that was installed as the row
+				// shows it, and not one that is listed as installed.
+				installed := func() {
+					mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{ID: "installed", Kind: kit.TextButton, Icon: "check", Label: a.T("versionInstalled"), Disabled: true}
+						})
+						// What is installed is installed again as a copy, unless it links to what vfox does not own.
+						mui.Show(func() bool { return !a.readOnly(model) && a.sdkOf(d).Marks[version().Version].LinkedTo == "" }, func() {
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								return kit.IconButtonSpec{
+									ID: "copy-version", Icon: "copyVersion", Tooltip: a.T("versionInstallCopy"),
+									Name:    a.T("copyTitle", "name", name, "version", version().Version),
+									OnClick: func() { a.askInstallCopy(d, version().Version) },
+								}
+							})
 						})
 					})
-				})
+				}
+				// Only a row that was just worked on is stamped. The others keep the row of the buttons as it always was, in the room that
+				// the list item gives it: a wrapper around it is a row of its own, which does not give way where the text is wide, and the
+				// copy was drawn 6 dp beyond the padding of its row in the narrowest window at the largest text.
+				if !worked.IsZero() && mui.Current().Now().Sub(worked) < pages.CheckWindow {
+					pages.Stamp(k, installed)
+				} else {
+					installed()
+				}
 			default:
 				installAndUse := func() {
 					command, err := model.Cli.InstallWithOptions(name, version().Version, vfox.InstallOptions{Use: true})

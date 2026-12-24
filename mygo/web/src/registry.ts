@@ -32,6 +32,7 @@ import { openPlan, pickedPlugins, togglePick } from "./plan";
 import { installedSdk } from "./sdk-data";
 import { readOnly, state } from "./state";
 import { addingPlugin, runTask } from "./tasks";
+import { arrives, noteWork, stamped, workedRecently } from "./toolchain-motion";
 import { avatar, icon, named, pageHeader, sectionStatus, spinner, stateBlock } from "./ui";
 
 type Filter = "all" | "official" | "community";
@@ -70,6 +71,11 @@ export function matchingPlugins(plugins: RegistryEntry[], search: string, which:
 
 function card(plugin: RegistryEntry) {
   const source = shortSource(plugin.Homepage);
+  // The work ends before the plugin is listed as installed: the button that says so is stamped on where the progress was, soon after,
+  // and one that the card is made with is not (toolchain-motion.ts).
+  const work = "add:" + plugin.Name;
+  const adding = addingPlugin(plugin.Name);
+  if (adding) noteWork(work);
   return html`<div class="pcard" data-plugin=${plugin.Name}>
     <div class="lead">
       ${avatar(plugin.Name)}
@@ -90,9 +96,9 @@ function card(plugin: RegistryEntry) {
         @click=${() => togglePick(plugin.Name)}>${icon("checklist", "sm")}</button>
       <span class="grow"></span>
       ${installedSdk(plugin.Name)
-        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)}
+        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)} ${stamped(workedRecently(work))}
             @click=${() => navigate({ page: "toolchain", sdk: plugin.Name, download: false })}>${t("added")}</button>`
-        : addingPlugin(plugin.Name)
+        : adding
           ? spinner(plugin.Name, true)
           : readOnly()
             ? nothing
@@ -192,7 +198,7 @@ function cards() {
       // A plugin that the list lacks is added from its source: the way on from a search that found nothing.
       actions: readOnly() ? undefined : html`<button type="button" class="btn tonal" id="noPluginsAdd" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`,
     });
-  return html`<div class="grid-cards" id="pluginList">${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
+  return html`<div class="grid-cards" id="pluginList" ${arrives("rise")}>${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
 }
 
 export function registryPage() {

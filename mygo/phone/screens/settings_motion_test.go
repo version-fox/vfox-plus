@@ -204,8 +204,8 @@ func openLicenses(t *testing.T, tt *ui.Tester) {
 }
 
 // The notice of a license grows under its name as it opens, and collapses into it as it shuts; the works after it follow, a step at a
-// time. The phone shows the content of a kit.Collapsible at once, as it draws no transition, so the notice has the room collapse that
-// the rows of a list have.
+// time. The notice has the room collapse that the rows of a list and the content of a kit.Collapsible have, as the phone draws no
+// transition, whose layers cost memory.
 func TestTheNoticeOfALicenseOpensAndShutsOnASpringAndMakesNoLayer(t *testing.T) {
 	entries := licensedWorks(t)
 	f := settingsServer(t)

@@ -93,6 +93,8 @@ func TestThePlanOfTheRegistryIsPreviewedAndAppliedAsOneRun(t *testing.T) {
 	}
 	availShot(t, tt, "plan-preview")
 
+	// The button that applies grows in beside the others as the preview comes (pages.Crossfade): it is there to press once it has.
+	tt.Advance(time.Second)
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatalf("Click(Apply): %v", err)
 	}
@@ -125,6 +127,8 @@ func TestThePlanSaysWhatItDidOnceTheTasksEndAndTakesItBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	availWaitText(t, tt, "Commands")
+	// The button that applies grows in beside the others as the preview comes (pages.Crossfade): it is there to press once it has.
+	tt.Advance(time.Second)
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)
 	}

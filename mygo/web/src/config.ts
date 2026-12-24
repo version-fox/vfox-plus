@@ -31,6 +31,7 @@ import { openMenu, openSheet } from "./overlay";
 import { update } from "./render";
 import { navigate } from "./router";
 import { LOCAL } from "./scope";
+import { pulseRow } from "./settings-motion";
 import { readOnly, serverHas, state } from "./state";
 import { isActive, queueTask, runTask } from "./tasks";
 import { chip, groupHeader, icon, named, spinner, tag } from "./ui";
@@ -117,12 +118,21 @@ export function configValue(key: string): string {
   return pending.get(pendingKey(key)) ?? state.inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
 }
 
+/** The row of a key of the configuration, where the page draws it. */
+function rowOfKey(key: string): Element | null {
+  if (typeof document === "undefined") return null;
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-config]")).find((row) => row.dataset.config === key) ?? null;
+}
+
 /** Sets a key of the configuration of vfox, or takes it back to its default where the value is empty, as the desktop does. */
 async function storeConfig(key: string, value: string): Promise<void> {
+  const before = configValue(key);
   wrote(pendingKey(key));
   if (value) await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   else await api("/api/config?key=" + encodeURIComponent(key), { method: "DELETE" });
   await loadInventory();
+  // The row of a key that changed pulses once (settings-motion.ts).
+  if (configValue(key) !== before) pulseRow(rowOfKey(key));
 }
 
 /**
@@ -131,10 +141,13 @@ async function storeConfig(key: string, value: string): Promise<void> {
  */
 export async function setConfig(key: string, value: string | null): Promise<boolean> {
   const at = pendingKey(key);
+  const before = configValue(key);
   wrote(at);
   if (value !== null) {
     pending.set(at, value);
     update();
+    // The row shows the new value at once, and its icon pulses with it.
+    if (value !== before) pulseRow(rowOfKey(key));
   }
   let taken = true;
   try {
@@ -148,6 +161,8 @@ export async function setConfig(key: string, value: string | null): Promise<bool
   // A newer change of the key waits for its own answer.
   if (pending.get(at) === value) pending.delete(at);
   update();
+  // A key that was taken back to its default shows what its default is once vfox says it, and pulses then.
+  if (value === null && taken && configValue(key) !== before) pulseRow(rowOfKey(key));
   return taken;
 }
 

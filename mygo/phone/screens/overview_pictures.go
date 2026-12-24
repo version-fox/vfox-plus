@@ -15,11 +15,13 @@
 package screens
 
 // The pictures of the overview, which the desktop draws too
-// (docs/en/dev/ui-spec.md#overview): that of the installations, in the mode that
-// the person chooses, with its stages in words, and the map of what is in use.
-// The conveyor and the map turn sideways only as a finger drags them, so that a
-// swipe up or down scrolls the page. A computer with an older vfox+ has no
-// pictures, and the overview then lists what is in use.
+// (docs/en/dev/ui-spec.md#overview): that of the work that the computer runs as
+// tasks, which the family of the task that it shows chooses and no person does
+// (picture.FamilyModes), with the stages of an installation in words, and the map
+// of what is in use. The conveyor and the map turn sideways only as a finger drags
+// them, so that a swipe up or down scrolls the page. A computer with an older vfox+
+// has no pictures, and the overview then lists what is in use; one that says only
+// the installations has the conveyor, as before.
 
 import (
 	"encoding/json"
@@ -32,34 +34,23 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
 
-// The values of the choice between the map and the lists of what is in use, and
-// the share of the width that the choice of the picture of the installations has
-// at most before it becomes a button with a menu.
+// The values of the choice between the map and the lists of what is in use.
 const (
-	viewMap         = "map"
-	viewList        = "list"
-	modeChoiceShare = 0.45
+	viewMap  = "map"
+	viewList = "list"
 )
 
-// activityHeader is the title of what installs, with the choice of how it is
-// pictured, which the phone keeps, and the button that shows all tasks.
-func (r *Root) activityHeader(k kit.Ctx) {
-	size := ui.Current().Size()
-	kit.GroupHeader(k, msg("overviewActivity"), func() {
-		kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
-			return kit.ButtonGroupSpec{
-				ID: "activityView", Selected: string(r.activityMode()), MaxWidth: size.Get().Width * modeChoiceShare, Collapse: true,
-				OnSelect:      r.chooseActivity,
-				Segments:      picture.ModeSegments(func(key string) string { return tr(key) }),
-				CollapsedName: func(name string) string { return tr("activityView", "name", name) },
-			}
-		}).Style(s.Margin(0, 4, 0, 0))
+// activityHeader is the title of the work that the computer runs, with the button
+// that shows all tasks. It comes in as one part of its page (overview_motion.go).
+func (r *Root) activityHeader(k kit.Ctx, in *arrivals) {
+	in.rise(k, kit.GroupHeader(k, msg("overviewActivity"), func() {
 		r.allTasksButton(k)
-	}).Style(s.Align(s.Center))
+	}).Style(s.Align(s.Center)))
 }
 
 // stageWords are the words of the stages of an installation.
@@ -75,35 +66,73 @@ func stageWords() picture.StageWords {
 	}
 }
 
-// activity is the picture of the installations of every environment, which opens
-// the list of tasks, and under it the stages of the installation that it shows. It
-// follows pipeline.
-func (r *Root) activity(k kit.Ctx, pipeline func() scene.Pipeline) {
-	picture.Activity(k, func() picture.ActivitySpec {
-		p := pipeline()
-		parcel, shown := p.Shown()
-		description := tr("conveyorQueued", "count", len(p.Queue))
-		if shown {
-			description = tr(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
-		}
-		return picture.ActivitySpec{
-			ID: "activity", Mode: r.activityMode(), Pipeline: p, Description: description,
-			Words: stageWords(), Shelf: tr("conveyorShelf"),
-			Queued:   func(count int) string { return tr("conveyorQueued", "count", count) },
-			OnClick:  r.openTasks,
-			Sideways: true,
-		}
+// activity is the picture of the work of every environment, which the family of the
+// task that it shows chooses (picture.FamilyModes) and which opens the list of tasks,
+// and, under the conveyor, the stages of the installation that it shows. It follows
+// pictured. The picture has a pose of its own, as it is touched: it is held by a
+// column that comes in on its turn as a part of its page (overview_motion.go).
+func (r *Root) activity(k kit.Ctx, in *arrivals, pictured func() scene.Picture) {
+	in.block(k, func() {
+		picture.Activity(k, func() picture.ActivitySpec {
+			p := pictured()
+			return picture.ActivitySpec{
+				ID: "activity", Family: p.Family, Pipeline: p.Pipeline, Description: picture.Says(tr, p, parcelTitle),
+				Words: stageWords(), Title: parcelTitle, Status: picture.StatusWordsOf(tr), Shelf: tr("conveyorShelf"),
+				Queued:   func(count int) string { return tr("conveyorQueued", "count", count) },
+				OnClick:  r.openTasks,
+				Sideways: true,
+				// A finger covers the picture that it touches: the motion is there to see for a second longer once the finger lifted.
+				Tail: kit.PhoneTail,
+			}
+		})
 	})
+	// The stages are those of an installation, and no other task has any.
+	installation := func() (scene.Parcel, bool) {
+		p := pictured()
+		if p.Family != scene.FamilyInstall {
+			return scene.Parcel{}, false
+		}
+		return p.Pipeline.Shown()
+	}
 	ui.Show(func() bool {
-		_, shown := pipeline().Shown()
+		_, shown := installation()
 		return shown
 	}, func() {
 		parcel := func() scene.Parcel {
-			parcel, _ := pipeline().Shown()
+			parcel, _ := installation()
 			return parcel
 		}
 		picture.Stages(k, parcel, stageWords).Style(s.Margin(12, 4, 0, 4))
 	})
+}
+
+// parcelTitle names what the task of a parcel does as the list of the tasks names
+// it: "Install nodejs@24.11.0", "Use globally go@1.24", "Move installed versions to
+// /data/sdks". A use is "globally" only where the computer says that it acts for the
+// user (Parcel.Scope): one in a project, and one of a computer that says no scope, as
+// the computers of before the scopes do, are named as the desktop names every use,
+// "Use go@1.24", which says no more than is known.
+func parcelTitle(parcel scene.Parcel) string {
+	task := remote.Task{Operation: parcel.Operation, Sdk: parcel.Sdk, Version: parcel.Version}
+	say := tr
+	switch task.Operation {
+	case "":
+		task.Operation = remote.OperationInstall
+	case remote.OperationMigrate:
+		// The folder that the versions move to is what the command line ends with.
+		task.CommandLine = "vfox migrate " + parcel.Target
+	case remote.OperationUse:
+		if parcel.Scope != scene.ScopeGlobal {
+			global := taskTitleKeys[remote.OperationUse]
+			say = func(key string, pairs ...any) string {
+				if key == global {
+					key = "taskUse"
+				}
+				return tr(key, pairs...)
+			}
+		}
+	}
+	return taskTitleBy(say, task)
 }
 
 // viewChoice chooses between the map and the lists of what is in use, which the
@@ -139,6 +168,7 @@ func (r *Root) mapCard(k kit.Ctx, m func() scene.Map) {
 			Describe: nodeSays,
 			OnOpen:   func(n scene.Node) { r.openNode(shown, n) },
 			Sideways: true,
+			Tail:     kit.PhoneTail,
 		}
 	})
 }
@@ -179,28 +209,27 @@ func (r *Root) openNode(m scene.Map, n scene.Node) {
 const overviewViewFile = "overview-view.json"
 
 // overviewView is what the file holds: whether what is in use is listed rather
-// than drawn as a map, and how the installations are pictured.
+// than drawn as a map. An older file also has "activity", the choice of how the
+// installations were pictured: nobody chooses that now (the family of the task that
+// the overview shows does), so it is read by nobody and the next save drops it.
 type overviewView struct {
-	List     bool   `json:"list"`
-	Activity string `json:"activity,omitempty"`
+	List bool `json:"list"`
 }
 
 // overviewChoices are the choices of how the overview shows, which the views follow:
-// whether what is in use is listed, and how the installations are pictured.
+// whether what is in use is listed.
 type overviewChoices struct {
-	list     *ui.Signal[bool]
-	activity *ui.Signal[string]
+	list *ui.Signal[bool]
 }
 
 // newOverviewChoices reads the choices that the phone keeps.
 func newOverviewChoices() *overviewChoices {
-	view := loadOverviewView()
-	return &overviewChoices{list: ui.NewSignal(view.List), activity: ui.NewSignal(view.Activity)}
+	return &overviewChoices{list: ui.NewSignal(loadOverviewView().List)}
 }
 
 // saved is what the file of the choices holds.
 func (c *overviewChoices) saved() overviewView {
-	return overviewView{List: c.list.Peek(), Activity: c.activity.Peek()}
+	return overviewView{List: c.list.Peek()}
 }
 
 // prefersList reports whether the person chose the lists of what is in use over
@@ -214,17 +243,6 @@ func (r *Root) chooseList(list bool) {
 	_ = saveOverviewView(r.overview.saved())
 }
 
-// activityMode is the mode of the picture of the installations, which a binding
-// follows.
-func (r *Root) activityMode() picture.Mode { return picture.ParseMode(r.overview.activity.Get()) }
-
-// chooseActivity keeps the mode of the picture of the installations, as
-// chooseList keeps its choice.
-func (r *Root) chooseActivity(mode string) {
-	r.overview.activity.Set(mode)
-	_ = saveOverviewView(r.overview.saved())
-}
-
 func overviewViewPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -233,8 +251,8 @@ func overviewViewPath() (string, error) {
 	return filepath.Join(dir, configDirName, overviewViewFile), nil
 }
 
-// loadOverviewView returns the saved choices; the map and the conveyor where none
-// are saved, or the file is damaged.
+// loadOverviewView returns the saved choices; the map where none are saved, or the
+// file is damaged.
 func loadOverviewView() overviewView {
 	path, err := overviewViewPath()
 	if err != nil {

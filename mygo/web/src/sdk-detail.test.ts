@@ -16,19 +16,23 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, confirmDlg, snack, type InstalledSdk, type RunRequest } from "./api";
+import { Counters, numbersIn, placesOf, rolls, settle, spokenOf } from "./count-fake";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
 import { detailView, removePlugin, uninstallVersion } from "./sdk-detail";
+import { FakeDocument, node } from "./motion-fake";
 import { forgetRows } from "./row-memory";
 import type { DetailState } from "./sdk-data";
 import { navigate } from "./router";
 import { loadTasks, reloadInstalled } from "./data";
 import { state } from "./state";
 import { queueTask, runTask } from "./tasks";
+import { forgetToolchain } from "./toolchain-motion";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(async () => []), confirmDlg: vi.fn(async () => true), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
 vi.mock("./tasks", async (original) => ({ ...(await original<typeof import("./tasks")>()), runTask: vi.fn(async () => true) }));
+vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goUp: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => state.tasks), reloadInstalled: vi.fn(async () => state.inventory) }));
@@ -411,6 +415,32 @@ describe("the menus of the versions", () => {
     state.tasks = [];
   });
 
+  // The button is filled across as it is pressed, and the page holds what it shows of the version in use until the fill has crossed: the
+  // row of the version that is made global comes with its mark once the fill is gone, and not under it as the task is listed.
+  it("goes on showing the version that was global as it, until the fill of the button that makes another global has crossed", () => {
+    forgetToolchain();
+    const page = new FakeDocument();
+    const host = node(page, "span", "split", { left: 0, top: 0, width: 160, height: 40 }, page.body);
+    try {
+      const [useGlobally] = allBound(detailView(detail), "data-use=", "@click=") as ((event: unknown) => void)[];
+      useGlobally({ currentTarget: { closest: () => host } });
+      // The task is listed a moment after: the page would show its version as the global one at once, which the fill holds back.
+      state.tasks = [{ id: 1, status: "queued", operation: "use", sdk: "nodejs", version: "26.13.0", environment: "local" }] as typeof state.tasks;
+      const held = drawn(detailView(detail));
+      expect(held).toMatch(/class=item version inuse data-version=24\.11\.1/);
+      expect(held).toMatch(/class=item version data-version=26\.13\.0/);
+      host.children[0].animations[0].finish();
+      const crossed = drawn(detailView(detail));
+      expect(crossed).toMatch(/class=item version inuse data-version=26\.13\.0/);
+      expect(crossed).toMatch(/class=item version data-version=24\.11\.1/);
+    } finally {
+      // A fill that a failed expectation left crossing would keep its row as it is for the tests that follow.
+      host.children[0]?.animations[0]?.finish();
+      state.tasks = [];
+      forgetToolchain();
+    }
+  });
+
   it("opens the dialog that has a project use the version", () => {
     item(menuOf("24.11.1"), "Use in a project…").onclick!();
     expect((vi.mocked(openSheet).mock.lastCall![0] as Sheet).title()).toBe("Use nodejs 24.11.1 in a project");
@@ -549,5 +579,104 @@ describe("the commands of a version", () => {
     expect(shadowing("nodejs")).toEqual({ version: "24.11.1", commands: "node, npm", winner: "/usr/bin/node" });
     expect(shadowing("java")).toBeNull();
     state.doctor.report = null;
+  });
+});
+
+// The count in the label of the tab of the versions says its words whole for assistive technology, in the tab that holds it, and rolls its number
+// among the words where a version comes or goes (count-text.ts). The page has no DOM here: the template is read, and its counter is the one of
+// motion.ts on a fake element that the test keeps, as lit-html keeps the nodes of a template that it renders again.
+describe("the count in the tab of the versions", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const installed = (versions: string[]) => {
+    state.route = { page: "toolchain", sdk: "nodejs", download: false };
+    state.tasks = [];
+    state.inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [nodejs(versions)] }, registry: { value: [] }, config: { value: [] } };
+  };
+  const view = (over: Partial<DetailState> = {}) => detailView({ ...detail0, profileRead: true, ...over } as DetailState);
+  const three = ["26.13.0", "24.11.1", "22.21.0"];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    // The row of a version that went is kept for the fold that takes it away, which has a timer of its own (row-memory.ts, which does nothing
+    // once the memory is forgotten): that is no count.
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("says its words whole in the tab in a text that is not seen, and has the number rolled among the words that are seen", () => {
+    installed(three);
+    expect(drawn(view())).toContain(
+      '<span><span class="countspoken">Versions (3)</span><span aria-hidden="true">Versions (<span class="countnum" 3></span>)</span></span></button>',
+    );
+    expect(numbersIn(view())).toEqual(["3"]);
+  });
+
+  it("says them in the language of the page, with the number where it puts it", () => {
+    installed(three);
+    setLang("zh");
+    expect(drawn(view())).toContain('<span class="countspoken">版本（3）</span><span aria-hidden="true">版本（<span class="countnum" 3></span>）</span>');
+  });
+
+  it("has the count in the tab of the versions and in no other: the tab of the options says its words only", () => {
+    installed(three);
+    const profile = { search: undefined, facets: [], variables: [] } as unknown as DetailState["profile"];
+    const shown = drawn(view({ profile }));
+    expect(shown).toContain("data-tab=options");
+    expect(numbersIn(view({ profile }))).toEqual(["3"]);
+    expect(shown).toContain("<span>Options</span>");
+  });
+
+  it("rolls the number as a version is installed, and as one is removed, in the one element that the page keeps", () => {
+    installed(three);
+    const [host] = counters.draw(view());
+    expect(counters.hosts).toHaveLength(1);
+    expect(spokenOf(host)).toBe("3");
+    expect(rolls(host)).toBe(false);
+    installed([...three, "20.19.5"]);
+    expect(counters.draw(view())[0]).toBe(host);
+    expect(drawn(view())).toContain('<span class="countspoken">Versions (4)</span>');
+    expect(spokenOf(host)).toBe("4");
+    expect(placesOf(host)).toEqual([{ digit: "4", rolling: true, going: "3" }]);
+    settle(host);
+    installed(three);
+    counters.draw(view());
+    expect(spokenOf(host)).toBe("3");
+    expect(placesOf(host)).toEqual([{ digit: "3", rolling: true, going: "4" }]);
+  });
+
+  it("rolls from none to the first version, which has the page offer its versions to download in the tab", () => {
+    installed([]);
+    const [host] = counters.draw(view());
+    expect(spokenOf(host)).toBe("0");
+    installed(["24.11.1"]);
+    counters.draw(view());
+    expect(placesOf(host)).toEqual([{ digit: "1", rolling: true, going: "0" }]);
+  });
+
+  it("plays nothing where the number stays, and the number is the new one at once for a person who asks for less motion", () => {
+    installed(three);
+    const [host] = counters.draw(view());
+    counters.draw(view());
+    counters.draw(view());
+    expect(host.animations).toHaveLength(0);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    installed([...three, "20.19.5"]);
+    counters.draw(view());
+    expect(spokenOf(host)).toBe("4");
+    expect(placesOf(host)).toEqual([{ digit: "4", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
   });
 });

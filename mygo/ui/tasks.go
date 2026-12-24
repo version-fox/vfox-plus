@@ -24,6 +24,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -58,6 +59,8 @@ func (a *App) tasksPage(k kit.Ctx) {
 			}
 			return list
 		}, sameRows[int])
+		// A task that is queued after the list was shown rises into it; those that were there are in their places.
+		arrives := newcomers(tasks.Peek)
 		mui.Show(func() bool { return len(tasks.Get()) == 0 }, func() {
 			headerAndBody(header, func() {
 				kit.StatusMessage(k, func() kit.StatusSpec {
@@ -77,7 +80,7 @@ func (a *App) tasksPage(k kit.Ctx) {
 						list := rows.Get()
 						return kit.PositionOf(slices.Index(list, id)-1, len(list)-1)
 					}
-					a.taskRow(k, id, position).Style(s.Margin(0, gapXL, hairline, gapXL))
+					a.taskRow(k, id, position, arrives(id)).Style(s.Margin(0, gapXL, hairline, gapXL))
 				})
 			}).Style(s.Grow(1)).TrackScroll(a.pages.tasksList))
 		})
@@ -86,6 +89,40 @@ func (a *App) tasksPage(k kit.Ctx) {
 
 // viewStatus is the status of a task, as core.OrderTasks reads it.
 func viewStatus(task taskView) string { return string(task.Status) }
+
+// newcomers tells of the row of a task, as it is made, whether the task was queued after the list was shown: it is not among those that the list was made
+// with, and its row is not made again as the list scrolls (the rows of the tasks that were there, and those that came, are made as they come into view).
+func newcomers(tasks func() []taskView) func(id int) bool {
+	initial := map[int]bool{}
+	for _, task := range tasks() {
+		initial[task.ID] = true
+	}
+	var shown bool
+	mui.OnFrame(func(mui.Frame) bool {
+		shown = true
+		return false
+	})
+	return func(id int) bool {
+		if !shown || initial[id] {
+			return false
+		}
+		initial[id] = true
+		return true
+	}
+}
+
+// markOf is what the mark of a task shows of it (pages.TaskMark).
+func markOf(task taskView) pages.MarkSpec {
+	return pages.MarkSpec{Status: pages.Status(task.Status), Stage: string(task.Stage), Progress: progressOf(task)}
+}
+
+// progressOf is how far the download of a task has come, from 0 to 1, and negative where it does not say.
+func progressOf(task taskView) float64 {
+	if !task.HasProgress {
+		return -1
+	}
+	return task.Progress
+}
 
 // waitingPlaces are the places in line of the tasks that wait, by their IDs, in
 // each environment on its own.
@@ -109,61 +146,21 @@ func (a *App) taskNow(id int) taskView {
 	return taskView{}
 }
 
-// taskLeading is what a row of a task starts with: its place in line while it
-// waits, the loading indicator while it runs, the error that failed it, and else
-// the avatar of the plugin that it was about, which tells the rows of many
-// installations apart.
-func (a *App) taskLeading(k kit.Ctx, id int) {
+// taskLeading is what a row of a task starts with: its place in line while it waits, and else its mark (pages.TaskMark), which says in a face of its own
+// whether it waits, runs, succeeded, failed or was cancelled, and rings its check or shakes as the task ends. touches wake it with the rest of the row.
+func (a *App) taskLeading(k kit.Ctx, id int, touches *pages.Touches) {
 	cs := k.Colors()
-	type mark int
-	const (
-		waiting mark = iota
-		queued
-		running
-		failed
-		plugin
-		succeeded
-		cancelled
-	)
-	mui.DynamicOn(func() mark {
-		task := a.taskNow(id)
-		switch {
-		case task.Status == state.TaskQueued && a.placeInLine(id) > 0:
-			return waiting
-		case task.Status == state.TaskQueued:
-			return queued
-		case task.Status == state.TaskRunning:
-			return running
-		case task.Status == state.TaskFailed:
-			return failed
-		case task.Command.Sdk != "":
-			return plugin
-		case task.Status == state.TaskSucceeded:
-			return succeeded
+	mui.DynamicOn(func() bool {
+		return a.taskNow(id).Status == state.TaskQueued && a.placeInLine(id) > 0
+	}, func(waiting bool) {
+		if !waiting {
+			pages.TaskMark(k, func() pages.MarkSpec { return markOf(a.taskNow(id)) }, 32, touches)
+			return
 		}
-		return cancelled
-	}, func(now mark) {
-		switch now {
-		case waiting:
-			mui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), k.Background(cs.SurfaceContainerHighest), s.Align(s.Center),
-				s.Justify(s.Center)).Children(func() {
-				kit.Line(k, func() string { return itoa(a.placeInLine(id)) }, kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
-			})
-		case queued:
-			kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
-		case running:
-			kit.LoadingIndicator(k, func() kit.LoadingSpec {
-				return kit.LoadingSpec{ID: "running", Size: 32, Label: a.T("taskStatusRunning")}
-			})
-		case failed:
-			kit.Icon(k, "error", 24, cs.Error, 1)
-		case plugin:
-			avatar(k, mui.Untrack(func() taskView { return a.taskNow(id) }).Command.Sdk, 32)
-		case succeeded:
-			kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-		default:
-			kit.Icon(k, "cancel", 24, cs.OnSurfaceVariant, 0)
-		}
+		mui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), k.Background(cs.SurfaceContainerHighest), s.Align(s.Center),
+			s.Justify(s.Center)).Children(func() {
+			kit.Line(k, func() string { return itoa(a.placeInLine(id)) }, kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
+		})
 	})
 }
 
@@ -224,9 +221,12 @@ func (a *App) taskOpen(id int) *mui.Signal[bool] {
 	return open
 }
 
-// taskRow is a task: what it does, how far it is, and its output. position is where it sits in its list.
-func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Element {
+// taskRow is a task: what it does, how far it is, and its output. position is where it sits in its list, and arrives says that the task was queued after the
+// list was shown, whose row then rises into the list. The mark of the row, its stages and its wave are awake while the pointer is over the row, and
+// while the task runs.
+func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position, arrives ...bool) mui.Element {
 	cs := k.Colors()
+	touches := pages.NewTouches(k, pages.Motion{})
 	expanded := a.taskOpen(id)
 	task := func() taskView { return a.taskNow(id) }
 	statusText := func() string { return a.taskStatusText(task()) }
@@ -287,7 +287,10 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 	}
 	titleStyle := kit.Emph(kit.BodyLarge)
 	isLast := func() bool { p := position(); return p == kit.PosLast || p == kit.PosSingle }
-	return mui.Column().Key("task:" + itoa(id)).Children(func() {
+	row := mui.Column().Key("task:" + itoa(id))
+	touches.Attach(row)
+	pages.Live(k, row, len(arrives) > 0 && arrives[0], func() bool { return task().Status == state.TaskFailed })
+	return row.Children(func() {
 		kit.ListItem(k, func() kit.ListItemSpec {
 			now := task()
 			itemPosition := position()
@@ -304,7 +307,7 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 				Name: a.taskTitle(now.Command) + ", " + statusText(),
 				Leading: func(func() kit.Color) {
 					mui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						a.taskLeading(k, id)
+						a.taskLeading(k, id, touches)
 					})
 				},
 				SubtitleWidget: func(func() kit.Color) {
@@ -315,13 +318,21 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position) mui.Eleme
 							}
 							return cs.OnSurfaceVariant
 						}, kit.Lines(2), kit.Breakable())
-						mui.Show(func() bool {
-							return task().Status == state.TaskRunning
-						}, func() {
-							kit.WavyProgress(k, func() kit.WavySpec {
-								t := task()
-								return kit.WavySpec{ID: "progress", Value: t.Progress, Indeterminate: !t.HasProgress, Label: a.taskTitle(t.Command)}
-							}).Style(s.MaxWidth(480), s.Margin(gapS, 0, 0, 0))
+						// How far it has come stays for a moment after the task ended, while its mark rings the check, and folds away.
+						running := pages.Linger(k, func() bool { return task().Status == state.TaskRunning }, pages.Afterglow)
+						kit.Collapsible(k, "running", running, func() {
+							mui.Row().Style(s.Width(pages.TaskWaveWidth), s.MaxWidth(s.Percent(100)), s.Gap(12), s.Align(s.Center), s.Margin(gapS, 0, 0, 0)).Children(func() {
+								mui.Show(func() bool { return task().Command.IsInstall() }, func() {
+									pages.TaskStages(k, func() pages.StagesSpec {
+										t := task()
+										return pages.StagesSpec{Stage: string(t.Stage), Progress: progressOf(t), Status: pages.Status(t.Status)}
+									}, touches)
+								})
+								pages.TaskWave(k, func() pages.WaveSpec {
+									t := task()
+									return pages.WaveSpec{ID: "progress", Label: a.taskTitle(t.Command), Status: pages.Status(t.Status), Progress: progressOf(t)}
+								}, touches).Style(s.Grow(1))
+							})
 						})
 					})
 				},
