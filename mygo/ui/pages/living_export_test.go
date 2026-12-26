@@ -14,6 +14,8 @@
 
 package pages
 
+import "github.com/egoist/mygo/ui"
+
 // What the tests of the motion of the tiles read of a tile that the clock and the springs move.
 
 // TileState is what the tile of a row has of its motion.
@@ -39,4 +41,14 @@ func (r *Rows) TileOf(id any) (TileState, bool) {
 		Swell: l.swell.Peek(), Drift: l.drift.Peek(), X: l.x.Peek(), Turn: l.turn.Peek(), Lean: l.lean.Peek(),
 		Energy: l.pulse.Energy, Phase: l.pulse.Phase, Runs: l.loop.Running(),
 	}, true
+}
+
+// RowOf is where the row of the item with the ID is drawn, its pose among it, and where the layout has it, and whether the list
+// has it.
+func (r *Rows) RowOf(id any) (drawn, laid ui.Rect, ok bool) {
+	h := r.hosts[id]
+	if h == nil {
+		return ui.Rect{}, ui.Rect{}, false
+	}
+	return h.wrap.Bounds(), h.wrap.LayoutBounds(), true
 }

@@ -224,9 +224,11 @@ func (r *Rows) row(key rowKey, items func() []kit.ListItemSpec, places *ui.Memo[
 // rise has a row that the list is made with come in on its turn: StaggerRise dp below its place, it sets off in the frame after the
 // one that shows it, StaggerDelay after the first row, and settles in its place on the default spatial spring, as kit.Entrance has the
 // items of a group come in. It is that without the fade: a row that fades has to be drawn in a layer, a new one in each frame while
-// it fades (14 for a row of a list, measured), which the desktop does without (docs/en/dev/memory.md#motion-and-memory); a pose that
-// only moves it brings it into place, as the views of the pages come in where the theme draws no transitions (kit.SwitchView). The
-// rows after the eighth, and all of them with less motion, are in their places from the start.
+// it fades (14 for a row of a list, measured), which the desktop does without (docs/en/dev/memory.md#motion-and-memory). The rows of
+// a list are as large as its page between them, and move as what is that large does (kit.MoveBy): by a pose where a GPU draws the
+// window, and by their offset where the processor does, which paints a pose point by point over all that it moves, up to the last
+// hundredth of a dp of the tail of the spring. The rows after the eighth, and all of them with less motion, are in their places from
+// the start.
 func (r *Rows) rise(wrap ui.Element, index int) {
 	delay, takes := kit.StaggerDelay(index)
 	if !takes || still(r.k) {
@@ -234,7 +236,7 @@ func (r *Rows) rise(wrap ui.Element, index int) {
 	}
 	theme := ui.Untrack(r.k.Theme)
 	y := ui.NewAnimated(kit.StaggerRise, ui.Smooth)
-	wrap.Style(ui.LivePose(ui.AnimatedPose{Y: y}))
+	kit.MoveBy(r.k, wrap, nil, y)
 	ui.OnFrame(func(ui.Frame) bool {
 		up := theme.Motion.DefaultSpatial.RiseAnim()
 		up.Delay = delay

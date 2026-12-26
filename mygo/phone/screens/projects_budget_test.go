@@ -117,11 +117,22 @@ func budgetWindow(t *testing.T) *ui.Tester {
 	return budgetWindowWith(t, ui.Preferences{TextScale: 1})
 }
 
+// budgetRoot is the root of the windows of the budgets, on the tab of the ten projects, in a window that knows that the processor
+// draws it (kit.Env.Software), as the software renderer that the budgets are held on does. A window of the application has painted
+// by the time that its list comes from the computer, and what comes in is made for what paints it (kit.MoveBy); a tester paints
+// nothing until it is asked for a picture, so the window is told.
+func budgetRoot(t *testing.T) *Root {
+	t.Helper()
+	root := sdkRoot(t, tenProjectsFake(t))
+	root.env.Software.Set(true)
+	root.App().SelectTab(app.TabProjects)
+	return root
+}
+
 // budgetWindowWith is budgetWindow for a person whose preferences are those.
 func budgetWindowWith(t *testing.T, preferences ui.Preferences) *ui.Tester {
 	t.Helper()
-	root := sdkRoot(t, tenProjectsFake(t))
-	root.App().SelectTab(app.TabProjects)
+	root := budgetRoot(t)
 	tt := newTesterWith(t, root, budgetWidth, budgetHeight, ui.TesterOptions{Preferences: preferences})
 	untilShown(t, tt, "alpha")
 	tt.Advance(time.Second + kit.AvatarEntrance + kit.PhoneTail + 3*time.Second)
@@ -357,8 +368,7 @@ func TestTheFramesOfTheProjectsTabAreWithinTheBudgetsWhileEveryTileLeans(t *test
 // moves.
 func budgetEntrance(t *testing.T, still bool) *ui.Tester {
 	t.Helper()
-	root := sdkRoot(t, tenProjectsFake(t))
-	root.App().SelectTab(app.TabProjects)
+	root := budgetRoot(t)
 	tt := newTesterWith(t, root, budgetWidth, budgetHeight, ui.TesterOptions{Preferences: ui.Preferences{TextScale: 1, ReduceMotion: still}})
 	untilShown(t, tt, "alpha")
 	return tt

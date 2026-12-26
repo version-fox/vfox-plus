@@ -61,10 +61,18 @@ var livingNames = []string{"my-app", "my-api", "web-ui", "web-api", "data-lab", 
 // newLiving makes the window, whose desktop asks for less motion where reduced says so, with the projects of names.
 func newLiving(t *testing.T, reduced bool, names ...string) *living {
 	t.Helper()
+	return newLivingOn(t, reduced, false, names...)
+}
+
+// newLivingOn is newLiving for a window that the processor draws where software says so (kit.Env.Software), which it knows as
+// its rows are made.
+func newLivingOn(t *testing.T, reduced, software bool, names ...string) *living {
+	t.Helper()
 	loadIcons(t)
 	l := &living{}
 	env := kit.NewEnv(kit.NewTheme(testSeed, false, false, 1))
 	env.Reg.CollectText = true
+	env.Software.Set(software)
 	l.env = env
 	l.tt = ui.NewTesterWith(func() {
 		env.Window(func() {
@@ -236,6 +244,50 @@ func TestTheRowsOfAListComeInOneAfterAnotherOnTheirSpringsAndMakeNoLayer(t *test
 	}
 	l.tt.Advance(afterTheTails)
 	l.rests(t, "the rows have come in", layers)
+}
+
+// Where the processor draws the window a row that comes in is laid out where it rises from, and no pose moves it (kit.MoveBy): a
+// pose is painted point by point over the whole row, which made the frames in which the rows of a list came in cost several times what
+// they do. Where a GPU draws the window the rise is a pose, which lays nothing out.
+func TestTheRowsOfAListRiseByTheirOffsetWhereTheProcessorDrawsTheWindow(t *testing.T) {
+	for _, window := range []struct {
+		name     string
+		software bool
+	}{{"processor", true}, {"GPU", false}} {
+		t.Run(window.name, func(t *testing.T) {
+			l := newLivingOn(t, false, window.software, livingNames...)
+			// A frame after the rows are shown they have set off, or are about to.
+			var below, posed [kit.StaggerMax]float32
+			for frame := range 90 {
+				for i := range kit.StaggerMax {
+					drawn, laid, ok := l.rows.RowOf("project:" + livingNames[i])
+					if !ok {
+						t.Fatalf("the list has no row of %q", livingNames[i])
+					}
+					if frame == 0 {
+						below[i] = laid.Y
+					}
+					posed[i] = max(posed[i], float32(math.Abs(float64(drawn.Y-laid.Y))))
+				}
+				l.step(1)
+			}
+			for i := range kit.StaggerMax {
+				_, laid, _ := l.rows.RowOf("project:" + livingNames[i])
+				// How far below its place the layout had the row as it was shown.
+				offset := below[i] - laid.Y
+				switch {
+				case window.software && !near(offset, kit.StaggerRise, 0.01):
+					t.Errorf("row %d is laid out %.2f dp below its place as it is shown, want %d", i, offset, kit.StaggerRise)
+				case window.software && posed[i] > 0.01:
+					t.Errorf("row %d is moved %.2f dp by a pose, which the processor paints point by point", i, posed[i])
+				case !window.software && !near(offset, 0, 0.01):
+					t.Errorf("row %d is laid out %.2f dp from its place as it is shown, and a pose moves it", i, offset)
+				case !window.software && !near(posed[i], kit.StaggerRise, 0.01):
+					t.Errorf("row %d is moved %.2f dp by its pose at the most, want %d", i, posed[i], kit.StaggerRise)
+				}
+			}
+		})
+	}
 }
 
 // Where the desktop asks for less motion the rows are in their places in the first frame, the tiles have no clock, and the window
