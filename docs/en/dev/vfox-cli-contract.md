@@ -37,7 +37,7 @@ it has and changes nothing with it.
   folders of the plugins that are read take too); versions (`core.IsValidVersion`, which the
   versions that a group remembers are held to as well) must not start with `-`, must not
   contain white space of any script (the no-break space and the vertical tab
-  too), a control character (NUL, escape), `@` or a character that a shell reads as more than
+  too), a control or format character (NUL, escape, a zero-width space), `@` or a character that a shell reads as more than
   a name (``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``), and must not be a path, that
   is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
   dot-separated identifiers.
@@ -511,6 +511,19 @@ names `21.0.8`), to use in the project; without any, `vfox install --yes <plugin
 adds a missing plugin first. It never runs `vfox install --all`. A missing tool whose plugin name or
 version vfox may not be asked for ([Process](#process)) is not installed: the interfaces say why
 instead of offering to install it.
+
+A `vfox use --project` in a folder with only a `.tool-versions` writes that `.vfox.toml`. The
+`.tool-versions` stays, but vfox reads it no more, also once the `.vfox.toml` names no tool: a plugin that
+is taken out (`vfox unuse --project`) does not get back what the `.tool-versions` asked for. So the undo of
+a use, in a [group](ui-spec.md#confirmations-and-dialogs) or in a plan, puts that version back with `vfox use --project`,
+and only where that writes it as it was written, which is the name of an installed version: vfox writes
+what a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds) and
+refuses a name that no installed version stands for. Where it would not, the project is left as it is and
+the undo says so; it never takes the plugin out. A version that no command carries (`22.*`) is named with
+why. The other version files, such as `.nvmrc`, lose nothing: vfox reads them again once the plugin is out
+of the `.vfox.toml`. For the same reason, the undo of a use in a group compares the project file with what
+vfox wrote there for the use, which the application reads right after the task succeeds, and not with the
+name that was asked for.
 
 ### SDKs on the machine
 

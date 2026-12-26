@@ -156,7 +156,7 @@ other.
 The views that arrive and the pictures of the [overview](ui-spec.md#overview) would cost
 more if they were drawn the obvious way:
 
-- **A view that arrives** is moved into its place by a pose
+- **A view that arrives** is moved into its place by a pose, or, where the processor draws the window, by its offset
   ([the design system](design-system.md#motion)), which draws no layer.
 - **A line that moves** along a curve is bars laid along it, not a dashed path: a new
   path in every frame was a new mask of the glyph atlas, and at 2x the masks filled the
@@ -479,7 +479,7 @@ The settings move on touch as well ([the motion of the settings](design-system.m
 The memory that they add to a process was not measured; what is held, by tests, is that they keep nothing:
 
 - **The groups rise and do not fade, so they make no layer.** A fade of a section of the page would draw it into a layer as large as the section for as long as it
-  fades; a rise is a pose, which makes none. A test counts the layers of the tab or the page coming in, with the groups on their way, and finds none of their own
+  fades; a rise is a pose, which makes none (where the processor draws the window, an offset from the section's place, `kit.MoveBy`, which makes none either). A test counts the layers of the tab or the page coming in, with the groups on their way, and finds none of their own
   (`TestTheGroupsOfTheSettingsRiseInOneAfterAnother` on the desktop, `TestTheSectionsOfTheSettingsRiseInOneAfterAnother` on the phone).
 - **The layers that there are are the fades of what is small.** The eight swatches fade as they pop in, one layer each for as long as it fades, and none after (a test keeps
   it to eight); the lines of the notes of a release and of the preview of a backup fade as they come in, one layer each for as long, with the layers that the dialog makes as it
@@ -1084,7 +1084,8 @@ for it with the page faults of the pages that it reads again.
 
 The chrome of the phone app moves by poses and not by styles ([the chrome of the phone app](design-system.md#the-chrome-of-the-phone-app)):
 the phone draws no transition (`Theme.Transitions` is off), so an element that moves does so by its live pose, which restyles and
-lays out nothing and makes no layer, and the window asks for no frame once the spring is at rest. The tests of `mygo/phone/screens`
+lays out nothing and makes no layer (a page or a view that arrives where the processor draws the window does so by its offset,
+`kit.MoveBy`, which lays it out again and makes none either), and the window asks for no frame once the spring is at rest. The tests of `mygo/phone/screens`
 step the clock 16 ms at a time and count what the window made:
 
 | Motion | Layers while it moves | Frames drawn once it is over |

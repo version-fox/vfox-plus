@@ -380,13 +380,23 @@ transition, since the layers that a transition draws its children in cost memory
 ([memory](memory.md#motion-and-memory)): the old view goes at once, and, while the
 interface moves, the new one arrives in its place on the default spatial spring,
 rising 24 dp, or sliding 30 dp from its side where the views share an axis. That is
-a pose, which is painted without building the view and draws no layer. The window is told
+a pose, which builds nothing, lays nothing out and draws no layer, where a GPU draws the
+window. Where the processor draws it, what is as large as a page (the view that arrives, the
+sections of a page and its pictures) is moved by its offset from where the layout puts it
+instead (`Left` and `Top`, which move it and nothing beside it; `kit.MoveBy`), which lays it
+out again in each frame in which it moves: a pose is a transform, which the software renderer
+paints point by point over all that it moves, so that the frames in which a page came in cost
+three times as much with one. The rows of the details of a plugin and of the notices are as
+wide as the page, and are moved so too (`pages.Arrival.Wide`). Other rows, tiles and the parts of
+a message are small, and are posed either way. The window is told
 how much to move too (`ui.Context.SetMotion`: as the desktop asks, fully or less), so that
 what mygo animates itself, as the springs, the poses, the scrolls and the routers, follows
 the setting like the rest. A dialog grows from the control that opened it and goes back into
 it, and a menu unrolls from where it meets its anchor and rolls up again ([surfaces](#surfaces)); each fades
-while it moves. While the window moves less (Reduced, or System with a desktop that asks for
-it), it is at its size at once and fades in; a dialog goes at the smaller scale at once,
+while it moves. Where the processor draws the window they only fade, and the scrim of a dialog does so by its
+colour: an opacity of the whole backdrop would be a layer as large as the window in each frame.
+While the window moves less (Reduced, or System with a desktop that asks for it), it is at its
+size at once and fades in; a dialog goes at the smaller scale at once,
 fading out, and a menu goes at once.
 
 A row that comes to a list or goes from it is what moves without a transition: the rows of *Needs attention* on the overview
@@ -419,7 +429,7 @@ then shows the group. The step that is further on comes in from the end and fade
 the first step, which the dialog opens with, does not move, since the dialog itself arrives. The web interface moves a step by
 40 px with `.sheetstep` (`Sheet.step` of `overlay.ts` says where a step lies in its flow, and the style sheet runs `vtFromEnd` or
 `vtFromStart` with `fadeIn`, on the default springs of space and of effects), the desktop and the phone with `kit.SwitchView`,
-as a pose of 30 dp that draws no layer. The dialog goes to the size that the new step needs on the default spatial spring, and the
+as an offset of 30 dp that draws no layer. The dialog goes to the size that the new step needs on the default spatial spring, and the
 buttons that change with the step (*Back*, *Preview*, *Apply*) cross-fade where they swapped at once: those of the step that goes lose
 their room and fade out while those of the step that comes take theirs and fade in. The desktop and the phone spring the width
 (`pages.StepRoom` and `pages.Crossfade`), since a dialog there is as wide as what it holds and the field of the plan is wider than its
@@ -583,7 +593,8 @@ software renderer 22 ms a frame, with the parts that come in one after another a
 
 The bar of tabs, the pairing screen and what a finger holds or pulls take the springs of the table above and add none of their own.
 The phone draws no transition (`Theme.Transitions` is off, [above](#transitions)), so each of them moves an element by its pose,
-which makes no layer and lays nothing out, and none of them fades a container: the only fade is the one that the entrance of the
+which makes no layer and lays nothing out (a page or a view that arrives where the processor draws the window moves by its offset,
+`kit.MoveBy`), and none of them fades a container: the only fade is the one that the entrance of the
 pairing form brings with it.
 
 | What moves | How | Spring | Where |
@@ -617,14 +628,15 @@ frame of each costs the software renderer at 360 dp, at the median and at the 95
 The [settings](ui-spec.md#settings) are made of the primitives above and add no spring of their own. The desktop
 (`mygo/ui/settings_motion.go`), the phone app (`mygo/phone/screens/settings_motion.go`) and the web interface
 (`mygo/web/src/settings-motion.ts` and `theme-fade.ts`) take the same numbers, and a client moves only what it has: the phone has no
-colour swatches, no theme switch, no update row and no backup, so it has none of their motion. A touch sets each off and each is
+colour swatches, no update row and no backup, so it has none of their motion; it has no theme switch either, but its colours
+flow as those of the theme below do when the system turns light or dark. A touch sets each off and each is
 awake only while it moves ([awake on touch](#awake-on-touch)): once it ends no timer, no `requestAnimationFrame` and no tick is left,
 and a pulse, whose hold is the one timer that it sets, is over in half a second.
 
 | What moves | How | Spring | Where |
 | --- | --- | --- | --- |
 | The groups of the page, as it is shown | The first 8 groups (the title of a section and its list; on the phone a section of the tab) rise 12 dp into their places one after another, 30 ms apart, and do not fade; the rest are in their places from the start. The group of the paired devices of the phone takes no turn, since the computer names the devices later: it grows in where it is, as a row does, and the sections after it come in as they do without it | default spatial | the desktop and the phone app. The web interface has the entrance of all its pages (`enterPage`, [the motion of the frame](#the-motion-of-the-frame)), whose first 8 units are the head of the page, the titles of the groups and the rows of their lists |
-| A setting that changed | The icon of its row swells to 1.12 (`kit.PulseScale`) and goes back 120 ms later (`kit.PulseHold`), once, a little past its size each way: the row says that what it holds was changed, and by what, without a word. A change that the person makes pulses as the row shows it, before the computer has answered; one that the computer makes (another device, or the computer itself) pulses once the page has read it. The value that a row is made with, the first thing that the computer says, and a value that is read again as it was are no change. A change that comes while the icon pulses takes over from where its scale is (the desktop and the phone) or is left to finish (the web interface). The pulse is the scale of the icon alone, which makes no layer, and it moves no word: an icon is a path | fast spatial | all three. Every row that holds a setting says so, those of the configuration, of `github.baseUrl` and of `storage.sdkPath` among them: its icon swells and the row with it, and the rows of the configuration of the phone app, which have no icon, swell as a whole |
+| A setting that changed | The icon of its row swells to 1.12 (`kit.PulseScale`) and goes back 120 ms later (`kit.PulseHold`), once, a little past its size each way: the row says that what it holds was changed, and by what, without a word. A change that the person makes pulses as the row shows it, before the computer has answered; one that the computer makes (another device, or the computer itself) pulses once the page has read it. The value that a row is made with, the first thing that the computer says, and a value that is read again as it was are no change. A change that comes while the icon pulses takes over from where its scale is (the desktop and the phone) or is left to finish (the web interface). The pulse is a scale, of the icon to 1.12 and of the row around it to 1.02 (`kit.PulseRowScale`), which makes no layer: the words of the row move by a few dp with it | fast spatial | all three. Every row that holds a setting says so, those of the configuration, of `github.baseUrl` and of `storage.sdkPath` among them: its icon swells and the row with it, and the rows of the configuration of the phone app, which have no icon, swell as a whole |
 | The colour swatches | Each of the 8 pops in from half of its size, past its size and back, as it fades in, 30 ms after the one before it. The one that is chosen pops again, and a ring of its own colour grows out of its edge (from 20 to 24 dp from its middle, 2 dp thick, 2 dp of the page between the two), which goes back into the swatch as another is chosen. The ring is drawn beyond the box of the swatch, as the layer of a press is, and takes no room | fast spatial (the pop and the ring), default effects (the fade) | the desktop, which is the one that has swatches |
 | The theme | The colours of the page go from those of the old theme to those of the new one. The colour of every role (`--m3-*`, 48 of them) is made a `<color>` that the browser knows (`CSS.registerProperty`, once), and the root takes a `transition` of all of them for the length of the fade, so that each element goes from its old colour to its new one, and what the page draws with them follows. It is no page transition: no picture of the old page is blended with the new, which would make a layer of the page. One timer, 50 ms after the spring has settled, takes the `transition` away and has the canvases, which read the colours of the page, draw them again as the fade ends. Nothing is left running, and a person who asks for less motion, and a browser without `CSS.registerProperty`, get the new colours at once. On the desktop and in the phone app the colours of the theme that the window shows flow into those of the chosen one on the same spring (`Env.choose`, `mygo/ui/kit/themeflow.go`): the palette and the layers go colour by colour through OKLab (`Palette.Mix`, `Layers.Mix`), so that a light surface does not pass through a muddy middle on its way to a dark one, in about 22 frames at 60 Hz, and the window asks for frames only while they flow. The rest of the theme (`Dark`, the springs, the text scale, the fonts) is the chosen one's from the first frame of the flow. The colours change at once for the first theme that the application chooses, for a window that has painted no frame, for a theme that moves nothing (`Theme.Still`) or where the desktop asks for less motion, and for two themes that look the same; a theme that is chosen while a flow runs goes on from the colours that are shown. It makes no layer and sets no timer, and asks for no frame at rest; a frame of the flow costs what a frame of an at-once change costs (2.6 against 2.2 ms rasterised, on a page of 24 rows with buttons and chips), for about 22 frames. What the engine draws itself (the text inside a field, the scroll bars, the tooltips, the focus ring) takes the colours of the chosen theme at once, as the flow starts, and the pictures that are keyed on `Dark` change at once too | slow effects (367 ms) | the web interface, the desktop and the phone |
 | The links of *About* | They lift 2 dp, with their shadow, while the pointer is over them or the keyboard has them, as a card does ([Lift](#the-primitives-of-motion)); a finger lifts nothing | fast spatial (the rise), fast effects (the shadow) | the desktop and the web interface; the phone has no such links |
@@ -843,7 +855,7 @@ system asks for less motion nothing moves, and every state is in its place at on
 | What moves | How | Spring | Where |
 | --- | --- | --- | --- |
 | The plugins of the list, the versions to download, the cards of the registry | The first 8 rows of a list that is listed rise 12 dp into their places one after another, 30 ms apart, as they are made, and do not fade; each holds where it starts until its turn. A row that is made more than 200 ms after the first of its list (`pages.ArrivalWindow`), as one that is scrolled to is, and every row after the eighth, is in its place at once. The cards of the registry are as wide as the page and three rows high: where the processor draws the desktop's window (`Env.Software`) they are in their places at once, as the groups of the settings are, and where a GPU draws it, and on the phone, they rise | default spatial | all three; the web interface plays the rise of `enter` (`motion.ts`) once for each row (`riseIn`) |
-| The versions and the options | The rows of the tab that the person chose come in from the side that the tab is on, 24 dp from their places (`pages.SideFrom`): the options, which are after the versions, from the end, and the versions, which are before them, from the start; the first 8, 30 ms apart. The versions of a plugin that is opened come from the end, where its page comes from. The tab that goes does not go at once: on the desktop and in the phone app it collapses out of its room, drawn as it was and clipped to what is left of it (`kit.CollapseRoom`), as the tab that comes grows in (desktop) or rises into the room under it (phone); on the web the first 8 rows that were on the screen leave to the other side at the same turns as those that come, as a copy over the box that the tab had, which takes no input and is not read (`tab-motion.ts`). On the desktop a tab comes back to the place where the person left it (`detail_place.go`): while its room grows the list is asked for that place in each frame, a wheel, a key or a press takes it from the restore, and no frame is asked for once it is there | default spatial (the slide), default effects (the fade, on the web) | all three |
+| The versions and the options | The rows of the tab that the person chose come in from the side that the tab is on, 24 dp from their places (`pages.SideFrom`): the options, which are after the versions, from the end, and the versions, which are before them, from the start; the first 8, 30 ms apart. The versions of a plugin that is opened come from the end, where its page comes from. The tab that goes does not go at once: on the desktop and in the phone app it collapses out of its room, drawn as it was and clipped to what is left of it (`kit.CollapseRoom`), as the tab that comes grows in (desktop) or rises into the room under it (phone); on the web the first 8 rows that were on the screen leave to the other side at the same turns as those that come, as a copy over the box that the tab had, which takes no input and is not read (`tab-motion.ts`). Where more than 12 versions are installed, the desktop makes each a row of the list of the details, which makes only the rows near what shows: those rows go at once as the tab changes, and the options collapse and grow as before. On the desktop a tab comes back to the place where the person left it (`detail_place.go`): while its room grows the list is asked for that place in each frame, a wheel, a key or a press takes it from the restore, and no frame is asked for once it is there; a list of more than 12 versions comes back to the version that was at its top, and as far into it, which is asked for once | default spatial (the slide), default effects (the fade, on the web) | all three |
 | The mark of the version in use | The *Global* tag and the check that a version has as it becomes the global one are stamped on: they start at half of their size (`pages.StampFrom`) and transparent, settle at their size on the fast spatial spring, which goes a little past it, and fade in on the fast effects spring. A mark that the page is made with is in its place | fast spatial, fast effects | all three. On the web the page marks a version as global as its task is queued, so it goes on showing the version that was global until the fill below has crossed (`heldGlobal`), and the stamp plays once the fill is gone |
 | The button that uses a version | It is *Use* on the desktop and *Use globally* on the phone and the web. The button is filled across as it is pressed: a pill of the primary colour, with a check in `on-primary`, is shown from the start of the button to its end by a clip whose leading edge is 20 dp round (`pages.WipeEdge`), in the 267 ms that the spring takes to settle. The row swaps the button for the progress once the fill has crossed (`Wipe.Holding`; `isFilling` on the web), so that the fill is the last that the button shows. The clip does not overshoot: a clip that went past the button would show nothing more | default effects | all three |
 | An installation | The wavy progress that takes the place of the button comes in from the end, and the check that the row ends in, where the version is listed as installed within 5 s of the end of its work (`pages.CheckWindow`), is stamped on where the progress was. A version that is listed as installed at another time (the page opened, another device) gets no check | default spatial, fast spatial, fast effects | all three |
@@ -920,19 +932,22 @@ separators of its groups in both languages (`1,234`) and rolls place by place wi
 text (`Count`, `TitleCount`, `SubtitleCount` and `kit.Counted` in `mygo/ui/kit`; `countedText` of `count-text.ts` on the web). A label whose words hold the same
 digits as its count twice over (`jdk21 (21)`) has no number that can be told apart from the others, so it is plain while it does. Nothing rolls a
 progress (`Downloading 42%` of a task has a picture of its own), a time, a text inside a picture, a name that only assistive technology reads, a message
-or a dialog, or a label that holds a name beside its count (`overviewMissing`, `projectGroupUsing`, `projectGroupUsed`, `noticesNothingNew`).
+or a dialog, or a sentence that names a project or a version beside its count (`overviewMissing`, `projectGroupUsing`, `projectGroupUsed`). The digits
+of a counter are all as wide (the tabular figures of the font, which `.countnum` of the web asks for too), so that nothing beside a number moves as it
+rolls; text that does not roll keeps the figures of the font.
 
 | The label | Desktop | Phone app | Web |
 | --- | --- | --- | --- |
 | The line of the dock that says how many other tasks run and wait | yes | yes | yes |
 | How many more tasks wait, after those that are listed | yes | yes | yes |
 | The titles of the groups of notices (new, read, resolved) | yes | yes | yes |
+| The row of the overview that says that nothing is new while what was read still needs attention | yes | yes | yes |
 | The button that lists every new notice (*Show all N new*) | yes | yes | yes |
 | The title of the notice of the SDKs that vfox does not manage, and of the global versions that are not installed | yes | yes | yes |
 | The button of the ignored findings | yes | yes | yes |
 | The chip of a source of SDKs (*SDKMAN! 7*) | yes | yes | yes |
 | The button that shows the sources that are folded away | yes | yes | yes |
-| The button that links the SDKs that are picked, or all of them | yes (those picked) | yes | yes |
+| The button that links the SDKs that are picked, or all of them | yes (those picked) | yes | yes (those picked) |
 | The button that shows more of a long list (*Show 20 more*) | – (the lists are virtual) | yes | yes |
 | The button of the plan (*Plan (N)*) | yes | yes | yes |
 | The tab of the versions of a plugin, and the heading where a plugin has no options | yes (the tab) | yes | yes (the tab) |

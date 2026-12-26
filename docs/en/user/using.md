@@ -179,10 +179,14 @@ none shows until you make one.
   each project that can take it, as a task each, with **Cancel** in the message while they wait, and **Undo** once they
   have run. A project whose folder is missing or cannot be written is left out, and the message names it with the reason.
   The version stays with the group, and **Use again in every project** on its row uses it once more. **Undo** puts back the
-  version that each project had; a project whose earlier version was not read is left as it is, and the message names it,
-  since putting back nothing would take away a version that may be there. A project that you changed after the use is left
-  as it is too, and named, and so is one whose earlier version vfox does not take (such as `22.*`), with the reason. Each
-  list names its first four projects and says how many more there are. The group gets its old version back only if it still
+  version that each project had, also the one that its `.tool-versions` said where it had neither a `.vfox.toml` nor a
+  `vfox.toml`; a project whose
+  earlier version could not be read, or cannot be written back as it was (`.tool-versions` wrote it in a way that vfox does not
+  write back, such as `22` or an alias), is left as it is, and the message names it and says which of the two it is, since
+  putting back nothing would take away a version that may be there. A project that you changed after the use is left
+  as it is too, and named, and so is one whose earlier version vfox does not take (such as `22.*`), with the reason. In the
+  web interface, a project that you removed from the list since is left and named as removed. Each list names its first four
+  projects and says how many more there are. The group gets its old version back only if it still
   holds the one that you set.
 - The menu of a project that you added has **Add to group** and **Leave group**, with the name of the group. Joining,
   leaving and deleting a group, which never deletes a project, have **Undo**.
@@ -614,7 +618,8 @@ runs nothing until you apply it. The web interface and the phone app have it too
   anything, and when there is nothing to do.
 - **Undo** takes back what the commands that worked did, the last first. A command whose effect it cannot tell is left as it
   is, and the message that stays until you close it says which and why (*Not undone: …*, the first four, then *and 2 more*): what
-  was there before was not read, an installation added more than one version, or vfox does not take the name. An Undo that finds
+  was there before was not read, the version used before can't be written back (`.tool-versions` wrote it in a way that vfox does
+  not write back), an installation added more than one version, or vfox does not take the name. An Undo that finds
   nothing to take back says so (*Nothing was left to undo.*), and undoing a plan that is taken back already is refused.
 
 ## Tasks
