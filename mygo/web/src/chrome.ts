@@ -20,14 +20,23 @@
 
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
+import { counted as rolling } from "./dock-count";
 import { el } from "./dom";
 import { getLang, t, type Key } from "./i18n";
 import { pageKey, shortcutLabel } from "./keys";
+import { settleNav } from "./nav-motion";
 import { badgeCount, badgeName, noticesOf, unreadOf } from "./notices-model";
 import { findProject } from "./project-model";
+import { watchArrivals } from "./arrivals";
+import { enterPage } from "./page-motion";
+import { glideRail, place, snap } from "./rail-motion";
 import { destinationRoute, isSubPage, type Destination, type Route } from "./route";
+import { enter } from "./motion";
 import { navigate } from "./router";
 import { state } from "./state";
+import { spinIcon } from "./icon-motion";
+import { startRailLife, stirRail } from "./rail-life";
+import { installStretch } from "./stretch";
 import { icon } from "./ui";
 
 export const DESTINATIONS: { page: Destination; label: Key; line: () => unknown; fill: () => unknown }[] = [
@@ -46,14 +55,15 @@ function counted(page: Destination): number {
  * A destination of the navigation, as the rail and the bar draw it; the one that is open is the current page. The badge of the
  * overview tells from every other page that something needs attention. Assistive technology reads what it counts after the name
  * of the destination, as the description of the button, which `place` tells apart from that of the other navigation: the name
- * stays the label alone, as on the desktop.
+ * stays the label alone, as on the desktop. The number that the badge shows rolls where it changes while the badge stays (it is the
+ * badge that holds nothing else, which `counted` fills); the badge pops in and out by nav-motion.ts.
  */
 export function destinationButton(d: (typeof DESTINATIONS)[number], current: boolean, place: "rail" | "bar" = "rail") {
   const count = counted(d.page);
   const described = place + "-badge-name";
   return html`<button type="button" class="dest" data-tab=${d.page} aria-current=${current ? "page" : "false"}
     title=${t(d.label) + " (" + shortcutLabel(String(pageKey(d.page))) + ")"} aria-describedby=${count ? described : nothing} @click=${() => navigate(destinationRoute(d.page))}>
-    <span class="pill">${d.line()}${d.fill()}${count ? html`<span class="badge" aria-hidden="true">${count}</span>` : nothing}</span><span class="lbl">${t(d.label)}</span>
+    <span class="pill">${d.line()}${d.fill()}${count ? html`<span class="badge" aria-hidden="true" ${rolling(String(count))}></span>` : nothing}</span><span class="lbl">${t(d.label)}</span>
     ${count ? html`<span id=${described} hidden>${badgeName(count)}</span>` : nothing}
   </button>`;
 }
@@ -94,14 +104,42 @@ export function documentTitle(route: Route): string {
   return pageName(route) + " · vfox+";
 }
 
+/** The page and the destination that were shown when the frame was last drawn, which say when a page has come and when the destination changed. */
+let shownPage = "";
+let shownDestination = "";
+let shownTitle = "";
+
 export function renderChrome(): void {
   document.documentElement.lang = getLang() === "zh" ? "zh-CN" : "en";
   render(html`${navigation("rail")}`, el("railNav"));
   render(html`${navigation("bar")}`, el("barNav"));
+  // The pill goes to the destination that is open; the page that comes enters, element by element, once the page is drawn.
+  place(el("railNav"));
+  place(el("barNav"));
+  // The badge pops in where it came and out where it went, and the icon of the destination that opened bounces (nav-motion.ts); the number of a badge that stays rolls, as the template says.
+  settleNav(el("railNav"));
+  settleNav(el("barNav"));
+  if (state.destination !== shownDestination) {
+    shownDestination = state.destination;
+    stirRail();
+  }
   const route = state.route;
+  const key = JSON.stringify(route);
+  if (key !== shownPage) {
+    shownPage = key;
+    const pages = document.getElementById("pages");
+    const motion = document.documentElement.dataset.motion;
+    queueMicrotask(() => enterPage(pages, motion));
+  }
   document.title = documentTitle(route);
-  // The bar of a phone names the destination; a page below it names itself, with its back button.
-  el("pageTitle").textContent = t(state.destination);
+  // The bar of a phone names the destination; a page below it names itself, with its back button. The name rises into place as it changes.
+  const title = el("pageTitle");
+  const name = t(state.destination);
+  if (title.textContent !== name) {
+    title.textContent = name;
+    if (shownTitle !== "" && shownTitle !== name && typeof title.animate === "function") enter(title, 0);
+  }
+  shownTitle = name;
   document.body.dataset.page = route.page;
   document.body.toggleAttribute("data-sub", isSubPage(route));
   el("offlineText").textContent = t("reconnecting");
@@ -137,6 +175,13 @@ function widenRail(expanded: boolean): void {
   toggle.querySelector("use")?.setAttribute("href", expanded ? "#i-menu-open" : "#i-menu");
 }
 
+/** Widens or narrows the rail as the person asked: its parts glide to where the layout puts them, and the icon of the button turns into the other. */
+function glideTo(expanded: boolean): void {
+  const rail = el("rail");
+  glideRail(rail, () => widenRail(expanded));
+  spinIcon(el("railToggle").querySelector<HTMLElement>(".ic"), expanded ? 1 : -1);
+}
+
 // The messages at the foot of the page stay above the dock and the toolbar of a selection, which are as high as what they
 // say makes them (see #snacks in the style sheet).
 function keepAboveFoot(): void {
@@ -156,12 +201,25 @@ export function initChrome(): void {
   rail.classList.remove("still");
   el("railToggle").onclick = () => {
     const expanded = !rail.classList.contains("expanded");
-    widenRail(expanded);
+    glideTo(expanded);
     try {
       localStorage.setItem(RAIL, String(expanded));
     } catch {
       /* private mode */
     }
   };
+  // The pills of the navigation go where the layout puts them when the window changes (the foot below is the last to be observed).
+  if (typeof ResizeObserver === "function") {
+    const navs = ["railNav", "barNav"].map((id) => document.getElementById(id)).filter((nav): nav is HTMLElement => nav !== null);
+    if (navs.length > 0) {
+      const watching = new ResizeObserver(() => navs.forEach(snap));
+      navs.forEach((nav) => watching.observe(nav));
+    }
+  }
+  if (typeof window !== "undefined") {
+    startRailLife(rail);
+    installStretch(document);
+    watchArrivals(document);
+  }
   keepAboveFoot();
 }

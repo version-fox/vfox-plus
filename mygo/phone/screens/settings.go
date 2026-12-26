@@ -27,16 +27,29 @@ import (
 // the computer, the settings of the application, and vfox's configuration. The
 // order is the web's. Each section reads its data from the service, and changes it
 // through Do.
+//
+// The sections that the tab is made with come in one after another as it is shown (settingsSection). The group of the paired devices is
+// not one of them: the computer names the devices later, and the group grows in where it is, under the groups above it, as the rows of a
+// list do (kit.CollapseRoom).
 func (r *Root) settingsTab(k kit.Ctx) {
+	in := &kit.Arrivals{}
+	// What the tab shows is the settings of the application, how other devices connect, the devices that are paired and the
+	// inventory, which a finger pulls the tab down to read again, and the indicator spins while any of them is read.
+	settings, web, inventory := r.src.settings.use(k, one{}), r.src.web.use(k, one{}), r.src.inventory.use(k, one{})
+	devices := r.src.devices.use(k, one{})
+	loading := func() bool {
+		return settings.Get().Loading() || web.Get().Loading() || inventory.Get().Loading() || devices.Get().Loading()
+	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		kit.PageHeader(k, func() string { return tabTitle(app.TabSettings) }, "", nil)
-		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		kit.PageHeader(k, func() string { return tabTitle(app.TabSettings) }, "", nil, func() { r.paletteButton(k) })
+		refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1)), loading, r.service.Refresh).Children(func() {
 			ui.Column().Style(s.Padding(0, 16, 24, 16), s.Gap(16)).Children(func() {
-				r.phoneGroup(k)
-				r.settingsConnectionSection(k)
-				r.settingsAppSection(k)
-				r.settingsConfigSection(k)
-				r.settingsAboutSection(k)
+				settingsSection(k, in, func() { r.phoneGroup(k) })
+				settingsSection(k, in, func() { r.settingsConnectionSection(k) })
+				r.settingsDevicesSection(k, devices)
+				settingsSection(k, in, func() { r.settingsAppSection(k) })
+				settingsSection(k, in, func() { r.settingsConfigSection(k) })
+				settingsSection(k, in, func() { r.settingsAboutSection(k) })
 			})
 		})
 	})

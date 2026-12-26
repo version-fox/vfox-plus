@@ -17,6 +17,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice, Project } from "./api";
 import { api } from "./api";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, shownOf, spokenOf } from "./count-fake";
 import { allBound, bound, drawn } from "./fake-page";
 import { loadDoctor, loadSystem } from "./data";
 import { openFinding } from "./findings";
@@ -24,6 +25,7 @@ import { setLang } from "./i18n";
 import { adjacent, foldResolved, giveFocusBack, landing, markAllButton, markButton, noticeRow, noticesPage, reconcileNotices } from "./notices";
 import { markAllRead, markNotices } from "./notices-actions";
 import { absent, answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
+import { afterNotices } from "./overview-motion";
 import { openProject } from "./project-actions";
 import { navigate } from "./router";
 import { forgetRows } from "./row-memory";
@@ -33,6 +35,8 @@ vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api"
 vi.mock("./notices-actions", () => ({ markNotices: vi.fn(), markAllRead: vi.fn(), onUndone: vi.fn() }));
 vi.mock("./project-actions", () => ({ openProject: vi.fn(), installMissing: vi.fn(), installing: vi.fn(() => false) }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goBack: vi.fn() }));
+// What has the badge of an empty page follow what touches it needs the page: the test sees that it was asked.
+vi.mock("./overview-motion", async (original) => ({ ...(await original<typeof import("./overview-motion")>()), afterNotices: vi.fn() }));
 vi.mock("./findings", async (original) => ({ ...(await original<typeof import("./findings")>()), openFinding: vi.fn(), fixFinding: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadDoctor: vi.fn(), loadSystem: vi.fn() }));
 
@@ -249,7 +253,7 @@ describe("ignoring a finding from its row", () => {
     for (const place of ["overview", "page"] as const) {
       const row = flat(noticeRow(found(), place, NOW));
       expect(row, place).toContain("data-ignore=finding:sdk.drift:flutter@3.47.7");
-      expect(row, place).toContain("aria-label=Ignore: flutter@3.47.7 changed");
+      expect(row, place).toContain("aria-label=Ignore flutter@3.47.7 changed");
       expect(row, place).toContain("#i-visibility-off");
     }
     expect(flat(noticeRow(asResolved(found()), "page", NOW))).not.toContain("data-ignore");
@@ -481,11 +485,38 @@ describe("the page of the notices", () => {
     withNotices();
     const markup = page();
     expect(markup).toContain("Nothing has needed your attention yet");
-    expect(markup).toContain("Projects that miss versions, SDKs that vfox could take over and problems that vfox finds show up here, and stay for you to look back on.");
     expect(markup).toContain("#i-notifications");
     expect(markup).not.toContain("data-group");
+    // The icon is on the sunny mark that breathes while it is touched (calm.ts): the badge of the page, hidden from assistive technology,
+    // over the title, which is all that the page says.
+    expect(markup).toContain('<div class="state">');
+    // (Each has the turn that it comes in on bound to it, state-motion.test.ts, which `drawn` leaves out and a space stands for.)
+    expect(markup).toContain('<span class="calm badge" data-calm=notices-empty data-state=Nothing has needed your attention yet aria-hidden="true" >');
+    expect(markup).toContain("<h2 >Nothing has needed your attention yet</h2>");
     setLang("zh");
     expect(page()).toContain("还没有需要你处理的事项");
+  });
+
+  it("asks the badge to follow what touches it once the page is drawn, for every drawing of the page, and to wake for the first drawing of a visit", async () => {
+    vi.mocked(afterNotices).mockClear();
+    // The frame has every list forget what it drew as the page changes: the drawing after that is the page that is shown.
+    forgetRows();
+    withNotices();
+    page();
+    page();
+    expect(afterNotices).not.toHaveBeenCalled();
+    await Promise.resolve();
+    expect(afterNotices).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(afterNotices).mock.calls).toEqual([
+      [undefined, true],
+      [undefined, false],
+    ]);
+    // Shown again: the first drawing of that visit wakes the badge again.
+    vi.mocked(afterNotices).mockClear();
+    forgetRows();
+    page();
+    await Promise.resolve();
+    expect(vi.mocked(afterNotices).mock.calls).toEqual([[undefined, true]]);
   });
 
   it("says that the computer could not give them, with what it said and a button that asks again", () => {
@@ -667,5 +698,310 @@ describe("the times of the page", () => {
     expect(cleared).toHaveBeenCalledTimes(1);
     reconcileNotices();
     expect(cleared).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The number in the title of a group of the page ("New · 2") and the number in the title of the notice of the SDKs of the system ("3 SDKs not
+// managed by vfox") are counts that change while the page is looked at: as notices come into a group and leave it, and as the SDKs are linked. Each says
+// its words whole for assistive technology, in a text that is not seen, and rolls its number among the words that are seen (count-text.ts), as the
+// desktop's headings and rows do. The page has no DOM here: the template is read, and the counters are those of motion.ts on fake elements that the
+// test keeps, one for each place, as lit-html keeps the nodes of a template that it renders again.
+describe("the numbers of the page of the notices", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const withNotices = (...notices: Notice[]) => {
+    state.notices.confirmed = answerOf(notices);
+  };
+  /** `count` notices of projects that miss a version, each of a name of its own. */
+  const projects = (count: number, make: (name: string) => Notice = project) => Array.from({ length: count }, (_, at) => make("p" + at));
+  const draw = () => counters.draw(noticesPage());
+  const page = () => flat(noticesPage());
+  /** What a counter says, as the words that name it whole and the words that are seen around its number. */
+  const words = (whole: string, before: string, number: number | string, after = "") =>
+    `<span class="countspoken">${whole}</span><span aria-hidden="true">${before}<span class="countnum" ${number}></span>${after}</span>`;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    // The rows and the groups that go are kept for the fold that takes them away, which has a timer of its own (row-memory.ts): that is no count.
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+  });
+
+  describe("in the titles of the groups", () => {
+    it("say their words whole in the heading in a text that is not seen, and have the number rolled among the words that are seen, in either language", () => {
+      withNotices(...projects(2), asRead(found()), asResolved(found({ sdk: "java" })));
+      const shown = page();
+      expect(shown).toContain(`<h2 class="sectionlabel" id=h-notices-new>${words("New · 2", "New · ", 2)}</h2>`);
+      expect(shown).toContain(`<h2 class="sectionlabel" id=h-notices-read>${words("Read · 1", "Read · ", 1)}</h2>`);
+      // The resolved ones are folded under their title, which is the button that opens them: it is named by the same words, whole.
+      expect(shown).toContain(`<span>${words("Resolved · 1", "Resolved · ", 1)}</span>`);
+      expect(numbersIn(noticesPage())).toEqual(["2", "1", "1"]);
+      setLang("zh");
+      const zh = page();
+      expect(zh).toContain(`id=h-notices-new>${words("未读 · 2", "未读 · ", 2)}</h2>`);
+      expect(zh).toContain(`id=h-notices-read>${words("已读 · 1", "已读 · ", 1)}</h2>`);
+      expect(zh).toContain(`<span>${words("已解决 · 1", "已解决 · ", 1)}</span>`);
+    });
+
+    it("name the list of their notices by the heading, which is the same heading as before", () => {
+      withNotices(...projects(2), asRead(found()));
+      const shown = page();
+      expect(shown).toContain('aria-labelledby=h-notices-new');
+      expect(shown).toContain('aria-labelledby=h-notices-read');
+      expect(shown).toContain("id=h-notices-new");
+    });
+
+    it("are the heading of the resolved ones, with no button, where they are alone and none is folded", () => {
+      withNotices(asResolved(found()), asResolved(found({ sdk: "java" })));
+      const shown = page();
+      expect(shown).not.toContain("noticesResolvedToggle");
+      expect(shown).toContain(`id=h-notices-resolved>${words("Resolved · 2", "Resolved · ", 2)}</h2>`);
+    });
+
+    it("have no counter in the group that has none, which has no title", () => {
+      withNotices(...projects(2));
+      const shown = page();
+      expect(shown).not.toContain("h-notices-read");
+      expect(numbersIn(noticesPage())).toEqual(["2"]);
+    });
+
+    // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes
+    // out and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no clip.
+    it.each<[from: number, to: number]>([
+      [2, 3],
+      [9, 10],
+      [10, 9],
+      [3, 2],
+    ])("roll the number of the notices that are new from %i to %i frame after frame, and rest with the new number and nothing that plays", (from, to) => {
+      withNotices(...projects(from));
+      const [host] = draw();
+      withNotices(...projects(to));
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(page()).toContain(`id=h-notices-new>${words(`New · ${to}`, "New · ", to)}</h2>`);
+    });
+
+    it("roll the number of the notices that were read, and leave the number of the others where it is", () => {
+      withNotices(...projects(4), ...projects(2, (name) => asRead(project(name + "r"))));
+      const [fresh, read] = draw();
+      expect([spokenOf(fresh), spokenOf(read)]).toEqual(["4", "2"]);
+      // One that was read is marked as new again: it leaves the one group and comes into the other.
+      withNotices(...projects(5), ...projects(1, (name) => asRead(project(name + "r"))));
+      expect(draw()).toEqual([fresh, read]);
+      expect(placesOf(fresh)).toEqual([{ digit: "5", rolling: true, going: "4" }]);
+      expect(placesOf(read)).toEqual([{ digit: "1", rolling: true, going: "2" }]);
+      expectRollFrameByFrame(read, "2", "1");
+    });
+
+    it("roll the number of the notices that are resolved, in the title of the button that opens them as in the heading", () => {
+      withNotices(project("a"), ...projects(2, (name) => asResolved(project(name + "x"))));
+      const [, folded] = draw();
+      expect(spokenOf(folded)).toBe("2");
+      withNotices(project("a"), ...projects(3, (name) => asResolved(project(name + "x"))));
+      expect(draw()[1]).toBe(folded);
+      expectRollFrameByFrame(folded, "2", "3");
+    });
+
+    it("play nothing where the page is drawn again with the same notices", () => {
+      withNotices(...projects(3), asRead(found()));
+      const [fresh, read] = draw();
+      draw();
+      draw();
+      expect([rolls(fresh), rolls(read)]).toEqual([false, false]);
+      expect([fresh.animations, read.animations]).toEqual([[], []]);
+    });
+
+    it("are the new number at once for a person who asks for less motion, with nothing that plays", () => {
+      withNotices(...projects(9));
+      const [host] = draw();
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      withNotices(...projects(10));
+      draw();
+      expectInPlaceAtOnce(host, "10");
+      withNotices(...projects(9));
+      draw();
+      expectInPlaceAtOnce(host, "9");
+    });
+  });
+
+  describe("in the title of the notice of the SDKs of the system", () => {
+    /** The row as the overview and as the page draw it. */
+    const row = (found: number, place: "overview" | "page" = "overview") => noticeRow(system(found), place, NOW);
+
+    it("says its words whole in a text that is not seen, and has the number rolled among the words that are seen, in either language, for one and for many", () => {
+      expect(flat(row(3))).toContain(`<b>${words("3 SDKs not managed by vfox", "", 3, " SDKs not managed by vfox")}</b>`);
+      expect(flat(row(1))).toContain(`<b>${words("1 SDK not managed by vfox", "", 1, " SDK not managed by vfox")}</b>`);
+      setLang("zh");
+      expect(flat(row(3))).toContain(`<b>${words("3 个 SDK 未由 vfox 管理", "", 3, " 个 SDK 未由 vfox 管理")}</b>`);
+    });
+
+    it("keeps the whole title where the page names the row, as the label of the button that opens it", () => {
+      const shown = flat(row(3));
+      expect(shown).toContain("aria-label=3 SDKs not managed by vfox");
+      expect(flat(row(3, "page"))).toContain("aria-label=3 SDKs not managed by vfox");
+      setLang("zh");
+      expect(flat(row(3))).toContain("aria-label=3 个 SDK 未由 vfox 管理");
+    });
+
+    it("is one of the two titles of a notice that have a counter, with that of the global versions that are not installed: the others are sentences of what is wrong, or have a name among their words, which are shown as they stand", () => {
+      expect(numbersIn(row(3))).toEqual(["3"]);
+      for (const other of [project("shop"), project("shop", [["nodejs", "22"], ["maven", "3.9"]]), found(), asRead(project("shop")), found({}, { state: "resolved" })]) {
+        expect(numbersIn(noticeRow(other, "page", NOW)), other.id).toEqual([]);
+        expect(flat(noticeRow(other, "page", NOW)), other.id).not.toContain("countspoken");
+      }
+    });
+
+    it.each<[from: number, to: number]>([
+      [3, 2],
+      [9, 10],
+      [10, 9],
+      [2, 1],
+      [1, 2],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      const [host] = counters.draw(row(from));
+      expect(counters.draw(row(to))[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(flat(row(to))).toContain(`<span class="countspoken">${to} ${to === 1 ? "SDK" : "SDKs"} not managed by vfox</span>`);
+    });
+
+    it("rolls in the row of the page as it does in the row of the overview, in the group that holds it, with the heading of the group left where it is", () => {
+      withNotices(system(5));
+      const [heading, host] = draw();
+      expect([spokenOf(heading), spokenOf(host)]).toEqual(["1", "5"]);
+      withNotices(system(4));
+      expect(draw()).toEqual([heading, host]);
+      expect(placesOf(host)).toEqual([{ digit: "4", rolling: true, going: "5" }]);
+      expect(rolls(heading)).toBe(false);
+      expect(heading.animations).toHaveLength(0);
+    });
+
+    it("plays nothing where the row is drawn again with the same number", () => {
+      const [host] = counters.draw(row(4));
+      counters.draw(row(4));
+      counters.draw(row(4));
+      expect(rolls(host)).toBe(false);
+      expect(host.animations).toHaveLength(0);
+    });
+
+    it("is the new number at once for a person who asks for less motion, with nothing that plays", () => {
+      const [host] = counters.draw(row(9));
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      counters.draw(row(10));
+      expectInPlaceAtOnce(host, "10");
+      counters.draw(row(9));
+      expectInPlaceAtOnce(host, "9");
+    });
+  });
+
+  describe("in the title of the notice of the global versions that are not installed", () => {
+    /** A notice of `count` versions that the global settings ask for, each of an SDK of its own, and that are not installed. */
+    const lacking = (count: number, over: Partial<Notice> = {}): Notice => absent(Array.from({ length: count }, (_, at) => ["sdk" + at, "1"] as [string, string]), over);
+    /** The row as the overview and as the page draw it. */
+    const row = (count: number, place: "overview" | "page" = "overview") => noticeRow(lacking(count), place, NOW);
+
+    it("says its words whole in a text that is not seen, and has the number rolled among the words that are seen, in either language", () => {
+      expect(flat(row(3))).toContain(`<b>${words("3 global versions are not installed", "", 3, " global versions are not installed")}</b>`);
+      expect(flat(row(12, "page"))).toContain(`<b>${words("12 global versions are not installed", "", 12, " global versions are not installed")}</b>`);
+      setLang("zh");
+      expect(flat(row(3))).toContain(`<b>${words("3 个全局版本未安装", "", 3, " 个全局版本未安装")}</b>`);
+      expect(numbersIn(row(3))).toEqual(["3"]);
+    });
+
+    it("says no number for one, which the words have none for: they are all words, and still whole", () => {
+      expect(numbersIn(row(1))).toEqual([]);
+      expect(flat(row(1))).toContain('<b><span class="countspoken">A global version is not installed</span><span aria-hidden="true">A global version is not installed</span></b>');
+      setLang("zh");
+      expect(numbersIn(row(1))).toEqual([]);
+      expect(flat(row(1))).toContain('<b><span class="countspoken">有一个全局版本未安装</span><span aria-hidden="true">有一个全局版本未安装</span></b>');
+    });
+
+    it("keeps the whole title where the page names the row, as the label of the button that opens it", () => {
+      expect(flat(row(3))).toContain("aria-label=3 global versions are not installed, ");
+      expect(flat(row(3, "page"))).toContain("aria-label=3 global versions are not installed, ");
+      expect(flat(row(1))).toContain("aria-label=A global version is not installed, ");
+      setLang("zh");
+      expect(flat(row(3))).toContain("aria-label=3 个全局版本未安装, ");
+    });
+
+    it("says a thousand and more with the separators of its groups, whole and among the words that are seen, in either language", () => {
+      expect(flat(row(1234))).toContain(`<b>${words("1,234 global versions are not installed", "", "1,234", " global versions are not installed")}</b>`);
+      expect(flat(row(1234))).toContain("aria-label=1,234 global versions are not installed, ");
+      setLang("zh");
+      expect(flat(row(1234))).toContain(`<b>${words("1,234 个全局版本未安装", "", "1,234", " 个全局版本未安装")}</b>`);
+      expect(numbersIn(row(1234))).toEqual(["1,234"]);
+    });
+
+    it.each<[from: number, to: number]>([
+      [3, 2],
+      [2, 3],
+      [9, 10],
+      [10, 9],
+      [99, 100],
+      [999, 1000],
+      [1000, 999],
+      [1000, 12],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      const written = (n: number) => n.toLocaleString("en-US");
+      const [host] = counters.draw(row(from));
+      expect(counters.draw(row(to))[0]).toBe(host);
+      expectRollFrameByFrame(host, written(from), written(to));
+      expect(flat(row(to))).toContain(`<span class="countspoken">${written(to)} global versions are not installed</span>`);
+    });
+
+    it("has no counter where the count is one, whose words have no number, and a new one, which shows its number at once, where it grows from one", () => {
+      const [host] = counters.draw(row(2));
+      // The title of one is all words: the counter goes with its number.
+      expect(counters.draw(row(1))).toEqual([]);
+      const [again] = counters.draw(row(2));
+      expect(again).not.toBe(host);
+      expect([shownOf(again), spokenOf(again), again.animations]).toEqual(["2", "2", []]);
+      expect(rolls(again)).toBe(false);
+    });
+
+    it("rolls in the row of the page as it does in the row of the overview, in the group that holds it, with the heading of the group left where it is", () => {
+      withNotices(lacking(5));
+      const [heading, host] = draw();
+      expect([spokenOf(heading), spokenOf(host)]).toEqual(["1", "5"]);
+      withNotices(lacking(4));
+      expect(draw()).toEqual([heading, host]);
+      expect(placesOf(host)).toEqual([{ digit: "4", rolling: true, going: "5" }]);
+      expect(rolls(heading)).toBe(false);
+      expect(heading.animations).toHaveLength(0);
+    });
+
+    it("plays nothing where the row is drawn again with the same number", () => {
+      const [host] = counters.draw(row(4));
+      counters.draw(row(4));
+      counters.draw(row(4));
+      expect(rolls(host)).toBe(false);
+      expect(host.animations).toHaveLength(0);
+    });
+
+    it("is the new number at once for a person who asks for less motion, with nothing that plays", () => {
+      const [host] = counters.draw(row(9));
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      counters.draw(row(10));
+      expectInPlaceAtOnce(host, "10");
+      counters.draw(row(9));
+      expectInPlaceAtOnce(host, "9");
+      counters.draw(row(1234));
+      expectInPlaceAtOnce(host, "1,234");
+    });
+
+    it("is no counter of the notice of a project, whose title has its name among its words, nor of a finding or of a notice that is resolved", () => {
+      expect(numbersIn(noticeRow(project("shop 3", [["nodejs", "22"], ["maven", "3.9"], ["java", "21"]]), "page", NOW))).toEqual([]);
+      expect(numbersIn(noticeRow(lacking(3, { state: "read" }), "page", NOW))).toEqual(["3"]);
+      expect(numbersIn(noticeRow(found(), "page", NOW))).toEqual([]);
+    });
   });
 });

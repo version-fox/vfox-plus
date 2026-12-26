@@ -80,21 +80,30 @@ func (r *Root) overviewTab(k kit.Ctx) {
 	tasks := ui.NewMemoFunc(func() overviewTasks { return overviewTasksOf(r.tasks.Get().Tasks) }, func(a, b overviewTasks) bool {
 		return reflect.DeepEqual(a, b)
 	})
+	// The parts of the page come in one after another, in the order that they are made in (kit.Arrivals).
+	in := &kit.Arrivals{}
+	// The refresh icon and the indicator of a pull turn while what the page shows loads, and only while the page shows: a page that covers
+	// it keeps it, hidden, where they would turn unseen, asking the window for frames. A load need not end there: the computer may look for
+	// its shells for as long as two minutes, and its word that it looks stays in a copy that no sync reads again while the page is covered
+	// (source.sync).
+	scope := k.Scope
+	busy := func() bool { return r.showing(scope) && r.overviewLoading(data) }
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		r.overviewHeader(k, data, down)
-		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+		r.overviewHeader(k, data, busy, down, in)
+		// A finger pulls the page down to read everything again, as the button of its title does, and the indicator spins while it is read.
+		refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1)), busy, func() { r.refreshOverview(ui.Untrack(data.view)) }).Children(func() {
 			ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
-				r.overviewActivity(k, data, tasks.Get)
+				r.overviewActivity(k, data, tasks.Get, in)
 				ui.Show(down, func() {
 					// The overview scrolls already.
 					r.environmentMessage(k, view, func(spec func() kit.StatusSpec) { kit.StatusMessage(k, spec) })
 				}, func() {
-					r.overviewAttention(k, data)
-					r.overviewInUse(k, data)
+					r.overviewAttention(k, data, in)
+					r.overviewInUse(k, data, in)
 					r.overviewTerminals(k, data, shell)
 				})
 				ui.Show(func() bool { t := tasks.Get(); return len(t.active) == 0 && len(t.recent) > 0 }, func() {
-					r.overviewTasks(k, "recent", msg("overviewRecent"), func() []int { return tasks.Get().recent })
+					r.overviewTasks(k, in, "recent", msg("overviewRecent"), func() []int { return tasks.Get().recent })
 				})
 			})
 		})
@@ -130,24 +139,27 @@ func idsOf(tasks []remote.Task) []int {
 }
 
 // overviewHeader is the title of the overview, with the version of vfox under it, and
-// the button that refreshes everything.
-func (r *Root) overviewHeader(k kit.Ctx, data overviewData, down func() bool) {
+// the button that refreshes everything, whose icon turns while busy says that the overview
+// loads (iconTurn). It is the first part of the page to come in.
+func (r *Root) overviewHeader(k kit.Ctx, data overviewData, busy, down func() bool, in *kit.Arrivals) {
 	version := func() string {
 		if down() {
 			return ""
 		}
 		return versionLine(data.inventory())
 	}
-	kit.PageHeader(k, func() string { return tabTitle(app.TabOverview) }, version, nil, func() {
+	in.Rise(k, kit.PageHeader(k, func() string { return tabTitle(app.TabOverview) }, version, nil, func() { r.paletteButton(k) }, func() {
+		turn := iconTurn(k, busy)
 		kit.IconButton(k, func() kit.IconButtonSpec {
 			return kit.IconButtonSpec{
-				ID:      "refresh",
-				Icon:    "refresh",
-				Tooltip: tr("actionRefresh"),
-				OnClick: func() { r.refreshOverview(ui.Untrack(data.view)) },
+				ID:       "refresh",
+				Icon:     "refresh",
+				Tooltip:  tr("actionRefresh"),
+				OnClick:  func() { r.refreshOverview(ui.Untrack(data.view)) },
+				Rotation: turn.Get(),
 			}
 		})
-	})
+	}))
 }
 
 // refreshOverview reads everything again, and has the computer check again a vfox
@@ -223,36 +235,38 @@ func recentTasks(tasks []remote.Task) []remote.Task {
 	return ended[:min(len(ended), overviewRecent)]
 }
 
-// activityShown is what the activity of the overview shows: whether there is an
-// installation to picture, and whether tasks wait or run.
+// activityShown is what the activity of the overview shows: whether there is work to
+// picture, and whether tasks wait or run.
 type activityShown struct {
 	pictured, active bool
 }
 
-// overviewActivity is what installs, in its picture, and the tasks that wait or
-// run; nothing without either.
-func (r *Root) overviewActivity(k kit.Ctx, data overviewData, tasks func() overviewTasks) {
-	pipeline := ui.NewMemoFunc(func() scene.Pipeline {
-		pictured, _ := data.scene().Value()
-		return pictured.Pipeline
-	}, func(a, b scene.Pipeline) bool { return reflect.DeepEqual(a, b) })
+// overviewActivity is the work that the computer runs, in its picture (that of the
+// family of the task that it shows), and the tasks that wait or run; nothing without
+// either.
+func (r *Root) overviewActivity(k kit.Ctx, data overviewData, tasks func() overviewTasks, in *kit.Arrivals) {
+	// What the computer says of the work, as the picture shows it: a computer that has no picture says an empty scene.
+	pictured := ui.NewMemoFunc(func() scene.Picture {
+		shown, _ := data.scene().Value()
+		return shown.Picture()
+	}, func(a, b scene.Picture) bool { return reflect.DeepEqual(a, b) })
 	shown := func() activityShown {
-		pictured, loaded := data.scene().Value()
-		return activityShown{pictured: loaded && !pictured.Pipeline.IsEmpty(), active: len(tasks().active) > 0}
+		_, loaded := data.scene().Value()
+		return activityShown{pictured: loaded && pictured.Get().Family != scene.FamilyNone, active: len(tasks().active) > 0}
 	}
 	ui.DynamicOn(shown, func(shown activityShown) {
 		switch {
 		case !shown.pictured && shown.active:
 			ui.Column().Key("activity").Children(func() {
-				r.tasksHeader(k, msg("overviewActivity"))
-				r.atWork(k, tasks)
+				r.tasksHeader(k, in, msg("overviewActivity"))
+				in.Rise(k, r.atWork(k, tasks))
 			})
 		case shown.pictured:
 			ui.Column().Key("activity").Children(func() {
-				r.activityHeader(k)
-				r.activity(k, pipeline.Get)
+				r.activityHeader(k, in)
+				r.activity(k, in, pictured.Get)
 				if shown.active {
-					r.atWork(k, tasks).Style(s.Margin(12, 0, 0, 0))
+					in.Rise(k, r.atWork(k, tasks).Style(s.Margin(12, 0, 0, 0)))
 				}
 			})
 		}
@@ -268,17 +282,17 @@ func (r *Root) atWork(k kit.Ctx, tasks func() overviewTasks) ui.Element {
 
 // overviewTasks is a group of the overview that lists tasks, as the list of tasks
 // does, with the button that shows all of them.
-func (r *Root) overviewTasks(k kit.Ctx, id string, title func() string, ids func() []int) {
+func (r *Root) overviewTasks(k kit.Ctx, in *kit.Arrivals, id string, title func() string, ids func() []int) {
 	ui.Column().Key(id).Children(func() {
-		r.tasksHeader(k, title)
-		r.taskRowsAndMore(k, ids, func() int { return 0 }, func() map[int]int { return nil })
+		r.tasksHeader(k, in, title)
+		in.Rise(k, r.taskRowsAndMore(k, ids, func() int { return 0 }, func() map[int]int { return nil }))
 	})
 }
 
 // tasksHeader is the title of a group of tasks, with the button that shows all of
 // them.
-func (r *Root) tasksHeader(k kit.Ctx, title func() string) {
-	kit.GroupHeader(k, title, func() { r.allTasksButton(k) }).Style(s.Align(s.Center))
+func (r *Root) tasksHeader(k kit.Ctx, in *kit.Arrivals, title func() string) {
+	in.Rise(k, kit.GroupHeader(k, title, func() { r.allTasksButton(k) }).Style(s.Align(s.Center)))
 }
 
 // allTasksButton is the button that shows all tasks.
@@ -302,7 +316,7 @@ const (
 // SDK, and then each project with the versions that its .vfox.toml puts in effect,
 // which opens the project. Where there is nothing to draw, the lists are shown
 // without the choice.
-func (r *Root) overviewInUse(k kit.Ctx, data overviewData) {
+func (r *Root) overviewInUse(k kit.Ctx, data overviewData, in *kit.Arrivals) {
 	cs := k.Colors()
 	// A map of nothing says less than the list, which says that nothing is in use.
 	drawable := func() bool {
@@ -337,29 +351,32 @@ func (r *Root) overviewInUse(k kit.Ctx, data overviewData) {
 		return inUseLists
 	}
 	ui.Column().Key("inUse").Style(s.Gap(8)).Children(func() {
-		kit.GroupHeader(k, msg("overviewInUse"), func() {
+		in.Rise(k, kit.GroupHeader(k, msg("overviewInUse"), func() {
 			ui.Show(drawable, func() { r.viewChoice(k, view) })
-		})
-		ui.DynamicOn(state, func(state int) {
-			switch state {
-			case inUseFailed:
-				kit.Label(k, func() string { return noticeText(app.KindOf(data.inventory().Err())) }, kit.Type(kit.BodyMedium), cs.Error).
-					Style(s.Margin(0, 16))
-			case inUseLoading:
-				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
-			case inUseBroken:
-				kit.Label(k, func() string {
-					value, _ := data.inventory().Value()
-					return value.Installed.Error
-				}, kit.Type(kit.BodyMedium), cs.Error).Style(s.Margin(0, 16))
-			case inUseMap:
-				r.mapCard(k, func() scene.Map {
-					pictured, _ := data.scene().Value()
-					return pictured.Map
-				})
-			default:
-				r.inUseLists(k, data)
-			}
+		}))
+		// What is in use comes in on its turn, and the view that the choice picks rises into its place as the one that was there goes.
+		in.Block(k, func() {
+			switchView(k, state, func(state int) {
+				switch state {
+				case inUseFailed:
+					kit.Label(k, func() string { return noticeText(app.KindOf(data.inventory().Err())) }, kit.Type(kit.BodyMedium), cs.Error).
+						Style(s.Margin(0, 16))
+				case inUseLoading:
+					kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
+				case inUseBroken:
+					kit.Label(k, func() string {
+						value, _ := data.inventory().Value()
+						return value.Installed.Error
+					}, kit.Type(kit.BodyMedium), cs.Error).Style(s.Margin(0, 16))
+				case inUseMap:
+					r.mapCard(k, func() scene.Map {
+						pictured, _ := data.scene().Value()
+						return pictured.Map
+					})
+				default:
+					r.inUseLists(k, data)
+				}
+			})
 		})
 	})
 }

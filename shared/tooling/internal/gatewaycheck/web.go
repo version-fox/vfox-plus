@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakevfox"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/screenshots"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
@@ -48,21 +50,31 @@ import (
 //   - it installs a version, and sees the task succeed in the list of the tasks;
 //   - it answers the request of an installation with the page of HTML of a proxy, and sees the page say the error in its own
 //     words, in English and in Chinese;
+//   - it drives what the pages got last as a person does (webflows.go): the plan, from the registry and from the command
+//     palette; the notes of a newer release, and the settings where GitHub cannot be reached; the groups of projects, one that
+//     is deleted and put back; and the backup, with the preview of an import and its undo;
+//   - it records every frame that follows a click on the steps of the sheet of the plan and on the groups of projects as they
+//     are made and deleted (webmotion.go), and sees the parts move on the springs of the page, and not move where the browser
+//     asks for less motion;
 //   - it takes the census of the pages of the navigation and of the scenes of webheap (webheap.Census: the contrast, the
 //     cuts, the overflow, the sizes of the targets and of the type) in five windows, in both languages and both colour
-//     schemes, and holds each screen to the budgets of the design system;
+//     schemes, and holds each screen to the budgets of the design system (one that reads as over a budget is measured once
+//     more after its page has stood still, and the second measure counts);
 //   - it ends the session of the browser from another tab, by making the gateway forget the application, and sees the page
 //     go to where the browser pairs again;
 //   - and it fails on an error that the page writes to the console of the browser, or that the browser writes there for it,
 //     but for the failed requests that a step causes on purpose.
 //
 // The application plays the machine of every official plugin of the fixtures, with the SDKs of other tools and the five
-// projects of the pictures, so that the pages are as full as a person's.
+// projects of the pictures, so that the pages are as full as a person's. Its fake vfox remembers what it installs, uninstalls,
+// adds and removes (VFOX_PLUS_FAKE_STATE): a version that a flow installs is on the machine afterwards, and the undo of the
+// plan takes back what the plan did.
 
 const webUsage = "Usage: web-check --binary FILE [--output DIR] [--chrome FILE] [--no-sandbox] <application command...>"
 
-// webTimeout is how long the browser may take for everything: on a computer of 16 cores the whole run took 134 s, of which
-// the census of 280 screens took 129, its four blocks at once, and a runner of CI has 4.
+// webTimeout is how long the browser may take for everything. The census of 400 screens takes its four blocks at once, and what
+// they do is mostly wait for the pages, so that the four cores of a runner of CI take about as long as sixteen: the whole run,
+// with the flows of webflows.go, took 270 to 300 s on four cores (the census of the 300 screens that came before the flows, 160).
 const webTimeout = 25 * time.Minute
 
 // sceneWait is how long a scene may take to reach its screen, and settleWait how long a page may take to have its content
@@ -72,6 +84,8 @@ const (
 	settleWait = 30 * time.Second
 	// settlePause is a moment after a page has settled, for what it draws once its motion has ended.
 	settlePause = 300 * time.Millisecond
+	// stillPause is how long a screen that was measured over a budget stands still before it is measured again (see take).
+	stillPause = time.Second
 	// leaveWait is how long the page of a session that ended from outside may take to leave: the stream of the events ends
 	// with the session, and the page asks whether it holds then.
 	leaveWait = 20 * time.Second
@@ -91,13 +105,35 @@ var censusLanguages = []string{"en", "zh"}
 
 // censusScenes are the scenes of webheap that the census takes besides the pages of the navigation: the details of a project
 // and of a plugin, a dialog of a list, a dialog with a field, the dialog with the code that pairs a phone, a sheet, the SDKs
-// of the computer and a shell opened. They choose nothing that the application keeps (a distribution, a mirror, an alias),
-// so that a screen is the same whatever was taken before it.
-var censusScenes = []string{"project", "java-choose", "options", "alias-set", "connections-pair", "finding", "system", "terminals"}
+// of the computer and a shell opened; and the sheets of what the pages got last: the preview of a plan, the command palette
+// asked for it, the notes of a newer release, a group of projects, and the preview of an import. They choose nothing that the
+// application keeps (a distribution, a mirror, an alias), so that a screen is the same whatever was taken before it; those
+// that open what the flows of webflows.go left (the notes of the newer release that GitHub says, and the groups) come after
+// them.
+var censusScenes = []string{"project", "java-choose", "options", "alias-set", "connections-pair", "finding", "system", "terminals",
+	"plan-preview", "palette-plan", "release-notes", "group-sheet", "backup-preview"}
 
 // installed is the version that the flow of the installation installs: one that the machine of every official plugin does
-// not have, and that the versions of Node.js that can be downloaded list.
+// not have, and that the versions of Node.js that can be downloaded list. The fake vfox remembers it (VFOX_PLUS_FAKE_STATE), so
+// that the machine has it from then on and the page offers no installation of it.
 const installed = "24.11.0"
+
+// refused is the version that the flows of the refusal try to install, after the flow of the installation has installed the
+// other: one that the machine does not have either, that the versions that can be downloaded list, and that no other flow
+// installs (nothing is installed of it: the request is answered by the page of a proxy).
+const refused = "24.10.0"
+
+// webApplicationEnv is what the application of a web check is given besides its sandbox: the file that it writes the link that
+// pairs it to, the machine of every official plugin, with the SDKs of other tools, the file that its fake vfox remembers what it
+// installs and adds in (so that the undo of a plan takes back what the plan did), the temporary directory that it makes the
+// folders of those SDKs in, and the address that it asks for its newest release, which is GitHub's in no run
+// (mygo/updates_e2e.go).
+func webApplicationEnv(linkFile, state, temporary, updateAPI string) []string {
+	return []string{
+		"VFOX_PLUS_E2E_LINK=" + linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary,
+		fakevfox.StateVariable + "=" + state, "VFOX_PLUS_E2E_UPDATE_API=" + updateAPI,
+	}
+}
 
 // statusDone is what the list of the tasks says of a task that succeeded, in English: statusDone of
 // mygo/web/src/i18n-en.ts.
@@ -170,6 +206,12 @@ func Web(args []string) error {
 		if err := steps.Add(gateways.cleanup); err != nil {
 			return err
 		}
+		// GitHub, as the application asks it for its newest release: the flows of the notes of an update say what it answers.
+		github := newReleases()
+		if err := steps.Add(github.close); err != nil {
+			github.close()
+			return err
+		}
 		root, err := appsession.FindRepoRoot()
 		if err != nil {
 			return err
@@ -180,15 +222,15 @@ func Web(args []string) error {
 		}
 		w := &webCheck{
 			check:   &check{program: gateways, linkFile: filepath.Join(dir, "link.txt")},
-			browser: browser, noSandbox: *noSandboxFlag, output: output, steps: steps,
+			browser: browser, noSandbox: *noSandboxFlag, output: output, steps: steps, github: github,
 		}
 		// Not RunScenario, whose time for a scenario is less than the census takes: the browser has webTimeout.
 		session, err := appsession.Start(appsession.Config{
 			Name: "web-check", Command: command, Fixtures: appsession.FixturesDir(root),
 			// The settings that a person switches on: other devices, on a port of their own; and the projects of the pictures.
 			Settings: map[string]any{"webRemote": true, "webPort": port, "projects": projects},
-			// The machine of every official plugin, with the SDKs of other tools.
-			Env: []string{"VFOX_PLUS_E2E_LINK=" + w.linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary},
+			// The state of the fake vfox is a file of the directory of the run, which goes with it.
+			Env: webApplicationEnv(w.linkFile, filepath.Join(dir, "vfox-state.jsonl"), temporary, github.address()),
 			// Ends the application also where the run is interrupted while it starts.
 			Make: steps.Make,
 		})
@@ -208,6 +250,7 @@ type webCheck struct {
 
 	steps *interrupt.Cleanups // what removes what the run made, the browser among it.
 
+	github  *releases     // GitHub, as the application asks it for the newest release.
 	base    string        // the address of the gateway, with no path.
 	console *consoleWatch // what the browser writes to its console.
 
@@ -259,6 +302,33 @@ func (w *webCheck) scenario(s *appsession.Session) {
 		w.flow(tab, "answer an installation with the page of a proxy, in "+language, "flow-refusal-"+language,
 			func() error { return w.refusal(tab, language) })
 	}
+	// What the pages got last: the plan, the notes of an update, the groups of projects and the backup (webflows.go). The groups
+	// before the backup, which exports them, and all of them before the census, whose scenes open what they leave: the notes of
+	// the newer release, and the groups.
+	for _, language := range censusLanguages {
+		w.flow(tab, "open the plan from the command palette, in "+language, "flow-palette-"+language,
+			func() error { return w.palette(tab, language) })
+	}
+	w.flow(tab, "add a plugin to the plan, preview what may stand in the way, apply the plan, and undo it", "flow-plan",
+		func() error { return w.plan(tab) })
+	w.flow(tab, "ask for the newest release where GitHub cannot be reached, and see the settings say nothing of it", "flow-update-offline",
+		func() error { return w.updateOffline(tab) })
+	w.flow(tab, "read the notes of a newer release that are markup, and see them shown as text that runs nothing", "flow-update-notes",
+		func() error { return w.updateNotes(tab) })
+	// Before the groups, which this makes and deletes where there are none (webmotion.go): the section that holds them is seen to come
+	// and to go, and what is left is what the flows after it, and the census, find.
+	w.flow(tab, "record the plan going to its preview and back, and groups of projects made, filled and deleted, frame by frame", "flow-motion",
+		func() error { return w.motion(tab) })
+	w.flow(tab, "see the pictures of the overview ask for no frame at rest, for frames while touched, and for none while the tab is hidden or the motion reduced", "flow-awake",
+		func() error { return w.awake(tab) })
+	// What the pictures are drawn in once the theme is chosen in the settings, which fades every colour of the page (webtheme.go): the
+	// choice that the browser kept is put back, so that the flows after it load their pages as they would have.
+	w.flow(tab, "choose the dark theme in the settings and then the one that the browser kept, and see the map of the overview drawn in the colours of its page each time", "flow-theme",
+		func() error { return w.theme(tab) })
+	w.flow(tab, "make two groups of projects, delete the first, and put it back whole, in its place", "flow-groups",
+		func() error { return w.groups(tab) })
+	w.flow(tab, "export the settings, change a group, and import the file: its preview, its undo", "flow-backup",
+		func() error { return w.backup(tab) })
 	w.doing("take the census of the pages")
 	took := time.Now()
 	screens, over, err := w.census(ctx, tab)
@@ -385,13 +455,13 @@ func (w *webCheck) load(tab context.Context, route, language string, dark bool) 
 }
 
 // install installs a version of Node.js as a person does, from the versions that can be downloaded, and waits for the task to
-// succeed in the list of the tasks. (The fake vfox keeps nothing: the version is not installed afterwards.)
+// succeed in the list of the tasks. (The fake vfox remembers it: the machine has the version afterwards, as a person's does.)
 func (w *webCheck) install(tab context.Context) error {
 	if err := w.load(tab, "toolchain", "en", false); err != nil {
 		return err
 	}
 	p := w.pages(tab)
-	return p.run(append(w.versions(p),
+	return p.run(append(w.versions(p, installed),
 		p.press(fmt.Sprintf(`#vList [data-install=%q]`, installed)),
 		p.script(`location.hash = "#/tasks"`),
 		// A row starts with its status while the task waits, runs or failed, and with the avatar of its plugin once it is done.
@@ -401,16 +471,17 @@ func (w *webCheck) install(tab context.Context) error {
 	)...)
 }
 
-// versions opens the versions of Node.js that can be downloaded, and finds the one that the flows install.
-func (w *webCheck) versions(p *pages) []step {
+// versions opens the versions of Node.js that can be downloaded, and finds the one that a flow is to install, which the page
+// offers to install where the machine does not have it.
+func (w *webCheck) versions(p *pages, version string) []step {
 	return []step{
 		p.until("the plugin nodejs in the toolchain", `!!document.querySelector('#sdkList [data-sdk="nodejs"]')`),
 		p.press(`#sdkList [data-sdk="nodejs"]`),
 		p.until("the details of nodejs", `document.querySelector("#sdkDetail .t-title-l code")?.textContent === "nodejs" && !!document.getElementById("addVersionButton")`),
 		p.press("#addVersionButton"),
 		p.until("the versions that can be downloaded", `!!document.querySelector("#vSearch") && !!document.querySelector("#vList .vrow")`),
-		p.fill("#vSearch", installed),
-		p.until("the version "+installed, fmt.Sprintf(`!!document.querySelector('#vList [data-install=%q]')`, installed)),
+		p.fill("#vSearch", version),
+		p.until("the version "+version, fmt.Sprintf(`!!document.querySelector('#vList [data-install=%q]')`, version)),
 	}
 }
 
@@ -428,7 +499,7 @@ func (w *webCheck) refusal(tab context.Context, language string) (err error) {
 		return err
 	}
 	p := w.pages(tab)
-	if err := p.run(append(w.versions(p), p.press(fmt.Sprintf(`#vList [data-install=%q]`, installed)))...); err != nil {
+	if err := p.run(append(w.versions(p, refused), p.press(fmt.Sprintf(`#vList [data-install=%q]`, refused)))...); err != nil {
 		return err
 	}
 	if err := p.run(p.until("the error of the installation", `getComputedStyle(document.getElementById("error")).display !== "none" && document.getElementById("error").textContent !== ""`)); err != nil {
@@ -654,6 +725,12 @@ func (w *webCheck) play(ctx, tab context.Context, scene string) error {
 
 // take takes the census of the screen that reached is the error of reaching, and notes what it is over, with its picture.
 // It says whether the screen is over a budget, or could not be taken.
+//
+// A screen that is over a budget is measured once more, after its page has stood still for a moment, and what the second
+// measure says counts. The census counts the opacity of everything above a text, so a text on a row that fades in is as faint
+// as the fade; a row can arrive after the page has settled (as it can on a computer that is busy), and what a person sees of
+// that is a row that is coming, and no text that cannot be read. A screen that is over a budget while its page stands still is
+// over it for them as well, and fails the run.
 func (w *webCheck) take(tab context.Context, shot screen, reached error) bool {
 	if reached != nil {
 		w.problem("%s: the screen was not reached: %v", shot, reached)
@@ -665,8 +742,20 @@ func (w *webCheck) take(tab context.Context, shot screen, reached error) bool {
 		w.problem("%s: %v", shot, err)
 		return true
 	}
-	w.write(filepath.Join("census", shot.String()+".json"), []byte(written+"\n"))
 	over := budgetsOver(shot, census)
+	if len(over) > 0 {
+		again, text, err := w.measureAgain(tab, shot)
+		if err != nil {
+			appsession.Report("%s: the screen could not be measured again (%v), and is held to the first measure", shot, err)
+		} else {
+			still := budgetsOver(shot, again)
+			if len(still) == 0 {
+				appsession.Report("%s: over a budget while its page still moved (%s), and not once it stood still", shot, over[0])
+			}
+			written, over = text, still
+		}
+	}
+	w.write(filepath.Join("census", shot.String()+".json"), []byte(written+"\n"))
 	if len(over) == 0 {
 		return false
 	}
@@ -675,6 +764,20 @@ func (w *webCheck) take(tab context.Context, shot screen, reached error) bool {
 	}
 	w.picture(tab, "over-"+shot.String())
 	return true
+}
+
+// measureAgain takes the census of the screen once more, when its page has ended its motion again and stood still for a moment.
+func (w *webCheck) measureAgain(tab context.Context, shot screen) (webheap.Census, string, error) {
+	page := ""
+	if slices.Contains(webheap.Tabs(), shot.page) {
+		page = shot.page
+	}
+	p := w.pages(tab)
+	p.wait = settleWait
+	if err := p.run(p.until("the screen "+shot.String()+" to stand still", settled(page)), p.pause(stillPause)); err != nil {
+		return webheap.Census{}, "", err
+	}
+	return webheap.TakeCensus(tab)
 }
 
 // budgetsOver are the budgets of the design system that the screen is over. Every page and every scene is held to all of

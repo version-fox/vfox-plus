@@ -43,6 +43,10 @@ type TaskInfo struct {
 	Progress float64
 	// Error is what vfox said of a failure, empty where it said nothing.
 	Error string
+	// Install says that the task installs a version, which has stages, and Stage is the stage that vfox said it reached (resolve, download,
+	// verify, unpack or done), empty before it said any: the row of the stages and the shape of the mark follow it.
+	Install bool
+	Stage   string
 }
 
 // Doing says how a task that waits or runs stands, as the dock of the tasks and the

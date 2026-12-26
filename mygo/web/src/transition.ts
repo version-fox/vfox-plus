@@ -19,6 +19,8 @@
 // springs. A browser without the API gets a plain animation of the new page, and
 // a person who asks for less motion gets none.
 
+import { motionChoice } from "./theme";
+
 /**
  * How a change of page moves: between destinations they fade through; from a
  * list to its details and back they share the horizontal axis, and the item that
@@ -55,9 +57,27 @@ export function takeOpening(): HTMLElement | null {
   return element?.isConnected ? element : null;
 }
 
-/** Whether the person asks for less motion: what moves then is in place at once. */
+const REDUCE = "(prefers-reduced-motion: reduce)";
+
+// The query that says whether the system asks for less motion, made once and kept. Every channel of every picture asks at each of its
+// frames, and the browser parses a query and makes an object for each time that it is asked one, while the `matches` of an object that
+// it made is live and follows what the person sets. It is kept for the `matchMedia` that made it, so that a window that has another (a
+// test gives one) is asked anew; a test that changes what its stub answers has the query forgotten (`forgetMotionQuery`).
+let systemQuery: { ask: unknown; query: MediaQueryList | null } | null = null;
+
+/** Has `lessMotion` ask the browser for its query anew, as a test that changes what its stub of `matchMedia` answers does. */
+export function forgetMotionQuery(): void {
+  systemQuery = null;
+}
+
+/** Whether the person asks for less motion, of this browser or of the system: what moves then is in place at once. */
 export function lessMotion(): boolean {
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const chosen = motionChoice();
+  if (chosen !== "system") return chosen === "reduced";
+  const ask = globalThis.matchMedia;
+  if (typeof ask !== "function") return false;
+  if (systemQuery?.ask !== ask) systemQuery = { ask, query: ask.call(globalThis, REDUCE) ?? null };
+  return systemQuery.query?.matches ?? false;
 }
 
 /**

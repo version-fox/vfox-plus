@@ -94,6 +94,8 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 			case webLoading:
 				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
 			default:
+				// The port, the pairing and the error grow in when the switch lets other devices in, and collapse out when it
+				// does not, on a spring (kit.CollapseRows).
 				kit.ListGroup(k, func() []kit.ListItemSpec {
 					w := web.Get()
 					items := []kit.ListItemSpec{r.settingsRemoteItem(k, web.Get, letIn)}
@@ -107,7 +109,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 						}
 					}
 					return append(items, r.settingsLightItem(k, web.Get, light), r.settingsQuitItem(k))
-				})
+				}, kit.CollapseRows())
 			}
 		})
 	})
@@ -118,7 +120,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState, choice *ui.Signal[asked[bool]]) kit.ListItemSpec {
 	on := func() bool { return chosenValue(choice, web().Remote) }
 	return kit.ListItemSpec{
-		ID: "remote", Leading: settingsLeading(k, "otherDevices"), Title: tr("settingsRemote"),
+		ID: "remote", Leading: kit.PulsingIcon(k, "otherDevices", on), Parts: kit.PulsingParts(k, on), Title: tr("settingsRemote"),
 		OnClick: func() { r.settingsAskRemote(k, choice, web().Remote, !ui.Untrack(on)) },
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
@@ -277,8 +279,11 @@ func (r *Root) settingsPairItem(k kit.Ctx) kit.ListItemSpec {
 // settingsLightItem is the lightweight mode, which keeps the computer's app running
 // after its window closes.
 func (r *Root) settingsLightItem(k kit.Ctx, web func() remote.WebState, choice *ui.Signal[asked[bool]]) kit.ListItemSpec {
+	lightNow := func() bool { return chosenValue(choice, web().Lightweight) }
 	return kit.ListItemSpec{
-		ID: "light", Leading: settingsLeading(k, "lightweight"), Title: tr("settingsLightweight"),
+		ID: "light", Title: tr("settingsLightweight"),
+		Leading:  kit.PulsingIcon(k, "lightweight", lightNow),
+		Parts:    kit.PulsingParts(k, lightNow),
 		Subtitle: tr("phoneWebLightHelp"),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {

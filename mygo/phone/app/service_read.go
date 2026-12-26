@@ -152,6 +152,19 @@ func (s *Service) Web() Resource[remote.WebState] {
 	return s.web.res
 }
 
+// Devices returns the devices that are paired with the computer, the one that paired first first. A computer with an older
+// vfox+ has no list, and the error of the resource is remote.ErrNotFound then. An event of the web marks it out of date, which the
+// computer sends as a device pairs or is revoked, and so do a revocation that the phone asks for (RevokeDevice), RefreshDevices,
+// Refresh and Resume.
+func (s *Service) Devices() Resource[[]remote.Device] {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.client; c != nil {
+		load(s, c, s.devices, c.Devices)
+	}
+	return s.devices.res
+}
+
 // Doctor returns the health of vfox and of the installed SDKs; empty sdk and version
 // ask for all of them. Its key is the pair. A change of the installed SDKs or an
 // event of vfox marks it out of date.

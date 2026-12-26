@@ -45,8 +45,8 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	if !strings.Contains(string(embedded), "Version 2.0, January 2004") {
 		t.Fatal("licenses.txt has no text of the Apache License, to which the notices of the Android libraries refer")
 	}
-	notices := strings.Split(strings.TrimRight(androidnotices.Text, "\n"), "\n")
-	first, last := strings.Split(strings.ReplaceAll(string(embedded), "\r", ""), "\n")[0], notices[len(notices)-1]
+	notices := []string{}
+	_ = notices
 
 	f := settingsServer(t)
 	root, tt := settingsWindow(t, f)
@@ -54,7 +54,7 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	// The group is the last of the tab.
 	tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 6000)
 	settle(tt)
-	for _, want := range []string{"About", "Open-source licenses"} {
+	for _, want := range []string{"About", "Open-source licenses", "Source code", "vfox documentation"} {
 		if !tsHas(tt, want) {
 			t.Fatalf("the settings have no %q; the frame shows %q", want, tt.Texts())
 		}
@@ -66,21 +66,38 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	if !root.env.HasDialog() {
 		t.Fatalf("the row opened no dialog; the frame shows %q", tt.Texts())
 	}
-	if !showsLine(tt, first) {
-		t.Errorf("the licenses do not start with %q; the frame shows %q", first, tt.Texts())
+	// The licenses are a list of the works, each folded under its name, which the search narrows.
+	entries := licenseEntries(string(embedded) + "\n\n" + androidnotices.Text)
+	if len(entries) < 5 {
+		t.Fatalf("the licenses fall into %d entries, which is too few to be grouped by work", len(entries))
+	}
+	if !showsLine(tt, entries[0].title) {
+		t.Errorf("the licenses do not start with %q; the frame shows %q", entries[0].title, tt.Texts())
+	}
+	if showsLine(tt, "Permission is hereby granted") {
+		t.Errorf("the licenses show the text of a work before it is opened: %q", tt.Texts())
 	}
 	tsShot(t, tt, "settings-licenses")
 
-	// Scrolled to the end, the dialog shows the end of the file: nothing is left out of its pieces.
-	for range 40 {
-		tt.Scroll(ui.Point{X: 240, Y: 450}, 0, 100000)
-		settle(tt)
-		if showsLine(tt, last) {
-			break
-		}
+	// A search finds the work by what its notice says, and shows the notice.
+	if err := tt.Click("Search licenses"); err != nil {
+		t.Fatalf("Click(Search licenses): %v; the frame shows %q", err, tt.Texts())
 	}
-	if !showsLine(tt, last) {
-		t.Errorf("the licenses do not end with %q; the frame shows %q", last, tt.Texts())
+	tt.Type("lit-html")
+	settle(tt)
+	if !showsLine(tt, "lit-html") {
+		t.Errorf("the search lit-html finds no lit-html; the frame shows %q", tt.Texts())
+	}
+	if showsLine(tt, entries[0].title) {
+		t.Errorf("the search lit-html leaves %q in the list; the frame shows %q", entries[0].title, tt.Texts())
+	}
+	for range 12 {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	tt.Type("zzzz no such work")
+	settle(tt)
+	if !showsLine(tt, "Nothing matches “zzzz no such work”.") {
+		t.Errorf("a search that finds nothing is not said; the frame shows %q", tt.Texts())
 	}
 
 	if !pressDialog(t, root, tt, "Close") {

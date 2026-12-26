@@ -78,18 +78,48 @@ export class RowMemory<T> {
     const result: Drawn<T>[] = rows.map((row) => ({ ...row, leaving: false, arriving: !drawnBefore.has(row.key) || drawnBefore.get(row.key)!.arriving }));
     const held = new Set(rows.map((row) => row.key));
     for (const key of this.leaving.keys()) if (held.has(key)) this.leaving.delete(key);
-    // A row that is not held any more stays after the row that came before it and is still there.
-    let at = 0;
+    // A row that is not held any more stays after the row that came before it and is still there, or first where none did. The rows
+    // that stay behind a row are gathered under its key as the rows that were drawn are gone through, and put in when the rows that
+    // are drawn now are, so that the order is made in one pass: a search for the place of each row that stays, in a list that has the
+    // rows put in already, takes a time that grows with the square of the rows.
+    const stay = new Map<string | null, Drawn<T>[]>();
+    let after: string | null = null;
     for (const row of before) {
       if (held.has(row.key)) {
-        at = result.findIndex((one) => one.key === row.key) + 1;
+        after = row.key;
         continue;
       }
-      result.splice(at++, 0, { key: row.key, value: row.value, leaving: true, arriving: false });
+      const gone: Drawn<T> = { key: row.key, value: row.value, leaving: true, arriving: false };
+      const trail = stay.get(after);
+      if (trail) trail.push(gone);
+      else stay.set(after, [gone]);
       if (!this.leaving.has(row.key)) this.leave(row.key);
     }
-    this.shown = result;
-    return result;
+    const ordered = stay.get(null) ?? [];
+    for (const row of result) {
+      ordered.push(row);
+      // Taken out, so that a key that the list holds twice has the rows that stay after its first row only.
+      const trail = stay.get(row.key);
+      if (trail) {
+        ordered.push(...trail);
+        stay.delete(row.key);
+      }
+    }
+    this.shown = ordered;
+    return ordered;
+  }
+
+  /**
+   * Whether the last drawing has a row, one that is leaving included: what holds the rows (a list that is left out where it is empty)
+   * stays for as long as the last row folds away.
+   */
+  get drawing(): boolean {
+    return (this.shown?.length ?? 0) > 0;
+  }
+
+  /** Whether the last drawing has the row with the key, one that is leaving included: what a row that leaves draws, it draws until it is gone. */
+  holds(key: string): boolean {
+    return this.shown?.some((row) => row.key === key) ?? false;
   }
 
   // Starts the end of a row: once its fold is over it is not kept any more.

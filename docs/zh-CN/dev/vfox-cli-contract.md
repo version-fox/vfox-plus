@@ -22,8 +22,8 @@
   运行于自己的会话，它启动的任何东西都无法在应用的终端里提问，[取消](#取消)时也会全部结束。
 - 标准输出与标准错误按 UTF-8 读取，坏字节替换。
 - 先校验用户输入再传递：插件名以及添加插件时用的别名匹配 `^[a-z][a-z0-9_-]*$`，至多 64 字节（`core.IsValidPluginName`，
-  插件配置档案、它的 schema 以及读取插件文件夹时用的也是它）；版本不得以 `-`
-  开头，不得含任何文字的空白（也包括不换行空格与垂直制表符）、控制字符（NUL、转义符）或 `@`，也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
+  插件配置档案、它的 schema 以及读取插件文件夹时用的也是它）；版本（`core.IsValidVersion`，分组记着的版本也按它来）不得以 `-`
+  开头，不得含任何文字的空白（也包括不换行空格与垂直制表符）、控制字符或格式字符（NUL、转义符、零宽空格）、`@`，或 shell 当作不止是名字的字符（``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``），也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
   防止 `--all` 之类插件名的选项注入。
 - vfox 按小写名称查找插件，带大写字母名称添加的插件从此找不到
   （[version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)）。vfox 拒绝不是「字母开头、后跟字母、
@@ -382,6 +382,12 @@ vfox，界面把这个项目显示为无法读取，并说明是哪一行。一�
 没有时提供 `vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
 缺失工具的插件名或版本若不可交给 vfox（见[进程](#进程)），应用不安装它：界面说明原因，而不提供安装。
 
+在只有 `.tool-versions` 的文件夹里 `vfox use --project`，写出的就是那个 `.vfox.toml`。`.tool-versions` 留着，但 vfox 不再读它，`.vfox.toml`
+里一个工具也不剩时也一样：把插件删掉（`vfox unuse --project`）并不会让 `.tool-versions` 原来要求的版本回来。所以撤销使用（[分组](ui-spec.md#确认与对话框)里的和计划里的）要用
+`vfox use --project` 把那个版本写回去，而且只在写回的结果与原文一致时才这么做，也就是它本身就是一个已安装版本的名字：vfox 写入的是名字所指的版本（`22` 记为 `22.21.0`，别名记为它所指的版本，
+`latest` 记为它找到的版本），没有已安装版本对得上的名字则被拒绝。做不到时撤销让项目保持原样并说明，绝不把插件删掉。`.vfox.toml` 或 `vfox.toml` 要求而 vfox 在那里并未生效的版本（例如有人手写了只写一部分的版本）也一样：计划即使名字相同也会去使用它，而撤销这次使用不会在原处写下别的版本。若这次使用写下的正是原来的名字（原先要求的版本只是还没安装时就是这样），那么除了它略去的 `--unlink` 之外没有要放回的东西。任何命令都带不了的版本（`22.*`）指明原因。其他版本文件（如 `.nvmrc`）什么也不丢：插件从 `.vfox.toml` 删掉后
+vfox 照样读它们。出于同样的原因，撤销分组里的使用时，项目文件是与 vfox 为这次使用写下的版本比较（任务成功后应用立即读出），而不是与当时指定的名字比较。
+
 ### 机器上的 SDK
 
 机器上已有的安装用不带 `--yes` 的 `vfox link --detect <sdk>` 列出，不链接任何东西；因为没有人能确认，它以 1 退出：
@@ -511,12 +517,30 @@ Retargeted global, current project, and session links. In other projects, rerun 
 `VFOX_NODEJS_LIBC`（`musl` 或 `glibc`）、`VFOX_GRADLE_MIRRORS`、`VFOX_GOLANG_MIRROR`（以 `/` 结尾）、`VFOX_PYTHON_MIRROR`、`VFOX_PYTHON_UV_BUILD_MIRROR`、`VFOX_PYTHON_USE_UV_BUILD`（`0` 或 `1`）、`VFOX_PYTHON_UV_LIBC`（`gnu` 或 `musl`）与 `VFOX_PYTHON_REGISTER_PY_LAUNCHER`（Windows 上设为 `0` 则关闭启动器注册）与 `VFOX_JAVA_JDKS_LINKS`（把 JDK 暴露给 Gradle 与 IDEA）。`VFOX_FLUTTER_OHOS_REPOSITORY`（网址或绝对路径）指定另一个仓库，vfox-flutter 从那里获取 OpenHarmony 构建；选项页签提供一个镜像 AtomGit。`PHP_WITH_PEAR`（PHP 7.4 及以后）、`PHP_WITH_MHASH`（PHP 8.4 及以后）与 `PHP_WITHOUT_PCRE_JIT`（取 `yes` 或 `no`）是 vfox-php 在 Linux 和 macOS 上的构建选项；PHP 7.4 之前默认构建 PEAR，用 `PHP_WITHOUT_PEAR` 关闭。插件的选项页签把这些开关写进同一个列表。`PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以选项页签不提供它们：在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置，应用会把这一列表传给每条 vfox 命令。vfox-dart、vfox-kotlin、vfox-dotnet、vfox-cmake、vfox-deno、vfox-scala 与 vfox-zig 不读取上述任何变量：它们的选项页签只有说明、可安装的名称与文档。vfox-groovy 读取 `VFOX_GROOVY_MIRROR`，选项页签提供 dlcdn.apache.org 这一个只保留当前发行版的 Apache 归档镜像。vfox-elixir 读取 `VFOX_ELIXIR_MIRROR`，Linux 上选项页签以 `hex` 值提供预编译构建。vfox-erlang 读取 `USE_PREBUILT_OTP`（Linux 上选项页签提供 `ubuntu-20.04`、`ubuntu-22.04` 与 `ubuntu-24.04`），`OTP_CONFIGURE_ARGS` 与 `MAKEFLAGS` 为自由文本，在*设置 → 环境变量*里设置。vfox-clang 读取 `Conda_Forge`（选项页签提供两个镜像），以及 `GITHUB_URL`（在*设置 → 环境变量*里设置，没有预设）。vfox-etcd 读取 `BUILD_WITH_FAILPOINT`，但选项页签不提供它，因为只有部分发行版能带 failpoint 构建；只有值 `yes` 会开启该构建，`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。vfox-cmake 的探测钩子读取 `CMAKE_HOME`，和 `PHP_CONFIGURE_OPTIONS` 一样在*设置 → 环境变量*里设置。vfox 按参数列表把搜索的答案缓存 `cache.availableHookDuration`，
 无参数搜索的缓存按插件读取的环境变量区分，所以更换镜像后列表立即反映出来；带参数的搜索不缓存。
 
+### vfox 1.1.1 不能被要求做的事
+
+nvm-desktop 等管理器提供的两件事，vfox 没有对应机制，所以应用不提供：做一个控件只是许下 vfox 兑现不了的承诺。
+
+- **按架构安装。** `vfox install --help` 只有 `--all`、`--yes`、`--reinstall`、`--use`、`--as`，没有架构；
+  `vfox config -l` 没有这样的键；二进制也不读 `VFOX_ARCH`（它的 `VFOX_*` 变量只有 `VFOX_HOME`、
+  `VFOX_ORIG_PATH` 和 shell 集成用的那些）。插件通过全局的 `RUNTIME.osType`、`RUNTIME.archType` 取得平台，
+  它们是 *运行 vfox 的二进制* 的 `GOOS`、`GOARCH`（vfox-java、vfox-flutter 的文档都这样写；改写它们是测试插件的办法，
+  见 [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html)，不是安装的设置）。
+  所以安装总是针对运行它的 vfox 的架构；要在 arm64 机器上装 x86 版，需要一个 x86 的 vfox，或插件自带的选项
+  （那会出现在它的配置档的选项里，如镜像或插件读取的变量）。`--as` 只是给同一版本再起一个名字的副本，不改变装什么。
+- **版本文件的名字。** vfox 只写 `.vfox.toml`。除它之外 *读* 的文件名（`.nvmrc`、`.node-version`、`.sdkmanrc`、
+  `.tool-versions`、`gradle/wrapper/gradle-wrapper.properties` 等）由各插件声明（`LegacyFilenames`），
+  不由用户决定。用户能决定的是 `legacyVersionFile` 的两个设置（`enable`、`strategy`），它们在三个前端的设置页里，
+  并且每个插件的"选项"页还列出该插件读取的文件。有 `.vfox.toml` 的项目先读它；来自其他文件的版本显示为
+  "来自版本文件"，不能在那里删除或写入。
+
 ### GUI 不跑的命令
 
 | 命令 | 原因 |
 | --- | --- |
 | `vfox activate`、`vfox env` | Shell 集成：打印 shell 代码或会话环境。GUI 只展示[激活 shell](#激活-shell) 的方法；只有 Nushell（它的一次性命令自己写脚本）会在用户要求时[运行 `vfox activate`](#按需激活)。 |
-| `vfox use --session`、`vfox exec`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox use --session`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox exec` | 运行程序后即结束，界面不运行它。版本提供可复制的命令 `vfox exec <sdk>@<version> --`；桌面端还可在该环境中打开终端。 |
 | `vfox upgrade` | 替换 vfox 可执行文件，归包管理器或安装器管；vfox 按安装方式升级，或在用户要求时把最新版[安装](#安装-vfox)到用户目录。 |
 
 ### 安装 vfox

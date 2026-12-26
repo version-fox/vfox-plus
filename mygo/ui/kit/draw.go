@@ -183,6 +183,27 @@ func fillShape(p *ui.Painter, cubics []shapes.Cubic, r ui.Rect, rotation float64
 	p.FillPath(ShapePath(cubics, r, rotation), col)
 }
 
+// shapeFill fills a shape of the shape library that is drawn again and again in the same box, as in each frame of a motion that moves
+// what the shape is on (a rise is a pose, which leaves the box where layout put it, and draws it again in each frame): the path of the
+// shape is made as it is first drawn in a box and used again in the frames after it, and made again only where the box is another,
+// which a resize or a scroll gives. A path is flattened as it is filled and is not kept by the painter, so that one path may be filled
+// in any number of frames. It is what fillShape does, with the path of the box kept.
+type shapeFill struct {
+	path *ui.Path
+	box  ui.Rect
+}
+
+// draw fills cubics inside r, upright, in col.
+func (f *shapeFill) draw(p *ui.Painter, cubics []shapes.Cubic, r ui.Rect, col s.Color) {
+	if col.A == 0 || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	if f.path == nil || f.box != r {
+		f.path, f.box = ShapePath(cubics, r, 0), r
+	}
+	p.FillPath(f.path, col)
+}
+
 // Shape is a box of a size that draws a shape of the shape library in a colour of the scheme,
 // with what the child builds on top of it, centred.
 func Shape(k Ctx, polygon *shapes.Polygon, size float32, col Color, child func()) ui.Element {

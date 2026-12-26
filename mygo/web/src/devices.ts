@@ -19,10 +19,11 @@
 // The computer lists them (GET /api/devices) and revokes one with the devices that it invited (DELETE /api/devices/<id>).
 
 import { html, nothing } from "lit-html";
-import { repeat } from "lit-html/directives/repeat.js";
 import { api, ApiError, confirmDlg, messageOf, showError, type Device } from "./api";
 import { t, tf, type Key } from "./i18n";
 import { update } from "./render";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
 import { sessionEnded } from "./session";
 import { state } from "./state";
 import { avatar, groupHeader, named, tag } from "./ui";
@@ -111,6 +112,7 @@ export async function revokeDevice(device: Device): Promise<void> {
   const devices = state.devices ?? [];
   const name = deviceName(device);
   const own = endsThisConnection(device, devices);
+  // Where the connection of this page is among what is revoked, the confirmation says so: the page cannot go on after it.
   const body = tf(own ? "webDeviceRevokeThisBody" : "webDeviceRevokeBody", { device: name });
   if (!(await confirmDlg(t("webDeviceRevokeTitle"), body, t("webDeviceRevoke"), true))) return;
   let revoked: string[];
@@ -134,6 +136,9 @@ export async function revokeDevice(device: Device): Promise<void> {
   if (!ended) await loadDevices();
 }
 
+// The rows of the list, which fold away as a device is revoked.
+const deviceRows = new RowMemory<Device>(rowClock);
+
 function row(device: Device, devices: Device[]) {
   const name = deviceName(device);
   return html`<div class="item device" data-device=${device.id}>
@@ -142,7 +147,7 @@ function row(device: Device, devices: Device[]) {
       <span class="titleline"><b>${name}</b>${device.current ? tag(t("webDeviceThis")) : nothing}</span>
       ${deviceLines(device, devices).map((line) => html`<span class="muted t-body">${line}</span>`)}
     </span>
-    <button type="button" class="btn tonal" data-revoke=${device.id} aria-label=${named(t("webDeviceRevoke"), name)} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
+    <button type="button" class="btn danger" data-revoke=${device.id} aria-label=${named(t("webDeviceRevoke"), name)} @click=${() => revokeDevice(device)}>${t("webDeviceRevoke")}</button>
   </div>`;
 }
 
@@ -156,9 +161,9 @@ export function devicesSection() {
   if (state.devicesUnsupported || (!devices?.length && !state.devicesError)) return nothing;
   return html`<section class="group" id="devicesCard">
     ${groupHeader(t("webDevices"), undefined, "h-devices")}
-    <div class="list" id="deviceList">
+    <div class="list nlist" id="deviceList">
       ${devices?.length
-        ? repeat(devices, (device) => device.id, (device) => row(device, devices))
+        ? foldingList(deviceRows, devices, (device) => device.id, (device) => row(device, devices))
         : html`<div class="item"><span class="grow bad t-body" role="alert">${state.devicesError}</span>
             <button type="button" class="btn tonal" id="devicesRetry" @click=${() => void loadDevices()}>${t("retry")}</button></div>`}
     </div>

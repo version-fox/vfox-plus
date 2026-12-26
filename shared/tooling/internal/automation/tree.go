@@ -15,6 +15,7 @@
 package automation
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -207,4 +208,16 @@ func (t Tree) FieldAfter(title string) (Node, bool) {
 		}
 	}
 	return Node{}, false
+}
+
+// VersionRows are the labels of the rows of the list of the versions that can be downloaded, in the order that they are drawn.
+// The list is drawn a window at a time, so they are the rows that are on the screen: enough to tell one list from another.
+func (t Tree) VersionRows() []string {
+	var rows []string
+	for _, node := range t.Nodes {
+		if node.Role == "listItem" && strings.HasPrefix(fmt.Sprint(node.Key), "{available ") {
+			rows = append(rows, node.Label)
+		}
+	}
+	return rows
 }

@@ -93,9 +93,9 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Step("add a plugin from the registry")
 	s.OpenRegistry()
 	s.WaitForText("testsdk")
-	s.ClickButton("Add")
+	s.ClickButton("Add testsdk")
 	s.WaitForTask("Add plugin testsdk")
-	s.WaitForText("Added")
+	s.WaitForText("Added testsdk")
 
 	// Add a local copy of the plugin under another name.
 	s.Step("add a plugin from a local file")
@@ -112,11 +112,10 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Step("install")
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("testsdk")
-	s.WaitForText("An offline SDK for the vfox-plus end-to-end tests.")
+	s.WaitForText("Options")
 	s.ClickButton("Add version")
-	s.WaitForText("2 versions")
 	s.WaitForText("LTS")
-	s.WaitForText("testtool 2.0")
+	s.WaitForText("2.0.0")
 	s.Check(s.Tree().Count("LTS") == 2, "the note is shown once on the version, and once on the chip that filters by it")
 
 	// The plugin takes an argument, which the real vfox hands to its Available hook:
@@ -124,21 +123,21 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	// same way, without asking vfox again.
 	s.Step("choose what to list")
 	s.ClickButton("LTS")
-	s.WaitForText("1 version")
+	s.WaitForTextGone("1.0.0")
 	s.ClickButton("Clear filters")
-	s.WaitForText("2 versions")
+	s.WaitForText("1.0.0")
 	s.ClickButton("Channel: Every version")
 	s.WaitForText("Long-term support")
 	s.ClickItem("Long-term support")
 	s.WaitForText("Channel: Long-term support")
 	s.WaitUntil("the list of the long-term support releases", 30*time.Second, func(t automation.Tree) bool {
-		return t.Shows("1 version") && t.RowSays("2.0.0", "LTS") && !t.Shows("1.0.0")
+		return t.RowSays("2.0.0", "LTS") && !t.Shows("1.0.0")
 	})
 	lts := s.Vfoxcmd("search", "testsdk", "lts")
 	s.Check(strings.Contains(lts, "2.0.0") && !strings.Contains(lts, "1.0.0"), "vfox itself lists the same")
 	s.ClickButton("Channel: Long-term support")
 	s.ClickItem("Every version")
-	s.WaitForText("2 versions")
+	s.WaitForText("1.0.0")
 
 	s.ClickButtonNear("2.0.0", "Install")
 	s.WaitForTask("Install testsdk@2.0.0")
@@ -161,7 +160,8 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Pause(500 * time.Millisecond)
 	// Install it again by its name, which vfox looks up while it installs.
 	s.Step("install by name")
-	s.ClickButton("Install by name…")
+	s.ClickButton("Versions")
+	s.ChooseMenuItem("More ways to add", "Install by name…")
 	s.WaitForText("Install testsdk by name")
 	s.Fill("Version name", "1.0.0", false)
 	s.TapDialog(true)
@@ -219,7 +219,10 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	// The one that is installed is in effect instead, which the item says too.
 	s.WaitForText("Not installed\nTerminals use 2.0.0 instead")
 	s.ClickButton("Install missing (1)")
-	s.WaitForText("Uses 1.0.0")
+	s.WaitUntil("the project to use 1.0.0", 30*time.Second, func(t automation.Tree) bool {
+		_, ok := t.Find(func(n automation.Node) bool { return strings.Contains(n.Label, "testsdk 1.0.0, Uses 1.0.0") })
+		return ok
+	})
 
 	// Every task succeeded (the waits above fail on one that did not), the cancelled
 	// one apart, and vfox agrees with what the application shows.

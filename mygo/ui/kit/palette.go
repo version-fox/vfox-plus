@@ -19,6 +19,7 @@ package kit
 
 import (
 	"slices"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -29,6 +30,45 @@ const (
 	paletteHeight = 440
 	paletteWidth  = 640
 )
+
+// PaletteResultsAfter is how long after the palette opens its first entries set off: they come into a panel that is still growing
+// from the control that opened it, and wait for it to have grown. The entries that come later, as the query changes, do not wait. The
+// web interface has the same number (RESULTS_AFTER of mygo/web/src/palette-motion.ts).
+const PaletteResultsAfter = 90 * time.Millisecond
+
+// paletteComing says which of the entries that come into the palette in the same frame is which, for the entrance of each: the
+// entries that are new come in one after another (Entrance), the first StaggerMax of them, and the entries that stay where they are
+// do not move. The first entries, those of the frame that the palette opens in, wait for the panel (PaletteResultsAfter).
+type paletteComing struct {
+	// made is how many entries were made in this frame, which is the index of the next in the order that they come in.
+	made int
+	// opening says that the palette has not yet drawn a frame.
+	opening bool
+	// reset is the loop that starts the count again in the frame after the one that the entries came in.
+	reset *ui.FrameLoop
+}
+
+// newPaletteComing is the count of the entries of a palette that is made now.
+func newPaletteComing() *paletteComing {
+	c := &paletteComing{opening: true}
+	c.reset = ui.OnFrame(func(ui.Frame) bool {
+		c.made, c.opening = 0, false
+		return false
+	})
+	return c
+}
+
+// part is the entrance of the entry that is made now: its turn is the number of entries that were made before it in this frame.
+func (c *paletteComing) part(k Ctx) Part {
+	index := c.made
+	c.made++
+	c.reset.Start()
+	var after time.Duration
+	if c.opening {
+		after = PaletteResultsAfter
+	}
+	return EntranceAfter(k, index, after)
+}
 
 // PaletteRow is an entry of the command palette.
 type PaletteRow struct {
@@ -83,6 +123,17 @@ func palette(k Ctx, spec PaletteSpec, closeDialog func()) {
 	cs := k.Colors()
 	query := ui.NewSignal("")
 	rows := ui.NewMemoFunc(func() []PaletteRow { return spec.Rows(query.Get()) }, nil)
+	// slots are the entries as the rows of the list are made of them: what an entry is made anew with, and not what it says, which
+	// follows the entries as they are now. An entry has a function to run, which the rows could not be told unchanged by (two
+	// functions are never equal): each update would make every row anew, and the entries that were there would come in again.
+	slots := ui.NewMemoFunc(func() []paletteSlot {
+		list := rows.Get()
+		out := make([]paletteSlot, len(list))
+		for i, row := range list {
+			out[i] = paletteSlot{id: row.ID, heading: row.Heading, avatar: row.Avatar}
+		}
+		return out
+	}, slices.Equal[[]paletteSlot])
 	// held is the entry that is highlighted, by its ID as soon as there is one, so that entries that come and go around it,
 	// as once vfox answers or a task ends, leave it highlighted; moved says that the arrows or the query changed it.
 	var held paletteChoice
@@ -120,6 +171,7 @@ func palette(k Ctx, spec PaletteSpec, closeDialog func()) {
 		}
 	}
 	var input ui.Element
+	coming := newPaletteComing()
 	if spec.Left != nil {
 		ui.Watch(spec.Left, func(left, _ bool) {
 			if left {
@@ -163,8 +215,8 @@ func palette(k Ctx, spec PaletteSpec, closeDialog func()) {
 		})).Role(ui.RoleListBox)
 		list.Label(spec.Title)
 		list.Children(func() {
-			ui.For(rows.Get, paletteKey, func(row PaletteRow) {
-				paletteRow(k, row, rows, selected, input, run)
+			ui.For(slots.Get, paletteKey, func(slot paletteSlot) {
+				paletteRow(k, slot, rows, selected, input, run, coming)
 			})
 			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 				Label(k, func() string { return spec.Empty(query.Get()) }, Type(BodyMedium), cs.OnSurfaceVariant, Centered(), Breakable()).
@@ -176,25 +228,34 @@ func palette(k Ctx, spec PaletteSpec, closeDialog func()) {
 	})
 }
 
+// paletteSlot is what a row of the palette is made once for: the entry, the title of its group where it starts it, and its avatar.
+type paletteSlot struct{ id, heading, avatar string }
+
 // paletteKey is what an entry is made anew with: it keeps its element while it stays at the head of its group, or in it.
-func paletteKey(row PaletteRow) string { return row.Heading + "\x00" + row.ID }
+func paletteKey(slot paletteSlot) string { return slot.heading + "\x00" + slot.id }
 
 // paletteRow is an entry of the palette, under the title of its group where it starts it. What it says follows the entry
 // as the entries are now.
-func paletteRow(k Ctx, row PaletteRow, rows *ui.Memo[[]PaletteRow], selected func() int, input ui.Element, run func(PaletteRow)) {
+func paletteRow(k Ctx, slot paletteSlot, rows *ui.Memo[[]PaletteRow], selected func() int, input ui.Element, run func(PaletteRow), coming *paletteComing) {
 	cs := k.Colors()
-	last := row
+	at := func(list []PaletteRow) int {
+		return slices.IndexFunc(list, func(each PaletteRow) bool { return each.ID == slot.id })
+	}
+	var last PaletteRow
+	if list := ui.Untrack(rows.Get); at(list) >= 0 {
+		last = list[at(list)]
+	}
 	now := func() PaletteRow {
-		if i := slices.IndexFunc(rows.Get(), func(each PaletteRow) bool { return each.ID == row.ID }); i >= 0 {
-			last = rows.Get()[i]
+		if list := rows.Get(); at(list) >= 0 {
+			last = list[at(list)]
 		}
 		return last
 	}
 	chosen := func() bool {
 		list, i := rows.Get(), selected()
-		return i < len(list) && list[i].ID == row.ID
+		return i < len(list) && list[i].ID == slot.id
 	}
-	if row.Heading != "" {
+	if slot.heading != "" {
 		Label(k, func() string { return now().Heading }, Type(LabelLarge), cs.Primary, Heading()).Style(s.Padding(12, 12, 4, 12))
 	}
 	name := func() string {
@@ -204,7 +265,7 @@ func paletteRow(k Ctx, row PaletteRow, rows *ui.Memo[[]PaletteRow], selected fun
 		return now().Title
 	}
 	el, in, en := press(k, pressSpec{
-		id: row.ID, role: RoleListItem, name: name, selected: chosen,
+		id: slot.id, role: RoleListItem, name: name, selected: chosen,
 		onClick: func() func() { return func() { run(ui.Untrack(now)) } },
 	})
 	foreground := func() Color {
@@ -229,6 +290,8 @@ func paletteRow(k Ctx, row PaletteRow, rows *ui.Memo[[]PaletteRow], selected fun
 			return s.Transparent
 		}))
 	paintPress(k, el, en, in, func() Radii { return Uniform(CornerLarge) }, func() s.Color { return foreground().In(k.Env.theme.Get()) })
+	// An entry that is new comes in on its turn; the title of its group, which is not an entry, and the entries that were there stay.
+	Pose(el, coming.part(k))
 	ui.Effect(func() {
 		if chosen() {
 			input.ActiveDescendant(el)
@@ -236,8 +299,8 @@ func paletteRow(k Ctx, row PaletteRow, rows *ui.Memo[[]PaletteRow], selected fun
 		}
 	})
 	el.Children(func() {
-		if row.Avatar != "" {
-			Avatar(k, AvatarSpec{Name: row.Avatar, Size: 32})
+		if slot.avatar != "" {
+			Avatar(k, AvatarSpec{Name: slot.avatar, Size: 32})
 		} else {
 			ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				Icon(k, func() string { return now().Icon }, 24, secondary, 0)

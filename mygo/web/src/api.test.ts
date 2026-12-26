@@ -23,7 +23,7 @@ import { registryPage } from "./registry";
 import { validSpec } from "./sdk-dialogs";
 
 vi.mock("./overlay", () => ({ openSheet: vi.fn(), openMenu: vi.fn() }));
-vi.mock("./data", () => ({ loadInventory: vi.fn(), loadTasks: vi.fn(), reloadRegistry: vi.fn() }));
+vi.mock("./data", () => ({ loadInventory: vi.fn(), loadTasks: vi.fn(), onTasks: vi.fn(), reloadRegistry: vi.fn() }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 
 afterEach(() => vi.unstubAllGlobals());
@@ -138,7 +138,7 @@ describe("an answer that is not the JSON of the application", () => {
     setLang("zh");
     answering(() => new Response(JSON.stringify({ error: "The computer did not answer in time.", code: "timeout" }), { status: 504, headers: { "Content-Type": "application/json" } }));
     const error = await said();
-    expect([error.message, error.status, error.code]).toEqual(["电脑没有及时响应。你要求的操作可能仍会执行。", 504, "timeout"]);
+    expect([error.message, error.status, error.code]).toEqual(["电脑没有及时响应。如果你要求的是修改，它可能仍会执行。", 504, "timeout"]);
   });
 
   it("says that the connection was lost where there is no answer, in the language of the page, as the same error", async () => {

@@ -38,6 +38,17 @@ func tasksWindow(t *testing.T, f *tsFake) (*Root, *ui.Tester) {
 	return root, newTester(t, root, 480, 900)
 }
 
+// tsWaitInventory draws frames until the phone has read the inventory of the computer, which says that it takes a clearing back: the bar
+// that a clearing makes offers an Undo only where it has been read, so that one that is pressed before it is has none (the computer that
+// answers a moment late, as one that is busy does).
+func tsWaitInventory(t *testing.T, root *Root, tt *ui.Tester) {
+	t.Helper()
+	tsWaitUntil(t, tt, "the inventory of the computer", func() bool {
+		inventory, _ := root.service.Inventory().Value()
+		return inventory.Supports(remote.FeatureRestoreClearedTasks)
+	})
+}
+
 func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
 	f := tsNewFake(t)
 	half := 0.5
@@ -53,8 +64,9 @@ func TestTheListShowsEachStatusWithItsTitle(t *testing.T) {
 		tsTask(1, "link", "node", "20", remote.TaskFailed),
 		alias,
 	)
-	_, tt := tasksWindow(t, f)
+	root, tt := tasksWindow(t, f)
 	tsWaitText(t, tt, "Install nodejs@24.11.0")
+	tsWaitInventory(t, root, tt)
 	for _, want := range []string{
 		"Queued", "Install and use go@1.24", "Running · 50%", "Uninstall java@21", "Running",
 		"Add plugin nodejs", "Done", "Link node@20", "Failed", "Name alias lts for java@21", "Cancelled",
@@ -86,6 +98,7 @@ func TestTheListSaysSoWhenThereAreNoTasks(t *testing.T) {
 	f := tsNewFake(t)
 	_, tt := tasksWindow(t, f)
 	tsWaitText(t, tt, "No tasks yet.")
+	tsWaitText(t, tt, "Install, update or remove a version, and its task is listed here.")
 	tsShot(t, tt, "tasks-empty")
 }
 
@@ -166,14 +179,14 @@ func TestTheTaskPageShowsTheNewestLinesAndTheFullLog(t *testing.T) {
 	tsShot(t, tt, "log-page")
 }
 
-func TestAMissingFullLogSaysThatTheComputerKeptNone(t *testing.T) {
+func TestAMissingFullLogSaysThereIsNoOutput(t *testing.T) {
 	f := tsNewFake(t)
 	task := tsTask(3, "uninstall", "java", "21", remote.TaskFailed)
 	task.HasFullLog = true
 	f.tsSetTasks(task)
 	root, tt := tasksWindow(t, f)
 	root.App().Push(app.Page{Kind: app.PageLog, Name: "3"})
-	tsWaitText(t, tt, "The computer kept no complete log of this task.")
+	tsWaitText(t, tt, "No output yet.")
 }
 
 // TestAFinishedTaskIsAnnouncedOnAnyTab checks that the message of a task that ends is
@@ -291,8 +304,9 @@ func TestClearingTheTasksOfAnOlderComputerOffersNoUndo(t *testing.T) {
 func TestUndoOfAClearingThatAnotherCameAfterSaysSo(t *testing.T) {
 	f := tsNewFake(t)
 	f.tsSetTasks(tsTask(1, "install", "nodejs", "24.11.0", remote.TaskSucceeded))
-	_, tt := tasksWindow(t, f)
+	root, tt := tasksWindow(t, f)
 	tsWaitText(t, tt, "Done")
+	tsWaitInventory(t, root, tt)
 	if err := tt.Click("Clear finished"); err != nil {
 		t.Fatalf("Click(Clear finished): %v", err)
 	}

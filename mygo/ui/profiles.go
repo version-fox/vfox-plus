@@ -74,16 +74,6 @@ func (a *App) availableActions(k kit.Ctx, d *detailState) {
 				}
 			}).Style(s.Shrink(1))
 		})
-		kit.Button(k, func() kit.ButtonSpec {
-			return kit.ButtonSpec{
-				ID: "install-by-name", Kind: kit.TextButton, Icon: "terminal", Label: a.T("availableInstallByName"),
-				Disabled: a.readOnly(d.model),
-				OnClick: func() {
-					known, hasKnown := d.controller.Profile()
-					a.askInstallName(d.name, known, hasKnown, "")
-				},
-			}
-		})
 	})
 }
 
@@ -237,25 +227,28 @@ func (a *App) detectedList(k kit.Ctx, d *detailState, chosen func(), others func
 						subtitle += " · " + install.Note
 					}
 					// A row is keyed by the folder of its install: two installs may have one version.
+					link := func() {
+						if chosen != nil {
+							chosen()
+						}
+						// The row stays while its folder is found, whatever the plugin says of it since.
+						found := install
+						if i := slices.IndexFunc(d.view.Peek().Detected.Value, func(each vfox.DetectedInstall) bool { return each.Path == install.Path }); i >= 0 {
+							found = d.view.Peek().Detected.Value[i]
+						}
+						a.linkOne(d.model, detectedSDK(d.name, found))
+					}
+					// The whole row links, as its button does: no icon of its own, which every row would have.
 					items[i] = kit.ListItemSpec{
 						ID: "found:" + install.Path, Title: install.Version, Subtitle: subtitle, SubtitleLines: 4,
-						Leading: icon(k, "detect"), Wrap: a.itemWraps(),
+						Leading: func(func() kit.Color) { avatar(k, d.name, 40) }, Wrap: a.itemWraps(),
+						OnClick: link, Unavailable: a.readOnly(d.model),
+						Name: a.T("detectLink") + " " + install.Version + ", " + subtitle,
 						Trailing: func() {
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID: "link:" + install.Path, Kind: kit.TonalButton, Icon: "link", Label: a.T("detectLink"),
-									Disabled: a.readOnly(d.model),
-									OnClick: func() {
-										if chosen != nil {
-											chosen()
-										}
-										// The row stays while its folder is found, whatever the plugin says of it since.
-										found := install
-										if i := slices.IndexFunc(d.view.Peek().Detected.Value, func(each vfox.DetectedInstall) bool { return each.Path == install.Path }); i >= 0 {
-											found = d.view.Peek().Detected.Value[i]
-										}
-										a.linkOne(d.model, detectedSDK(d.name, found))
-									},
+									Disabled: a.readOnly(d.model), OnClick: link,
 								}
 							})
 						},
@@ -491,7 +484,7 @@ func (a *App) chooseSearch(d *detailState) {
 // is kept in the settings, so it is the search of the plugin from now on.
 func (a *App) applySearch(d *detailState, value string) {
 	if err := d.controller.ChooseSearch(value); err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(d.model, a.describeError(err))
 		return
 	}
 	a.settingsSaved()
@@ -697,7 +690,7 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 				return
 			}
 			if model.Vfox.Availability() == state.VfoxOutdated {
-				a.notify(a.T("environmentReadOnly"))
+				a.notifyOf(model, a.T("environmentReadOnly"))
 				return
 			}
 			// vfox is asked whether the name can be linked, in the background.
@@ -788,6 +781,7 @@ func (a *App) optionsBody(k kit.Ctx, d *detailState) {
 	mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() {
 		mui.DynamicOn(func() any { return d.view.Get().Effective }, func(any) {
 			p := mui.Untrack(func() profile.Profile { return d.view.Get().Effective })
+			a.pluginLine(k, d)
 			a.variablesSection(k, d.model, p)
 			a.legacySection(k, d.model, p)
 			// A vfox that is too old lists no aliases: they show where they were listed.
@@ -797,6 +791,21 @@ func (a *App) optionsBody(k kit.Ctx, d *detailState) {
 			a.tipsSection(k, p)
 			a.docsSection(k, p)
 		})
+	})
+}
+
+// pluginLine is the version of the plugin, at the head of its options, which is where a person who wants it looks.
+func (a *App) pluginLine(k kit.Ctx, d *detailState) {
+	version := func() string {
+		if r := d.view.Get().Info; r.Has {
+			return r.Value.Version
+		}
+		return ""
+	}
+	mui.Show(func() bool { return version() != "" }, func() {
+		kit.ListGroup(k, func() []kit.ListItemSpec {
+			return []kit.ListItemSpec{{ID: "plugin-version", Title: a.T("sdkPluginVersion", "version", version()), Leading: icon(k, "plugins")}}
+		}).Style(s.Margin(gapM, 0, 0, 0))
 	})
 }
 
@@ -822,16 +831,8 @@ func (a *App) pluginVariable(model *state.EnvModel, key string) string {
 // variableItem is an environment variable of a plugin: a switch for one that is
 // on or off, and otherwise a button that changes it. A binding makes it.
 func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, variable profile.Variable) kit.ListItemSpec {
-	value := a.pluginVariable(model, variable.Key)
-	subtitle := a.T("optionsVariableUnset")
-	if value != "" {
-		subtitle = value
-		if preset, ok := variable.PresetFor(value); ok {
-			subtitle = a.text(preset.Name) + " · " + value
-		}
-	}
 	item := kit.ListItemSpec{
-		ID: "variable:" + variable.Key, Wrap: a.itemWraps(),
+		ID: "variable:" + variable.Key,
 		TitleWidget: func(foreground func() kit.Color) {
 			titleWithTags(k, func() string { return a.text(variable.Label) }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
 				if variable.Advanced {
@@ -846,28 +847,29 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 				// The name of the variable is one word that has no space to break at, and the value is a few words or an address:
 				// both break where the room ends, at the size of the text of the system.
 				kit.Label(k, variable.Key, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
-				kit.Label(k, func() string {
-					value := a.pluginVariable(model, variable.Key)
-					if value == "" {
-						return a.T("optionsVariableUnset")
-					}
-					if preset, ok := variable.PresetFor(value); ok {
-						return a.text(preset.Name) + " · " + value
-					}
-					return value
-				}, kit.Type(kit.BodyMedium), secondary, kit.Lines(2), kit.Breakable())
+				// A variable that is not set shows no value: the default is what is there when the line is not.
+				mui.Show(func() bool { return a.pluginVariable(model, variable.Key) != "" }, func() {
+					kit.Label(k, func() string {
+						value := a.pluginVariable(model, variable.Key)
+						if preset, ok := variable.PresetFor(value); ok {
+							return a.text(preset.Name) + " · " + value
+						}
+						return value
+					}, kit.Type(kit.BodyMedium), secondary, kit.Lines(2), kit.Breakable())
+				})
 			})
 		},
 		Trailing: func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{
-					ID: "change:" + variable.Key, Kind: kit.TonalButton, Label: a.T("optionsVariableChange"),
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				// Every variable has the button: the name says which one it changes.
+				tooltip := a.T("optionsVariableChange")
+				return kit.IconButtonSpec{
+					ID: "change:" + variable.Key, Icon: "edit", Tooltip: tooltip, Name: tooltip + " " + a.text(variable.Label),
 					OnClick: func() { a.askVariable(model, p, variable) },
 				}
 			})
 		},
 	}
-	_ = subtitle
 	if variable.Kind == profile.VariableToggle {
 		on := func() bool { return a.pluginVariable(model, variable.Key) == variable.On }
 		toggle := func() {
@@ -894,7 +896,7 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 func (a *App) setVariable(model *state.EnvModel, p profile.Profile, variable profile.Variable, value string) {
 	apply := func() {
 		if err := model.SetPluginVariable(p, variable.Key, value); err != nil {
-			a.notify(a.describeError(err))
+			a.notifyOf(model, a.describeError(err))
 			return
 		}
 		// The variable is set either way; whether its file holds it is the other half.
@@ -1006,7 +1008,7 @@ func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile)
 	mui.Show(func() bool { return config.Get().Has }, func() {
 		kit.GroupHeader(k, func() string { return a.T("optionsLegacy") }, nil)
 		kit.ListGroup(k, func() []kit.ListItemSpec {
-			enable := a.configSwitch(k, model, keyLegacyEnable, "", a.says("configLegacyEnable"), "")
+			enable := a.configSwitch(k, model, keyLegacyEnable, "", a.says("configLegacyEnable"))
 			enable.Leading, enable.Wrap = nil, a.itemWraps()
 			enable.SubtitleWidget = func(func() kit.Color) {
 				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
@@ -1017,7 +1019,9 @@ func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile)
 			}
 			items := []kit.ListItemSpec{enable}
 			if p.LegacyStrategy {
-				strategy := a.configChoice(k, model, keyLegacyStrategy, a.T("configLegacyStrategy"), a.strategyChoices)
+				// The choice has no meaning while the files are not read: it is not offered.
+				strategy := a.configChoiceUnless(k, model, keyLegacyStrategy, "", a.T("configLegacyStrategy"), a.strategyChoices,
+					func() bool { return !a.configOn(model, keyLegacyEnable) })
 				strategy.Leading = nil
 				items = append(items, strategy)
 			}
@@ -1026,14 +1030,32 @@ func (a *App) legacySection(k kit.Ctx, model *state.EnvModel, p profile.Profile)
 	})
 }
 
+// aliasSection lists the names of the versions of the plugin. A plugin that has none has no section: a name is made from the menu
+// of a version, which is where it belongs.
 func (a *App) aliasSection(k kit.Ctx, d *detailState) {
-	kit.GroupHeader(k, func() string { return a.T("aliasTitle") }, nil)
 	aliases := func() resource[[]vfox.VersionAlias] { return d.view.Get().Aliases }
 	mui.Watch(func() bool { r := aliases(); return !r.Has && r.Err == nil }, func(load, _ bool) {
 		if load {
 			d.controller.Aliases.EnsureLoaded()
 		}
 	})
+	named := func() int {
+		n := 0
+		for _, alias := range aliases().Value {
+			if alias.Sdk == d.name {
+				n++
+			}
+		}
+		return n
+	}
+	mui.Show(func() bool { return !aliases().Has || named() > 0 }, func() {
+		a.aliasList(k, d, aliases)
+	})
+}
+
+// aliasList is the group of the names that the plugin has, with its loading or its failure.
+func (a *App) aliasList(k kit.Ctx, d *detailState, aliases func() resource[[]vfox.VersionAlias]) {
+	kit.GroupHeader(k, func() string { return a.T("aliasTitle") }, nil)
 	mui.Show(func() bool { return !aliases().Has }, func() {
 		mui.Column().Style(s.Height(120)).Children(func() {
 			a.loadingOrError(k, func() string { return a.T("settingsVfoxConfigError") }, func() error { return aliases().Err },
@@ -1049,9 +1071,10 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 				items = append(items, kit.ListItemSpec{
 					ID: "alias:" + alias.Alias, Title: alias.Alias, Subtitle: alias.Target,
 					Trailing: func() {
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID: "unset:" + alias.Alias, Kind: kit.TextButton, Label: a.T("aliasUnset"), Danger: true,
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							tooltip := a.T("aliasUnset")
+							return kit.IconButtonSpec{
+								ID: "unset:" + alias.Alias, Icon: "close", Tooltip: tooltip, Name: tooltip + " " + alias.Alias,
 								Disabled: a.readOnly(d.model),
 								OnClick: func() {
 									model, name, was, target := d.model, d.name, alias.Alias, alias.Target
@@ -1059,7 +1082,7 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 										target = version
 									}
 									command, err := model.Cli.AliasUnset(name, was)
-									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, aliasTarget(model, name, was))
+									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, a.T("undoItemAlias", "name", name, "alias", was), aliasTarget(model, name, was))
 								},
 							}
 						})
@@ -1070,14 +1093,12 @@ func (a *App) aliasSection(k kit.Ctx, d *detailState) {
 		}
 		mui.Show(func() bool { return len(items()) > 0 }, func() { kit.ListGroup(k, items) })
 		mui.Row().Style(s.Margin(gapM, 0, 0, gapL)).Children(func() {
-			// The button gives way to the one beside it: its label goes on another line where the room is short, and the button that
-			// refreshes is not pushed out of the window.
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{
-					ID: "alias-set", Kind: kit.TonalButton, Icon: "add", Label: a.T("aliasSet"), Disabled: a.readOnly(d.model),
+			kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "alias-set", Icon: "add", Tooltip: a.T("aliasSet"), Disabled: a.readOnly(d.model),
 					OnClick: func() { a.askAliasSet(d) },
 				}
-			}).Style(s.Shrink(1))
+			})
 			kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
 					ID: "alias-refresh", Icon: "refresh", Tooltip: a.T("actionRefresh"),
@@ -1185,19 +1206,18 @@ func (a *App) docsSection(k kit.Ctx, p profile.Profile) {
 	if len(p.Docs) == 0 {
 		return
 	}
-	cs := k.Colors()
 	kit.GroupHeader(k, func() string { return a.T("optionsDocs") }, nil)
-	kit.ListGroup(k, func() []kit.ListItemSpec {
-		var items []kit.ListItemSpec
-		// A row is keyed by its place, as two links may go to one address.
+	// The links are chips that open the page, in a row that goes on to the next line where it has no room.
+	mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.GapY(gapS), s.Margin(0, gapL)).Children(func() {
+		// A link is keyed by its place, as two links may go to one address.
 		for i, link := range p.Docs {
 			address := a.text(link.URL)
-			items = append(items, kit.ListItemSpec{
-				ID: fmt.Sprintf("doc:%d", i), Title: a.text(link.Title),
-				Trailing: func() { kit.Icon(k, "openInNew", 24, cs.OnSurfaceVariant, 0) },
-				OnClick:  func() { a.openURL(address) },
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: fmt.Sprintf("doc:%d", i), Kind: kit.OutlinedButton, Icon: "openInNew", Label: a.text(link.Title),
+					OnClick: func() { a.openURL(address) },
+				}
 			})
 		}
-		return items
 	})
 }

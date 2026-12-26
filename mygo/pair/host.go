@@ -26,6 +26,7 @@ import (
 	"sync"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -98,6 +99,14 @@ type HostOptions struct {
 	// A test, or a build whose screens are shown, names them, so that what says them does not depend on the machine that
 	// runs it: a computer with no network has none to pair a phone with, and one with several has a long list of them.
 	Addresses func() []string
+	// Version is the version of the application, which the servers say is the current one to a device that asks for the
+	// updates.
+	Version string
+	// CheckRelease asks for the newest release, update.Check when it is nil.
+	CheckRelease func(ctx context.Context) (update.Release, error)
+	// CheckReleaseEveryTime has the servers ask CheckRelease for every request for the newest release, and keep nothing of what it
+	// answered (see Options.CheckReleaseEveryTime): only a build whose scenarios change what they serve between two questions sets it.
+	CheckReleaseEveryTime bool
 }
 
 // webConfig is what the server for other devices is started for: the part of the
@@ -457,7 +466,11 @@ func (h *Host) startRemote(config webConfig, listener net.Listener) (server *Ser
 		TLSCertFile:      certFile,
 		TLSKeyFile:       keyFile,
 		Control:          h,
-		listener:         listener,
+		Version:          h.options.Version,
+		CheckRelease:     h.options.CheckRelease,
+		// A gateway shows the pages of this server, so the build that changes what it serves between two questions has it keep nothing.
+		CheckReleaseEveryTime: h.options.CheckReleaseEveryTime,
+		listener:              listener,
 	})
 	if err != nil {
 		return nil, "", false, err

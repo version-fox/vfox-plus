@@ -34,9 +34,11 @@ it has and changes nothing with it.
 - Validate user-provided values before passing them: the names of plugins, and
   the aliases that plugins are added as, match `^[a-z][a-z0-9_-]*$` and have 64
   bytes at most (`core.IsValidPluginName`, which the profiles, their schema and the
-  folders of the plugins that are read take too); versions must not start with `-`, must not
+  folders of the plugins that are read take too); versions (`core.IsValidVersion`, which the
+  versions that a group remembers are held to as well) must not start with `-`, must not
   contain white space of any script (the no-break space and the vertical tab
-  too), a control character (NUL, escape) or `@`, and must not be a path, that
+  too), a control or format character (NUL, escape, a zero-width space), `@` or a character that a shell reads as more than
+  a name (``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``), and must not be a path, that
   is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
   dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
@@ -510,6 +512,23 @@ adds a missing plugin first. It never runs `vfox install --all`. A missing tool 
 version vfox may not be asked for ([Process](#process)) is not installed: the interfaces say why
 instead of offering to install it.
 
+A `vfox use --project` in a folder with only a `.tool-versions` writes that `.vfox.toml`. The
+`.tool-versions` stays, but vfox reads it no more, also once the `.vfox.toml` names no tool: a plugin that
+is taken out (`vfox unuse --project`) does not get back what the `.tool-versions` asked for. So the undo of
+a use, in a [group](ui-spec.md#confirmations-and-dialogs) or in a plan, puts that version back with `vfox use --project`,
+and only where that writes it as it was written, which is the name of an installed version: vfox writes
+what a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds) and
+refuses a name that no installed version stands for. Where it would not, the project is left as it is and
+the undo says so; it never takes the plugin out. The same holds for what a `.vfox.toml` or `vfox.toml` asks
+for and vfox does not have in effect there, such as a version that someone wrote in part by hand: a plan uses
+it, although its name matches, and the undo of that use writes no other version in its place. Where the use
+wrote the very name that was there, as that of a version that was not installed yet does, there is nothing to
+put back but the `--unlink` that the use left out. A version that no command carries (`22.*`) is named with
+why. The other version files, such as `.nvmrc`, lose nothing: vfox reads them again once the plugin is out
+of the `.vfox.toml`. For the same reason, the undo of a use in a group compares the project file with what
+vfox wrote there for the use, which the application reads right after the task succeeds, and not with the
+name that was asked for.
+
 ### SDKs on the machine
 
 What is already on the machine is listed, without linking anything, by `vfox link --detect <sdk>`
@@ -700,12 +719,41 @@ answer of a search without arguments for `cache.availableHookDuration`, one for
 each setting of the variables that the plugin reads, so a changed mirror shows in
 the list at once; a search with arguments is not kept.
 
+### What vfox 1.1.1 cannot be asked
+
+Two things that other managers (nvm-desktop) offer have no mechanism in vfox, so
+the application does not offer them; a control would only be a promise that vfox
+does not keep.
+
+- **An architecture to install.** `vfox install --help` takes `--all`, `--yes`,
+  `--reinstall`, `--use` and `--as`, no architecture; `vfox config -l` has no such
+  key; the binary reads no `VFOX_ARCH` (its `VFOX_*` variables are `VFOX_HOME`,
+  `VFOX_ORIG_PATH` and the ones of shell integration). A plugin gets the platform
+  in the global `RUNTIME.osType` and `RUNTIME.archType`, which are Go's `GOOS` and
+  `GOARCH` *of the vfox binary* (the guide of vfox-java and vfox-flutter says so;
+  changing them is a way to test a plugin, [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html),
+  not a setting of an install). So an install is always for the architecture of
+  the vfox that runs it; an x86 build on an arm64 machine needs an x86 vfox, or a
+  plugin that has its own option (those appear as the options of its profile, such
+  as a mirror or a variable the plugin reads). `--as` names a second copy of a
+  version; it does not change what is installed.
+- **A name for the version file.** vfox writes `.vfox.toml` and nothing else. The
+  names it *reads* besides it (`.nvmrc`, `.node-version`, `.sdkmanrc`,
+  `.tool-versions`, `gradle/wrapper/gradle-wrapper.properties`, …) are declared by
+  each plugin (`LegacyFilenames`), not by the user. What the user decides are the
+  two settings of `legacyVersionFile` (`enable`, `strategy`), and those are on the
+  settings page of all three frontends and, per plugin, on its Options tab, which
+  lists the files that the plugin reads. A project with a `.vfox.toml` is read
+  from it first; a version from another file is shown as "From a version file"
+  and cannot be removed or written there.
+
 ### Commands a GUI does not run
 
 | Command                                      | Why |
 | -------------------------------------------- | --- |
 | `vfox activate`, `vfox env`                  | Shell integration: they print shell code or a session environment. The GUI shows how to [activate a shell](#activating-a-shell) instead; only for Nushell, whose once command writes its own script, does it [run `vfox activate`](#activating-on-request), when a person asks for it. |
-| `vfox use --session`, `vfox exec`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox use --session`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox exec` | Runs a program and ends; the interface does not run it. A version offers its command to copy, `vfox exec <sdk>@<version> --`, and on the desktop a terminal opened in that environment. |
 | `vfox upgrade`                               | Replaces the vfox executable, which a package manager or an installer usually owns; vfox is upgraded the way it was installed, or the latest release is [installed](#installing-vfox) into the folder of the user when a person asks for it. |
 
 ### Installing vfox

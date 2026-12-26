@@ -59,7 +59,7 @@ func pluginsScenario(s *appsession.Session) {
 	for _, p := range profilePlugins {
 		s.Navigate(appsession.Toolchain)
 		s.ClickItem(p.name)
-		s.WaitForText(p.description)
+		s.WaitForText("Options")
 		s.Step(p.name)
 	}
 
@@ -84,7 +84,7 @@ func pluginsScenario(s *appsession.Session) {
 	s.ClickItem("zig")
 	s.ClickButton("Add version")
 	s.Fill("Filter versions", "0.17.1", false)
-	s.WaitForText("1 version")
+	s.WaitForText("0.17.1")
 	s.ClickButtonNear("0.17.1", "Install")
 	s.WaitForTask("Install zig@0.17.1")
 	s.Step("installed")

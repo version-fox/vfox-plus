@@ -85,15 +85,47 @@ type ListItemSpec struct {
 	// its state (Selected, Tone): what Leading makes takes it as its colour, as a function (Ink), and follows it.
 	Leading func(foreground func() Color)
 	// Title is the first line, in the body large style; TitleWidget replaces it
-	// when set, in the colour of the content as Leading is.
+	// when set, in the colour of the content as Leading is. Where a widget builds the title, Title is what it stands for: the whole text,
+	// which names the item and which the census reads, and which the room of the text is measured by (textBasis), so that the widget takes
+	// the room that the plain title would.
 	Title       string
 	TitleStyle  *TextStyle
 	TitleWidget func(foreground func() Color)
+	// TitleCount is the number that the Title says, where it says one that changes while the item is watched (`12 more queued`): the title
+	// is drawn as one paragraph that has its number in it, which rolls as the count changes, with the separators of its groups of digits
+	// where the language writes them (SplitNumber). It wraps as a plain title does, at its words, goes on as many lines as it needs, and is
+	// the same picture as the plain title where it rests. The title stays the whole text, whatever the roll: it names the item, the census
+	// reads it as the one text of the title, with the number that it rolls as its Node.Counted, and assistive technology reads it once, as
+	// it reads a plain title; and the room that the text asks of its line is that of the whole text. A Title that says no number is a
+	// plain title, whatever the count is, and so is one that writes the count in more than one number (`jdk21 (21)` for 21). Whether the item has a count is read as its text is made, and again as the title or the subtitle
+	// come or go; the number follows TitleCount, and the title is not made again as it changes, which would end its roll. A TitleWidget
+	// replaces the title and its count. It is nil for a title that says no number that changes.
+	TitleCount func() int
 	// Subtitle is the second line, in the body medium style; SubtitleWidget
 	// replaces it when set, in the secondary colour of the content.
 	Subtitle       string
 	SubtitleLines  int
 	SubtitleWidget func(foreground func() Color)
+	// SubtitleCount is the number that the Subtitle says, where it says one that changes while the item is watched (`12 projects · nodejs 22.21.0`):
+	// the subtitle is drawn as one paragraph that has its number in it, which rolls as the count changes, with what TitleCount has: the separators
+	// of its groups of digits where the language writes them, the wrap at its words, the same picture as the plain subtitle where it rests, the
+	// whole text as the one text of the census with the number that it rolls as its Node.Counted, the room that the text asks of its line, the
+	// cut at SubtitleLines with an ellipsis, and a number that is in its place at once where nothing moves. The subtitle is not made again as the
+	// number changes, which would end its roll, and whether the item has a count is read as its text is made, and again as the title or the
+	// subtitle come or go.
+	//
+	// The subtitle says its count first, and the words after it may have numbers of their own: the number is found as a line that says its count
+	// first has it (leadingNumber). Where one number of the text writes the count, it is that one; where several do (`22 projects · nodejs 22`)
+	// it is the one that begins the text, and a text that has several and does not begin with one of them (`nodejs 22 · 22 projects`) cannot
+	// say which is the count, and is the plain subtitle. A version is no count whatever its digits are: the `2` and the `22` of
+	// `nodejs 22.21.0` are parts of a number that goes on. A Subtitle that says no number is the plain subtitle, whatever the count is. A
+	// SubtitleWidget replaces the subtitle and its count. It is nil for a subtitle that says no number that changes.
+	//
+	// The number is one box, and the two ways that a subtitle with it is not the plain one are where a cut at SubtitleLines falls: a cut that
+	// goes through the number shows it whole or not at all, where the plain subtitle shows the digits that the line has the room for before
+	// its ellipsis, and the ellipsis of a subtitle that is cut at one line may come a letter after that of the plain subtitle. The subtitle of a
+	// group of projects says its count first, in the first line, and is neither.
+	SubtitleCount func() int
 	// Trailing builds what is shown after the text: as the item is made, and again only as the title, the subtitle or their
 	// widgets come or go, so that the focus on its controls stays as the item wraps or what is below it changes. Leave it
 	// nil where there is nothing to show: what it builds has a box of its own, which takes its space beside the text.
@@ -124,6 +156,14 @@ type ListItemSpec struct {
 	Wrap bool
 	// Name names the item for assistive technology; the title by default.
 	Name string
+	// Tip is what a tooltip says while the pointer rests on the item or the keyboard is on it: the detail that is there for those
+	// who look for it, and does not take a line of every row.
+	Tip string
+	// Parts builds the motions of the whole row, once, as the row is made (the builders above are called then too): its pulse
+	// (NewPulse), its rise (Rise), whatever of the primitives of motion moves an element. The row takes them as one pose
+	// (Pose), which restyles and lays out nothing and draws no layer. A motion that follows a value is made here, in the scope
+	// of the row, and not in the function that gives the spec, which runs again. Leave it nil for a row that does not move.
+	Parts func() []Part
 }
 
 // ListItemValue is what ListItem takes: a ListItemSpec, which it reads once, or a function giving one, which it follows.
@@ -157,16 +197,16 @@ func (it ListItemSpec) padding() s.Edges { return s.Pad(it.pad()...) }
 
 // itemShape is what parts an item has, which it makes anew as they change.
 type itemShape struct {
-	leading, title, titleWidget, subtitle, subtitleWidget, trailing bool
-	titleStyle                                                      TextStyle
-	subtitleLines                                                   int
+	leading, title, titleWidget, titleCount, subtitle, subtitleWidget, subtitleCount, trailing bool
+	titleStyle                                                                                 TextStyle
+	subtitleLines                                                                              int
 }
 
 // leadingShape is what the leading of the item is made anew with: whether there is one, and what the item says, as it may
 // say how the item stands.
 func (it ListItemSpec) leadingShape() itemShape {
 	shape := it.textShape()
-	shape.leading = it.Leading != nil
+	shape.leading, shape.titleCount, shape.subtitleCount = it.Leading != nil, false, false
 	return shape
 }
 
@@ -177,8 +217,8 @@ func (it ListItemSpec) textShape() itemShape {
 		style = *it.TitleStyle
 	}
 	return itemShape{
-		title: it.Title != "", titleWidget: it.TitleWidget != nil, subtitle: it.Subtitle != "",
-		subtitleWidget: it.SubtitleWidget != nil, titleStyle: style, subtitleLines: it.SubtitleLines,
+		title: it.Title != "", titleWidget: it.TitleWidget != nil, titleCount: it.TitleCount != nil, subtitle: it.Subtitle != "",
+		subtitleWidget: it.SubtitleWidget != nil, subtitleCount: it.SubtitleCount != nil, titleStyle: style, subtitleLines: it.SubtitleLines,
 	}
 }
 
@@ -186,7 +226,7 @@ func (it ListItemSpec) textShape() itemShape {
 // says, not how it looks or is laid out.
 func (it ListItemSpec) trailingShape() itemShape {
 	shape := it.textShape()
-	shape.trailing, shape.titleStyle, shape.subtitleLines = it.Trailing != nil, TextStyle{}, 0
+	shape.trailing, shape.titleStyle, shape.subtitleLines, shape.titleCount, shape.subtitleCount = it.Trailing != nil, TextStyle{}, 0, false, false
 	return shape
 }
 
@@ -207,10 +247,11 @@ func (it ListItemSpec) colors() (background, foreground, secondary, iconColor Co
 }
 
 // ListItem is an item of a segmented list.
-func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, false) }
+func ListItem[L ListItemValue](k Ctx, spec L) ui.Element { return listItem(k, spec, listOptions{}) }
 
-// listItem is ListItem, which, where collapse says so, grows in as it comes and collapses out as it goes (CollapseRows).
-func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
+// listItem is ListItem, which, where rows says so, grows in as it comes and collapses out as it goes (CollapseRows) and glides to
+// the place that the layout gives it (ReorderRows).
+func listItem[L ListItemValue](k Ctx, spec L, rows listOptions) ui.Element {
 	it := follow[ListItemSpec](spec)
 	first := peek(it)
 	env := k.Env
@@ -241,6 +282,7 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 			inert:       func() bool { return it().OnClick == nil },
 			onClick:     func() func() { return peek(it).OnClick },
 			unavailable: func() bool { return it().Unavailable },
+			tooltip:     func() string { return it().Tip },
 		})
 		if changes[ListItemSpec](spec) {
 			ui.Effect(func() { el.TabStop(!it().Unavailable) })
@@ -261,6 +303,7 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 			el.Key(first.ID)
 		}
 		en = k.register(el, Node{Role: RoleListItem}, liveNode{name: name, selected: func() bool { return it().Selected }})
+		tooltipOf(k, el, func() string { return it().Tip })
 	}
 	if en != nil {
 		en.node.PadLeft, en.node.PadRight = sidePadding(first.pad())
@@ -297,8 +340,12 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 	resolved := func(c func() Color) func() s.Color { return func() s.Color { return c().In(env.theme.Get()) } }
 	el.Style(s.Padding(func() s.Edges { return it().padding() }), s.Gap(16), s.Background(resolved(background)),
 		s.TextColor(resolved(foreground)), radiiAttr(radii))
-	if collapse {
-		el.Style(rowCollapse(env))
+	if rows.collapse || rows.reorder {
+		el.Style(rowMotion(env, rows))
+	}
+	// The motions of the whole row (its pulse, its rise) are one pose of it, made once with the row.
+	if first.Parts != nil {
+		Pose(el, first.Parts()...)
 	}
 	if interactive {
 		paintPress(k, el, en, in, radii, resolved(foreground))
@@ -324,13 +371,48 @@ func listItem[L ListItemValue](k Ctx, spec L, collapse bool) ui.Element {
 				case shape.titleWidget:
 					built(spec.TitleWidget, foreground)
 				case shape.title:
-					Label(k, func() string { return it().Title }, shape.titleStyle, foreground, Breakable())
+					title := func() string { return it().Title }
+					plain := func() { Label(k, title, shape.titleStyle, foreground, Breakable()) }
+					if !shape.titleCount {
+						plain()
+						break
+					}
+					// A title that says its number rolls it, in a paragraph that follows the title and the count and is not made again as
+					// the number changes; a title that says none is the plain title. The paragraph is held to the width of the text, as a
+					// plain title is, so that its words wrap where the room ends. It is the one text of the title for the census and for
+					// what assistive technology reads.
+					count := func() int {
+						if n := it().TitleCount; n != nil {
+							return n()
+						}
+						return -1
+					}
+					ui.Show(func() bool { _, _, ok := SplitAtNumber(title(), count()); return ok }, func() {
+						counted(k, title, count, shape.titleStyle, foreground, 0, lineText).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)))
+					}, plain)
 				}
 				switch {
 				case shape.subtitleWidget:
 					built(spec.SubtitleWidget, secondary)
 				case shape.subtitle:
-					Label(k, func() string { return it().Subtitle }, Type(BodyMedium), secondary, Lines(shape.subtitleLines), Breakable())
+					subtitle := func() string { return it().Subtitle }
+					plain := func() { Label(k, subtitle, Type(BodyMedium), secondary, Lines(shape.subtitleLines), Breakable()) }
+					if !shape.subtitleCount {
+						plain()
+						break
+					}
+					// A subtitle that says its number rolls it, as a title does, in a paragraph that is cut where the plain subtitle is cut: the
+					// number is the one that the subtitle says first (leadingNumber), and a subtitle that says none, or that does not say which, is
+					// the plain subtitle.
+					count := func() int {
+						if n := it().SubtitleCount; n != nil {
+							return n()
+						}
+						return -1
+					}
+					ui.Show(func() bool { _, _, _, ok := splitNumberBy(subtitle(), count(), leadingNumber); return ok }, func() {
+						counted(k, subtitle, count, Type(BodyMedium), secondary, shape.subtitleLines, lineSubtitle).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)))
+					}, plain)
 				}
 			})
 		})
@@ -386,8 +468,10 @@ const textRoom = 6
 
 // textBasis is the width in dp that the text of the item asks for before a control may sit beside it: the width of its
 // longest line when that is less than textRoom ems, and textRoom ems otherwise, and never less than its longest word (the
-// control goes under the text before the word is broken); a text that is built by a widget asks for textRoom ems, and the page
-// that builds it says when the control goes under it (ListItemSpec.Wrap). A binding that calls it follows the text scale.
+// control goes under the text before the word is broken). A text that is built by a widget asks for what the text that it stands
+// for asks for (Title, Subtitle), as the plain text does, so that the widget takes the room of the text and the control beside it is
+// where it would be beside the text; where the item says no text for the widget it asks for textRoom ems, and the page that builds
+// it says when the control goes under it (ListItemSpec.Wrap). A binding that calls it follows the text scale.
 func textBasis(k Ctx, it ListItemSpec) float32 {
 	style := Type(BodyLarge)
 	if it.TitleStyle != nil {
@@ -395,7 +479,7 @@ func textBasis(k Ctx, it ListItemSpec) float32 {
 	}
 	scale := k.TextScale()
 	room := textRoom * style.Size * scale
-	if it.TitleWidget != nil || it.SubtitleWidget != nil {
+	if it.TitleWidget != nil && it.Title == "" || it.SubtitleWidget != nil && it.Subtitle == "" {
 		return room
 	}
 	natural, word := float32(0), float32(0)
@@ -462,7 +546,7 @@ func keysOf(items []ListItemSpec) []rowKey {
 // ListOption changes how ListGroup draws its rows.
 type ListOption func(*listOptions)
 
-type listOptions struct{ collapse bool }
+type listOptions struct{ collapse, reorder bool }
 
 // CollapseRows has the rows of a group that come after it was shown grow in, and those that go collapse out, on the default
 // spatial spring, the rows after them following: a row that is taken out of a list does not vanish, and the list does not jump. It
@@ -472,12 +556,26 @@ type listOptions struct{ collapse bool }
 // do not move: the page that has it arrives as a whole.
 func CollapseRows() ListOption { return func(o *listOptions) { o.collapse = true } }
 
+// ReorderRows has the rows of a group that the layout moves, as another row comes or goes or the items are put in another order,
+// glide to their new places on the default spatial spring and not jump there (Reorder). It names only the position, so it moves
+// no row that stays, makes no layer, and goes with CollapseRows: the rows that come and go collapse and grow, and those after
+// them glide.
+func ReorderRows() ListOption { return func(o *listOptions) { o.reorder = true } }
+
 // rowCollapse is the style of a row that grows in as it comes and collapses out as it goes: the room that it takes follows the
 // spring, and nothing else of it is animated (a Pose transition names the one thing that moves, which nothing but the coming
 // and the going changes).
-func rowCollapse(env *Env) s.Attr {
+func rowCollapse(env *Env) s.Attr { return rowMotion(env, listOptions{collapse: true}) }
+
+// rowMotion is the style of a row that moves as the group asks: the room that it takes (collapse) and its place (reorder),
+// on the default spatial spring, each only where it is asked for.
+func rowMotion(env *Env, rows listOptions) s.Attr {
 	return s.Dynamic(func() s.Attr {
-		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: true}))
+		moves := transition(env.theme.Get(), DefaultSpatial, ui.Transition{Pose: rows.collapse, Position: rows.reorder})
+		if !rows.collapse {
+			return moves
+		}
+		return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)), moves)
 	})
 }
 
@@ -521,7 +619,7 @@ func ListGroup[L ListItems](k Ctx, items L, options ...ListOption) ui.Element {
 					last.Position = PositionOf(i, len(list))
 				}
 				return last
-			}, o.collapse)
+			}, o)
 		})
 	})
 }

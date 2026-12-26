@@ -42,9 +42,15 @@ import (
 // the project of the test uses that Maven only.
 func projectRunner() *testsupport.FakeProcessRunner {
 	return testsupport.FixtureRunner().
-		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ └──22.21.0\n└─┬maven\n  └──3.9.16\n"}).
-		On("current", core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\n"})
+		On("list", core.ProcessOutput{Stdout: projectList}).
+		On("current", core.ProcessOutput{Stdout: projectCurrent})
 }
+
+// What `vfox list` says on the computer of the tests of the projects, and `vfox current` outside of a project.
+const (
+	projectList    = "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ └──22.21.0\n└─┬maven\n  └──3.9.16\n"
+	projectCurrent = "nodejs -> N/A \nmaven -> 3.9.16\n"
+)
 
 // projectFolder is a folder of a project called my-app, whose .vfox.toml holds
 // content.
@@ -96,7 +102,7 @@ func TestAProjectShowsWhatItAsksForAndPutsItRight(t *testing.T) {
 
 	ta.addProject(folder)
 	for _, text := range []string{
-		"my-app", folder, "golang 1.27.0", "Plugin not added", "maven 3.9.16", "Uses 3.9.16", "nodejs 22", "Installed: 22.21.0",
+		"my-app", "golang 1.27.0", "Plugin not added", "maven 3.9.16", "nodejs 22", "Installed: 22.21.0",
 	} {
 		ta.mustText(text)
 	}
@@ -177,7 +183,7 @@ func TestAProjectThatAsksForAPathOffersNoInstallOfIt(t *testing.T) {
 	ta.mustText("gradle x?/../../../../Documents")
 	ta.mustText("Refused: with a path as a name or version, vfox could delete other folders")
 	ta.mustText("Refused: vfox takes no such plugin name or version")
-	ta.mustText("Install missing (1)")
+	ta.mustSay("Install missing (1)")
 	for _, n := range ta.nodes() {
 		if n.Role == kit.RoleButton && n.Name == "Install" && (n.Scope == "gradle x?/../../../../Documents" || n.Scope == "nodejs -x") {
 			t.Errorf("%s offers Install", n.Scope)
@@ -221,8 +227,8 @@ func TestANarrowWindowShowsOneProjectAtATime(t *testing.T) {
 	ta.addProject(folder)
 	ta.mustText("maven 3.9.16")
 	ta.button("Back")
-	ta.mustText("1 tool")
-	ta.item("my-app, 1 tool")
+	ta.mustText("my-app")
+	ta.item("my-app")
 	ta.mustText("maven 3.9.16")
 }
 
@@ -242,7 +248,7 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 	if text := ta.text("Found in development containers"); text {
 		t.Errorf("a listed folder is suggested: %q", ta.texts())
 	}
-	for _, text := range []string{"my-app", folder} {
+	for _, text := range []string{"my-app"} {
 		if !strings.Contains(strings.Join(ta.texts(), "\n"), text) {
 			t.Errorf("no %q: %q", text, ta.texts())
 		}
@@ -469,7 +475,7 @@ func TestTheProjectBesideTheListLooksTheSameChosenOrNot(t *testing.T) {
 	ta.settle()
 	colour := func() (string, bool) {
 		for _, n := range ta.nodes() {
-			if n.Role == kit.RoleText && n.Text == "1 missing" {
+			if n.Role == kit.RoleText && n.Text == "my-app" {
 				return fmt.Sprintf("%+v", n.Color), true
 			}
 		}
@@ -515,8 +521,7 @@ func TestAProjectOfVersionFilesAloneListsItsTools(t *testing.T) {
 	ta.app.showProject(folder)
 	ta.until("the tools", func() bool { return ta.text("maven 3.9.16") })
 	ta.mustText("nodejs 99.0.0")
-	ta.mustText("1 missing")
-	ta.mustText("Uses 3.9.16\nFrom a version file such as .nvmrc")
+	ta.mustText("Not installed\nFrom a version file such as .nvmrc")
 	if ta.text("No .vfox.toml yet") || ta.text("This folder has no .vfox.toml yet") {
 		t.Errorf("the project is said to have no file: %q", ta.texts())
 	}

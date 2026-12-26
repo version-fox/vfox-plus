@@ -50,12 +50,8 @@ var officialDetections = map[string]struct {
 func official(args []string, wd, fixtures string, reply func(string) int, out io.Writer) (code int, answered bool) {
 	joined := strings.Join(args, " ")
 	switch {
-	case joined == "list":
-		return reply("list-official"), true
 	case joined == "current" && hasProjectFile(wd):
 		return projectCurrent(wd, fixtures, out), true
-	case joined == "current":
-		return reply("current-official"), true
 	case joined == "doctor --json" || strings.HasPrefix(joined, "doctor --json "):
 		if os.Getenv("__VFOX_SHELL") == "" {
 			reply("doctor-json-official-not-activated")
@@ -121,7 +117,7 @@ func officialPath(target, fixtures string, out io.Writer) int {
 // versions, but for those that the project asks for, which are in effect where they
 // are installed and else none.
 func projectCurrent(wd, fixtures string, out io.Writer) int {
-	current, err := os.ReadFile(filepath.Join(fixtures, "current-official.stdout")) //nolint:gosec // A file of the fixtures.
+	current, _, err := currentText(fixtures, "current-official", os.Getenv(StateVariable))
 	if err != nil {
 		fmt.Fprintln(out, err)
 		return 1
@@ -138,7 +134,7 @@ func projectCurrent(wd, fixtures string, out io.Writer) int {
 	}
 	installed := installedTree(string(list))
 	asked := projectTools(string(project))
-	for _, line := range strings.Split(strings.TrimRight(string(current), "\n"), "\n") {
+	for _, line := range strings.Split(strings.TrimRight(current, "\n"), "\n") {
 		name, _, _ := strings.Cut(line, " -> ")
 		if version, ok := asked[name]; ok {
 			line = name + " -> N/A "

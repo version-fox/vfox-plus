@@ -16,14 +16,15 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, ApiError, confirmDlg, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
-import { loadProjects, loadTasks, reloadProjects } from "./data";
+import { api, apiIn, ApiError, confirmDlg, inEnvironment, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { loadProjects, loadTasks, reloadProjects, reloadProjectsOf } from "./data";
 import { t, tf } from "./i18n";
-import { findProject, installableTools, toolTask } from "./project-model";
+import { findProject, installableTools, namesApart, toolTask } from "./project-model";
+import { forgetDrop } from "./project-motion";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { askedSince, isActive, notUndone, putBack, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { growFrom } from "./transition";
 
 /** Opens a project, growing from the element that was activated. */
@@ -53,10 +54,11 @@ export async function retryProject(path: string): Promise<void> {
 
 /** Queues the installation of every version of a project that only installing puts right. */
 export async function installMissing(path: string): Promise<void> {
+  const environment = state.environment;
   try {
     await api("/api/projects/install", { method: "POST", body: JSON.stringify({ path }) });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   await loadTasks();
 }
@@ -91,29 +93,36 @@ export async function removeTool(project: Project, tool: ProjectTool): Promise<v
     if (await confirmDlg(tf("removeToolTitle", { name: tool.sdk }), t("removeToolBody"), t("removeTool"), true)) await runTask(request);
     return;
   }
-  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), (since, taken) => void useAgain(project.path, tool, since, taken));
+  // Named as the projects are listed now, two folders of one name told apart: by the time that Undo says it, the page may show others.
+  const listed = state.projects?.projects ?? [];
+  const at = listed.findIndex((one) => one.path === project.path);
+  const item = tf("undoItemProject", { name: tool.sdk, project: at >= 0 ? namesApart(listed)[at] : project.name });
+  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), item, (environment, since, taken) =>
+    void useAgain(environment, item, project.path, tool, since, taken),
+  );
 }
 
 // Has a project use the version again, as Undo of taking its tool out with the task `since` does, unless anything was asked
 // for since that changes the tool or removes the version, the project file asks for another one by now, or a use of another
 // one waits. The files of the projects are read anew first: they change by hand, too. Nothing is written where the tasks or
-// the project cannot be read.
-async function useAgain(path: string, tool: ProjectTool, since: number | undefined, taken: UndoTaken): Promise<void> {
+// the project cannot be read. Every request is about `environment`, that of the change, whatever the page shows by then;
+// `item` names what is left as it is.
+async function useAgain(environment: string, item: string, path: string, tool: ProjectTool, since: number | undefined, taken: UndoTaken): Promise<void> {
   // The version that the project file asked for as the task ran, which a terminal may have changed before the task,
   // wins over what the page showed. Newer servers decline an undo if they could not read it; the legacy variant falls back.
   const required = taken.kind === "known" ? taken.version : tool.required;
   const unlink = taken.kind === "known" ? taken.unlink : !!tool.unlink;
-  const environment = state.environment;
   // The tasks first: what one that ends meanwhile wrote shows in the projects that are read after.
   const tasks = await loadTasks();
-  const read = tasks && (await reloadProjects());
-  if (environment !== state.environment) return;
-  const project = read ? findProject(read, path) : undefined;
-  if (!project || project.loading || project.error) {
-    snack(t("undoUnchecked"));
+  const read = tasks && (await reloadProjectsOf(environment));
+  // What was read for this Undo, and what the page shows of the project by then where it shows the environment of the change, which is what a
+  // later read said where one was answered first. Neither stands for the other: the file is written only where both say that it may be.
+  const counted = environment === state.environment ? [read, state.projects] : [read];
+  const found = counted.map((projects) => findProject(projects, path));
+  if (!found.every((project): project is Project => !!project && !project.loading && !project.error)) {
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
-  const now = project.tools.find((one) => one.sdk === tool.sdk);
   const waiting = state.tasks.some(
     (task) =>
       isActive(task) &&
@@ -131,24 +140,36 @@ async function useAgain(path: string, tool: ProjectTool, since: number | undefin
         ? task.operation === "unuse" ||
           ((task.operation === "use" || task.operation === "installUse") && (task.version !== required || !!task.unlink !== unlink))
         : task.operation === "removePlugin" || (task.operation === "uninstall" && task.version === required)),
+    environment,
   );
   // What a version file such as .nvmrc asks for is none of the project file.
-  if (changed || waiting || (now && !now.legacy && (now.required !== required || !!now.unlink !== unlink))) snack(t("undoChangedSince"));
-  else await useInProject(path, tool.sdk, required, unlink);
+  const elsewhere = found.some((project) => {
+    const now = project.tools.find((one) => one.sdk === tool.sdk);
+    return !!now && !now.legacy && (now.required !== required || !!now.unlink !== unlink);
+  });
+  if (changed || waiting || elsewhere) notUndone(environment, item, t("undoChangedSince"));
+  else await putBack(environment, item, useRequest(path, tool.sdk, required, unlink));
 }
 
-/** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */
-export async function requestProject(path: string): Promise<string | null> {
-  const environment = state.environment;
+/**
+ * Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. It is added
+ * to `environment`, which the page may not show by now, as with the Undo of a removal: the page then shows nothing of it.
+ */
+export async function requestProject(path: string, environment = state.environment): Promise<string | null> {
+  const send = { method: "POST", body: JSON.stringify({ path }) };
   let projects: Projects;
   try {
-    projects = (await api("/api/projects", { method: "POST", body: JSON.stringify({ path }) })) as Projects;
+    projects = (await (environment === state.environment ? api("/api/projects", send) : apiIn(environment, "/api/projects", send))) as Projects;
   } catch (error) {
     await loadProjects();
     // The computer added it and could not write the settings that say so: it is there all the same, as the desktop says it, so
     // what failed is said and it is opened.
-    if (!(error instanceof ApiError && error.code === "settingsNotSaved")) return messageOf(error);
-    showError(messageOf(error));
+    if (!(error instanceof ApiError && error.code === "settingsNotSaved")) {
+      // The row that the button would have made does not come: the place of the button is none of a row that comes later.
+      forgetDrop("project:" + path);
+      return messageOf(error);
+    }
+    showError(inEnvironment(environment, messageOf(error)));
     if (environment === state.environment) openProject(path);
     return null;
   }
@@ -160,10 +181,10 @@ export async function requestProject(path: string): Promise<string | null> {
   return null;
 }
 
-/** Adds a folder that the computer suggests, and opens it; whether the computer took it. A refusal is said in a message. */
-export async function addProject(path: string): Promise<boolean> {
-  const refusal = await requestProject(path);
-  if (refusal !== null) showError(refusal);
+/** Adds a folder that the computer suggests, and opens it; whether the computer took it. A refusal is said in a message. `environment` is as in `requestProject`. */
+export async function addProject(path: string, environment = state.environment): Promise<boolean> {
+  const refusal = await requestProject(path, environment);
+  if (refusal !== null) showError(inEnvironment(environment, refusal));
   return refusal === null;
 }
 
@@ -173,27 +194,31 @@ export async function addProject(path: string): Promise<boolean> {
  * which opens the project again.
  */
 export async function removeProject(path: string): Promise<void> {
+  // The project that Undo puts back rises into its place: it has no button that added it, and none of an earlier adding is left for it.
+  forgetDrop("project:" + path);
   const environment = state.environment;
   const listed = state.projects?.projects ?? [];
   const project = listed.find((one) => one.path === path);
   // Two folders of one name, whose snack bars would read the same, are told apart by where they are.
   const name = !project || listed.some((one) => one !== project && one.name === project.name) ? path : project.name;
-  // Once the computer has forgotten it: its own page is left for the list, and the snack bar offers to put it back.
+  // Once the computer has forgotten it: its own page is left for the list, and the snack bar offers to put it back, wherever the person is.
   const removed = () => {
-    if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
-    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path), false, true);
+    if (environment === state.environment && state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
+    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path, environment), false, environment);
   };
   try {
     const projects = (await api("/api/projects?path=" + encodeURIComponent(path), { method: "DELETE" })) as Projects;
-    if (environment !== state.environment) return;
-    state.projects = projects;
-    update();
+    // The page that shows another environment by now has none of the projects of this one.
+    if (environment === state.environment) {
+      state.projects = projects;
+      update();
+    }
     removed();
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     await loadProjects();
     // The computer forgot the project and could not write the settings that say so: it is gone all the same, as the desktop says
     // it, and is put back the same.
-    if (error instanceof ApiError && error.code === "settingsNotSaved" && environment === state.environment) removed();
+    if (error instanceof ApiError && error.code === "settingsNotSaved") removed();
   }
 }

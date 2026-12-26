@@ -128,3 +128,17 @@ func TestFindCommandsLooksAtTheFiles(t *testing.T) {
 		}
 	}
 }
+
+// The paths of Windows are the same whatever the case of their letters.
+func TestTheFilesOfVfoxAreTheSameWhateverTheCaseOnWindows(t *testing.T) {
+	environment := map[string]string{"VFOX_HOME": `C:\Users\Me\Tools\Vfox`}
+	if vfox.IsCommandOfTheMachine("windows", environment, `c:\users\me\tools\vfox\sdk\node.exe`) {
+		t.Error("a file below VFOX_HOME is vfox's, whatever its case")
+	}
+	if vfox.IsCommandOfTheMachine("windows", nil, `C:\Users\Me\.VFOX\cache\node.exe`) {
+		t.Error("a file below .vfox is vfox's, whatever its case")
+	}
+	if !vfox.IsCommandOfTheMachine("linux", map[string]string{"VFOX_HOME": "/opt/Vfox"}, "/opt/vfox/node") {
+		t.Error("elsewhere the case counts")
+	}
+}

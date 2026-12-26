@@ -16,7 +16,10 @@ package measureapk
 
 // The device that a run acts on, and what the run changes of it. A run installs the app over the one that is there,
 // clears its data (--check-restore), turns the WiFi off (--mobile-network), changes the theme of the system (--pictures)
-// and the weight of the text (--check-back-after-recreation), and turns backups on (--check-restore): it is for an
+// and the weight of the text (--check-back-after-recreation), and turns backups on (--check-restore); it grants the
+// camera to the app and writes pictures over the file that the emulator reads as its camera (--check-live-scan), has the
+// computer that it is paired with add a plugin and take it away (--check-plan), and switches the language of the screens
+// of the app, a setting of the app that it puts back (--check-palette): it is for an
 // emulator, which CI makes for the run. It takes the one emulator that adb lists, and any other device only where
 // --device names it; every command of adb then names the device (-s), so that a device that is attached while the run
 // goes on is not the one that it acts on. What it switches of the system is read before the first change and put back at
@@ -188,8 +191,12 @@ func (s *session) putBack() error {
 	return errors.Join(errs...)
 }
 
-// undo runs the command of a change, which stop does not hold back.
+// undo runs the command of a change, which stop does not hold back. Nothing is put back on a device that is gone: what the run changed
+// of it went with it, and a command on it would wait to be told so.
 func (s *session) undo(c *change) error {
+	if s.gone() != nil {
+		return nil
+	}
 	adb := s.adb
 	if s.direct != nil {
 		adb = s.direct

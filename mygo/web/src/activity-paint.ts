@@ -14,16 +14,15 @@
  * limitations under the License.
  */
 
-// What the modes of the picture of the installations draw with (mygo/ui/picture/activity.go): the colours and names of
-// the stages and of what became of the installation, texts held within the picture, the chip of those that wait, and the
-// liquid, the ring and the confetti that more than one mode draws.
+// What the pictures of the work that the computer runs as tasks draw with (mygo/ui/picture/activity.go): the colours of the
+// stages, texts held within the picture, the chip of those that wait, the shape of a plugin with its initial and the confetti
+// that more than one picture draws.
 
 import { clamp01, CONFETTI, elapsed, seeded, type ActivityFrame } from "./activity-model";
 import type { Point, Size } from "./camera";
-import { alpha, avatarColors, css, mix, type Color } from "./color";
+import { alpha, avatarColors, mix, type Color } from "./color";
 import { initial, initialScale, shorten } from "./dom";
 import type { Painter, Rect } from "./paint";
-import { STATION } from "./scene";
 import { SHAPE, shapeOf } from "./shapes";
 
 /** What the pictures of the installations write, in the language of the page. */
@@ -36,6 +35,8 @@ export interface ActivityTexts {
   shelf: string;
   percent: (percent: number) => string;
   queued: (count: number) => string;
+  /** How a task stands, in a word each, where a picture says it (the rhythm of a removal does): none where the page gives none. */
+  status?: { queued: string; running: string; done: string; failed: string; cancelled: string };
 }
 
 /** The icons of the stages, whose shape says what the stage does. */
@@ -43,7 +44,11 @@ const STAGE_ICONS = ["#i-search-fill", "#i-download-fill", "#i-verified-fill", "
 
 /** One painting of a picture of the installations. */
 export class Painting<F extends ActivityFrame = ActivityFrame> {
-  /** The seconds that what turns or waves has gone on, 0 while nothing does. */
+  /**
+   * The seconds that what turns or waves has gone on: the phase of the clock of the picture, which advances as fast as the
+   * picture is awake, so that a wheel slows to a stop as the picture settles. What swings by it swings as far as the energy
+   * lets it.
+   */
   readonly spin: number;
 
   constructor(
@@ -52,34 +57,7 @@ export class Painting<F extends ActivityFrame = ActivityFrame> {
     readonly size: Size,
     readonly texts: ActivityTexts,
   ) {
-    this.spin = !f.still && f.running ? (f.now % 100000) / 1000 : 0;
-  }
-
-  /** The name of the stage that the parcel is at, with how far its download has come, or what became of it. */
-  stageName(): string {
-    const f = this.f;
-    if (f.failed) return this.texts.failed;
-    if (f.cancelled) return this.texts.cancelled;
-    if (f.done) return this.texts.stages[STATION.done];
-    if (!f.running) return this.texts.stages[STATION.resolve];
-    let name = this.texts.stages[Math.min(f.station, STATION.done)];
-    if (f.station === STATION.download && f.parcel?.progress !== undefined) name += " " + this.texts.percent(Math.round(f.fill * 100));
-    return name;
-  }
-
-  /** What the parcel holds: the plugin and the version. */
-  parcelName(): string {
-    return this.f.parcel ? `${this.f.parcel.sdk} ${this.f.parcel.version}` : "";
-  }
-
-  /** The colours of the parcel by what became of it. */
-  stateColors(): { background: Color; foreground: Color } {
-    const { cs } = this.p;
-    const f = this.f;
-    if (f.failed) return { background: cs.errorContainer, foreground: cs.onErrorContainer };
-    if (f.done) return { background: cs.tertiaryContainer, foreground: cs.onTertiaryContainer };
-    if (f.cancelled) return { background: cs.surfaceContainerHighest, foreground: cs.onSurfaceVariant };
-    return { background: cs.primaryContainer, foreground: cs.onPrimaryContainer };
+    this.spin = f.phase;
   }
 
   /** The colours of the sign of stage i, as the stations of the conveyor have them. */
@@ -90,15 +68,6 @@ export class Painting<F extends ActivityFrame = ActivityFrame> {
       background: mix(mix(mix(cs.surfaceContainerHighest, cs.primary, on), cs.tertiaryContainer, over), cs.errorContainer, bad),
       foreground: mix(mix(mix(cs.onSurfaceVariant, cs.onPrimary, on), cs.onTertiaryContainer, over), cs.onErrorContainer, bad),
     };
-  }
-
-  /** The colour of the sign of stage i where it is only an icon or a name: primary while it runs, tertiary once over. */
-  stageAccent(i: number): Color {
-    const { cs } = this.p;
-    if (this.f.bad[i] > 0.5) return cs.error;
-    if (this.f.on[i] > 0.5) return cs.primary;
-    if (this.f.over[i] > 0.5) return cs.tertiary;
-    return cs.onSurfaceVariant;
   }
 
   /** The icon of the sign of stage i: that of the stage, a check once it is over and an error where it failed. */
@@ -155,11 +124,6 @@ export class Painting<F extends ActivityFrame = ActivityFrame> {
     this.p.label(initial(sdk), at.x, at.y, size * (initialScale(sdk) + 0.03), 800, alpha(foreground, opacity));
   }
 
-  /** The seconds since the parcel reached its stage, and a long time where it did before the picture was drawn. */
-  sinceStage(): number {
-    return elapsed(this.f.now, this.f.since) / 1000;
-  }
-
   /** Shapes that fly from `at` as an installation succeeds, as confetti does, as far as `reach`. */
   burst(at: Point, reach: number): void {
     const f = this.f;
@@ -179,35 +143,5 @@ export class Painting<F extends ActivityFrame = ActivityFrame> {
       const size = 6 + random() * 7;
       this.p.shape(outlines[i % outlines.length], x, y, size, t * 5 + angle, alpha(colors[i % colors.length], clamp01((1.5 - t) * 1.6)));
     }
-  }
-
-  /** Fills a rectangle below `level` from its top, with a wave of the amplitude along its surface. */
-  liquid(r: Rect, level: number, amplitude: number, color: Color): void {
-    const { ctx } = this.p;
-    const surface = (u: number) => r.y + level + Math.sin(u * 0.09 + this.spin * 6) * amplitude;
-    ctx.beginPath();
-    ctx.moveTo(r.x, r.y + r.h);
-    for (let u = 0; u < r.w + 3; u += 3) ctx.lineTo(r.x + Math.min(u, r.w), surface(Math.min(u, r.w)));
-    ctx.lineTo(r.x + r.w, r.y + r.h);
-    ctx.closePath();
-    ctx.fillStyle = css(color);
-    ctx.fill();
-  }
-
-  /** The wavy ring of the download around `at`, as far round as `progress`. */
-  ring(at: Point, radius: number, progress: number, opacity: number): void {
-    const { ctx } = this.p;
-    const steps = Math.max(2, Math.trunc(120 * progress));
-    const wave = this.f.still ? 0 : 1.9 * clamp01(progress * 8) * clamp01((1 - progress) * 8);
-    ctx.beginPath();
-    for (let i = 0; i <= steps; i++) {
-      const angle = -Math.PI / 2 + (i / steps) * progress * Math.PI * 2;
-      const r = radius + Math.sin(angle * 13 - this.spin * 9) * wave;
-      const x = at.x + r * Math.cos(angle);
-      const y = at.y + r * Math.sin(angle);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    this.p.strokePath(alpha(this.p.cs.primary, Math.min(opacity, 1)), 3.5);
   }
 }

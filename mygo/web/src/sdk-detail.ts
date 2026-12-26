@@ -17,13 +17,14 @@
 // The details of a plugin: what it is, the button that adds a version, and the
 // tabs of the installed versions and the options.
 
-import { html, nothing } from "lit-html";
+import { html, nothing, render } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { confirmDlg, openExternal, snack, type InstalledSdk } from "./api";
-import { loadTasks, readNow, reloadInstalled } from "./data";
+import { confirmDlg, openExternal, showError, snack, type InstalledSdk } from "./api";
+import { countedText } from "./count-text";
+import { knownNow, loadTasks, reloadInstalledOf } from "./data";
 import { adjacent, quoted, rovingKeys } from "./dom";
-import { openFinding, severityText, versionFindings } from "./findings";
+import { openFinding, severityText, shadowing, versionFindings } from "./findings";
 import { getLang, t, tf, type Key } from "./i18n";
 import { openMenu } from "./overlay";
 import { update } from "./render";
@@ -36,8 +37,10 @@ import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
 import { readOnly, serverHas, state } from "./state";
-import { askedSince, installingAll, installVersions, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { askedSince, installingAll, installVersions, notUndone, putBack, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
+import { swapped } from "./tab-motion";
+import { arrives, becameGlobal, heldGlobal, holdUse, isFilling, stamped } from "./toolchain-motion";
 import { avatar, groupHeader, icon, named, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
 import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask, withPendingGlobal } from "./version-model";
 
@@ -61,22 +64,27 @@ export async function uninstallVersion(sdk: InstalledSdk, version: string): Prom
 
 // Makes a version the global one again, as Undo of giving it up with the task `since` does, unless anything was asked for
 // since that chooses or removes a version, or another one was chosen elsewhere meanwhile, or waits to be. The computer is
-// asked first: the page may not have heard of it, as of what a terminal did.
-async function makeGlobalAgain(name: string, version: string, since: number | undefined, taken: UndoTaken): Promise<void> {
+// asked first: the page may not have heard of it, as of what a terminal did. Every request is about `environment`, that of
+// the change, whatever the page shows by then; `item` names what is left as it is.
+async function makeGlobalAgain(environment: string, item: string, name: string, version: string, since: number | undefined, taken: UndoTaken): Promise<void> {
   // The computer read what the task took as it ran. Use it even where the page showed an older version because a
   // terminal changed it before the task. Newer servers decline an undo if they could not read it; the legacy variant falls back.
   if (taken.kind === "known") version = taken.version;
-  const environment = state.environment;
   // The tasks first: what one that ends meanwhile did shows in the versions that are read after.
   const tasks = await loadTasks();
-  const read = tasks && (await reloadInstalled());
-  if (environment !== state.environment) return;
-  if (!readNow(read, "installed")) {
-    snack(t("undoUnchecked"));
+  const read = tasks && (await reloadInstalledOf(environment));
+  const known = knownNow(read, "installed", environment);
+  if (!known) {
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
-  const installed = installedSdk(name);
-  const chosen = installed && withPendingGlobal(installed, state.tasks, state.environment);
+  // A plugin that is not listed was removed; and another version may be the global one, or a task may be making it so.
+  const elsewhere = known.some((inventory) => {
+    const installed = inventory.installed.value?.find((sdk) => sdk.Name === name);
+    if (!installed) return true;
+    const chosen = withPendingGlobal(installed, state.tasks, environment);
+    return chosen.HasCurrent && chosen.Current !== version;
+  });
   const changed = askedSince(
     since,
     (task) =>
@@ -86,9 +94,10 @@ async function makeGlobalAgain(name: string, version: string, since: number | un
         task.operation === "removePlugin" ||
         (task.operation === "uninstall" && task.version === version) ||
         ((task.operation === "use" || task.operation === "installUse") && task.version !== version)),
+    environment,
   );
-  if (changed || (chosen?.HasCurrent && chosen.Current !== version)) snack(t("undoChangedSince"));
-  else await runTask({ operation: "use", sdk: name, version, scope: "global" });
+  if (changed || elsewhere) notUndone(environment, item, t("undoChangedSince"));
+  else await putBack(environment, item, { operation: "use", sdk: name, version, scope: "global" });
 }
 
 function download(detail: DetailState): void {
@@ -143,7 +152,46 @@ function header(detail: DetailState, sdk: InstalledSdk | undefined) {
   </div>`;
 }
 
+// A word that a shell reads as the characters that it has, and nothing more (plainWord of mygo/ui/launch.go).
+const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+/**
+ * One word of a command line of a shell of Unix: as it is where it has nothing but plain characters, and else between single quotes,
+ * with `'\''` for a quote in it, which holds back what the shell reads as more than text (`$(…)`, `;`, a space). The versions that vfox
+ * takes are plain, and this guards a word that is not.
+ *
+ * It is the quoting for a Unix shell only. The desktop quotes for the shell of the environment, which for cmd.exe is double quotes and the
+ * characters that cmd reads as more than text (`quoteWord` of mygo/ui/launch.go), but the page is told no operating system of an
+ * environment (the environments of the API have an id, a kind, a name and the state of vfox), so it cannot tell which it is: a version with a
+ * `^` or a `%`, which vfox takes, is read differently by cmd.exe from what is copied here.
+ */
+export function quoteWord(word: string): string {
+  return word !== "" && PLAIN_WORD.test(word) ? word : "'" + word.replace(/'/g, `'\\''`) + "'";
+}
+
+/** The command line that runs a command in the environment of a version of a plugin, which the person types after it: `vfox exec nodejs@22.21.0 -- `. */
+export const execCommandLine = (sdk: string, version: string): string => ["vfox", "exec", quoteWord(sdk + "@" + version), "--"].join(" ") + " ";
+
 // The version that the settings ask for and that is not installed, with the button that installs it.
+/** Copies the command that runs a program in a version, to which the person types the program. */
+export async function copyExec(sdk: string, version: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(execCommandLine(sdk, version));
+    snack(t("versionExecCopied"));
+  } catch {
+    showError(t("failed"));
+  }
+}
+
+// Which program a shell runs for the commands of the plugin where it is not the one of vfox, as `vfox doctor` found it
+// (path.shadowed): nothing where nothing hides them.
+function whichLine(name: string) {
+  const found = shadowing(name);
+  return found
+    ? html`<p class="t-body bad" id="sdkWhich" role="status">${tf("sdkWhichShadowed", { commands: found.commands, path: found.winner, version: found.version })}</p>`
+    : nothing;
+}
+
 function missingBanner(sdk: InstalledSdk | undefined) {
   const version = sdk?.Missing;
   if (!version) return nothing;
@@ -178,12 +226,17 @@ function addVersion(detail: DetailState) {
 }
 
 function tabs(detail: DetailState, sdk: InstalledSdk | undefined) {
-  const items: { tab: Tab; label: string; icon: string }[] = [
-    { tab: "versions", label: tf("versionsTab", { n: sdk?.Versions.length ?? 0 }), icon: "deployed-code" },
+  // The count in the label of the versions rolls where a version comes or goes (count-text.ts).
+  const installed = sdk?.Versions.length ?? 0;
+  const items: { tab: Tab; label: string; count?: number; icon: string }[] = [
+    { tab: "versions", label: tf("versionsTab", { n: installed }), count: installed, icon: "deployed-code" },
   ];
   if (detail.profile) items.push({ tab: "options", label: t("optionsTab"), icon: "tune" });
   const choose = (tab: Tab) => {
     if (detail.tab === tab) return;
+    // The rows of the tab that comes are from the end where it is after the one that goes, and from the start where it is before.
+    const order = items.map((item) => item.tab);
+    detail.tabSide = order.indexOf(tab) > order.indexOf(detail.tab) ? 1 : -1;
     detail.tab = tab;
     detail.tabChanged = true;
     update();
@@ -194,15 +247,18 @@ function tabs(detail: DetailState, sdk: InstalledSdk | undefined) {
     (item) => item.tab,
     (item) => html`<button type="button" role="tab" data-tab=${item.tab} aria-selected=${shown === item.tab} tabindex=${shown === item.tab ? 0 : -1}
       @click=${() => choose(item.tab)}>
-      ${icon(item.icon, "sm")}<span>${item.label}</span></button>`,
+      ${icon(item.icon, "sm")}<span>${item.count === undefined ? item.label : countedText(item.label, item.count)}</span></button>`,
   )}</div>`;
 }
 
-function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
+// The version that became the global one as the page was drawn last, whose mark is stamped on (toolchain-motion.ts).
+function versionRow(detail: DetailState, sdk: InstalledSdk, version: string, becameCurrent = "") {
   const parts = detail.profile?.installed?.[version];
   const line = parts ? partsLine(parts, getLang()) : "";
   const target = linkedTarget(sdk, version);
-  const current = isGlobal(sdk, version);
+  // While the button that makes a version global is filled across, the page shows the version that was the global one still.
+  const held = heldGlobal(sdk.Name);
+  const current = held === undefined ? isGlobal(sdk, version) : held === version;
   const task = versionTask(state.tasks, state.environment, sdk.Name, version);
   const finding = versionFindings(sdk.Name, version)[0];
   const reinstall = async () => {
@@ -212,7 +268,13 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       void runTask({ operation: "install", sdk: sdk.Name, version, reinstall: true });
     }
   };
-  const useGlobally = () => runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" });
+  // The button is filled across as it is pressed, and the row shows the work once the fill has crossed.
+  const useGlobally = (event?: Event) => {
+    const pressed = event?.currentTarget as HTMLElement | undefined;
+    const split = pressed?.closest<HTMLElement>(".split") ?? null;
+    holdUse(sdk.Name + "@" + version, split, (fill) => render(icon("check"), fill), update, sdk.HasCurrent ? sdk.Current : "");
+    return runTask({ operation: "use", sdk: sdk.Name, version, scope: "global" });
+  };
   const useInProject = () => openUseInProject(sdk.Name, version);
   // The version in use can be used in a project and given up, as the desktop does; its actions are those of the others besides.
   // Where vfox is only read, what the menu offers only reads.
@@ -226,12 +288,15 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
             {
               icon: "close",
               label: t("versionUnuse"),
-              onclick: () =>
-                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), (since, taken) => void makeGlobalAgain(sdk.Name, version, since, taken)),
+              onclick: () => {
+                const item = tf("undoItemGlobal", { name: sdk.Name });
+                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), item, (environment, since, taken) => void makeGlobalAgain(environment, item, sdk.Name, version, since, taken));
+              },
             },
           ]
         : []),
       { icon: "content-copy", label: t("versionCopyPath"), onclick: () => void copyInstallPath(sdk.Name, version) },
+      { icon: "terminal", label: t("versionCopyExec"), onclick: () => void copyExec(sdk.Name, version) },
       ...(detail.profile?.capabilities?.paths
         ? [
             { icon: "folder-code", label: t("versionCopyInclude"), onclick: () => void copyDirectory(sdk.Name, version, "include") },
@@ -255,18 +320,20 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string) {
       { icon: "folder-code", label: t("versionUseInProject"), onclick: useInProject },
     ]);
   return html`<div class=${current ? "item version inuse" : "item version"} data-version=${version}>
-    ${current ? html`<span class="currentmark" aria-hidden="true">${icon("check-circle-fill")}</span>` : nothing}
+    ${current ? html`<span class="currentmark" aria-hidden="true" ${stamped(becameCurrent === version)}>${icon("check-circle-fill")}</span>` : nothing}
     <span class="grow">
       <span class="titleline">
         <code>${version}</code>
-        ${versionTags(sdk, version, state.projects, detail.aliases).map((item) => tag(item.label, item.kind === "global"))}
+        ${versionTags(sdk, version, state.projects, detail.aliases).map((item) =>
+          item.kind === "global" ? html`<span class="tag cur" ${stamped(becameCurrent === version)}>${item.label}</span>` : tag(item.label, false),
+        )}
         ${finding ? warningTag(finding.id === "sdk.drift" ? t("driftTag") : severityText(finding.severity)) : nothing}
       </span>
       ${line ? html`<span class="muted t-body">${line}</span>` : nothing}
       ${target ? html`<code class="path muted">${target}</code>` : nothing}
     </span>
     <span class="rowactions">
-      ${task
+      ${task && !isFilling(sdk.Name + "@" + version)
         ? spinner(named(taskTitle(task), progressText(task)), true)
         : html`${current || !change
               ? nothing
@@ -301,7 +368,7 @@ function foundHere(detail: DetailState) {
   </section>`;
 }
 
-function versionsTab(detail: DetailState, sdk: InstalledSdk | undefined) {
+function versionsTab(detail: DetailState, sdk: InstalledSdk | undefined, becameCurrent: string) {
   if (!sdk && !state.inventory) return spinner();
   const versions = sdk?.Versions ?? [];
   if (!versions.length) {
@@ -313,7 +380,7 @@ function versionsTab(detail: DetailState, sdk: InstalledSdk | undefined) {
       actions: html`<button type="button" class="btn primary" id="browseVersions" @click=${() => download(detail)}>${icon("download", "sm")}<span>${t("browseVersions")}</span></button>`,
     });
   }
-  return html`<div class="list nlist" id="versionList">${foldingList(versionRows, versions, (v) => v, (v) => versionRow(detail, sdk!, v))}</div>`;
+  return html`<div class="list nlist" id="versionList">${foldingList(versionRows, versions, (v) => v, (v) => versionRow(detail, sdk!, v, becameCurrent))}</div>`;
 }
 
 /** The details of a plugin, or its versions to download. */
@@ -322,11 +389,16 @@ export function detailView(detail: DetailState) {
   const installed = installedSdk(detail.name);
   const sdk = installed && withPendingGlobal(installed, state.tasks, state.environment);
   const tab: Tab = detail.tab === "options" && detail.profile ? "options" : "versions";
+  // The version that became the global one since the page was drawn last has its mark stamped on; one that the page is made with does not.
+  // What the page shows as the global version stays as it was while a button is filled across: the change is seen once it has crossed.
+  const becameCurrent = sdk && heldGlobal(sdk.Name) === undefined ? becameGlobal(sdk.Name, sdk.HasCurrent ? sdk.Current : undefined) : "";
   return html`<div class="detail" data-sdk-detail=${detail.name}>
-    ${header(detail, sdk)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
-    <div id="detailBody">${keyed(
+    ${header(detail, sdk)} ${whichLine(detail.name)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
+    <div id="detailBody" ${swapped({ tab, side: detail.tabChanged ? (detail.tabSide ?? 1) : 0 })}>${keyed(
       tab,
-      html`<div class=${detail.tabChanged ? "tabpane enter" : "tabpane"} role="tabpanel">${tab === "options" ? optionsTab(detail) : versionsTab(detail, sdk)}</div>`,
+      // The rows of a tab that the person chose come in from the side that the tab is on, and those of the tab that goes leave to the other
+      // (tab-motion.ts); those of the page that comes do with the page.
+      html`<div class="tabpane" role="tabpanel" ${arrives("side", detail.tabChanged ? (detail.tabSide ?? 1) : 0)}>${tab === "options" ? optionsTab(detail) : versionsTab(detail, sdk, becameCurrent)}</div>`,
     )}</div>
   </div>`;
 }

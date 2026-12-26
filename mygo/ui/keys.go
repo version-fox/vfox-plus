@@ -29,6 +29,28 @@ var (
 	paletteKey  = mui.KeyK
 )
 
+// groupMods and groupKey make a group of projects, on the page of the projects.
+var (
+	groupMods = mui.Alt
+	groupKey  = mui.KeyG
+)
+
+// The keys of the actions of a page, which the tooltip of its button names (shortcutTip): the plugin to add on the toolchain, the
+// version to add on the details of a plugin, and the notices to mark as read on the overview and on their page.
+var (
+	addPluginMods  = mui.Alt
+	addPluginKey   = mui.KeyN
+	addVersionMods = mui.Alt
+	addVersionKey  = mui.KeyV
+	readAllMods    = mui.Alt
+	readAllKey     = mui.KeyR
+)
+
+// shortcutTip is the tooltip of a button that has a key: its name, and the key beside it.
+func (a *App) shortcutTip(name string, mods mui.Modifiers, key mui.Key) string {
+	return a.T("navShortcut", "label", name, "keys", keysText(mods, key))
+}
+
 // keyed are the pages that Ctrl and a digit open, from 1 on: the destinations of the navigation, and the tasks.
 var keyed = []destination{destOverview, destProjects, destToolchain, destSettings, destTasks}
 
@@ -39,6 +61,32 @@ func (a *App) keys(k kit.Ctx) {
 		mui.Shortcut(mui.Cmd, digitKeys[i], func() { a.navigate(page) })
 	}
 	mui.Shortcut(mui.Cmd, mui.KeyComma, func() { a.navigate(destSettings) })
+	mui.Shortcut(groupMods, groupKey, a.newGroupHere)
+	mui.Shortcut(editorMods, editorKey, a.openSelectedInEditor)
+	mui.Shortcut(planMods, planKey, a.planHere)
+	mui.Show(func() bool {
+		key := a.page()
+		return key.destination == destToolchain && !key.registry && !key.system && !key.unavailable
+	}, func() {
+		mui.Shortcut(addPluginMods, addPluginKey, a.showRegistry)
+	})
+	mui.Show(a.canAddVersion, func() {
+		mui.Shortcut(addVersionMods, addVersionKey, func() {
+			if d := a.pages.detail; d != nil {
+				a.browse(d)
+			}
+		})
+	})
+	mui.Show(func() bool {
+		key := a.page()
+		return (key.destination == destOverview || key.destination == destNotices) && !key.unavailable
+	}, func() {
+		mui.Shortcut(readAllMods, readAllKey, func() {
+			if model := a.model(); model.Notices.Snapshot().Unread > 0 {
+				a.markEvery(model)
+			}
+		})
+	})
 	mui.Shortcut(mui.Cmd, mui.KeyF, a.focusSearch)
 	mui.Shortcut(0, mui.KeyF5, a.refresh)
 	mui.Shortcut(mui.Cmd, mui.KeyR, a.refresh)
@@ -47,6 +95,14 @@ func (a *App) keys(k kit.Ctx) {
 	mui.Shortcut(0, mui.KeySlash, a.focusSearch)
 	mui.Show(func() bool { return !k.Env.Typing() && a.way() != nil }, func() { mui.Shortcut(0, mui.KeyEscape, a.goBack) })
 	mui.Show(func() bool { return a.way() != nil }, func() { mui.Shortcut(mui.Alt, mui.KeyLeft, a.goBack) })
+}
+
+// canAddVersion tells whether the page on show is the versions of a plugin that can have one added, which a binding follows.
+func (a *App) canAddVersion() bool {
+	key := a.page()
+	d := a.pages.detail
+	return key.destination == destToolchain && !key.registry && !key.system && !key.unavailable && d != nil &&
+		d.name == a.selectedSdk() && !d.browsing.Get() && d.tab.Get() == tabInstalled && !a.readOnly(d.model)
 }
 
 // way is the way back from the page on show, nil where there is none: where the back button of a page leads, from a page
@@ -290,6 +346,12 @@ func keysText(mods mui.Modifiers, key mui.Key) string {
 		name = string(rune('A' + key - mui.KeyA))
 	case key == mui.KeyComma:
 		name = ","
+	}
+	if mods == mui.Alt {
+		if mui.Cmd == mui.Super {
+			return "⌥" + name
+		}
+		return "Alt+" + name
 	}
 	if mods == mui.Cmd && mui.Cmd == mui.Super {
 		return "⌘" + name

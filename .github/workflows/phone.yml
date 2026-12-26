@@ -34,8 +34,17 @@
 # (--check-back-after-recreation: only a device makes an activity again). Last, it starts the paired
 # app again, which must be paired still, backs it up, clears its data and restores the backup, after
 # which the app must ask to pair again (--check-restore: only a device backs apps up and keeps keys
-# in a keystore). Where that emulator breaks under the run, it runs once more on a new one. Only a run
-# started by hand takes pictures of the app (the phone-pictures artifact: raw/ as they came, framed/
+# in a keystore). Where that emulator breaks under the run, it runs once more on a new one. The flows
+# that the run above cannot drive go to two more emulators, each its own session
+# (shared/scripts/phone-flows.sh), and each of them runs once more on a new emulator where it breaks:
+# on one whose back camera shows a picture (-camera-back imagefile), the pairing page reads the code
+# of the computer that the camera shows, fills in the link and asks to trust the computer
+# (--check-live-scan: the deep link of the run above fills the link in with no camera); on one that
+# has no camera and draws with lavapipe, as the one of the pictures does, a plugin is picked,
+# previewed, applied and undone as a plan (--check-plan), and the command palette opens with Ctrl+K
+# and finds what is typed, in English and in Chinese (--check-palette). One step lists the three
+# checks of the sessions in the summary of the run. Only a run started by hand takes pictures of
+# the app (the phone-pictures artifact: raw/ as they came, framed/
 # without the status bar of the emulator; docs/en/dev/contributing.md#screenshots), those of the user
 # guide, against a machine that has every official plugin installed in several versions, with projects
 # that use them, so that the tabs show what a person has, on an emulator of its own (see the step): the
@@ -160,7 +169,20 @@ jobs:
     if: github.repository == 'version-fox/vfox-plus'
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The longest that the job is meant to take is the sum of what its steps are allowed, in minutes, where every emulator that
+    # can break breaks once and runs again: the setup before the first emulator (checkout, Go, the Linux packages, the assets,
+    # the end-to-end build, the APK, the SDK: 2 in the last run, 4 allowed), the memory run and the one that runs it again (7m43s
+    # and 6m48s in the last run, 13 each, the timeout of their steps: an emulator that stops answering after its boot would
+    # otherwise keep the step until the job ended, and the sessions after it would never start), the camera session and the one
+    # that runs it again (12 each, the timeout of their steps), the plan session and the one that runs it again (18 each, the
+    # timeout of their steps), and the steps after them (the summary, the diagnostics, the evidence, the artifacts: 4 allowed):
+    # 4 + 2 * 13 + 2 * 12 + 2 * 18 + 4 = 94, and the job has 100. TestThePhoneJobHoldsItsWorstCase (shared/tooling/internal/
+    # measureapk) adds them up from the timeouts of this file, so that a step that is given more has the job given more too. The
+    # pictures of a run started by hand are not in the sum: their step has no timeout of its own. A run in which no emulator
+    # breaks has one emulator more than the run before it had (the flows were one session on one emulator, and are two now):
+    # it starts in about a minute and pairs in about one more. How long the plan and the palette take no run has shown yet,
+    # and the summary of the run says how long the script of each session took.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,9 +223,17 @@ jobs:
           # The command line tools and the licenses: the next step installs the rest, and tries again where a
           # download fails.
           packages: ""
-      - name: Install the emulator and its system image
-        # The emulator runner would install them too, when they are missing, but tries once.
-        run: shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64"
+      - name: Install the emulator and its system images
+        # The emulator runner would install them too, when they are missing, but tries once. The plan session boots the image of
+        # the pictures (ANDROID_PICTURES_IMAGE_TARGET), which is the one of the other sessions while the two variables are equal,
+        # and is installed here when they are not: an image that the runner had to download inside the session would take the
+        # minutes of the session.
+        run: |
+          images=("system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64")
+          if [ "$ANDROID_PICTURES_IMAGE_TARGET" != "$ANDROID_SYSTEM_IMAGE_TARGET" ]; then
+            images+=("system-images/android-$ANDROID_EMULATOR_API/$ANDROID_PICTURES_IMAGE_TARGET/x86_64")
+          fi
+          shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "${images[@]}"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -213,8 +243,15 @@ jobs:
         # The memory run (shared/scripts/phone-memory.sh), against the desktop application on the fake vfox, as
         # a machine that has Node.js, Java and Flutter installed, with two projects: the computer that the
         # memory of the app is measured against, which stays the same whatever the pictures show, and which the
-        # pictures stop to start their own. The app is drawn by SwiftShader as in the runs of main, which the
-        # report compares it with. The memory of the first screen goes to memory-android (the one line
+        # pictures stop to start their own. The emulator draws with lavapipe (-gpu lavapipe), as the ones of the plan and of
+        # the pictures do. It drew with the OpenGL ES renderer of SwiftShader (-gpu swiftshader_indirect), whose process
+        # ends with SIGSEGV in its RenderThread now and then: six of the nine sessions of the runs of 23 December, each time
+        # after the memory had been read. It is a fault of the emulator of 37.x that Google knows
+        # (https://issuetracker.google.com/issues/583903265: the same modules and the same kind of stack; the reporter had no
+        # crash in 234 page loads with lavapipe or swangle, and Google advises lavapipe). The app uses the same memory under
+        # both: the first start of the run of 22 December read RSS 162 MB and PSS 37 MB under SwiftShader, and RSS 161 MB and
+        # PSS 37 MB under lavapipe (docs/en/dev/memory.md#the-renderer-of-the-emulator). The memory of the first screen goes
+        # to memory-android (the one line
         # memory.txt the report reads: the median of five cold starts, because one start of an emulator reads
         # anything from 29 to 49 MB of PSS, and the five readings and the whole report of each are beside it),
         # the paired one to memory-paired.txt beside memory.txt (the evidence step copies it into
@@ -225,13 +262,14 @@ jobs:
         # started by hand, in the step below. Where the emulator breaks under the run (shared/scripts/phone-broken.sh),
         # the step says measure-again in its outputs, and the next one runs it again.
         id: emulator
+        timeout-minutes: 13
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
           target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           # The runner executes the script line by line, each in its own shell, and stops at the first
           # line that fails. The computer of a run starts once the emulator has booted, which takes
@@ -241,17 +279,22 @@ jobs:
           # takes no pictures after a memory run that it broke.
           script: |
             shared/scripts/phone-memory.sh --report-broken
+      - name: Stop the emulator that a session before left running
+        if: steps.emulator.outputs.measure-again == 'true'
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Run again on a new emulator what the first one broke
         # Once: a run that fails on the new emulator fails the job. The memory is measured right after the
         # boot, as on the first emulator.
+        id: emulator-again
         if: steps.emulator.outputs.measure-again == 'true'
+        timeout-minutes: 13
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
           target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
           arch: x86_64
           profile: pixel_6
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
             shared/scripts/phone-memory.sh
@@ -270,6 +313,183 @@ jobs:
           path: ${{ runner.temp }}/screenshot-android.png
           if-no-files-found: error
           overwrite: true
+      - name: Prepare the camera of the emulator that drives the flows
+        # The next step starts an emulator whose back camera shows a picture (-camera-back imagefile:FILE). The
+        # emulator reads the file when it starts, so a picture has to be in it: a white one, as large as the pictures
+        # that measure-apk puts in its place (1280 by 960). measure-apk replaces it, before the app opens its camera,
+        # with a gradient that tells which part of the picture the preview shows (that part depends on the emulator),
+        # and then with the pairing code of the computer drawn whole in that part; the emulator shows what the file
+        # holds each time that a camera opens. The emulator is asked what its back camera can show before it is
+        # started: the emulator of the 36.5 series does not list imagefile, that of 37.3 does, and one that does not
+        # know it would not start, which the next step would find out after a boot of minutes. What it answered is
+        # kept for the evidence, with the version of the emulator, which is read from its package: `emulator -version`
+        # starts QEMU, which needs libpulse, and the runner has none.
+        id: camera
+        if: ${{ !cancelled() }}
+        run: |
+          set -eu
+          camera="$RUNNER_TEMP/phone-camera"
+          mkdir -p "$camera"
+          python3 -I - "$camera/back.png" <<'PYTHON'
+          import struct
+          import sys
+          import zlib
+
+
+          def chunk(kind, data):
+              body = kind + data
+              return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
+
+
+          width, height = 1280, 960
+          rows = (b"\x00" + b"\xff" * (width * 3)) * height
+          png = (
+              b"\x89PNG\r\n\x1a\n"
+              + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+              + chunk(b"IDAT", zlib.compress(rows, 9))
+              + chunk(b"IEND", b"")
+          )
+          with open(sys.argv[1], "wb") as out:
+              out.write(png)
+          PYTHON
+          ls -l "$camera/back.png"
+          emulator="$ANDROID_HOME/emulator/emulator"
+          version="$(grep -h '^Pkg.Revision=' "$ANDROID_HOME/emulator/source.properties" 2>/dev/null || true)"
+          if [ -z "$version" ]; then
+            version="$(sed -n '/<revision>/,/<\/revision>/p' "$ANDROID_HOME/emulator/package.xml" 2>/dev/null | tr -d ' \n\r' || true)"
+          fi
+          echo "the emulator package: ${version:-of a version that its files do not say}" | tee "$camera/emulator-version.txt"
+          "$emulator" -help-camera-back >"$camera/camera-help.txt" 2>&1 || true
+          cat "$camera/camera-help.txt"
+          if [ ! -s "$camera/camera-help.txt" ]; then
+            echo "::warning title=The emulator did not say what its back camera can show::emulator -help-camera-back printed nothing: the next step starts the emulator with imagefile, and finds out."
+          elif ! grep -qi imagefile "$camera/camera-help.txt"; then
+            echo "::error title=The emulator cannot show a picture as its back camera::emulator -help-camera-back does not list imagefile (camera-help.txt and emulator-version.txt are in the phone-e2e-android artifact): the flows of the camera need an emulator that does."
+            exit 1
+          fi
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.camera.outcome == 'success' }}
+        run: shared/scripts/phone-emulator-stop.sh
+      - name: Drive the pairing by the camera on an emulator that has one
+        # The flow that only a device with a camera runs (shared/scripts/phone-flows.sh scan, which runs vfxtool
+        # measure-apk with --check-live-scan): the pairing page reads the code that the back camera shows and asks to
+        # trust the computer (the deep link of the memory run fills that page in with no camera, which proves nothing of
+        # the camera). The preview of the camera shows a zoomed part of the picture that the emulator is given, and which
+        # part depends on the emulator: the tool has the camera show a gradient first, measures the part from a
+        # screenshot, and draws the code whole in it (the line "calibration:" of the log), and where it cannot measure it,
+        # fills the picture with the code over and over. The emulator is another one than the memory run's, which keeps
+        # its options (-camera-back none), so that the memory that the report compares is read as it was; the computer is
+        # another one too (phone-desktop.sh profiles flows-scan). What this run measures of the memory is not read by
+        # anything. The check says START in the log, and PASS or FAIL ("live scan:" at the start of a line). Where it
+        # passes, live-scan-camera.txt in shots-of-the-flows-scan of the phone-e2e-android artifact says which part of the
+        # picture the calibration measured and where the code that the camera read was put in it; where it fails, the
+        # screens, the dumps (the picture that the camera was given, a screenshot of the gradient and one of the code in
+        # the preview, for each try), the log of the app and the report on the camera are there too. In the last run the
+        # emulator started in about a minute and the camera read the code 30 seconds after the session began; the three
+        # tries of a camera that reads nothing take up to seven minutes more, which the timeout holds with the boot.
+        # Where the emulator breaks under it (its process crashes, which the tool tells within seconds: "the emulator no
+        # longer answers", and phone-broken.sh says why), the script says measure-again in the outputs of the step, which
+        # the next one reads. The GPU is SwiftShader's, the one with which the camera was read in the last run.
+        id: flows-scan
+        if: ${{ !cancelled() && steps.camera.outcome == 'success' }}
+        timeout-minutes: 12
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_EMULATOR_API }}
+          target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back imagefile:${{ runner.temp }}/phone-camera/back.png
+          disable-animations: true
+          script: |
+            shared/scripts/phone-flows.sh scan ${{ runner.temp }}/phone-camera/back.png --report-broken
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.flows-scan.outputs.measure-again == 'true' }}
+        run: shared/scripts/phone-emulator-stop.sh
+      - name: Drive the pairing by the camera again on a new emulator
+        # Once: a session that fails on the new emulator fails the job. The files of this attempt are in flows-scan-again,
+        # and those of the first attempt, which are the evidence of the break, stay in flows-scan. The camera shows the
+        # last picture of the first attempt when the new emulator starts: any picture of its size does, and the tool
+        # replaces it before the app opens its camera.
+        id: flows-scan-again
+        if: ${{ !cancelled() && steps.flows-scan.outputs.measure-again == 'true' }}
+        timeout-minutes: 12
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_EMULATOR_API }}
+          target: ${{ env.ANDROID_SYSTEM_IMAGE_TARGET }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back imagefile:${{ runner.temp }}/phone-camera/back.png
+          disable-animations: true
+          script: |
+            shared/scripts/phone-flows.sh scan ${{ runner.temp }}/phone-camera/back.png --again
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() }}
+        run: shared/scripts/phone-emulator-stop.sh
+      - name: Drive the plan and the command palette on an emulator
+        # The flows that only a device runs and that need no camera (shared/scripts/phone-flows.sh plan, which runs vfxtool
+        # measure-apk with --check-plan and --check-palette): a plugin is picked, previewed, applied and undone as a plan,
+        # and the command palette opens with Ctrl+K and finds what is typed, in English and in Chinese. The phone is paired
+        # with the link, as the memory run pairs it, whether or not the camera of the other session pairs. The checks are
+        # each their own: where the plan fails the palette runs, and the run fails with all of what failed. Each says START
+        # in the log, and PASS or FAIL ("plan:" and "palette:" at the start of a line).
+        # The emulator has the options of the step of the pictures, which is the only one that has run with them: -gpu
+        # lavapipe, in the place of the OpenGL ES renderer of SwiftShader, whose process ended, or froze, while a screen
+        # was drawn (see that step), the camera off (-camera-back none), and the wait for what the boot has queued. In
+        # the last run both emulators that SwiftShader drew, the memory run's and the one that drove the plan, ended with
+        # SIGSEGV of QEMU (coredumpctl), in the RenderThread (dmesg), with an instruction address that ended in the same
+        # digits (d5f) each time; the plan had run for 63 seconds. No run has seen this session end yet, so the timeout
+        # of 18 minutes is a guess: the summary of the run says how long the script took. The system image is the one
+        # of the other sessions (versions.env), so nothing more is installed.
+        # Where the emulator breaks under it, the script says measure-again in the outputs of the step, which the next one
+        # reads.
+        id: flows-plan
+        if: ${{ !cancelled() }}
+        timeout-minutes: 18
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_EMULATOR_API }}
+          target: ${{ env.ANDROID_PICTURES_IMAGE_TARGET }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            timeout 300 adb shell am wait-for-broadcast-idle || true
+            shared/scripts/phone-flows.sh plan --report-broken
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.flows-plan.outputs.measure-again == 'true' }}
+        run: shared/scripts/phone-emulator-stop.sh
+      - name: Drive the plan and the command palette again on a new emulator
+        # Once, as the camera session is. The files of this attempt are in flows-plan-again; those of the first attempt stay
+        # in flows-plan.
+        id: flows-plan-again
+        if: ${{ !cancelled() && steps.flows-plan.outputs.measure-again == 'true' }}
+        timeout-minutes: 18
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ env.ANDROID_EMULATOR_API }}
+          target: ${{ env.ANDROID_PICTURES_IMAGE_TARGET }}
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu lavapipe -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            timeout 300 adb shell am wait-for-broadcast-idle || true
+            shared/scripts/phone-flows.sh plan --again
+      - name: Say what the flows of the phone app did
+        # The three checks of the two sessions in one table (--check-live-scan, --check-plan and --check-palette), each with
+        # the session and the attempt that it ended in (the second attempt takes the place of the first one's, which broke,
+        # and the table says so), the reason of each that did not pass, and what the camera was measured to show. The step
+        # fails where a check did not pass or did not run. The steps of the sessions fail each on its own where their
+        # checks fail, but one that a timeout stopped, or that did not start, leaves no result, which only this step says.
+        id: flows-summary
+        if: ${{ !cancelled() }}
+        run: shared/scripts/phone-flows.sh summary
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Take the pictures of the user guide on an emulator
         # Only on a run started by hand. On a new device, so the app is installed and paired anew, with the
         # computer of the machine of every official plugin in the place of the first one; its memory is not
@@ -301,12 +521,28 @@ jobs:
             ${{ runner.temp }}/vfxtool measure-apk --apk ${{ env.APK }} --output ${{ runner.temp }}/phone-e2e/official/memory --loopback-link-file ${{ runner.temp }}/phone-e2e/official/loopback-link.txt --link-host 10.0.2.2 --pair-link-file ${{ runner.temp }}/phone-e2e/official/pairing-link.txt --shots ${{ runner.temp }}/phone-e2e/official/shots --mobile-network --pictures ${{ runner.temp }}/phone-pictures/raw
       - name: Say how an emulator ended
         # The log of its step says nothing of an emulator whose process ended; the core dumps and the messages
-        # of the kernel of the runner do.
-        if: failure() || steps.emulator.outputs.measure-again == 'true'
+        # of the kernel of the runner do: which process ended with which signal, and when (coredumpctl list), where in its
+        # code (coredumpctl info, of the last one), and the crash database that the emulator keeps (Crashpad: emu-crash-*.db
+        # under /tmp/android-USER), which goes to the evidence where it is small, and is listed where it is not. A session
+        # whose emulator broke ran again and its step ended well, which failure() does not see: its output does.
+        if: failure() || steps.emulator.outputs.measure-again == 'true' || steps.flows-scan.outputs.measure-again == 'true' || steps.flows-plan.outputs.measure-again == 'true'
         run: |
-          coredumpctl list --no-pager 2>&1 | tail -n 5 || true
+          coredumpctl list --no-pager 2>&1 | tail -n 8 || true
+          coredumpctl info --no-pager -1 2>&1 | head -n 80 || true
           sudo dmesg 2>/dev/null | grep -iE 'qemu|segfault|out of memory|oom-kill|killed process' | tail -n 20 || true
           free -m
+          mkdir -p "$RUNNER_TEMP/evidence"
+          for crashes in /tmp/android-*/emu-crash-*.db; do
+            [ -e "$crashes" ] || continue
+            kilobytes="$(du -sk "$crashes" | cut -f1)"
+            if [ "$kilobytes" -lt 20480 ]; then
+              tar -czf "$RUNNER_TEMP/evidence/$(basename "$crashes").tar.gz" -C "$(dirname "$crashes")" "$(basename "$crashes")" || true
+              echo "$crashes ($kilobytes KB) is in the evidence, as $(basename "$crashes").tar.gz"
+            else
+              echo "$crashes is $kilobytes KB, more than the 20 MB that the evidence keeps; what is in it:"
+              find "$crashes" -ls | head -n 40
+            fi
+          done
       - name: Look at the server of the desktop application
         # What the emulator reaches at 10.0.2.2 is the loopback interface of this computer, at the port
         # of the pairing link of the last computer that was paired with, which is the one that still
@@ -316,9 +552,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/phone-e2e"
           {
-            computer=official
-            [ -s "$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt" ] || computer=pictures
-            [ -s "$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt" ] || computer=profiles
+            # The computer that was started last first: it is the one that still runs.
+            computer=profiles
+            for candidate in official flows-plan-again flows-plan flows-scan-again flows-scan pictures profiles; do
+              if [ -s "$RUNNER_TEMP/phone-e2e/$candidate/pairing-link.txt" ]; then
+                computer=$candidate
+                break
+              fi
+            done
             link="$RUNNER_TEMP/phone-e2e/$computer/pairing-link.txt"
             if [ -s "$link" ]; then
               port="$(sed -E 's#^https://[^:/]+:([0-9]+)/.*#\1#' "$link")"
@@ -348,6 +589,24 @@ jobs:
           for computer in profiles pictures official; do
             cp "$RUNNER_TEMP/phone-e2e/$computer/desktop.log" "$RUNNER_TEMP/evidence/desktop-$computer.log" 2>/dev/null || true
           done
+          # The two sessions of the flows, flows-scan (the camera) and flows-plan (the plan and the command palette), and
+          # flows-scan-again and flows-plan-again where the emulator of the first attempt broke, whose files stay beside the
+          # second attempt's as the evidence of the break. Of each: the screens, the dumps, the log of the app and the
+          # report on the camera (the pictures that the camera was given, the screenshots of the gradient and of the code,
+          # and the notes of each try, of a scan that passed too) in shots-of-the-NAME, the log of the tool, the log of the
+          # desktop application, how each check ended (results.tsv), why the emulator broke (broke.txt) and how long the
+          # script took (seconds.txt); and the table of the three checks that the summary step made.
+          for session in flows-scan flows-scan-again flows-plan flows-plan-again; do
+            cp -r "$RUNNER_TEMP/phone-e2e/$session/shots" "$RUNNER_TEMP/evidence/shots-of-the-$session" 2>/dev/null || true
+            cp "$RUNNER_TEMP/phone-e2e/$session/measure-apk.log" "$RUNNER_TEMP/evidence/$session-measure-apk.log" 2>/dev/null || true
+            cp "$RUNNER_TEMP/phone-e2e/$session/desktop.log" "$RUNNER_TEMP/evidence/desktop-$session.log" 2>/dev/null || true
+            cp "$RUNNER_TEMP/phone-e2e/$session/results.tsv" "$RUNNER_TEMP/evidence/$session-results.tsv" 2>/dev/null || true
+            cp "$RUNNER_TEMP/phone-e2e/$session/broke.txt" "$RUNNER_TEMP/evidence/$session-broke.txt" 2>/dev/null || true
+            cp "$RUNNER_TEMP/phone-e2e/$session/seconds.txt" "$RUNNER_TEMP/evidence/$session-seconds.txt" 2>/dev/null || true
+          done
+          cp "$RUNNER_TEMP/phone-e2e/flows-summary.md" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
+          # What the emulator answered about its back camera, and its version, before the sessions were started.
+          cp "$RUNNER_TEMP/phone-camera/camera-help.txt" "$RUNNER_TEMP/phone-camera/emulator-version.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           cp "$RUNNER_TEMP/phone-e2e/desktop-listening.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           cp "$RUNNER_TEMP/memory-android/memory-paired.txt" "$RUNNER_TEMP/evidence/" 2>/dev/null || true
           # The five readings of the cold starts and the whole report of `dumpsys meminfo` of each, which say
@@ -358,7 +617,11 @@ jobs:
         with:
           # The screens of the tabs, their dumps of the accessibility tree, the log of the app, the
           # logs of the desktop application, and the readings of the memory, of both runs (the
-          # screens and dumps of the pictures too). The pairing links are not among them.
+          # screens and dumps of the pictures too), and those of the flows of the camera, the plan and
+          # the command palette (shots-of-the-flows-scan and shots-of-the-flows-plan, and those of the
+          # second attempts: -again). The pairing links are not among them; the
+          # screenshots of the camera show the code of one, which works once and for five minutes, at
+          # an address (10.0.2.2) that only the emulator of that run reaches.
           name: phone-e2e-android
           path: ${{ runner.temp }}/evidence/*
           if-no-files-found: warn

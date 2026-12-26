@@ -100,9 +100,13 @@ func TestACrowdedAtlasShowsEveryPluginAndProject(t *testing.T) {
 }
 
 // Only the rivers of what is lit have a current on a crowded map, so it asks for
-// no frame with nothing pointed at, and none under the pointer where the
-// processor of a computer draws it, which can take longer for a frame of the flow
-// than the time between two frames. The front of an installation moves there too.
+// no frame with nothing pointed at once the burst of its arrival and the tail after
+// it are over, and none under the pointer where the processor of a computer draws
+// it, which can take longer for a frame of the flow than the time between two
+// frames, and which has no tail to give: it rests as its arrival ends. Where the
+// flow is cheap the water of the pointer that leaves slows to a stop in the tail
+// of the clock of the map (kit.DesktopTail), as that of any map does. The front of
+// an installation moves there too.
 func TestTheWaterOfACrowdedAtlasRestsOnTheProcessor(t *testing.T) {
 	for _, drawn := range []struct {
 		name    string
@@ -113,6 +117,8 @@ func TestTheWaterOfACrowdedAtlasRestsOnTheProcessor(t *testing.T) {
 				picture.Maskless(t)
 			}
 			h := drawAtlas(t, 400, 900, false, false, rested(officialMap()))
+			// The arrival is over, and the tail that follows it where the map has one.
+			h.advance(kit.EntranceBurst + kit.DesktopTail)
 			frames := 0
 			h.env.Painting = func() { frames++ }
 			// moves reports whether the map changes, or asks for frames, in a
@@ -132,9 +138,16 @@ func TestTheWaterOfACrowdedAtlasRestsOnTheProcessor(t *testing.T) {
 				t.Errorf("the water moves under the pointer: %v", !drawn.flowing)
 			}
 			h.tester.MoveTo(mui.Point{X: -10, Y: -10})
-			h.advance(time.Second)
+			if drawn.flowing {
+				// It does not stop as the pointer leaves: it slows to a stop in the tail.
+				h.advance(300 * time.Millisecond)
+				if !moves() {
+					t.Error("the water stops as the pointer leaves, where the tail of the map would slow it")
+				}
+			}
+			h.advance(kit.DesktopTail + time.Second)
 			if moves() {
-				t.Error("the water moves after the pointer left")
+				t.Error("the water moves after the pointer left, and its tail")
 			}
 			if !drawn.flowing && drawAtlas(t, 400, 900, false, false, officialMap()).still() {
 				t.Error("the front of an installation does not move")

@@ -79,7 +79,9 @@ type desktop struct {
 	variables map[string]string
 	settings  remote.AppSettings
 	web       remote.WebState
-	requests  map[string]int
+	// devices are the devices that GET /api/devices lists; none answers 404, as a computer with an older vfox+ does.
+	devices  []remote.Device
+	requests map[string]int
 	// queries are the query of the last request of each method and path.
 	queries map[string]string
 	// agents are the User-Agent of the last request of each method and path.
@@ -88,7 +90,9 @@ type desktop struct {
 	linked   []linkedPlugin
 	holds    map[string]chan struct{}
 	failures map[string]int
-	subs     map[chan [2]string]bool
+	// unsaved are the requests, by method and path, that the computer does as asked and then answers that it could not save the settings.
+	unsaved map[string]bool
+	subs    map[chan [2]string]bool
 	// mute makes the streams that open from then on say nothing, not even a hello.
 	mute bool
 	// renews makes the computer one that renews sessions (see renewSession); the others are older than the phone.
@@ -273,6 +277,17 @@ func (d *desktop) fail(method, path string, status int) {
 	d.failures[method+" "+path] = status
 }
 
+// notSaving makes the computer do what the requests with method and path ask, and answer that it could not save the settings that keep it,
+// as a computer whose disk is full does (pair.refuseUnsaved).
+func (d *desktop) notSaving(method, path string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.unsaved == nil {
+		d.unsaved = map[string]bool{}
+	}
+	d.unsaved[method+" "+path] = true
+}
+
 // count returns how many GET requests with path arrived.
 func (d *desktop) count(path string) int {
 	d.mu.Lock()
@@ -359,6 +374,7 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	d.agents[key] = r.UserAgent()
 	hold := d.holds[key]
 	status, failing := d.failures[key]
+	unsaved := d.unsaved[key]
 	if cookie, err := r.Cookie(sessionCookie); err == nil {
 		d.carried[key] = append(d.carried[key], cookie.Value)
 	}
@@ -395,6 +411,19 @@ func (d *desktop) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if failing {
 		writeJSON(w, status, map[string]string{"error": "the test asked for this failure"})
+		return
+	}
+	if unsaved {
+		answer := httptest.NewRecorder()
+		d.answerHeld(answer, r)
+		if answer.Code >= http.StatusBadRequest {
+			writeJSON(w, answer.Code, map[string]string{"error": answer.Body.String()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error": "Could not save the settings: the disk is full. The change is used until vfox+ ends.",
+			"code":  "settingsNotSaved", "params": map[string]string{"reason": "the disk is full"},
+		})
 		return
 	}
 	d.answerHeld(w, r)
@@ -492,6 +521,9 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		if i > 0 && parts[i-1] == "sdks" {
 			shape[i] = ":name"
 		}
+		if i > 0 && parts[i-1] == "devices" {
+			shape[i] = ":id"
+		}
 	}
 	var id int
 	if len(parts) > 2 && parts[1] == "tasks" && shape[2] == ":id" {
@@ -542,6 +574,10 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case "GET api/doctor":
 		writeJSON(w, http.StatusOK, remote.DoctorReport{OK: true, Findings: []remote.DoctorFinding{}})
+	case "POST api/doctor/ignore":
+		writeJSON(w, http.StatusOK, map[string]string{"rule": "sdk.drift:java@21"})
+	case "DELETE api/doctor/ignore":
+		w.WriteHeader(http.StatusNoContent)
 	case "GET api/notices", "POST api/notices":
 		d.serveNotices(w, r, "")
 	case "GET api/scene":
@@ -562,6 +598,10 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.web)
 	case "PUT api/web":
 		d.putWeb(w, r)
+	case "GET api/devices":
+		d.listDevices(w)
+	case "DELETE api/devices/:id":
+		d.revokeDevice(w, parts[2])
 	case "POST api/web/pairing":
 		token := fmt.Sprintf("web-%d", time.Now().UnixNano())
 		d.mu.Lock()

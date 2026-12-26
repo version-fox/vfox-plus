@@ -21,6 +21,8 @@ package screens
 // plugins_rules.go.
 
 import (
+	"strings"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -57,6 +59,21 @@ func (r *Root) pluginsActions(k kit.Ctx) []func() {
 					Icon:    "refresh",
 					Tooltip: tr("actionRefresh"),
 					OnClick: r.service.RefreshRegistry,
+				}
+			})
+		},
+		func() {
+			// The number of the plugins that are picked rolls as one is picked or put back; with none the label says no number, and is a
+			// plain label (kit.ButtonSpec.Count).
+			picked := func() int { return len(strings.Fields(r.planPicked.Get())) }
+			kit.Button(k, func() kit.ButtonSpec {
+				label := tr("planOpen")
+				if n := picked(); n > 0 {
+					label = tr("planOpenPicked", "count", n)
+				}
+				return kit.ButtonSpec{
+					ID: "plan", Kind: kit.TonalButton, Label: label, Count: picked, Icon: "plan",
+					OnClick: func() { r.openPlan(strings.Fields(r.planPicked.Peek())) },
 				}
 			})
 		},

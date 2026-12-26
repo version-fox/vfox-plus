@@ -18,8 +18,9 @@
 // why and keeps what was typed (docs/en/dev/ui-spec.md, "Confirmations and dialogs"). Closing it first lost the input with
 // the reason, which went by in a message of four seconds.
 
-import { messageOf, showError } from "./api";
+import { inEnvironment, messageOf, showError } from "./api";
 import { update } from "./render";
+import { state } from "./state";
 
 /** What a dialog that sends a request holds: whether it waits for the computer, why the computer refused, and whether it was closed. */
 export interface Sending {
@@ -36,9 +37,15 @@ export const notSending = (): Sending => ({ busy: false, refusal: "", closed: fa
  * refused with, in its words, or null where it took the request; `accepted` then goes on, such as closing the dialog. While the
  * request is under way the button waits (`busy`) and a second press does nothing; a refusal stays in the dialog (`refusal`),
  * which draws it with what was typed. A dialog that was closed meanwhile has no place to say a refusal: it is said in a message,
- * and nothing goes on.
+ * and nothing goes on. The message names the environment that was asked where another one is shown by then, as where the choice of
+ * another one closed the dialog; `environment` is null for what is of none, such as the settings of the computer.
  */
-export async function sendRequest(sending: Sending, request: () => Promise<string | null>, accepted: () => void): Promise<void> {
+export async function sendRequest(
+  sending: Sending,
+  request: () => Promise<string | null>,
+  accepted: () => void,
+  environment: string | null = state.environment,
+): Promise<void> {
   if (sending.busy) return;
   sending.busy = true;
   sending.refusal = "";
@@ -51,7 +58,7 @@ export async function sendRequest(sending: Sending, request: () => Promise<strin
   }
   sending.busy = false;
   if (sending.closed) {
-    if (refusal !== null) showError(refusal);
+    if (refusal !== null) showError(environment === null ? refusal : inEnvironment(environment, refusal));
   } else if (refusal === null) {
     accepted();
   } else {

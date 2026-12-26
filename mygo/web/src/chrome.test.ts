@@ -17,6 +17,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Projects } from "./api";
 import { DESTINATIONS, destinationButton, documentTitle, initChrome, renderChrome } from "./chrome";
+import { counted } from "./dock-count";
 import { bound, drawn, FakePage } from "./fake-page";
 import { setLang } from "./i18n";
 import { answerOf, asRead, project, storeOf } from "./notice-fixtures";
@@ -61,7 +62,7 @@ describe("the badge of the overview", () => {
 
   it("counts the notices that are new, which assistive technology is told in words", () => {
     state.notices = storeOf([...newOnes(3), asRead(project("old"))]);
-    expect(overview()).toContain('<span class="badge" aria-hidden="true">3</span>');
+    expect(overview()).toContain('<span class="badge" aria-hidden="true" 3></span>');
     expect(overview()).toContain("hidden>3 new notices</span>");
     state.notices = storeOf(newOnes(1));
     expect(overview()).toContain("hidden>1 new notice</span>");
@@ -73,16 +74,37 @@ describe("the badge of the overview", () => {
   // the button, as on the desktop: the name is the label alone.
   it("is on the icon, in the pill that the destination has, and is the description of the button, not its name", () => {
     state.notices = storeOf(newOnes(2));
-    expect(overview()).toMatch(/<span class="pill">.*<span class="badge" aria-hidden="true">2<\/span><\/span><span class="lbl">Overview<\/span>/);
+    expect(overview()).toMatch(/<span class="pill">.*<span class="badge" aria-hidden="true" 2><\/span><\/span><span class="lbl">Overview<\/span>/);
     expect(overview()).toContain("aria-describedby=rail-badge-name");
     expect(overview()).toContain("<span id=rail-badge-name hidden>2 new notices</span>");
     // The rail and the bar draw a button each, with a description of its own.
     expect(flat(destinationButton(DESTINATIONS[0], false, "bar"))).toContain("aria-describedby=bar-badge-name");
   });
 
+  // The number rolls where it changes while the badge stays (the counter of motion.ts, bound to the element), which has the digits of the
+  // element and nothing else: the badge draws no text of its own, which the counter would take away from under the template.
+  it("has its number rolled by the counter of the element, and holds nothing else", () => {
+    const rolled = (part: unknown): string[] => {
+      if (Array.isArray(part)) return part.flatMap(rolled);
+      if (!part || typeof part !== "object") return [];
+      const { values = [], _$litDirective$: directive } = part as { values?: unknown[]; _$litDirective$?: unknown };
+      return directive === (counted("") as unknown as { _$litDirective$: unknown })._$litDirective$ ? [String(values[0])] : values.flatMap(rolled);
+    };
+    state.notices = storeOf(newOnes(3));
+    expect(rolled(destinationButton(DESTINATIONS[0], false))).toEqual(["3"]);
+    expect(overview()).toMatch(/<span class="badge" aria-hidden="true" 3><\/span>/);
+    state.notices = storeOf(newOnes(120));
+    expect(rolled(destinationButton(DESTINATIONS[0], false))).toEqual(["99"]);
+    state.notices = storeOf([asRead(project("a"))]);
+    expect(rolled(destinationButton(DESTINATIONS[0], false))).toEqual([]);
+    // The name of the count, which assistive technology reads whole, is still its own text, not the digits that roll.
+    state.notices = storeOf(newOnes(2));
+    expect(overview()).toContain("<span id=rail-badge-name hidden>2 new notices</span>");
+  });
+
   it("counts up to 99, and is none where nothing is new or the computer has not said", () => {
     state.notices = storeOf(newOnes(120));
-    expect(overview()).toContain(">99</span>");
+    expect(overview()).toContain('aria-hidden="true" 99></span>');
     state.notices = storeOf([asRead(project("a"))]);
     expect(overview()).not.toContain("badge");
     state.notices = emptyNotices();
@@ -94,7 +116,7 @@ describe("the badge of the overview", () => {
   it("is shown for a mark that waits, as the notices are", () => {
     state.notices = storeOf(newOnes(2));
     state.notices.marks.push({ ids: ["project:/work/p0"], read: true, at: "2026-12-09T10:00:00.000Z" });
-    expect(overview()).toContain(">1</span>");
+    expect(overview()).toContain('aria-hidden="true" 1></span>');
     state.notices.confirmed = answerOf([]);
     state.notices.marks.length = 0;
     expect(overview()).not.toContain("badge");

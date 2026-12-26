@@ -24,6 +24,12 @@ type interaction struct {
 	el               ui.Element
 	hovered, pressed *ui.Signal[bool]
 	disabled         func() bool
+	// life is what the area keeps of its touches that are drawn, made as the first comes (press_life.go), and breath the
+	// breathing of a button or a chip that the pointer wakes, made by breathes.
+	life   *life
+	breath *breath
+	// ownRing says that the area draws the ring of the keyboard focus itself, which paintPress then leaves to it.
+	ownRing bool
 }
 
 // hovering reports whether the pointer rests on the area, which reacts to it.
@@ -131,15 +137,26 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 	// disabled while what it started runs: an element that has the focus keeps it while it is unavailable, ignoring what is
 	// done to it, and is disabled once the focus leaves it.
 	el.Label(name).Disabled(func() bool { return disabled() && !el.Focused() }).AccessDisabled(off).
-		OnHover(func(on bool) { in.hovered.Set(on) }).
-		OnPress(func(down bool) { in.pressed.Set(down) })
+		OnHover(func(on bool) {
+			in.hovered.Set(on)
+			in.hover(on)
+		}).
+		OnPress(func(down bool) {
+			in.pressed.Set(down)
+			in.touch(down)
+		}).
+		// Where the pointer is over the area, for the light under it (OnPointer would take the finger from the scroll).
+		OnPointerMove(in.moved)
 	if spec.onClick != nil {
 		pressed := func() {
 			if ui.Untrack(inert) || ui.Untrack(off) {
 				return
 			}
 			if click := spec.onClick(); click != nil {
+				// A dialog that the click opens grows from this control, and goes back into it (pop).
+				done := k.Env.activate(el)
 				click()
+				done()
 			}
 		}
 		el.OnClick(pressed)
@@ -171,14 +188,33 @@ func press(k Ctx, spec pressSpec) (ui.Element, *interaction, *entry) {
 }
 
 // paintPress draws the state layer of a pressable area of corners radii, in the colour of its content, under what it
-// holds, and has the area tell the census where it is. The layer follows an effects spring.
+// holds, and has the area tell the census where it is. The layer follows an effects spring. Over the layer it draws what a touch
+// does to the area (press_life.go): the light that follows the pointer, the ripple that a press spreads, and, over what the area
+// holds, the ring of the keyboard focus, which grows out from its edge (an area that rings itself, as a dropdown whose border is
+// its ring, says so in interaction.ownRing).
 func paintPress(k Ctx, el ui.Element, en *entry, in *interaction, radii func() Radii, content func() s.Color) {
+	env := k.Env
 	layer := k.Animate(in.layer, FastEffects)
+	if !in.ownRing {
+		// mygo's ring is at its place at once; the one that paintPress draws grows out to it.
+		el.FocusRing(false)
+	}
 	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
-		if l := layer.Peek(); l > 0 {
-			fillRRect(p, r, ui.Untrack(radii).fit(r.W, r.H), ui.Untrack(content).Alpha(l))
+		theme := env.theme.Peek()
+		radii := ui.Untrack(radii).fit(r.W, r.H)
+		ink := ui.Untrack(content)
+		l := layer.Peek()
+		if l > 0 {
+			fillRRect(p, r, radii, ink.Alpha(l))
 		}
-	}, nil)
+		in.drawGlow(p, r, r, radii, ink, l, theme)
+		in.drawRipple(p, r, r, radii, ink, theme)
+	}, func(p *ui.Painter, r ui.Rect) {
+		if !in.ownRing {
+			theme := env.theme.Peek()
+			in.drawRing(p, r, ui.Untrack(radii), theme.Colors.Secondary, theme)
+		}
+	})
 	// The layer is drawn, not styled: what it reads paints the area again.
 	ui.Effect(func() {
 		layer.Get()

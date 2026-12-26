@@ -38,7 +38,7 @@ func (r *Root) sdkUnuse(name, version string) {
 	r.queueUndoable(
 		remote.TaskRequest{Operation: remote.RequestUnuse, Sdk: name, Scope: remote.ScopeGlobal},
 		remote.TaskRequest{Operation: remote.RequestUse, Sdk: name, Version: version, Scope: remote.ScopeGlobal},
-		r.noGlobalVersion(name), once("versionUnused", "name", name), "global", name)
+		r.noGlobalVersion(name), once("versionUnused", "name", name), once("undoItemGlobal", "name", name), "global", name)
 }
 
 // sdkCopyPath puts the folder that version of the plugin name is installed in on the clipboard. A version that vfox knows
@@ -49,14 +49,14 @@ func (r *Root) sdkCopyPath(name, version string) {
 		path, err := r.service.InstallPathAt(ctx, place, name, version)
 		var refused *remote.APIError
 		if errors.As(err, &refused) && refused.Code == "noSuchVersion" {
-			r.say(once("versionPathGone", "version", name+"@"+version))
+			r.sayAt(place, once("versionPathGone", "version", name+"@"+version))
 			r.service.Refresh()
 			return nil
 		}
 		if err != nil {
 			return r.sayRefusal(err)
 		}
-		r.copied(path)
+		r.copiedFrom(place, path)
 		return nil
 	}, "")
 }
@@ -75,22 +75,30 @@ func (r *Root) sdkCopyDirectory(name, version string, lib bool) {
 			directory = directories.Lib
 		}
 		if directory == "" {
-			r.say(once("versionNoDirectory"))
+			r.sayAt(place, once("versionNoDirectory"))
 			return nil
 		}
-		r.copied(directory)
+		r.copiedFrom(place, directory)
 		return nil
 	}, "")
 }
 
 // copied puts text on the clipboard of the window, which the main thread does, and says so. It is safe from any goroutine.
-func (r *Root) copied(text string) {
+func (r *Root) copied(text string) { r.copiedFrom(app.Place{}, text) }
+
+// copiedFrom is copied of what a computer answered about at, which the snack bar names once the phone has left that computer
+// (onceLeft); the zero Place is that of what the phone had already.
+func (r *Root) copiedFrom(at app.Place, text string) {
 	r.later(func() {
 		if r.ctx == nil {
 			return
 		}
 		r.ctx.WriteClipboard(text)
-		r.env.ShowSnackbar(kit.Snack{Text: once("phoneCopied")})
+		snack := kit.Snack{Text: once("phoneCopied")}
+		if at != (app.Place{}) {
+			snack.Where = r.onceLeft(at)
+		}
+		r.env.ShowSnackbar(snack)
 	})
 }
 

@@ -326,9 +326,14 @@ func TestSlashOnTheDetailsOfANarrowWindowOpensThePalette(t *testing.T) {
 		ta.until("the palette to close", func() bool { return !ta.paletteOpen() })
 		ta.settle()
 	}
-	// The versions to download are searched where they show.
-	ta.button("Add version")
-	ta.settle()
+	// The versions to download are searched where they show. They are read off the main thread, and the page has its search field only
+	// once they are listed (until then "/" opens the palette, as on any page without a search), so that the key waits for the field,
+	// as it is pressed by a person who sees it.
+	ta.showAvailable("maven")
+	ta.until("the search of the versions to download", func() bool {
+		_, ok := ta.find(kit.RoleTextField, "Filter versions")
+		return ok
+	})
 	ta.key(0, mui.KeySlash)
 	if ta.paletteOpen() {
 		t.Errorf("the versions to download have a search, and the palette opens: %q", ta.texts())

@@ -17,6 +17,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError, snack, type Project, type Projects } from "./api";
 import { addProject, removeProject } from "./project-actions";
+import { dropFrom, takeDrop } from "./project-motion";
 import { navigate } from "./router";
 import { state } from "./state";
 
@@ -24,7 +25,7 @@ vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api"
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./render", () => ({ update: vi.fn() }));
 vi.mock("./router", () => ({ navigate: vi.fn() }));
-vi.mock("./transition", () => ({ growFrom: vi.fn() }));
+vi.mock("./transition", async (original) => ({ ...(await original<typeof import("./transition")>()), growFrom: vi.fn() }));
 
 const project = (path: string, name: string): Project => ({ path, name, source: "added", loading: false, file: true, tools: [], missing: 0 }) as Project;
 
@@ -47,11 +48,11 @@ describe("removing a project", () => {
     expect(vi.mocked(api).mock.calls).toEqual([["/api/projects?path=%2Fwork%2Fapp", { method: "DELETE" }]]);
     expect(state.projects?.projects.map((p) => p.name)).toEqual(["web"]);
     expect(vi.mocked(snack)).toHaveBeenCalledTimes(1);
-    const [message, action, , stays, ofEnvironment] = vi.mocked(snack).mock.calls[0];
+    const [message, action, , stays, environment] = vi.mocked(snack).mock.calls[0];
     expect(message).toBe("Removed app");
     expect(action).toBe("Undo");
-    // It goes by itself, and as another environment is shown, where its button would add the folder to that one.
-    expect([stays, ofEnvironment]).toEqual([false, true]);
+    // It goes by itself, and is of the environment that it was removed from, which its button adds the folder to again.
+    expect([stays, environment]).toEqual([false, "local"]);
   });
 
   // Two snack bars that read the same would not tell which folder each of them puts back.
@@ -110,6 +111,14 @@ describe("removing a project", () => {
     await removeProject("/work/app");
     expect(vi.mocked(snack)).not.toHaveBeenCalled();
     expect(vi.mocked(showError)).toHaveBeenCalledTimes(1);
+  });
+
+  // The project that Undo puts back rises into its place: no button added it, and none that added it before is remembered.
+  it("forgets where the button was that added the project, so that the project that Undo puts back has no place to drop from", async () => {
+    dropFrom("project:/work/app", { getBoundingClientRect: () => ({ left: 1, top: 2, width: 30, height: 40 }) } as Element);
+    vi.mocked(api).mockResolvedValueOnce({ projects: [project("/work/web", "web")], suggestions: [] });
+    await removeProject("/work/app");
+    expect(takeDrop("project:/work/app")).toBeNull();
   });
 
   it("is put back by the same call that adds a folder that the computer suggests", async () => {

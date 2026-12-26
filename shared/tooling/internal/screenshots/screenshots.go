@@ -31,7 +31,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -432,10 +431,10 @@ func DemoProjects(args []string) error {
 // the navigation, and the versions of Java, in the light theme and in the dark.
 func toolchainPages(s *appsession.Session, c shooter) {
 	choose(s, "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	c.shot(s, "toolchain")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	c.shot(s, "download")
 
 	s.Navigate(appsession.Settings)
@@ -448,9 +447,9 @@ func toolchainPages(s *appsession.Session, c shooter) {
 	s.WaitForText("17-system")
 	c.shot(s, "dark-toolchain")
 	choose(s, "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	c.shot(s, "dark-download")
 }
 
@@ -685,7 +684,7 @@ func installing(s *appsession.Session, c shooter) {
 	s.WaitForTask("Use nodejs@22.21.0")
 	s.WaitForTextGone("Use nodejs@22.21.0: done")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitForText("26.15.0")
 	s.ClickButtonNear("26.12.0", "Install")
 	s.WaitUntil("the download to start", 30*time.Second, func(t automation.Tree) bool {
 		percent, _ := t.Downloading()
@@ -695,11 +694,11 @@ func installing(s *appsession.Session, c shooter) {
 	// Others wait behind it: another release of Node.js, one of Python, and what the project that asks for every plugin
 	// misses and only installing puts right. The overview names the next two and counts the rest.
 	s.Fill("Filter versions", "24.11.0", false)
-	s.WaitForText("1 version")
+	s.WaitForText("24.11.0")
 	s.ClickButtonNear("24.11.0", "Install")
 	choose(s, "python")
 	s.ClickButton("Add version")
-	s.WaitForText("999 versions")
+	s.WaitForText("3.15.1")
 	s.ClickButtonNear("3.15.1", "Install")
 	s.Navigate(appsession.Overview)
 	s.PressKey("install:" + demoFolder("polyglot-monorepo"))
@@ -784,6 +783,7 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("Install vfox")
 	s.WaitForTextContaining("goes to")
 	c.shot(s, "install-vfox")
+	s.ClickButton("Details")
 	s.ClickButton("More ways, which need an administrator")
 	s.WaitForTextContaining("its packages are not signed")
 	c.shot(s, "install-vfox-more")
@@ -808,6 +808,7 @@ func installingVfox(s *appsession.Session, c shooter) {
 	s.ClickButton("安装 vfox")
 	s.WaitForTextContaining("安装到")
 	c.shot(s, "zh-install-vfox")
+	s.ClickButton("详情")
 	s.ClickButton("高级")
 	s.WaitUntil("the field of the version", 30*time.Second, func(t automation.Tree) bool {
 		for _, node := range t.Nodes {
@@ -842,7 +843,7 @@ func environments(s *appsession.Session, c shooter) {
 // installation by name, the options of Node.js, and its aliases and the link of an SDK.
 func profiles(s *appsession.Session, c shooter) {
 	choose(s, "java")
-	s.WaitForText("Support for multiple JDK distributions, such as: Oracle, Graalvm, Eclipse & more.")
+	s.WaitForText("Options")
 	s.WaitForText("Liberica · JavaFX")
 	c.shot(s, "java-installed")
 	s.ClickButton("Add version")
@@ -857,12 +858,15 @@ func profiles(s *appsession.Session, c shooter) {
 	s.ClickButton("LTS")
 	waitForVersionsOtherThan(s, before)
 	c.shot(s, "java-temurin")
-	s.ClickButton("Install by name…")
+	s.ClickButton("Versions")
+	s.ChooseMenuItem("More ways to add", "Install by name…")
 	s.WaitForText("Install java by name")
 	s.ClickButton("21-tem")
 	s.WaitForText("The newest Temurin 21")
 	c.shot(s, "java-install-name")
 	s.TapDialog(false)
+	s.ClickButton("Add version")
+	waitForVersions(s)
 	s.ClickButton("Distribution: Temurin")
 	s.WaitForText("Distribution")
 	before = versionsNow(s)
@@ -878,16 +882,17 @@ func profiles(s *appsession.Session, c shooter) {
 
 	choose(s, "flutter")
 	s.ClickButton("Add version")
-	before = waitForVersionsOtherThan(s, "")
+	waitForVersions(s)
 	s.ClickButton("stable")
-	waitForVersionsOtherThan(s, before)
+	// The newest versions are stable ones already, so the rows on the screen do not change: let the filter be drawn.
+	s.Pause(time.Second)
 	c.shot(s, "flutter-available")
 
 	choose(s, "nodejs")
 	s.ClickButton("Options")
 	s.WaitForText("Download mirror")
 	c.shot(s, "options")
-	s.ClickButton("Change")
+	s.ClickButton("Change Download mirror")
 	s.WaitForText("Address")
 	s.ClickButton("npmmirror")
 	c.shot(s, "options-mirror")
@@ -933,7 +938,7 @@ func compactPages(s *appsession.Session, c shooter) {
 	// The versions in use on the overview lead to their plugin, in the list that shows what the map does.
 	s.ClickButton("List")
 	s.PressKey(pluginRow + "nodejs")
-	s.WaitForText("Node.js runtime environment.")
+	s.WaitForText("22.21.0")
 	c.shot(s, "compact-detail")
 }
 
@@ -941,7 +946,7 @@ func compactPages(s *appsession.Session, c shooter) {
 // builds, and the options in the dark theme, which the settings switch.
 func pythonPages(s *appsession.Session, c shooter) {
 	choose(s, "python")
-	s.WaitForText("Python language support for CPython and GraalPy, https://www.python.org")
+	s.WaitForText("Options")
 	s.ClickButton("Options")
 	s.WaitForText("Version used from legacy files")
 	c.shot(s, "python-options")
@@ -984,46 +989,34 @@ func compactProfiles(s *appsession.Session, c shooter) {
 	c.shot(s, "compact-java")
 }
 
-// versionCount is the count that the list of the versions of an SDK says of itself, such as "75 versions".
-var versionCount = regexp.MustCompile(`^[\d,]+ (versions|个版本)$`)
+// versionList is what the list of the versions to download is now: its rows that are on the screen, as one text, "" where it
+// has none. The list says no count of itself; two lists differ in their first rows.
+func versionList(t automation.Tree) string { return strings.Join(t.VersionRows(), "\n") }
 
-// waitForVersions waits until the list of the versions of Java has its count, whatever the registry lists that day: the
-// plugin is the released one, whose versions are those of the day, so no count is written here.
+// waitForVersions waits until the list of the versions of Java has rows, whatever the registry lists that day: the
+// plugin is the released one, whose versions are those of the day, so none is written here.
 func waitForVersions(s *appsession.Session) {
-	s.WaitUntil("the count of the versions", 60*time.Second, func(t automation.Tree) bool {
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) {
-				return true
-			}
-		}
-		return false
-	})
+	s.WaitUntil("the versions to download", 60*time.Second, func(t automation.Tree) bool { return versionList(t) != "" })
 }
 
-// versionsNow is the count that the list of versions says now, "" where it says none.
+// versionsNow is the list that is on the screen now, "" where there is none.
 func versionsNow(s *appsession.Session) string {
 	var found string
-	s.WaitUntil("a look at the count of the versions", 5*time.Second, func(t automation.Tree) bool {
-		found = ""
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) {
-				found = node.Label
-			}
-		}
+	s.WaitUntil("a look at the list of the versions", 5*time.Second, func(t automation.Tree) bool {
+		found = versionList(t)
 		return true
 	})
 	return found
 }
 
-// waitForVersionsOtherThan waits until the list says a count other than before, and returns it.
+// waitForVersionsOtherThan waits until the list is another than before, and returns it.
 func waitForVersionsOtherThan(s *appsession.Session, before string) string {
 	var found string
-	s.WaitUntil("a count of the versions other than "+before, 60*time.Second, func(t automation.Tree) bool {
-		for _, node := range t.Nodes {
-			if versionCount.MatchString(node.Label) && node.Label != before {
-				found = node.Label
-				return true
-			}
+	s.WaitUntil("a list of the versions other than the one before", 60*time.Second, func(t automation.Tree) bool {
+		now := versionList(t)
+		if now != "" && now != before {
+			found = now
+			return true
 		}
 		return false
 	})

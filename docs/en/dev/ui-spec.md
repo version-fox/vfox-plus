@@ -34,11 +34,16 @@ The layout follows the Material 3 window size classes of the window width:
   collapsed rail, and their icons are in a line in the expanded one. In a window too
   short for the whole rail, such as that of a phone in landscape, the web interface
   leaves out the logo and draws the rest closer, below 400 dp without the name under
-  the switcher either, and the rail scrolls where even that is not enough.
+  the switcher either, and the rail scrolls where even that is not enough. The web interface opens and
+  closes the rail on springs, with the labels sliding out, and moves the pill of the selected destination
+  from the old destination to the new, stretching it on the way, in the rail and in the bar alike
+  ([the motion of the frame](design-system.md#the-motion-of-the-frame)).
 
 Pages sit on rounded panes, 16 dp from the window edges. Switching destinations
 fades through where the interface draws transitions (the web interface), and switches
 at once on the desktop and in the phone app (see [the design system](design-system.md#motion)).
+In the web interface the elements of the page that comes enter one after the other, along the
+axis of the change, and the page itself only fades.
 The selected destination's icon is filled;
 the others are outlined.
 
@@ -57,7 +62,10 @@ The web interface leaves `F5`, `Ctrl+R` and, on a page without a search, `Ctrl+F
 (the toolchain, the versions to download, the registry) while its field is not there, `Ctrl+F` opens the palette.
 
 **Command palette** (`paletteTitle`): a field (`paletteHint`) over grouped results, `paletteKeys` at its foot, ↑↓ to
-choose, ↵ to run, `Escape` to close; it enters with the emphasized motion. Nothing typed, it lists the commands, the
+choose, ↵ to run, `Escape` to close; it enters with the emphasized motion (in the web interface it grows from the
+search button that opened it and goes back into it, and the words that were typed
+are marked in them; on all three interfaces its results enter one after the other as it opens and as they change, and a row that stays is
+not made anew). Nothing typed, it lists the commands, the
 installed SDKs (`sdksCurrent` / `sdksNoCurrent` under each) and the projects. What is typed is matched word by word
 against each entry's title and other words (the English names of the commands, the short names `node`, `go`, `py`, `jdk`,
 `js`), best at the start of a word; installed versions that are not in use and plugins of the registry that are not added
@@ -97,8 +105,9 @@ Every view that loads data has four states:
 Long-running operations never block the interface: they become [tasks](#tasks).
 
 A snack bar that has a button or stays is not pushed out by newer ones, nor, on the desktop and in the phone app, is one
-that has to be seen, such as why an Undo did nothing or that a change was not saved; of more than three, the oldest
-goes. What can
+that has to be seen, such as why an Undo did nothing or that a change was not saved. Of more than three, the oldest of those
+that go by themselves, with a button or kept to be seen, goes first, and the oldest of those that stay until they are dismissed
+only where all the others do, so that the newest always shows. What can
 be taken back is done at once, with a snack bar that has `actionUndo` (see [confirmations](#confirmations-and-dialogs)).
 A refresh button shows a loading indicator while what it reads is being read. In the web interface, what is closed
 (dialog, bottom sheet, menu, palette, snack bar) leaves on the fast springs — a bottom sheet slides down on a phone —
@@ -146,7 +155,9 @@ they show another one than the computer:
   `environmentStart` on each that does not run, or `environmentConnect` (`envConnect`) on an SSH host
   that is not connected; choosing one shows its pages. It says while the computer looks for them
   (`environmentDiscovering`) and has *Refresh*, and on the desktop `sshAdd`. The desktop and the web
-  interface look again as they open it. The web interface remembers the choice in the browser.
+  interface look again as they open it. The web interface remembers the choice in the browser, turns the tile
+  of the switcher in as the one of the environment that was chosen, and slides the pages in along the line of the
+  switcher: forward to an environment that comes later in it, back to one that comes earlier.
 - Where the environment that the web interface or the phone app shows is listed no longer once the
   computer has looked, such as a container or an SSH host that was removed, they show the computer
   instead, and a snack bar says so (`envGone`). What was open over the pages closes. The desktop keeps
@@ -218,7 +229,7 @@ interface and the phone app list them and connect to them.
 
 While vfox is being located, every page except Settings shows the loading
 indicator with `vfoxCheckingTitle`. If no executable is found it shows
-`vfoxMissingTitle` / `vfoxMissingBody` with four actions: `installVfox` (the
+`vfoxMissingTitle` (the web interface adds `vfoxMissingBody`) with four actions: `installVfox` (the
 [installer](#installing-vfox)), choose the executable (`vfoxLocate`), retry and open
 the installation guide (<https://vfox.dev/guides/quick-start.html>). If the executable
 does not report a version it shows `vfoxBrokenTitle` / `vfoxBrokenBody` with the same
@@ -256,7 +267,9 @@ has the computer check it again.
 - `installVfoxLooking` with a loading indicator while the release is looked for;
 - then what is installed where (`installVfoxPlan`, with `installVfoxReplaces` and
   `installVfoxInsteadOf` where they apply), and under `installVfoxOrTerminal` the other
-  [ways to install vfox](vfox-cli-contract.md#installing-vfox), each with its name (`installVfoxScript` for
+  [ways to install vfox](vfox-cli-contract.md#installing-vfox) (on the desktop, these, the version field and
+  `installVfoxRelease` are folded under `installVfoxDetails`, which opens them with a turning chevron; before it are the
+  plan and the button that carries it out), each with its name (`installVfoxScript` for
   the install script of vfox, the name of the package manager otherwise, `installVfoxUnsigned` for a repository
   that signs nothing), what to know of it (the script: `installVfoxNoteScript`, and `installVfoxNoteMirror` where
   the update mirror serves it, or, on a line of its own under it, `installVfoxNoteMirrorLeftOut` where the script leaves
@@ -297,19 +310,18 @@ than the title of a group, which leads the eye down the page.
 
 - Header: `navOverview`, `homeSubtitle` (`vfox <version>`) with the executable path, and
   a refresh button that lists the plugins and asks about the projects again.
-- `overviewActivity`, while an installation is queued or runs, or has ended since the
-  application started, or other tasks are queued or run: the
-  [picture](design-system.md#pictures) of the installations of every environment in the
-  mode that the person chose at the header (`activityConveyor`, `activityOrbit`,
-  `activityLoom`, `activityLocks` or `activityRhythm`; `activityView` names the choice),
+- `overviewActivity`, while a task that has a picture is queued or runs, or has ended since the
+  application started (until the finished tasks are cleared): the
+  [picture](design-system.md#the-pictures-of-the-functions) of the work of every environment,
+  which is that of the kind of task that it shows and which nobody chooses (the header has
+  `tasksAll` and no choice of an animation),
   which opens the [list of the tasks](#tasks), with the stages of the installation that it
   shows as a row of chips under it (resolve, download with its percentage, verify, unpack
   and installed, with those that are over, the current one and the one that failed or was
-  cancelled marked), and, as rows of the [list of the tasks](#tasks) and in its order, the
+  cancelled marked; a task of another kind has no stages and no chips), and, as rows of the [list of the tasks](#tasks) and in its order, the
   tasks that run and the first two that wait, then `tasksMoreQueued` for the others that
-  wait, which opens the list (a single one more is listed instead), with `tasksAll` at the
-  header. Without an installation there is no picture and no
-  choice of one.
+  wait (its number rolls as it changes), which opens the list (a single one more is listed instead), with `tasksAll` at the
+  header. Where no task has a picture there is none, and the rows of the tasks stand alone.
 - `overviewAttention`, in which what is wrong is told from the rest at a glance
   ([how bad](design-system.md#colour)): the row of an error is in the error colours and the avatar has the
   badge of its severity (the error circle, the warning triangle, the information icon), and the titles of
@@ -376,7 +388,14 @@ than the title of a group, which leads the eye down the page.
 The page has no counts of what the lists hold and no shortcut to a page that the
 navigation reaches. The one number that it has is the badge of the Overview destination: how many [notices](#notices) are
 new (`noticesBadgeName`, at most 99), which says that something needs attention from every other
-page. Assistive technology reads it after the name of the destination, as its description.
+page. Assistive technology reads it after the name of the destination, as its description. The badge pops in and out, its number rolls, and
+the icon of the destination that is selected bounces ([how it moves](design-system.md#the-system-the-navigation-and-the-palette-in-motion)).
+
+The page is awake on touch ([how it moves](design-system.md#the-overview-and-the-page-of-the-notices)): its parts come in one after
+another as it is shown, a notice that is marked collapses out and the rows after it follow, the view that *In use* is switched to rises
+into its place, the icon of the refresh button turns while the page loads and comes to rest upright, and where nothing needs attention
+the mark beside the title (the check on a shape of 8 rays; the phone app, on its row) breathes while it is touched. It says nothing
+in words that the page did not say, so the census does not count anything new.
 
 ### Terminals
 
@@ -438,10 +457,11 @@ What the application can do about a finding, the same in every interface
 for one without a record, `findingUnlink` for a link whose folder is gone, `overviewInstall`
 for an installation that did not finish, `systemAddPlugin` for versions whose plugin is
 missing, `findingUnsetAlias` for an alias that names nothing, and nothing for the rest, a
-linked SDK that changed among them. What removes something asks first: reinstalling
+linked SDK that changed among them. What removes a version asks first: reinstalling
 (`findingReinstallTitle`, `findingReinstallBody`: vfox removes the old copy first, so a
-download that fails leaves no version), unlinking (`findingUnlinkTitle`) and removing an
-alias (`findingUnsetAliasTitle`).
+download that fails leaves no version). Unlinking, which loses nothing that a question would
+protect, as the link points at nothing, is done at once, and so is removing an alias, which has
+*Undo* on the desktop.
 
 The details of a finding, a dialog titled `<plugin>@<version>` with the icon `health`, show
 vfox's message, for a version that changed `findingChanges` (each fact, such as the commit
@@ -491,6 +511,12 @@ A few plugins look at once; the page says which do (`systemScanning…`), and fi
   single link, with the reason (`linkProblem…`), the folder and another name, `<version>-<source>`;
   of several, the desktop takes the next such name by itself, the web interface says which were
   refused and why, and the phone app asks about each in turn.
+- A person may switch to another environment (or, in the phone app, another computer) while the
+  links are made. The desktop makes the rest where they were chosen. The web interface and the phone
+  app send no more of them, to either environment, and one snack bar, named after the environment
+  that they were chosen in, says what was done and refused before and that the rest was left undone.
+  On all three, a name that is refused once that environment is no longer shown opens no link dialog
+  there: why is only said, named after it.
 - The phone app shows the groups up to 50 installs, then `showMore`, and the toolbar's
   `systemSelectNone` is the icon `close` where its words do not fit.
 - `systemNothing` with `systemWhere` when there is nothing besides what vfox installed, with
@@ -504,6 +530,10 @@ A few plugins look at once; the page says which do (`systemScanning…`), and fi
 
 A vfox that is read only is not asked. For a computer with an older vfox+, which lists nothing by
 SDK, the web interface and the phone app show what its plugins find and the plugins to add.
+
+The page is awake on touch ([how it moves](design-system.md#the-system-the-navigation-and-the-palette-in-motion)): its blocks come in one after another as it is shown (on the desktop where a
+graphics processor draws the window), and an SDK that it lists after it was shown is in its place at once. It says nothing in words that
+the page did not say, so the census does not count anything new.
 
 ## Projects
 
@@ -521,14 +551,17 @@ pane at a time below, where the detail has a back button.
 
 - **List**: the header `navProjects` with `projectsAdd`; an item for each project with its
   tile (the first letters of the first two words of its name on a rounded square, in one of
-  the colour pairs of the avatars, which tells projects apart), its name, its path in one
-  line and how it is: `projectsMissing` in the error
-  colour, `projectsTools`, `projectsNoFile`, `projectsChecking` or the error. The project
-  of a development container is tagged `projectsContainerTag`. Under the list,
+  the colour pairs of the avatars, which tells projects apart) and its name, with a badge
+  with the number of versions that it misses, or one of an error; its path is the tip of the row, and how it is
+  (`projectsMissing`, `projectsTools`, `projectsNoFile`, `projectsChecking` or the error) is said to assistive
+  technology and on its page. The projects that need a look come first; those that miss nothing
+  are folded under one row (`projectsReady`) while there is something else to look at and the search is empty. From
+  four projects on the list has a search (`projectsSearchHint`, matching name and path). The project
+  of a development container is tagged `projectsContainerTag` in its details. Under the list,
   `projectsSuggestions`: the folders of the projects of the development containers that the
   computer made (for a distribution, those that its Docker made) and that are not listed,
   each with `projectsAddSuggestion`. A container has no suggestions.
-- **Empty**: `projectsEmptyTitle` / `projectsEmptyBody` on a flower shape with
+- **Empty**: `projectsEmptyTitle` (and, in the phone app, `projectsEmptyBody`) on a flower shape with
   `projectsAdd`, and the suggestions under it.
 - **Detail**: its tile, the name, the path (selectable, monospaced), a refresh button
   and, for an added project, a menu with `projectsRemove` (the files stay), which asks nothing: a snack bar says
@@ -543,7 +576,7 @@ pane at a time below, where the detail has a back button.
   [the CLI contract](vfox-cli-contract.md#process)), is never installed: its item says
   `projectsRefusedPath` or `projectsRefusedName` and offers nothing to run, and neither
   `projectsInstallMissing` nor the overview counts it. Then a segmented list of the tools: avatar, `<plugin> <version>`, and
-  `projectsUses`, `projectsNotInstalled`, `projectsPluginMissing` or
+  `projectsUses` (not on the desktop, where the mark at the end says it), `projectsNotInstalled`, `projectsPluginMissing` or
   `projectsCandidates` (installed versions that a version written in part, or an alias,
   names, joined by `listSeparator`). At the end of an item: the filled mark `succeeded` when
   all is well, the progress of its task (a wavy bar over `taskStatusQueued`, `taskDownloading`
@@ -564,13 +597,19 @@ pane at a time below, where the detail has a back button.
   (and counts what it misses), and is in `overviewInUse` too. The path is one line whose middle gives way, with a button
   that copies it. Removing an installed tool from a project asks nothing and has *Undo*; one that is not installed asks
   first.
-  Without a project file or version files: `projectsNoFileTitle` / `projectsNoFileBody` with
+  Without a project file or version files: `projectsNoFileTitle` with
   `projectsAddTool`. A folder that cannot be read: `projectsError`, the reason and a retry.
 - **Add a project** (`projectsAddTitle`): the field `projectsPath`, which takes the full
   path of a folder of the environment (`projectsPathAbsolute`, `useProjectInvalid`), a
   browse button where the environment can show a chooser, and a filter chip for each
   suggestion. The web interface and the phone app add suggested folders only. A project that was just added takes the
   keyboard on the first button of its details, since what added it may be gone with the page without projects.
+- **Motion**: the page is awake on touch ([how it moves](design-system.md#the-projects)). The rows come in one after the other as the list is shown; the tile of a
+  project breathes and leans out of its row while the pointer, a finger or the keyboard is on it, and turns while the row is pressed; the tile of a project that misses tools
+  shakes once as its row is shown; a project that is added drops into the list from the button that added it, and one that is removed collapses out, with its `actionUndo`
+  in the snack bar that comes in; the row of the ready projects (desktop) and the lists of a group open and close on springs, and on the web the version of a tool rolls
+  as it changes. After the tail (2 s on the desktop, 3 s in the phone app, 8 s on the web) nothing moves and nothing asks for a frame, and with less motion every row is as it ends.
+  It adds no word to any screen.
 
 ## Toolchain
 
@@ -594,15 +633,14 @@ has a back button.
   [plugin registry](#plugin-registry), and a search bar (`sdksSearchHint`) that filters
   by name.
 - A segmented list of the installed plugins: avatar, name, current version
-  (`sdksCurrent` or `sdksNoCurrent`) and number of installed versions
-  (`sdksVersionCount`). The selected plugin is highlighted.
+  (`sdksCurrent`, or a dash where there is none). The selected plugin is highlighted.
 - A plugin whose global version is not installed is tagged with it, in the colour of warnings (`missingVersion`).
-- Empty: `sdksEmptyTitle` / `sdksEmptyBody` with `navAddPlugin`.
+- Empty: `sdksEmptyTitle` with `navAddPlugin`.
 
 ### Detail
 
-- Header: a 72 dp avatar, the name, a tag with the current version and one with
-  the plugin version (`sdkPluginVersion`), and the plugin description. Actions:
+- Header: a 72 dp avatar, the name and a tag with the current version (the plugin
+  version, `sdkPluginVersion`, is the first line of the options). Actions:
   update the plugin (`sdkUpdatePlugin`; replaced by a loading indicator while it
   runs) and a menu with `actionOpenHomepage` and `sdkRemovePlugin`. On narrow
   panes the actions move to a row above the avatar.
@@ -654,6 +692,12 @@ visited before it: the tags are there when the page is opened by its address, to
   title: the distribution (`Temurin`, `OpenJDK`) and the flavours (`JavaFX`,
   `x64`, `OpenHarmony`) as a second line.
 
+The plugins move on touch, and say nothing more for it ([the plugins in motion](design-system.md#the-plugins-in-motion)): the plugins of the
+list, the versions to download and the cards of the registry come in one after another as they are listed; the versions and the options come in
+from the side that their tab is on; the tag *Global* and the check of the version that has become the global one are stamped on; the button that
+uses a version is filled across as it is pressed; an installation shows its progress, and the check that it ends in is stamped on where the progress was; and the
+menu of *Add version* opens from its arrow. Where the system asks for less motion none of it moves, and what changes is in its place at once.
+
 #### Versions to download
 
 The view replaces the tabs, under a button that leads back to the versions (`sdkVersions`)
@@ -667,16 +711,17 @@ The first row holds:
   `vfox search` and is kept in the settings (`searches`) per plugin, so that it
   survives a restart and is the same in the web interface, and the list of the earlier
   choice goes away at once;
-- `availableInstallByName`, which opens the [install by name dialog](#choices-and-names),
-  for a version that the list does not show.
+- in the web interface and the phone app, `availableInstallByName`, which opens the
+  [install by name dialog](#choices-and-names), for a version that the list does not
+  show. The desktop application has it in the menu of `toolchainAddVersion`, and where no
+  version shows (a search matches none, or the plugin lists none) and a name was typed, as
+  `availableInstallNamed` under the message, which installs that name as it is.
 
-The row stays while the list loads or fails, so that another choice can be made, and
-a version that the list does not have can be installed. Then:
+The row stays while the list loads or fails, so that another choice can be made. Then:
 
 - A filter field (`availableSearchHint`) matching versions and notes, a
   connected button group `availableFilterAll` / `availableFilterTagged`
-  (versions with a note such as LTS) / `availableFilterInstalled`, and the
-  number of listed versions (`availableCount`).
+  (versions with a note such as LTS) / `availableFilterInstalled`.
 - **Filter chips**, one row per facet of the profile that at least one listed
   version has a value of, with the label of the facet in front (`Support`:
   LTS, JavaFX; `Channel`: stable, beta, dev, OpenHarmony; `Architecture`: x64,
@@ -684,6 +729,10 @@ a version that the list does not have can be installed. Then:
   chip of Material 3 (see [the design system](design-system.md#components)):
   chips of one facet are alternatives, facets narrow each other and so do the
   filter field and the button group.
+- A line that says how many versions the list shows (`availableCount`), in every frontend: the number rolls as the
+  filters narrow it, it says `0 versions` where nothing matches, and assistive technology reads it as a status. A
+  plugin that lists no version at all has no such line and no chips, and says `availableNone` (`noVersionsListed` in
+  the web interface) rather than that nothing matches.
 - A lazily built segmented list. Each version shows its note as a tag and the
   bundled tools (`npm 11.19.1`); for a search that lists several
   distributions, also a tag with the distribution. The trailing action is a split
@@ -742,7 +791,7 @@ are its chips):
 ### Confirmations and dialogs
 
 A question is asked of what cannot be taken back, and of what opens the computer to others: removing a plugin, uninstalling
-or reinstalling a version, fixing or unlinking what the health check found, linking a batch of the SDKs of the system,
+or reinstalling a version, linking a batch of the SDKs of the system,
 revoking a paired device, allowing other devices, the public tunnel, and quitting. What can be taken back asks nothing: it is
 done at once, and the snack bar that tells it has *Undo* (`actionUndo`): marking notices as read or as unread, giving up the
 global version, removing an alias, removing from a project a tool whose version is installed, removing a project from the
@@ -758,13 +807,63 @@ from is chosen at first, else the only one that there is.
 
 An Undo writes back what was there before only while what the action wrote is still there: where it was changed since, on
 the computer or from another device, nothing is written and `undoChangedSince` says so, and where it cannot be read, nothing
-is written either, which is said (`undoUnchecked`, or the error on the desktop). Uninstalling the version that the Undo
+is written either, which is said (`undoUnchecked`). Uninstalling the version that the Undo
 would write back, or removing its plugin, counts as such a change too. What was asked for after the action counts as such a change before it can be read: a task that writes the
 same thing (the global version of a plugin, an alias, the version that a project asks for), while it waits or runs and once
 it has succeeded, and a value of the configuration that is being saved. What was there before is what the action takes
 away: where a task that writes the same thing waited or ran when the action was taken, and succeeded, it is what that task
 wrote, also where the page still showed the older value. The Undo of an action that failed writes nothing, and one whose
 task has not run yet is queued after it.
+
+An Undo goes on in the environment where the action was done, whichever is shown by then: what it reads, checks and writes is
+about that one. Where the Undo of a global version, of an alias, of a tool of a project or of the reset of a configuration
+value leaves it as it is, the message names it (`undoAbout`, with `undoItemGlobal`, `undoItemAlias`, `undoItemProject` or the
+key itself), says why (`undoChangedSince`, `undoUnchecked`, `undoNothingToRestore` or the words of the refusal), begins with the
+name of the environment where another one is shown, and stays until it is dismissed. The phone reaches one computer at a time:
+an Undo that is under way as it gets another, or disconnects, writes nothing more and says so, those four with `undoUnchecked`
+and the others with `errPlaceChanged`.
+
+The snack bar that offers to undo or cancel what was done in an environment stays as the desktop, the web interface or the phone
+app shows another one, and its button acts where the action was done. While another environment is shown, its words begin with
+the name of the environment of the action (`<name>: <words>`), also as a screen reader is told them, and the name goes as that
+environment is shown again. The name is said also where the computer lists only its own environment, as while the pages still show
+one that it lists no longer. The message of how a task ended follows the same rule: on a computer with more than one environment it
+names that of the task itself (`taskInEnvironment`), and where the computer listed only its own as the task ended, the name comes
+before the words while another one is shown, also one that is listed only later. The web interface does so for a failure, which
+stays; it names a success, which is soon gone, as the message comes. Snack bars of two environments do not take the place of one
+another, though they read the same. What
+an Undo or a Cancel says while it goes on or after it (`undoRunning`, `undoAbout`, `planUndoneNothing`, why the computer refused
+it) is named the same way. What is of no one environment is not named: clearing the finished tasks, undoing the import of a
+backup and adding an SSH host. As the phone app gets another computer, or none, it takes away the offers of the one before, which
+could no longer be sent there, and the snack bars that say how its tasks ended, whose *View* would show the tasks of another one.
+The snack bar that says what an Undo left as it is there stays. From then on it, any other snack bar about one of that
+computer's environments that still shows, and whatever comes of that computer later, such as the failure of a call that was going
+on or why nothing more was sent to it, is named after that computer, by the name under which the phone paired it:
+`<computer>: <words>` for the computer's own environment and for what is about none, `<computer> · <environment>: <words>` for
+another environment.
+
+A request about an environment that fails says so wherever the person is by then, and while another environment is shown, its
+words begin with the name of the environment that it was asked of: on the desktop and in the phone app as the words of an Undo do,
+and in the web interface as the error is shown. A failure that is about no one environment, such as of a device, of an update or of
+the settings of the computer, is not named, unless the phone app has left that computer by then. An environment that the computer no longer lists is still called by the name that it
+had, never by its ID.
+
+The Undo of the use of a version in a group follows the rule for each project
+(`state.UndoGroupUse`, on the desktop and the web interface alike): the file of a project is read again, and only a project
+that still asks for the version that vfox wrote there for the use (`22.21.0` where the use named `22`) is put back, on the
+version that it asked for before, which in a project with neither a `.vfox.toml` nor a `vfox.toml` is what its `.tool-versions` said; the others are
+left as they are and named, those whose earlier version was not read (`undoUnknown`), those whose earlier version was read and
+cannot be written back as it was, such as a version that their `.vfox.toml` or `.tool-versions` writes in part
+(`22`) or as an alias, or one that is not installed
+(`undoUnwritable`, see [the contract](vfox-cli-contract.md#projects)), those that were changed since (`undoChangedProjects`) and
+those for which no command can be made, such as one whose file held `22.*` (`planUndoSkipped`, with the reason), one line each,
+in this order, each listing its first four and how many more (`groupUndoMore`). While the Undo reads the projects, `undoRunning`
+says so in its place. Where the Undo queued tasks, the page of the tasks opens before the message, and the message stays on
+it until it is dismissed. A project that was removed from the list since the use is read and put back by the desktop all the
+same; the web interface, which can name no folder that the computer does not list, leaves it and says that it was removed from
+the list (`undoRemovedProjects`, after those that were changed since). The Undo goes on in the environment of the change where the window shows another by then: every read,
+task and write of it is about that environment, what it reads there is not shown on the pages of the other one, and the web
+interface then does not go to the page of the tasks.
 
 - Removing a plugin: `sdkRemoveTitle` / `sdkRemoveBody` (with the number of
   versions that will be deleted), destructive confirmation `sdkRemoveConfirm`.
@@ -779,7 +878,13 @@ task has not run yet is queued after it.
   and asks for one of them, with `useProjectConfirm` (`useProjectNone` while there is none);
   the only project that there is, is chosen.
 
-Dialogs scale in on a spring.
+Dialogs grow on a spring, from the control that opened them ([surfaces](design-system.md#surfaces)). One that has more than one step (the plan: its field, then its preview; the web interface's
+group that is made: its name, then the group) moves between them as a shared axis does ([motion](design-system.md#motion)): the
+step that is further on comes in from the end and fades in, a step back comes in from the start, and the step that the dialog
+opens with does not move, since the dialog itself arrives. The dialog goes to the size that the new step needs on a spring (the width
+on the desktop and the phone, where the field of the plan is wider than its preview; the height on the web), and its buttons cross-fade
+where they swapped at once: those of the step that goes fade out and those of the step that comes fade in ([the plugins in
+motion](design-system.md#the-plugins-in-motion)). With reduced motion a step is in its place at once, and so are the size and the buttons.
 
 A dialog that sends what a person typed or picked in it (the install by name, the link, the alias, the plugin
 source or file, a value of a variable, the choice of what a search lists, the tool of a project, a folder that
@@ -849,8 +954,9 @@ toolchain in the navigation, return to the installed plugins.
   connected button group `pluginsFilterAll` / `pluginsFilterOfficial` /
   `pluginsFilterCommunity`.
 - A responsive grid of cards: avatar, name, a `verified` icon for official
-  plugins (tooltip `pluginsOfficial`), the repository path, a button that opens
-  the homepage, and `pluginsAdd` — or `pluginsAdded` for installed plugins,
+  plugins (tooltip `pluginsOfficial`), the repository path (on the desktop, of the plugins of the
+  community only: the mark says it of the official ones), a button that opens
+  the homepage, and `pluginsAdd` (on the desktop an icon button, with the text as its tooltip) — or `pluginsAdded` (a check on the desktop) for installed plugins,
   which opens the plugin in the toolchain. In the web interface a column is at least 15 rem wide,
   so that larger text puts fewer cards in a row.
 - `pluginsAddCustom` asks for a source (URL or path of a `.zip` archive or a
@@ -864,18 +970,26 @@ toolchain in the navigation, return to the installed plugins.
 A bar under the pages that says what runs and opens the [list of the tasks](#tasks), above
 the navigation bar on a narrow window. It is on every page but the overview and the list,
 which show the work themselves, while a task runs or waits, or while a task failed that
-was not seen. Where the interface draws transitions, it collapses into and out of the page.
+was not seen. It grows into the page as the first task comes and folds out of it as the work
+ends, and it is one card for a task that runs, fails and succeeds, so that its parts move from
+one state to the next ([the tasks and the dock](design-system.md#the-tasks-and-the-dock)).
 
-- While tasks run: the loading indicator, the title of the newest running task (followed by
+- While tasks run: the mark (the shape of the stage that the installation is at, turning in a
+  ring that fills as the download comes), the title of the newest running task (followed by
   ` · ` and its environment on a computer with more than one), `taskDownloading` or
   `taskRunning` (`taskStatusQueued` while it waits), then `tasksDockRunning` for the others
-  that run and `tasksDockQueued` for those that wait, all joined by ` · `, a wavy progress
-  bar when the progress is known, the icon button `actionCancel` and the text button
-  `taskView`.
-- With nothing queued or running but a failure that was not seen: the error icon,
-  `taskFailed` with the title of the task, vfox's message in at most two lines (nothing where
-  vfox said nothing), `taskView` and the icon button `tasksDockDismiss`. A failure is seen
-  once the list of the tasks was open, or once the dock was dismissed.
+  that run and `tasksDockQueued` for those that wait, all joined by ` · `, the icon button
+  `actionCancel` and the text button `taskView`, and under them the stages of an installation
+  (four shapes that fill in turn as vfox says each stage) and a wave that follows the progress
+  (it moves without a value where the computer reports none). The two counts roll as they
+  change, and the line is named by the whole of it.
+- With nothing queued or running but a failure that was not seen: the mark with an
+  exclamation mark, `taskFailed` with the title of the task, vfox's message in at most two
+  lines (nothing where vfox said nothing), `taskView` and the icon button `tasksDockDismiss`. A
+  failure is seen once the list of the tasks was open, or once the dock was dismissed.
+- For 1.4 s after the last task that ran succeeded, with nothing else to say: its mark with the
+  check, ringing it, the title of the task, `taskStatusSucceeded` and `taskView`; then the dock
+  folds away.
 
 While it closes, the dock goes on saying what it said last. The three interfaces say the same
 words in it: those of the web interface, whose word for a task that runs is `taskRunning`
@@ -893,15 +1007,22 @@ with `tasksClearFinished` in the header, which has *Undo*: it takes back that cl
 cleared again since, as from another device, nothing is put back and `tasksNotRestored` says so. A task that was cancelled
 while it ran is finished once its process has ended: until then it stays in the list and is not counted. Each task shows:
 
-- a mark: the loading indicator (running), its place in line while it waits (each
-  environment counts its own, from 1), `error` (failed), and else the avatar of the plugin
-  that it was about, which tells the rows of many installations apart (`succeeded` or
-  `cancel` for one about no plugin);
+- a mark: its place in line while it waits (each environment counts its own, from 1), and
+  else a face for each state, drawn as [the tasks and the dock](design-system.md#the-tasks-and-the-dock)
+  say: an hourglass (queued, with no place in line), the shape of the stage that the installation
+  is at in a ring that fills with the download (running), the check on a disc of the primary
+  colour (succeeded), an exclamation mark on a disc of the error colour (failed) and a slashed
+  circle (cancelled). It rings its check as the task succeeds and shakes as it fails. The
+  avatar of the plugin no longer leads a row that ended: the title says which plugin it was about;
 - its title (`taskInstall`, `taskInstallCopy` for a copy, `taskMigrate` for a move, `taskUse`, …) and status text, which begins with the
   name of its environment on a computer with more than one; failed tasks show
   vfox's error message after it, in the colour of errors and in two lines at most (the
   web interface says it whole above the output of the row that is open);
-- for running installations, the wavy progress indicator;
+- for a running task, the wave of its progress, whose amplitude and speed follow it, and for an
+  installation its stages, four shapes that fill in turn; they stay for 1.4 s after the task ended,
+  while its mark rings the check (or the row shakes, for a failure), and fold away;
+- a row that comes after the list was shown rises into its place and fades in;
+- on the desktop, a button that copies its output without opening it (`taskCopyOutput`);
 - cancel (queued or running), retry (failed or cancelled; where the vfox of the environment of the task is
   [read only](#environments), the desktop says `environmentReadOnly` instead and the computer refuses it with
   `vfoxOutdated`) and a toggle that
@@ -978,10 +1099,11 @@ project, the same check of the same plugin and version, the SDKs of the system. 
 ### Page of the notices
 
 A page of its own, which `noticesAll` of the overview opens, with the back button of [the tasks](#tasks): it returns to
-the page that it was opened from, and does not change the navigation. It has the title `noticesTitle` and the line
-`noticesSubtitle`, and, while a notice is new, the icon button `noticesMarkAllRead` in its header. Under it, the groups of
+the page that it was opened from, and does not change the navigation. It has the title `noticesTitle` (the web interface and the phone app add the line
+`noticesSubtitle`), and, while a notice is new, the icon button `noticesMarkAllRead` in its header. Under it, the groups of
 `noticesGroupNew`, `noticesGroupRead` and `noticesGroupResolved`, each with its title and the number of its notices, and
-under the title of the last two its note (`noticesNoteRead`, `noticesNoteResolved`), in a segmented list each. A group that has
+for the last two its note (`noticesNoteRead`, `noticesNoteResolved`; under the title in the web interface and the phone app,
+behind an info icon beside it on the desktop), in a segmented list each. A group that has
 no notice is not there. **The resolved are folded under their title while another group exists**, as the shells that are not
 installed are (a press on the title opens them, the chevron turns), and are open where they are alone: what is history
 comes after what is to be done, and is one press away. In the window and in the web interface, a group that was opened
@@ -990,14 +1112,16 @@ another environment is chosen, also on coming back.
 
 A notice is a row as it is on the overview, quieter where it is read or resolved (not in the error colours; a resolved one has
 the mark `succeeded`): the avatar or tile of what it is about, `pages.Title` (`overviewMissing`, `systemOverview`, the title of
-the finding) and under it the line of what it says (the missing versions, how bad a finding is) and since when:
+the finding) and under it the line of what it says (the missing versions; how bad a finding is, which the desktop leaves to the badge of the row) and since when:
 `noticesSeen`, `noticesReadAt` or `noticesResolvedAt`, with how long ago in words (`noticesAgoNow`, `noticesAgoMinutes`,
-`noticesAgoHours`, `noticesAgoDays`), which are said again as the minutes pass while the page is open. At the end of a new row
+`noticesAgoHours`, `noticesAgoDays`; the desktop says nothing of what is less than a minute old), which are said again as
+the minutes pass while the page is open. At the end of a new row
 is `noticesMarkRead`, at the end of a read row `noticesMarkUnread` (the icon `markUnread`), and a resolved row has none. A
 press opens what it is about, as on the overview (the project, the page of the SDKs of the system, the details of the finding);
 a notice whose subject is gone, such as a project that was removed, is not pressable, and a finding that is resolved opens the
 page of its plugin where that is installed. Without any notice, the page says
-`noticesEmptyTitle` and `noticesEmptyBody` under an icon. Where the list could not be had, it says `noticesLoadError`
+`noticesEmptyTitle` under an icon on a shape of 8 rays that breathes while it is touched, as the mark of the overview does (the phone app
+adds `noticesEmptyBody`). Where the list could not be had, it says `noticesLoadError`
 with `actionRetry`; the phone and the web interface, which ask a computer, say `phoneNoticesOld` and its twin for one that
 is older than they are, and show no notice.
 
@@ -1005,15 +1129,15 @@ is older than they are, and show no notice.
 
 Marking is never a question: it is done, and undone with a button. Each mark (one, or all at once) shows a snack bar that says
 what was marked (`noticesMarkedRead`, or `noticesMarkedUnread`, with how many) and offers `actionUndo`, which marks exactly
-those notices the other way, in the environment that they are of: in the web interface the snack bar goes as another
-environment is shown. A newer snack bar takes the place of the older, so that the last mark is the one that can be
-undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
+those notices the other way, in the environment that they are of, also while another one is shown (see
+[Undo](#confirmations-and-dialogs)). A newer snack bar takes the place of the older of its environment, so that the last mark
+there is the one that can be undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
 which has the last word, replaces what the interface showed, and a mark that failed puts the notice back and says why in a
 snack bar. After the focus was on the button of a notice that left, it goes to the button of the next one, or of the one before
 it, and where there is none to the title of the section in the web interface, and to *All notices* (on the page, to the back
 button) on the desktop and the phone.
 
-The notices move with the springs of the [motion](design-system.md#motion): the page arrives as the other pages do, and where
+The notices move with the springs of the [motion](design-system.md#motion): the page arrives as the other pages do, its groups and its first rows rise into their places one after another ([how it moves](design-system.md#the-system-the-navigation-and-the-palette-in-motion)), and where
 the interface draws transitions (the web interface) a notice that is marked folds its height away on the default spatial
 spring while the ones below follow it, and one that changes group moves the same way; where it draws none (the desktop and
 the phone: see [memory](memory.md)) the list changes in place. With reduced motion everything is in place.
@@ -1026,16 +1150,15 @@ Grouped in segmented lists:
   connected button group), the animation (`settingsMotion`: `motionSystem` /
   `motionFull` / `motionReduced` as a connected button group; see
   [motion](design-system.md#motion)), `settingsSystemColor` (switch), eight colour swatches
-  (choosing one turns the desktop colour off; the selected swatch morphs into a
-  flower shape), and the language (`languageSystem` / `English` / `简体中文`;
+  (there only while the desktop colour is off, as it has nothing to choose from while it is on; choosing one turns it
+  off; the selected swatch morphs into a flower shape), and the language (`languageSystem` / `English` / `简体中文`;
   language names are always written in their own language).
 - **Other devices**: a section whose first switch lets the Docker gateway, phones and other
   computers connect (`settingsRemote`, a switch that asks for a confirmation first, since it opens
   the computer to the network; its subtitle says why it cannot, `webRemoteFailed`, when the port is
   taken). The application shows no web interface on its own computer, so there is no switch for one.
-  The lightweight mode (`settingsLightweight`, a switch that keeps the application running without
-  its window for the other devices; needs other devices, which its subtitle says when they are off,
-  `settingsNeedsOtherDevices`). While other devices are allowed, the list adds the port (`settingsWebPort`, a text field saved on Enter or when leaving the field,
+  The lightweight mode (`settingsLightweight`, a switch that keeps the application running in the tray without
+  its window; it works whether or not other devices are allowed). While other devices are allowed, the list adds the port (`settingsWebPort`, a text field saved on Enter or when leaving the field,
   and refused when it is not a port from 1024 to 65535; another port than the one that is set asks first while devices are
   paired, in a question of the destructive kind that says that every paired device has to pair again, `webPortConfirmTitle`
   and `webSessionsEndBody`, and the field holds the port that is set again however the question is closed; a port that the
@@ -1059,7 +1182,10 @@ Grouped in segmented lists:
   (`webDeviceInvitedBy`, or `webDeviceInvitedByGone` when that one is paired no longer), and ends in a button
   *Revoke* (`webDeviceRevoke`) that asks first, in a dialog of the destructive kind (`webDeviceRevokeTitle`,
   `webDeviceRevokeBody`). While no device is paired the group is left out: an empty list would say nothing that the code
-  above does not. The web interface is one of the devices that connect, and so its page goes by these rules:
+  above does not. The web interface scales the code in as it loads, with a band of light that passes over it once, and
+  enters the group of the devices row by row; a device that pairs while the settings are shown comes in as a row that
+  is lit for a moment ([the motion of the frame](design-system.md#the-motion-of-the-frame)). The web interface is one
+  of the devices that connect, and so its page goes by these rules:
   it asks before it turns other devices off (`webRemoteOffTitle`) and before it moves them to another port
   (`webPortTitle`), in questions of the destructive kind that say that this browser and every paired device must pair
   again, since both end every session of the computer, this browser's too; the computer answers first, and the page
@@ -1067,15 +1193,28 @@ Grouped in segmented lists:
   `webPortChanged`), with *Pair again* (`pairAgain`), which leads to the page of the gateway. A port that the computer
   cannot listen on is refused (409, `refusalPortUnavailable`) and saves nothing: the row of the port says why, in the
   words of the computer, and the field holds the port that is set again. The row of the device that the page is
-  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, says
-  that this browser's connection ends with it (`webDeviceRevokeThisBody`); afterwards the page says so
-  (`webDeviceRevoked`) as it does of the others. While the lightweight mode is on and other devices are allowed, *Quit vfox+* (`webQuit`,
+  connected through is marked (`webDeviceThis`), and the question before revoking it, or a device that invited it, is the one of the
+  others (`webDeviceRevokeBody`, which says that devices it invited lose access too); afterwards the page says that its own connection
+  ended (`webDeviceRevoked`) as it does of the others. The button that revokes is in the colour of errors. While the lightweight mode is on, *Quit vfox+* (`webQuit`,
   a tonal button in every interface, since the confirmation that it asks is the one in the colour of errors)
   ends the application after that confirmation, which closing the window no longer does. With no
   window, the application has an icon in the tray (`trayToolTip` says what it is) whose menu has
   *Open vfox+* (`trayOpen`) and *Quit vfox+* (`webQuit`, without a confirmation: there is no window
   to ask in). The icon is the fox of the application
-  icon without its plate; see [the architecture](architecture.md#the-tray).
+  icon without its plate; see [the architecture](architecture.md#the-tray). The lightweight mode needs no other devices, in the
+  web interface as on the desktop: its switch and *Quit vfox+* do not wait for them.
+- **Appearance**, in the web interface: the light, the dark or the system (`settingsTheme`) and the animation, in full, reduced or as
+  the system asks (`settingsMotion`), which the browser keeps; the computer's own are those of its application. **About** has the version of the computer's vfox+ with *Up to date* or *Update … available*, which opens *What's new in …*
+  (`GET /api/update`: the notes as lines of text, which the page shows as text and never as markup, and the page of the release, kept for ten
+  minutes), and links the source, the documentation and the licences. **Backup** writes the settings to a file of the browser (`GET /api/backup`) and reads one:
+  the changes that the file would make are listed first (`backupPreviewTitle`), and applying them has *Undo*
+  (`POST /api/backup/undo`).
+- **Groups of projects**, in the web interface as on the desktop: under the list of the projects (`projectGroups`), each group opens a
+  sheet to add and take out projects and to set a version for all of them (`POST /api/groups/use`, whose *Undo* has each project
+  use what it used before, or take the tool out); a project row shows its group, and the menu of a project adds it to a group or takes it
+  out. The section that holds the groups grows in with the first group and folds away with the last; a group of the list and,
+  in the sheet, a project, a version and the line that says that there is no project fold in and out as the rows of the notices do;
+  and a group that is made goes from asking its name to its sheet as a step does. Deleting a group has *Undo*, which puts the group back whole in one request (`POST /api/groups` with `projects`, `versions` and `index`): its projects in their order, the versions that it kept and its place among the groups; a project that joined another group meanwhile stays there.
 - **SSH hosts**, on the desktop: the [hosts](#ssh-hosts) that the person adds, edits and removes.
 - **vfox**: the executable with its origin (`settingsExecutableDetected`,
   `settingsExecutableCustom` or `settingsExecutableMissing`) and version, a
@@ -1140,6 +1279,12 @@ A text field that is saved when it is left is left, too, when it goes while it h
 does when another device turns other devices off, and with the window, before the application quits or runs on without it.
 What the person typed into it is saved then, as leaving it saves it (`kit.Env.Leave`).
 
+The settings move on touch, and say nothing more for it ([the motion of the settings](design-system.md#settings-in-motion)): the groups come in one
+after another as the page is shown; the icon of a row whose setting changed pulses once, and the row a little with it, as the person changes it and as the computer does; the
+colours of the appearance pop in as they arrive, and the one that is chosen has a ring; the links of *About* lift while the pointer is over them; the
+notes of a release and the preview of a backup come in line by line, and the bar that undoes a backup bounces in; and the web interface fades the colours
+of the page into those of the theme that is chosen. Where the system asks for less motion none of it moves, and what changes is in its place at once.
+
 ## Accessibility
 
 - Every icon-only button has a tooltip, which also serves as its accessible
@@ -1199,7 +1344,11 @@ in which the phone tries again, before the bar says so, so that a break of a mom
 The pairing page is shown when the phone has no computer, when it must pair again (*This phone must pair
 again*), when the computer's certificate changed (*The computer's certificate changed*), and as a page above
 the tabs for *Pair a new link*. It has a short explanation (*How to pair*) and a field for the pairing link,
-which three buttons fill: *Paste*, *Photo* (the camera reads the code) and *Picture* (an image of the code).
+which three buttons fill: *Paste*, *Photo* (the camera reads the code live in a viewfinder, with a shutter,
+*Take the photo*, as the way back to a photo; a code that is no pairing link is named and the camera goes on) and *Picture* (an image of the code).
+Each tab has a *Search* button in its header that opens the command palette, which the keyboard opens with Ctrl+K, and which
+lists the pages, the installed SDKs and their versions, the projects and the plugins of the registry of the computer
+shown, and reads the same words as the desktop (*use go 1.22*, *install java 21*, which also offers *Install java@21 by name*, *add zig*). It has the commands of the desktop that a phone has: *Check health*, *Refresh*, *Update all plugins*, *Clear finished tasks*, *Mark all as read*, *Switch environment*, *Add plugin*, *Add from source…*, *Add project* and *System*.
 *Connect* checks the computer and opens the dialog *Trust this computer?*. The dialog shows
 *Checking the computer…* while the check runs, then the address that the link names (`host:port`) and the
 fingerprint of the certificate, each under its name, with *Cancel* and *Trust and pair*. A line in red warns
@@ -1211,6 +1360,14 @@ computer does not accept it any more, or, where the saved session cannot be read
 restored from a backup, says that. A link works once, so the field is empty again once its link has paired the
 phone, and after *Disconnect*. A pairing whose computer or session the phone cannot save, as when the keystore
 is locked, leaves the computer that the phone was paired with, and its session, as they were.
+
+The pairing page moves as [the chrome of the phone app](design-system.md#the-chrome-of-the-phone-app) says, and puts no word on the
+page: its parts come in one after another as it is shown, the viewfinder of *Photo* opens out of the button, the code that is read
+flies into the field of the link, and a pairing that worked draws a check in the dialog before it closes. The card of the last computer
+(*Last computer*) takes the shape of a held card while a finger is on it, and a long press of it copies the address of the computer
+(*Copied.*). The page of a tab slides in from the side of the bar that the tab is on, and the list of the environments in its dialog
+is pulled to refresh. The four tabs (the overview, the projects, the toolchain and the settings) are pulled to refresh too: a pull down at their
+top reads again what they show, and the indicator turns for as long as that is read ([how it moves](design-system.md#the-system-the-navigation-and-the-palette-in-motion)).
 
 A dialog belongs to the computer and to the environment that the phone showed when it opened: it closes,
 and its buttons do nothing, once the phone shows another environment or computer, or none, as when the
@@ -1228,16 +1385,20 @@ without a dialog, are said in a snack bar. What a person starts belongs to the c
 they started it as well: a task that a button or a dialog queues, the installation of what a project misses,
 and each of the links of a selection, which the phone sends one after the other and the person may leave
 meanwhile, go there or nowhere. Once the phone
-shows another environment or computer, the rest is not sent, and a snack bar says so (`errPlaceChanged`: *You
-switched to another environment or computer meanwhile, so the rest of this was left undone.*). The confirmations to uninstall a version and to remove a plugin
+shows another environment or computer, or the person disconnects, the rest is not sent, and a snack bar says so
+(`errPlaceChanged`: *Meanwhile you switched to another environment or computer, or disconnected, so the rest of this was left
+undone.*), after the name of the environment that it was for while the phone shows another one of the same computer. Where it is
+the computer that let the phone go, by revoking the pairing or presenting another certificate, what was still to be sent says
+that instead. An Undo is no such rest: it goes
+on where the action was done (see [Undo](#confirmations-and-dialogs)). The confirmations to uninstall a version and to remove a plugin
 are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
 room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
 in use, and `sdkRemoveBody` with the number of installed versions that go with the plugin.
 
 Settings holds the group *This phone*, a segmented list as the others are (*Connected to* the computer it
 is paired with, with *Disconnect*, and *Pair a new link*), the connections of other devices (*Connections*:
-*Other devices*; the *Port*, a field that is a row of its own, named by `webPort`, which says the range only
-when what it holds is not a port (`setPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
+*Other devices*; the *Port*, a field that is a row of its own, named by `settingsWebPort`, which says the range only
+when what it holds is not a port (`phoneSetPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
 mode; and *Quit vfox+*, which quits the application on the computer, with a tonal button, since the
 confirmation that it asks is the one in the colour of errors), *Application* (*vfox executable*,
 *Application language*, *Interface language* and *Environment variables*) and *vfox config*, the
@@ -1249,12 +1410,26 @@ texts in it too. A choice of one in a card (the languages)
 gives its segments the width of the card where their labels fit it, and is a dropdown where they do not.
 
 Turning other devices off and another port end every session of the computer, this phone's too: both
-ask first (`setRemoteOffTitle`, `setPortTitle`) and say that this phone and every paired device must pair
+ask first (`phoneSetRemoteOffTitle`, `webPortConfirmTitle`) and say that this phone and every paired device must pair
 again. The port is asked about when Enter is pressed or the field is left with another port in it, and the
 field holds the computer's port again once the question is answered. A port that the computer cannot
-bind is answered with 409, nothing saved: the field says why in the computer's words (`setPortRefused`),
+bind is answered with 409, nothing saved: the field says why in the computer's words (`phoneSetPortRefused`),
 and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
 forgets its session and shows the pairing page (*This phone must pair again*).
+
+Under the connections the group *Paired devices* (`webDevices`) lists the devices that the computer says are paired
+(`GET /api/devices`, see [Devices](remote-protocol.md#devices)), each with what it is, when it paired and was last seen, where it
+came from, who invited it, and *Revoke* (`DELETE /api/devices/<id>`), which asks first, since only pairing again takes it back.
+The device that is this phone is marked (`phoneDeviceThis`), and the question for it, and for a device that invited it, says that
+the connection of this phone ends with it (`phoneDeviceRevokeThisBody`): the phone then forgets its session and shows the
+pairing page. A computer with an older vfox+, which has no list, shows no group. The rows of the connections that depend on
+a switch (the port, the pairing) grow in and collapse out on a spring, as the notices do, and so does the group *Paired devices* itself with its first
+device and its last.
+
+*About* shows the version, *Source code* and *vfox documentation* (both open in the browser, as on the desktop) and
+*Open-source licenses*, which opens a dialog with a search (`phoneLicensesSearch`) over a list of the works, each folded under
+its name: a notice opens under its row on a spring, and a search opens the notices that have the words, with the line that says that none has them
+growing in as the list empties and collapsing out as it fills (the rows of the list go at once, as those of a virtual list do).
 
 *vfox executable* and *Environment variables* are cards that show what the computer has, which can be
 selected and copied: the path in monospace, or `settingsExecutableDetected` where none is chosen, and the
@@ -1264,10 +1439,12 @@ refuses the phone (`changeOnComputer`, see [the remote protocol](remote-protocol
 patch of the settings has no field for them.
 
 The overview draws the same [pictures](design-system.md#pictures) as the desktop's, from the computer's
-[scene](remote-protocol.md#scene): the installations in the mode that the phone chooses and keeps, with their
-stages under it, and the map of what is in use or the lists, which the phone chooses between and keeps too. A
+[scene](remote-protocol.md#scene): the work that runs as a task in the [picture of its function](design-system.md#the-pictures-of-the-functions),
+which the kind of task chooses and the phone does not (an installation has its stages under it), and the map of what is in use or the lists,
+which the phone chooses between and keeps. A saved `activity`, the choice of an older phone, is ignored and no longer written. A
 finger turns a picture sideways only, so that a swipe up or down on it scrolls the page. A computer with an
-older vfox+ answers no scene, and the overview then has the rows of the tasks and the lists alone.
+older vfox+ answers no scene, and the overview then has the rows of the tasks and the lists alone; one that says only the
+installations (no `doing`) has the conveyor, as before.
 
 The overview lists the [notices](#notices) that are new, as the desktop does: with the button that marks each as read, the one
 that marks every one, and the way to the page of all of them, which opens above the tabs and which the back key and Escape close;
@@ -1292,6 +1469,10 @@ ignored, and without `moveStorage` no row sends the person to the computer to mo
 **Searches that find nothing** offer the next step: the installed plugins `phoneFindInRegistry`, which opens the registry
 searched for the same words; the registry `phoneAddFromSource`; the versions to download `phoneInstallNamed`, which opens
 the install by name with what was searched, where that can be a version and vfox is not read only.
+
+The places that say there is nothing say it the same way, with a status message (icon, title, and what to do next): the list of
+tasks (`phoneNoTasks`, `phoneNoTasksNext`), a task or a log with no output (`taskNoOutput`), and a registry search that finds
+nothing, which names the words searched for (`phoneNoPluginsFor`) and offers *Clear search* besides *Add from source*.
 
 **Back** gives up the selected installs of the SDKs of the system first, and leaves the page the next time.
 
@@ -1359,3 +1540,12 @@ in JSON, as the instance's do, and the manifest in plain text: they are read by 
 `invite`, `forget` or `error`, and `data-state` of the page `home` is `unpaired`, `ended` or `paired`. `vfxtool gateway-check`, `gateway-shots` and
 `web-check` read the pages by them, by the button of the page of a pairing link (`form[action^="/auth/connect/"] button`), and by the form of
 the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with the role `alert`).
+
+## Groups, plan, backup and the smaller tools
+
+- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). The section grows in as the first group is made and collapses out as the last is deleted; a group of the list, and in the dialog a project that joins or leaves, a version that the group keeps and the line that says that it has no project, grow in and collapse out too, on the springs of the [motion](design-system.md#motion). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo, and so has removing a project from the list, which puts it back in its place and in its group. An Undo that is pressed late, after the project was moved again (here or on another device), does nothing and says that the setting changed since; the Undo of a delete says why it cannot put the group back (a group of the name was made since); the Undo of a use leaves the projects whose version before was not read as they are and says which (`undoUnknown`), since putting back "nothing" would take away a version that may be there, and those whose version before was read and cannot be written back as it was, such as that of a `.tool-versions` which a use would not write back, and says which (`undoUnwritable`), and it leaves the projects that were changed since (their file no longer asks for the version that vfox wrote for the use, or cannot be read) as they are too, and says which (`undoChangedProjects`); the version that the group keeps is put back only while it still holds the one that the use set. The dialog of a group closes and says so when the group is gone. The icon buttons that every row has are named by what they do and the row (*Remove from group Alpha*), as a screen reader reads them one after another. Two projects of one name are told apart by the shortest part of their folders that differs (`app · a`, `app · b`; `state.NamesApart`, and `namesApart` in the web interface): in the menu that adds a project, in the messages that say that one joined, left or moved, in the list of those that a version change left out, and in the names of the buttons that take a project out, where a name that is alone in its group stays bare.
+- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and they say *N commands done.* with Undo once the tasks of the run have ended, whichever environment is shown by then, which they see in the list of the tasks that they read anyway (the phone also where the app was away as the run ended, and then once), so that nothing more is asked of the computer. The Undo of a plan takes back what its commands that succeeded did, the last first, and leaves as they are the commands whose effect the computer cannot tell (what was there before was not read, what a use replaced cannot be written back as it was, such as a version that a `.vfox.toml` or `.tool-versions` writes in part (`22`) or as an alias, an installation that added more than one version, what a use set that was changed since or that cannot be read any more, and then also the installation, or the plugin, of a version that such a use may still point at, a name that vfox does not take), since a wrong guess would take away what the person had. A use that wrote the very version that was there, such as one that a project asked for and that was not installed, is not one of them: there is nothing to take back but the `--unlink` that it left out, which is put back. It reads what a use set again before it puts anything back, so that it never writes over what came after (where a use of the same thing is queued or runs, what it is to write stands for that, and the Undo goes behind it where it is what the plan set); the desktop reads it off the main thread and says *Undoing…* (`undoRunning`) meanwhile. It names them with the reason (`planUndoSkipped`, `planUndoSkip`, `planUndoSkipUnknown`, `planUndoSkipUnwritable`, `planUndoSkipAmbiguous`, `planUndoSkipChanged`, `planUndoSkipUnread` and `planUndoSkipInUse`, and the words of vfox for the name), the first four of them and then *and N more* (`planUndoSkipMore`), so that the message is never taller than a window, in a snack bar that stays until it is dismissed, also where the others were taken back; an Undo that has nothing to take back says so (`planUndoneNothing`: the versions were there already, for one), and once an Undo has dealt with every command that succeeded, another is refused (`refusalPlanUndone`). Every uninstall, and every removal of a plugin, that the Undo queued checks again when its turn comes: where the version is then the global one, the plugin has a version installed (removing it takes them all), or a use of the run still points at it, the task fails without running anything (`not run: it is still in use`, or `not run: it could not be checked`).
+- **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
+- **Backup** (Settings): Export writes the settings without secrets, devices or other environments, to a file that is replaced whole or not at all, so that an export over the last one is never left cut short. Import shows the changes first, in the words of the page of the settings (its titles, a colour as `#RRGGBB`, a switch as On or Off, a language by its own name), and adds, never removes. Apply imports onto the settings as they are at that moment, so that what another device changed while the dialog was open stays; the Undo is offered where the import could not be saved too, and does nothing, saying that the settings changed since, once they have.
+- **What's new** (Settings, update row; in the web interface the version row of *About*, which grows in where the answer of the computer comes after the page was shown) shows the notes of the release.
+- **Which**: where a shell would run another program than the version, the SDK page says which.

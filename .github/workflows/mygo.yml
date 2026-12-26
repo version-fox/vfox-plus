@@ -119,6 +119,12 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: mygo/web/package-lock.json
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below. It comes before the tests of
+        # the web interface: those that hold the icons that the pictures draw to the filled files of the set (picture-icons.test.ts) read
+        # the icons that it cuts (mygo/assets/icons); where `CI` is set they fail without them (needing.ts), and only a person's machine
+        # skips, which is no check.
+        uses: ./.github/actions/prepare-assets
       - name: Build and test the web interface
         # TypeScript and Vite, bundled into the single page that the gateway
         # embeds as mygo/gateway/webapp.html (no other requests, desktop and web
@@ -131,9 +137,6 @@ jobs:
           npm run build
       - name: The built page is committed
         run: git diff --exit-code -- mygo/gateway/webapp.html
-      - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
-        uses: ./.github/actions/prepare-assets
       - name: Verify the modules
         working-directory: mygo
         run: go mod verify
@@ -161,9 +164,14 @@ jobs:
     name: Test with the race detector
     # The unit tests of mygo with the coverage gates (shared/scripts/test-mygo.sh), with the race detector where code starts goroutines
     # and without it where none does: the tests of ui/picture alone took 17 of the 19 minutes of the run with it on everything, and
-    # have nothing for it to find. The census of the screens is taken by the job screens and by the job census, without it: the
-    # census does not need the race detector, which makes it three times slower. The tests of the tooling are those of the workflow
-    # repository. Forks do not run CI.
+    # have nothing for it to find. The tests that hold the time of a frame to a budget (the pictures, the pages and the controls of the
+    # desktop, the screens of the phone) skip under the detector and under the counters of the coverage, which slow down the code that
+    # their budgets are held to, and run a third time there without either, a package at a time: a budget is stretched for how much
+    # slower the runner is than the machine that it was set on, up to three times, and for the processors that it has fewer than the four
+    # that the application uses (a runner has four, so it is not stretched for them; one with more is timed with four, and on one the
+    # tests skip), and a frame that costs more than that is over it.
+    # The census of the screens is taken by the job screens and by the job census, without the detector: the census does not need it,
+    # which makes it three times slower. The tests of the tooling are those of the workflow repository. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -440,6 +448,13 @@ jobs:
         # fonts that the desktops of Linux set their text in installed.
         working-directory: mygo
         run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
+      - name: Hold the motion to what a frame allocates
+        # The tests that a frame of the motion allocates nothing of its own (the pulse, the calm mark, the awake tiles, the parts of a
+        # task, the controls of the kit) skip under the race detector, which the job unit runs these packages with, as it changes what
+        # they count: they run here without it. Their counts do not depend on how fast the runner is, as the times of the frames do,
+        # which the job unit holds to budgets that stretch with the runner (shared/scripts/test-mygo.sh, docs/en/dev/memory.md#motion-and-memory).
+        working-directory: mygo
+        run: go test ./ui ./ui/pages ./ui/kit -run 'Allocate(s)?Nothing|KeepsNoBreath' -count=1
 
   wsl:
     name: Run vfox in WSL and from the installed package
@@ -1242,10 +1257,17 @@ jobs:
         # program of the gateway, and drives the page in the headless Chrome of the runner, as a person does: it pairs on
         # the pages of the gateway, installs a version, answers an installation with the page of HTML of a proxy and reads
         # the error in the words of the page, and ends the session from another tab, after which the page has to go
-        # where it pairs again. Between the last two, it takes the census of the six pages of the navigation and of
-        # eight scenes in five windows (360x800, 412x915, 915x412, 740x360, 1280x800), in both languages and both colour
-        # schemes, and holds each of the 280 screens to the budgets of the design system. An error in the console of the
-        # browser fails it too. It keeps Chrome's sandbox, which the runner lets it have.
+        # where it pairs again. After the installation it drives what the pages got last, by the words and the labels
+        # that a person reads: the plan (from the registry and from the command palette), the notes of a newer release
+        # (shown as text, whatever markup they hold) and the settings where GitHub cannot be reached, the groups of
+        # projects (a group that is deleted comes back whole, in its place) and the backup (the preview of an import, and
+        # its undo). Before the groups it records, frame by frame, the sheets that change step and the rows that come and
+        # go: each has to be seen between its start and its end, to move one way, to overshoot by no more than its spring
+        # does and to stop; with reduced motion none of them is seen on its way. Between the last two steps, it takes
+        # the census of the seven pages and of thirteen scenes in five windows (360x800, 412x915, 915x412, 740x360,
+        # 1280x800), in both languages and both colour schemes, and holds each of the 400 screens to the budgets of the
+        # design system. An error in the console of the browser fails it too. It keeps Chrome's sandbox, which the
+        # runner lets it have.
         run: |
           go -C mygo build -o "$RUNNER_TEMP/vfox-plus-gateway" ./cmd/vfox-plus-gateway
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
@@ -1470,7 +1492,9 @@ jobs:
           fi
       - name: Test the kit
         # The components measure the text and wrap by what they measure, whatever it is set in: what their tests hold is the
-        # same on every platform. It runs when the census did not pass, too, so that a run says both.
+        # same on every platform, but for what compares a label that rolls a number with the plain text of it, which holds only
+        # where the digits of the font are all as wide and is skipped where they are not (the fonts of Windows and macOS). It
+        # runs when the census did not pass, too, so that a run says both.
         if: ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         working-directory: mygo
         shell: bash

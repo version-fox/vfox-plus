@@ -23,6 +23,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
@@ -160,11 +161,12 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 	mui.Show(func() bool { return len(a.installedSdks()) == 0 }, func() {
 		kit.StatusMessage(k, func() kit.StatusSpec {
 			return kit.StatusSpec{
-				Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"), Body: a.T("sdksEmptyBody"),
+				Icon: "empty", Shape: shapes.ShapeFlower, Title: a.T("sdksEmptyTitle"),
 				Actions: []func(){func() {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add-plugin", Kind: kit.FilledButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+							Tooltip: a.shortcutTip(a.T("navAddPlugin"), addPluginMods, addPluginKey),
 						}
 					})
 				}},
@@ -205,6 +207,8 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 			}
 			return core.InstalledSdk{Name: name}
 		}
+		// The plugins settle in one after another as the page is shown (pages.Arrival): the first eight, and the others where they are.
+		var arrival pages.Arrival
 		var width listWidth
 		width.sized(mui.List(rows, sdkRow.key, func(row sdkRow, _ mui.ListRow) {
 			width.wide(func() {
@@ -224,6 +228,7 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID: "add-plugin", Kind: kit.TonalButton, Icon: "add", Label: a.T("navAddPlugin"), OnClick: a.showRegistry,
+									Tooltip: a.shortcutTip(a.T("navAddPlugin"), addPluginMods, addPluginKey),
 								}
 							})
 						},
@@ -250,41 +255,44 @@ func (a *App) sdkList(k kit.Ctx, chevrons bool) {
 						}
 						return kit.PosSingle
 					}
-					kit.ListItem(k, func() kit.ListItemSpec {
-						now := sdk(name)
-						subtitle := a.T("sdksNoCurrent")
-						if now.HasCurrent {
-							subtitle = a.T("sdksCurrent", "version", now.Current)
-						}
-						subtitle += "\n" + a.T("sdksVersionCount", "count", len(now.Versions))
-						item := kit.ListItemSpec{
-							ID: "sdk:" + name, Title: name, Subtitle: subtitle, SubtitleLines: 2,
-							Position: position(), Selected: name == a.selectedSdk(),
-							Leading: func(func() kit.Color) { avatar(k, name, 40) },
-							// What is chosen in the list is not what was opened from elsewhere.
-							OnClick: func() {
-								a.shell.origin.Set(destNone)
-								a.showSdk(name)
-							},
-						}
-						if chevrons {
-							item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
-						}
-						// A version set globally that is not installed is marked on the row.
-						if now.Missing != "" {
-							item.Name = name + ", " + a.T("sdkMissingTag", "version", now.Missing)
-							item.TitleWidget = func(foreground func() kit.Color) {
-								titleWithTags(k, func() string { return name }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
-									missing := sdk(name).Missing
-									if missing == "" {
-										return nil
-									}
-									return []kit.TagSpec{{Label: a.T("sdkMissingTag", "version", missing), Icon: "missingVersion", Emphasized: true}}
-								})
+					arrival.Hold(k, "sdks", 0, func() {
+						kit.ListItem(k, func() kit.ListItemSpec {
+							now := sdk(name)
+							// The one line is the version in use; a plugin that has none has a dash, which says so by being empty.
+							subtitle := "—"
+							if now.HasCurrent {
+								subtitle = now.Current
 							}
-						}
-						return item
-					}).Style(s.Margin(0, gapL, hairline, gapL))
+							item := kit.ListItemSpec{
+								ID: "sdk:" + name, Title: name, Subtitle: subtitle,
+								Name:     name + ", " + map[bool]string{true: now.Current, false: a.T("sdksNoCurrent")}[now.HasCurrent],
+								Position: position(), Selected: name == a.selectedSdk(),
+								Leading: func(func() kit.Color) { avatar(k, name, 40) },
+								// What is chosen in the list is not what was opened from elsewhere.
+								OnClick: func() {
+									a.shell.origin.Set(destNone)
+									a.showSdk(name)
+								},
+							}
+							if chevrons {
+								item.Trailing = func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) }
+							}
+							// A version set globally that is not installed is marked on the row.
+							if now.Missing != "" {
+								item.Name = name + ", " + a.T("sdkMissingTag", "version", now.Missing)
+								item.TitleWidget = func(foreground func() kit.Color) {
+									titleWithTags(k, func() string { return name }, kit.Type(kit.BodyLarge), foreground, func() []kit.TagSpec {
+										missing := sdk(name).Missing
+										if missing == "" {
+											return nil
+										}
+										return []kit.TagSpec{{Label: a.T("sdkMissingTag", "version", missing), Icon: "missingVersion", Emphasized: true}}
+									})
+								}
+							}
+							return item
+						}).Style(s.Margin(0, gapL, hairline, gapL))
+					})
 				}
 			})
 		}).Style(s.Grow(1)).TrackScroll(a.pages.sdksList))

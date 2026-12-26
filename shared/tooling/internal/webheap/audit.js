@@ -85,6 +85,15 @@
     (typeof element.className === "string" && element.className.trim()
       ? "." + element.className.trim().split(/\s+/).slice(0, 2).join(".")
       : "");
+  // What a person reads of an element, for the lines of the census that name what it found: its text without the parts that are
+  // hidden from assistive technology (aria-hidden). A count that rolls (countedText of the page) is drawn twice, its words whole in
+  // a transparent text that is read aloud and again in the pieces that the eye follows, which are hidden from it, and textContent
+  // has both ("Plan (2)Plan (22)"). A copy is read, as the census changes nothing in the page.
+  const read = (element) => {
+    const copy = element.cloneNode(true);
+    for (const hidden of copy.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+    return copy.textContent;
+  };
 
   const texts = [];
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -128,7 +137,8 @@
   );
 
   // ---- actions: a row has one action, and the others are in its menu; a split button is one action, and so are the
-  // segments of a segmented control
+  // segments of a segmented control. (A button has words on it where its textContent has any, and not read(): a count that
+  // rolls shows its words once to the eye, whichever of its two copies is the one that a person reads.)
   const rows = [...document.querySelectorAll(".list > *")].filter(visible);
   const twoActions = rows.filter(
     (row) =>
@@ -226,7 +236,7 @@
     .filter((e, i) => smallest[i] < 24)
     .map((e) => {
       const box = e.getBoundingClientRect();
-      const name = (e.getAttribute("aria-label") || e.textContent || "").replace(/\s+/g, " ").trim().slice(0, 24);
+      const name = (e.getAttribute("aria-label") || read(e) || "").replace(/\s+/g, " ").trim().slice(0, 24);
       return describe(e) + (name ? ' "' + name + '"' : "") + " " + Math.round(box.width) + "x" + Math.round(box.height);
     });
 
@@ -241,7 +251,7 @@
     helperLines: helpers.slice(0, few).map((t) => t.words + ": " + t.text.slice(0, 60)),
     contrast: { measured, failing: failures.length, worst: failures.slice(0, 4) },
     rowsWithTwoActions: twoActions.length,
-    twoActionRows: twoActions.slice(0, few).map((row) => describe(row) + ": " + row.textContent.replace(/\s+/g, " ").trim().slice(0, 40)),
+    twoActionRows: twoActions.slice(0, few).map((row) => describe(row) + ": " + read(row).replace(/\s+/g, " ").trim().slice(0, 40)),
     wallpaper,
     offScale,
     offScaleTexts: offScaleTexts.slice(0, few),

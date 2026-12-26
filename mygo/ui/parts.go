@@ -16,7 +16,9 @@ package ui
 
 import (
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
@@ -53,11 +55,11 @@ func (a *App) errorView(k kit.Ctx, title func() string, err func() error, retry 
 // loadingView shows that something is loading, in the middle of the space, with label, or a
 // generic one where label says nothing.
 func (a *App) loadingView(k kit.Ctx, label func() string) {
-	kit.LoadingMessage(k, label, func() string {
-		if text := label(); text != "" {
-			return text
-		}
-		return a.T("loading")
+	// Where nothing is said, what loads is a list: its rows are drawn as blocks over a progress that has no end.
+	mui.Show(func() bool { return label() == "" }, func() {
+		kit.LoadingRows(k, func() string { return a.T("loading") })
+	}, func() {
+		kit.LoadingMessage(k, label, label)
 	})
 }
 
@@ -148,9 +150,9 @@ const snackTask = "task"
 func (a *App) queueTask(model *state.EnvModel, command vfox.VfoxCommand, err error) (*state.VfoxTask, bool) {
 	switch {
 	case err != nil:
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 	case model.Vfox.Availability() == state.VfoxOutdated:
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 	default:
 		return model.Run(command), true
 	}
@@ -163,17 +165,220 @@ func (a *App) queueIn(model *state.EnvModel) func(command vfox.VfoxCommand, err 
 }
 
 // describeError is the message of an error that the user can read, in the language of the window: a query that vfox did
-// not answer in time is said in words of the application, which it ended. It is the main thread's.
+// not answer in time is said in words of the application, which it ended, and so is why a group cannot be changed, in the words
+// that the other interfaces say it in, and what an undo left as it is, the commands of a plan and the projects of a group. It is the
+// main thread's. An error that joins several says each of them, a plugin or a version that vfox does not take in the words that the
+// other interfaces say it in, and what no word of the window is for, such as the message of vfox, as it is.
 func (a *App) describeError(err error) string {
 	var timeout *vfox.TimeoutError
 	if errors.As(err, &timeout) {
 		return a.T("refusalVfoxTimedOut")
+	}
+	// An undo that left things as they are says which, and why, in the words of the window and not in those of the state. The list
+	// of the tasks is the whole of what is said of a plan: the state joins to it the error of each name that vfox does not take, which
+	// the list holds already, and a message that said both would say it twice.
+	var skipped *state.UndoSkippedError
+	var unknown *state.UndoUnknownError
+	var unwritable *state.UndoUnwritableError
+	var changed *state.UndoChangedError
+	// All are looked for: an undo of a change of a group may leave projects as they are for any of these reasons, or several.
+	hasUnknown, hasUnwritable, hasChanged := errors.As(err, &unknown), errors.As(err, &unwritable), errors.As(err, &changed)
+	if errors.As(err, &skipped) {
+		return a.undoSkippedText(skipped)
+	}
+	// An error that joins several (errors.Join, as the undo of a change of a group does: the projects that it left as they are, and
+	// those for which it could make no command) is said whole: the first that is found for the sake of one kind would hide the
+	// rest, and the person would believe that what a project was not put back for was put back.
+	parts := joinedErrors(err)
+	var refused []*state.UndoRefusedError
+	for _, one := range parts {
+		var project *state.UndoRefusedError
+		if errors.As(one, &project) {
+			refused = append(refused, project)
+		}
+	}
+	if hasUnknown || hasUnwritable || hasChanged || len(refused) > 0 || len(parts) > 1 {
+		return a.joinedText(parts, unknown, unwritable, changed, refused)
+	}
+	var invalid *state.InvalidVersionError
+	if errors.As(err, &invalid) {
+		if text := a.notTakenText(invalid); text != "" {
+			return text
+		}
+	}
+	switch {
+	case errors.Is(err, state.ErrNoGroup):
+		return a.T("refusalNoSuchGroup")
+	case errors.Is(err, state.ErrGroupNameTaken):
+		return a.T("refusalGroupNameTaken")
+	case errors.Is(err, state.ErrGroupNameLong):
+		return a.T("refusalGroupNameLong")
+	case errors.Is(err, state.ErrGroupNameEmpty):
+		return a.T("refusalGroupNameEmpty")
 	}
 	var failure *vfox.VfoxError
 	if errors.As(err, &failure) {
 		return failure.Message
 	}
 	return err.Error()
+}
+
+// joinedErrors lists the errors that err is made of: err itself, or, where it joins several (errors.Join), each of those, down to
+// the ones that join no more. A single wrapping of one error (fmt.Errorf with %w) is not taken apart: it is one error.
+func joinedErrors(err error) []error {
+	many, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
+	}
+	var all []error
+	for _, one := range many.Unwrap() {
+		all = append(all, joinedErrors(one)...)
+	}
+	return all
+}
+
+// joinedText says what a join of several errors says, each in a line of its own and in the language of the window: first the
+// projects that an undo did not put back, which are told apart together (unknown, unwritable and changed, each may be nil, and
+// refused), and then each of the others as describeError says it. A line that two errors say, such as a version that two of them
+// name, is said once.
+func (a *App) joinedText(parts []error, unknown *state.UndoUnknownError, unwritable *state.UndoUnwritableError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
+	var lines []string
+	if unknown != nil || unwritable != nil || changed != nil || len(refused) > 0 {
+		lines = append(lines, a.undoProjectsText(unknown, unwritable, changed, refused))
+	}
+	for _, one := range parts {
+		var ofUnknown *state.UndoUnknownError
+		var ofUnwritable *state.UndoUnwritableError
+		var ofChanged *state.UndoChangedError
+		var ofRefused *state.UndoRefusedError
+		// The projects are said already, by what was found for them in the whole.
+		if errors.As(one, &ofUnknown) || errors.As(one, &ofUnwritable) || errors.As(one, &ofChanged) || errors.As(one, &ofRefused) {
+			continue
+		}
+		if line := a.describeError(one); !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// notTakenText says in the words of the window why vfox is not asked for the plugin or the version of problem, as the computer says it
+// to the web interface and the phone (refusalInvalidPluginName, refusalInvalidVersion): the plugin is looked at first, so that a name
+// with a space is the plugin's fault and not the version's. It is empty where neither is one that vfox does not take, such as for the
+// error of a command that was refused for another reason, which the caller says as it is.
+func (a *App) notTakenText(problem *state.InvalidVersionError) string {
+	switch {
+	case !vfox.IsValidPluginName(problem.Sdk):
+		return a.T("refusalInvalidPluginName", "name", problem.Sdk)
+	case problem.Version != "" && !vfox.IsValidVersion(problem.Version):
+		return a.T("refusalInvalidVersion", "version", problem.Version)
+	}
+	return ""
+}
+
+// undoProjectsText says which projects the undo of a change of a group did not put back, and why: those whose version before the
+// change was not read, those whose version cannot be written back as it was, those that were changed since, and those for which no
+// command is made (refused), each kind in a sentence of its own and the sentences one after the other, as the lines of a message
+// (the one that errors.Join makes of several). Each of the first three may be nil. A project that no command puts back is said as the undo of a plan says a command that it left as it is, the
+// project for the command and why for the reason, as the web interface says it. The projects are told apart by the folders that
+// tell them apart among all that the message names, as the lists of the page tell them: two projects of one name, of whatever
+// kinds, are not left as the same "app". Each kind lists the first of its projects and says how many more there are
+// (listedProjects).
+func (a *App) undoProjectsText(unknown *state.UndoUnknownError, unwritable *state.UndoUnwritableError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
+	var folders []string
+	if unknown != nil {
+		folders = append(folders, unknown.Folders...)
+	}
+	if unwritable != nil {
+		folders = append(folders, unwritable.Folders...)
+	}
+	if changed != nil {
+		folders = append(folders, changed.Folders...)
+	}
+	for _, one := range refused {
+		folders = append(folders, one.Folder)
+	}
+	names := state.NamesApart(folders)
+	var lines []string
+	if unknown != nil {
+		lines = append(lines, a.T("undoUnknown", "projects", a.listedProjects(names[:len(unknown.Folders)])))
+		names = names[len(unknown.Folders):]
+	}
+	if unwritable != nil {
+		lines = append(lines, a.T("undoUnwritable", "projects", a.listedProjects(names[:len(unwritable.Folders)])))
+		names = names[len(unwritable.Folders):]
+	}
+	if changed != nil {
+		lines = append(lines, a.T("undoChangedProjects", "projects", a.listedProjects(names[:len(changed.Folders)])))
+		names = names[len(changed.Folders):]
+	}
+	if len(refused) > 0 {
+		items := make([]string, len(refused))
+		for i, one := range refused {
+			items[i] = a.T("planUndoSkip", "line", names[i], "reason", asReason(a.describeError(one.Err)))
+		}
+		lines = append(lines, a.T("planUndoSkipped", "list", a.listedProjects(items)))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// asReason is a sentence as it stands in a list after what it is the reason of: on one line, as the lines of a message are those of
+// its kinds, and without its full stop, as the sentences of a list lose theirs.
+func asReason(sentence string) string {
+	return strings.TrimRight(strings.Join(strings.Fields(sentence), " "), ".。")
+}
+
+// maxSkippedListed is how many of the commands of a plan, or of the projects of a group, that an undo left as they are the message
+// lists: the first of them, and the number of the rest. The phone app and the web interface say the same four. The message stays
+// until it is closed (mustSee), so that it has to fit a window whatever the plan or the group was: eight commands, each with its
+// reason, are taller than the narrowest window at the largest text (892 dp on the phone), and the person acts on the first few and
+// on how many there are, which the whole list is not needed for.
+const maxSkippedListed = 4
+
+// listedProjects is the first of the projects that the undo of a change of a group left as they are, each as items says it, and,
+// where there are more than maxSkippedListed, how many more, as the last item of the list: a group holds as many projects as the
+// person put in it.
+func (a *App) listedProjects(items []string) string {
+	shown := items[:min(len(items), maxSkippedListed)]
+	if more := len(items) - len(shown); more > 0 {
+		shown = append(slices.Clip(shown), a.T("groupUndoMore", "count", more))
+	}
+	return strings.Join(shown, a.T("listSeparator"))
+}
+
+// undoSkippedText lists the tasks of a plan that its undo did not take back, each with why: what the person has to put right by
+// hand. The reason is said in the words of the window, except for the name that vfox does not take, which is vfox's own, and a
+// reason that a later state adds, which the state says in its own words. Only the first maxSkippedListed are listed, and the others
+// are counted as the last item of the list; the error keeps them all.
+func (a *App) undoSkippedText(skipped *state.UndoSkippedError) string {
+	listed := skipped.Skipped[:min(len(skipped.Skipped), maxSkippedListed)]
+	items := make([]string, 0, len(listed)+1)
+	for _, skip := range listed {
+		var reason string
+		switch {
+		case skip.Reason == state.UndoUnknown:
+			reason = a.T("planUndoSkipUnknown")
+		case skip.Reason == state.UndoUnwritable:
+			reason = a.T("planUndoSkipUnwritable")
+		case skip.Reason == state.UndoAmbiguous:
+			reason = a.T("planUndoSkipAmbiguous")
+		case skip.Reason == state.UndoChanged:
+			reason = a.T("planUndoSkipChanged")
+		case skip.Reason == state.UndoUnread:
+			reason = a.T("planUndoSkipUnread")
+		case skip.Reason == state.UndoInUse:
+			reason = a.T("planUndoSkipInUse")
+		case skip.Err != nil:
+			reason = skip.Err.Error()
+		default:
+			reason = skip.Message()
+		}
+		items = append(items, a.T("planUndoSkip", "line", skip.Line, "reason", reason))
+	}
+	if more := len(skipped.Skipped) - len(listed); more > 0 {
+		items = append(items, a.T("planUndoSkipMore", "count", more))
+	}
+	return a.T("planUndoSkipped", "list", strings.Join(items, a.T("listSeparator")))
 }
 
 // errorText is the message of err, empty for none: what a binding compares.
@@ -186,14 +391,6 @@ func (a *App) errorText(err error) string {
 
 // itoa formats a number.
 func itoa(value int) string { return strconv.Itoa(value) }
-
-// orQuestionMark is the text of a value that may be unknown.
-func orQuestionMark(text string, known bool) string {
-	if known {
-		return text
-	}
-	return "?"
-}
 
 // icon is the leading icon of an item of a list, in the colour of the content of the item.
 func icon(k kit.Ctx, name string) func(func() kit.Color) {

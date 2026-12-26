@@ -228,6 +228,19 @@ describe("the choice of what a search lists", () => {
     expect(java.search).toBe("tem");
     expect(readVersions).toHaveBeenCalledWith(java);
   });
+
+  // The computer makes the choice and then cannot write the settings that say so, which it answers with a failure: the dialog stayed, and the
+  // versions were not those of the choice.
+  it("closes and lists the choice where the computer made it and could not save the settings, which is said", async () => {
+    refusing("The settings could not be saved.", "settingsNotSaved");
+    java.search = "";
+    openChooser(java);
+    await choose();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith("The settings could not be saved.");
+    expect(java.search).toBe("tem");
+    expect(readVersions).toHaveBeenCalledWith(java);
+  });
 });
 
 describe("the variable of a plugin", () => {
@@ -250,6 +263,20 @@ describe("the variable of a plugin", () => {
     expect(close).not.toHaveBeenCalled();
     expect(drawn(view())).toContain("must be an address");
     expect(typed("varIn")).toBe("https://ok.example/");
+  });
+
+  // The computer sets it and then cannot write the settings that say so, which it answers with a failure.
+  it("closes, with the value, where the computer set it and could not save the settings, which is said", async () => {
+    refusing("The settings could not be saved.", "settingsNotSaved");
+    vi.mocked(snack).mockClear();
+    const variable = { ...mirror };
+    openVariable(nodejs, variable);
+    typeInto("varIn", "https://ok.example/");
+    await submit();
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith("The settings could not be saved.");
+    expect(variable.value).toBe("https://ok.example/");
+    expect(snack).not.toHaveBeenCalled();
   });
 
   it("closes once the computer has accepted the value", async () => {

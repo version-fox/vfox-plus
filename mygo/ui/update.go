@@ -20,8 +20,12 @@ import (
 	"strings"
 	"time"
 
+	s "github.com/egoist/mygo/style"
+	mui "github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/update"
+	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // platformAsset is the file of the release that updates this copy of the
@@ -155,4 +159,60 @@ func (a *App) cancelUpdate() {
 	if cancel := a.pages.update.Peek().cancel; cancel != nil {
 		cancel()
 	}
+}
+
+// showReleaseNotes shows what the newest release says of itself, with the buttons that download it, where the application can
+// update itself, and that open its page where the rest of the notes are.
+func (a *App) showReleaseNotes(release update.Release) {
+	a.env.ShowDialog("release-notes", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
+		cs := k.Colors()
+		lines, truncated := release.Notes()
+		_, canDownload := platformAsset(release)
+		return kit.DialogSpec{
+			Icon: "update", TitleFunc: func() string { return a.T("updateNotesTitle", "version", release.Version()) }, MaxWidth: 640, Tall: true,
+			Content: func() {
+				mui.ScrollView().Style(s.Grow(1)).Children(func() {
+					mui.Column().Style(s.Gap(gapXS), s.Margin(0, gapL, 0, gapL)).Children(func() {
+						// The lines of the notes come in one after another, the first eight (kit.Stagger), as the dialog opens on its
+						// spring; the blank lines between the paragraphs take no turn.
+						turn := 0
+						for i, line := range lines {
+							if line == "" {
+								kit.Gap(k, 0, gapS)
+								continue
+							}
+							kit.Stagger(k, kit.Label(k, line, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Breakable(), kit.Selectable()), turn).Key("line" + itoa(i))
+							turn++
+						}
+						if truncated {
+							kit.Label(k, func() string { return a.T("updateNotesMore") }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
+						}
+					})
+				})
+			},
+			Actions: []func(){
+				func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "notes-page", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("updateOpenReleases"), OnClick: func() { a.openURL(release.Page) }}
+					})
+				},
+				func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "close", Kind: kit.TextButton, Label: a.T("actionClose"), OnClick: closeDialog}
+					})
+				},
+				func() {
+					if !canDownload {
+						return
+					}
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "notes-download", Kind: kit.FilledButton, Label: a.T("updateDownload"), OnClick: func() {
+							closeDialog()
+							a.downloadUpdate()
+						}}
+					})
+				},
+			},
+		}
+	})
 }

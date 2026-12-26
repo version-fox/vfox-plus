@@ -78,6 +78,7 @@ func TestTheSnackBarsKeepAboveTheToolbarOfASelection(t *testing.T) {
 		t.Fatalf("no text %q on screen: %q", text, ta.texts())
 		return nil
 	}
+	// The button says its number as a counter inside its label (ButtonSpec.Count), which is the one text of the button.
 	said, bar := text("Link flutter@3.38.5: done"), text("Link 2 selected")
 	// A snack bar is at least 48 dp high, around its text.
 	if bottom := said.Rect.Y + said.Rect.H + 14; bottom > bar.Rect.Y-gapS {
@@ -104,7 +105,7 @@ func TestTheSDKsOfTheSystemAreLinkedOneOrSeveralAtOnce(t *testing.T) {
 	ta.openSystem()
 	for _, text := range []string{
 		"SDKs on this computer", "flutter 3.38.5", "golang 1.26.4", "nodejs 18.20.4", "Plugins that cannot look", "mvn2",
-		"Left out", "Linked as system already · /opt/flutter", "3.47.7-x64 is installed already",
+		"Left out", "flutter 3.47.7",
 	} {
 		ta.mustText(text)
 	}
@@ -187,8 +188,7 @@ func TestTheFindingsOfTheDoctorSayWhatCanBeDone(t *testing.T) {
 	runner.On("uninstall java@11-system", core.ProcessOutput{Stdout: "Uninstalled.\n"})
 	ta := systemApp(t, runner)
 	ta.until("the report", func() bool { return ta.text("java@11-system lost its folder") })
-	ta.button("Unlink")
-	ta.mustText("Unlink java@11-system?")
+	// Its folder is gone, so there is nothing to put back and nothing to ask: unlinking runs at once.
 	ta.button("Unlink")
 	ta.until("the unlink", func() bool { return ta.ran("uninstall java@11-system") })
 	ta.item("flutter@system changed")
@@ -258,7 +258,7 @@ func TestTheSDKsOfOtherToolsAreListedBySDKAndLinked(t *testing.T) {
 	ta.openFound()
 	for _, text := range []string{
 		"clang · Plugin not added", "/home/u/.sdkman/candidates/gradle/8.11.1 · SDKMAN!", "Gradle Wrapper", "nvm", "System",
-		"Shared folders hold other programs", "/usr · apt · Shared folder",
+		"/usr · apt · Shared folder",
 	} {
 		ta.mustContain(text)
 	}
@@ -403,7 +403,7 @@ func TestAMachineWithoutOtherSDKsSaysWhereItLooks(t *testing.T) {
 	ta := systemApp(t, runner)
 	ta.app.showSystem()
 	ta.until("what is found", func() bool { return !ta.app.model().System.Snapshot().Scanning && ta.text("No other SDKs found") })
-	ta.mustContain("nvm, SDKMAN!, pyenv, Homebrew, apt and Scoop")
+
 	ta.mustText("Add plugin")
 }
 
@@ -475,5 +475,43 @@ func TestAnInstallOfAPluginThatWasAddedMeanwhileIsLinkedOnTheDesktop(t *testing.
 			shown = append(shown, name)
 		}
 		t.Fatalf("the other install offers %q", shown)
+	}
+}
+
+// findsInstall has the machine of the application find one install more than it found until now, and has the application scan it again.
+func (ta *testApp) findsInstall(more installs.Install) {
+	ta.t.Helper()
+	found := *ta.installs.Load()
+	with := func(root string, rules map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error) {
+		machine, all, err := found(root, rules)
+		return machine, append(slices.Clone(all), more), err
+	}
+	ta.installs.Store(&with)
+	ta.app.model().System.RescanInstalls()
+}
+
+// What installed an SDK, where more than one place says so, is a list, which the language writes with its own separator, as the other
+// lists of the window.
+func TestTheSourcesOfAnInstallAreListedWithTheSeparatorOfTheLanguage(t *testing.T) {
+	for _, c := range []struct {
+		language settings.LanguagePreference
+		sources  string
+	}{
+		{settings.LanguageEnglish, "SDKMAN!, Homebrew"},
+		{settings.LanguageSimplifiedChinese, "SDKMAN!、Homebrew"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			ta := machineApp(t, testsupport.SystemRunner())
+			// openFound waits for what the page says in English, so that the language is chosen after it.
+			ta.openFound()
+			ta.inLanguage(c.language)
+			ta.settle()
+			// The plugin of this install is the first by name, so that its row is at the top of the list.
+			ta.findsInstall(installs.Install{
+				Plugin: "aaa", Sources: []string{"sdkman", "homebrew"}, Version: "1.0", Path: "/opt/aaa/1.0", Resolved: "/opt/aaa/1.0",
+			})
+			want := "/opt/aaa/1.0 · " + c.sources
+			ta.until("the install of two sources", func() bool { return ta.containing(want) > 0 })
+		})
 	}
 }

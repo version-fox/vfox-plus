@@ -227,11 +227,14 @@ func (r *Root) sdkFailed(k kit.Ctx, reason func() string) {
 // shows; the caller shows the button only while some rows are left, which remaining
 // counts. id identifies the button among the others of its parent.
 func sdkShowMore(k kit.Ctx, id string, remaining func() int, limit *ui.Signal[int]) {
+	// The number rolls as the list is shown further, or the search or the filter changes what it lists.
+	next := func() int { return min(remaining(), sdkPageSize) }
 	kit.Button(k, func() kit.ButtonSpec {
 		return kit.ButtonSpec{
 			ID:      id,
 			Kind:    kit.TextButton,
-			Label:   tr("phoneShowMore", "count", min(remaining(), sdkPageSize)),
+			Label:   tr("phoneShowMore", "count", next()),
+			Count:   next,
 			OnClick: func() { limit.Set(limit.Peek() + sdkPageSize) },
 		}
 	})
@@ -259,7 +262,7 @@ func (r *Root) startTask(request remote.TaskRequest, done string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.StartTaskAt(ctx, place, request)
 		if err == nil && done != "" {
-			r.say(once(done))
+			r.confirm(place, once(done))
 		}
 		return r.sayRefusal(err)
 	}, "")
@@ -306,18 +309,20 @@ func (r *Root) supports(k kit.Ctx, feature string) func() bool {
 // queueUndoable queues request in the background, and once the computer has taken it, says done with an Undo, which queues
 // undo, in the place that request was made for: an action that is easy to take back is done at once, and offered back
 // rather than asked about first. still says whether what request wrote is there still, which the Undo asks before it
-// writes (undoTask). done is said already (once). thing names what request changes, such as an alias of a plugin: the
-// Undo of the next change of it takes the place of this one (see undoGroup).
-func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, done string, thing ...string) {
-	place := r.service.Place()
+// writes (undoTask). done is said already (once), and item names what request takes away, for what is said where the Undo
+// leaves it. thing names what request changes, such as an alias of a plugin: the Undo of the next change of it takes the
+// place of this one (see undoGroup).
+func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, done, item string, thing ...string) {
+	subject := r.subjectOf(item)
+	place := subject.place
 	r.Do(func(ctx context.Context) error {
 		task, err := r.service.StartTaskAt(ctx, place, request)
 		if err != nil {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{Text: done, Action: once("actionUndo"), Group: undoGroup(place, thing...), OnAction: func() {
-				r.Do(func(ctx context.Context) error { return r.sayRefusal(r.undoTask(ctx, place, task.ID, undo, still)) }, "")
+			r.offer(place, kit.Snack{Text: done, Action: once("actionUndo"), Group: undoGroup(place, thing...), OnAction: func() {
+				r.service.DoUndo(func(ctx context.Context) error { return r.undoTask(ctx, subject, task.ID, undo, still) })
 			}})
 		})
 		return nil
@@ -329,7 +334,7 @@ func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, 
 // returns any other error as it is.
 func (r *Root) sayRefusal(err error) error {
 	if reason, refused := refusalOf(err); refused {
-		r.say(reason)
+		r.sayAt(r.placeOf(err), reason)
 		return nil
 	}
 	return err

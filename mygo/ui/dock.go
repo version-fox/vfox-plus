@@ -55,7 +55,10 @@ func (q taskQueue) About(task taskView) pages.TaskInfo {
 // taskInfo is what the pages say of a task, but its place: its title, how far its
 // download has come, and what vfox said of a failure.
 func (a *App) taskInfo(task taskView) pages.TaskInfo {
-	about := pages.TaskInfo{Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1, Error: task.Error}
+	about := pages.TaskInfo{
+		Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1, Error: task.Error,
+		Install: task.Command.IsInstall(), Stage: string(task.Stage),
+	}
 	if task.HasProgress {
 		about.Progress = task.Progress
 	}
@@ -115,14 +118,11 @@ func (a *App) dockSays(task *state.VfoxTask) bool {
 // with the margin in dp at its sides (pages.TaskDock), and tells the snack bars how
 // high it is.
 func (a *App) taskDock(k kit.Ctx, margin float32) {
-	dock, shown := pages.TaskDock(k, a.T, a.queue(), a.docked, pages.DockInset{Top: gapS, Side: margin})
+	dock, _ := pages.TaskDock(k, a.T, a.queue(), a.docked, pages.DockInset{Top: gapS, Side: margin})
 	dock.Style(s.NoShrink(true))
 	size := dock.Size()
 	env := a.env
-	mui.Watch(func() float32 {
-		if !shown() {
-			return 0
-		}
-		return size.Get().Height
-	}, func(height, _ float32) { env.Dock.Set(height) })
+	// The snack bars keep above the room that the dock takes while it takes it, as it grows and as it folds away after the afterglow, so that they glide with it and are
+	// not dropped onto it where it begins to go.
+	mui.Watch(func() float32 { return size.Get().Height }, func(height, _ float32) { env.Dock.Set(height) })
 }

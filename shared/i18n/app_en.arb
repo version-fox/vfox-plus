@@ -32,6 +32,93 @@
   "@undoNothingToRestore": {
     "description": "Shown where the computer read what an Undo would restore, but nothing was set."
   },
+  "undoUnknown": "Not undone for {projects}: what was used before was not read",
+  "@undoUnknown": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose version before it was not read, since putting back nothing would take away a version that may be there.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
+  "undoUnwritable": "Not undone for {projects}: the version used before can't be written back",
+  "@undoUnwritable": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose version before it was read and cannot be written back as it was, such as a partial version of a .tool-versions.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
+  "undoChangedProjects": "Not undone for {projects}: changed since then",
+  "@undoChangedProjects": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose file asks for another version by now, since putting back what they asked for before the change would overwrite what was done after it.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
+  "groupUndoMore": "and {count} more",
+  "@groupUndoMore": {
+    "description": "The last item of a list of the projects that the undo of a change of a group left as they are, for the ones after the first four that it lists by name.",
+    "placeholders": {"count": {"type": "int", "example": "6"}}
+  },
+  "undoRunning": "Undoing…",
+  "@undoRunning": {
+    "description": "Shown while the Undo of the use of a version in a group reads its projects again, which takes a while for a group, until it says what it did."
+  },
+  "undoAbout": "{name} · {reason}",
+  "@undoAbout": {
+    "description": "An Undo that left something as it is, or could not put it back: which thing (undoItemGlobal, undoItemProject, undoItemAlias or the key of a setting) and why (undoUnchecked, undoChangedSince, undoNothingToRestore or what the computer said). It stays until the person closes it.",
+    "placeholders": {"name": {"type": "String", "example": "java in shop"}, "reason": {"type": "String"}}
+  },
+  "undoItemGlobal": "Global version of {name}",
+  "@undoItemGlobal": {
+    "description": "What an Undo names in undoAbout where it is the global version of a plugin.",
+    "placeholders": {"name": {"type": "String", "example": "nodejs"}}
+  },
+  "undoItemProject": "{name} in {project}",
+  "@undoItemProject": {
+    "description": "What an Undo names in undoAbout where it is the version of a plugin in a project; a project whose name another has too is told apart by its folder.",
+    "placeholders": {"name": {"type": "String", "example": "java"}, "project": {"type": "String", "example": "app · a"}}
+  },
+  "undoItemAlias": "Alias {alias} of {name}",
+  "@undoItemAlias": {
+    "description": "What an Undo names in undoAbout where it is an alias of a plugin.",
+    "placeholders": {"name": {"type": "String", "example": "nodejs"}, "alias": {"type": "String", "example": "lts"}}
+  },
+  "planUndoSkipped": "Not undone: {list}",
+  "@planUndoSkipped": {
+    "description": "Undo of a plan, which leaves as they are the commands whose effect it cannot tell, since taking back the wrong thing takes away what the person had.",
+    "placeholders": {"list": {"type": "String", "example": "vfox install nodejs@22: it added more than one version"}}
+  },
+  "planUndoSkip": "{line}: {reason}",
+  "@planUndoSkip": {
+    "description": "A command of a plan that its undo leaves as it is, and why.",
+    "placeholders": {"line": {"type": "String", "example": "vfox install nodejs@22"}, "reason": {"type": "String"}}
+  },
+  "planUndoSkipUnknown": "what was there before was not read",
+  "@planUndoSkipUnknown": {
+    "description": "Why the undo of a plan leaves a command as it is: the versions that were installed, or the version in effect, before it ran were not read."
+  },
+  "planUndoSkipUnwritable": "the version used before can't be written back",
+  "@planUndoSkipUnwritable": {
+    "description": "Why the undo of a plan leaves a use as it is: the version in effect before it was read and cannot be written back as it was, such as a partial version of a .tool-versions."
+  },
+  "planUndoSkipAmbiguous": "it added more than one version",
+  "@planUndoSkipAmbiguous": {
+    "description": "Why the undo of a plan leaves an installation as it is: it added more than one version, and which of them is the plan's is not known."
+  },
+  "planUndoSkipChanged": "it was changed since",
+  "@planUndoSkipChanged": {
+    "description": "Why the undo of a plan leaves a use as it is: what it set is not there any more, as it was changed since, here or elsewhere."
+  },
+  "planUndoSkipUnread": "it could not be checked",
+  "@planUndoSkipUnread": {
+    "description": "Why the undo of a plan leaves a use as it is: what is there now could not be read, so that it is not known whether it is still what the use set."
+  },
+  "planUndoSkipInUse": "it is still in use",
+  "@planUndoSkipInUse": {
+    "description": "Why the undo of a plan leaves an installation, or a plugin that the plan added: a use that is not taken back may still point at it, and taking it away would leave that asking for a version that is not there."
+  },
+  "planUndoSkipMore": "and {count} more",
+  "@planUndoSkipMore": {
+    "description": "The end of the list of the commands that the undo of a plan left as they are, where there are more of them than the message lists (the first four), so that the message never grows taller than a window.",
+    "placeholders": {"count": {"type": "int", "example": "3"}}
+  },
+  "planUndoneNothing": "Nothing was left to undo.",
+  "@planUndoneNothing": {
+    "description": "Undo of a plan whose commands left nothing to take back, such as the installation of a version that was already there."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."
@@ -314,35 +401,6 @@
   "viewList": "List",
   "@viewList": {
     "description": "Lists what is in use, on the overview."
-  },
-  "activityView": "Animation: {name}",
-  "@activityView": {
-    "description": "Names the button that chooses how the installations are pictured on the overview.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "activityConveyor": "Conveyor",
-  "@activityConveyor": {
-    "description": "The installations on a conveyor: a way to picture them on the overview."
-  },
-  "activityOrbit": "Orbit",
-  "@activityOrbit": {
-    "description": "The installations on an orbit: a way to picture them on the overview."
-  },
-  "activityLoom": "Loom",
-  "@activityLoom": {
-    "description": "The installations woven on a loom: a way to picture them on the overview."
-  },
-  "activityLocks": "Locks",
-  "@activityLocks": {
-    "description": "The installations going through the locks of a canal: a way to picture them on the overview."
-  },
-  "activityRhythm": "Rhythm",
-  "@activityRhythm": {
-    "description": "The installations as notes of a rhythm: a way to picture them on the overview."
   },
   "conveyorResolve": "Resolve",
   "@conveyorResolve": {
@@ -654,6 +712,24 @@
   "@projectsContainerTag": {
     "description": "Marks the project of a development container."
   },
+  "projectsReady": "{count} ready",
+  "@projectsReady": {
+    "description": "Row that folds the projects that miss nothing, in the list of the projects.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "projectsSearchHint": "Search projects",
+  "@projectsSearchHint": {
+    "description": "Hint of the search field of the list of projects."
+  },
+  "installVfoxDetails": "Details",
+  "@installVfoxDetails": {
+    "description": "Opens the choice of the release, the scripts and the page of the release, in the dialog that installs vfox."
+  },
   "projectsEmptyTitle": "No projects yet",
   "@projectsEmptyTitle": {
     "description": "Title when no project is listed."
@@ -680,6 +756,206 @@
       }
     }
   },
+  "projectGroups": "Groups",
+  "@projectGroups": {"description": "Heading of the groups of projects."},
+  "projectGroupProjects": "{count, plural, =1{1 project} other{{count} projects}}",
+  "@projectGroupProjects": {"description": "How many projects a group holds.", "placeholders": {"count": {"type": "int", "example": "3"}}},
+  "projectGroupNew": "New group",
+  "@projectGroupNew": {"description": "Makes a group of projects."},
+  "projectGroupRenameTitle": "Rename group",
+  "@projectGroupRenameTitle": {"description": "Title of the dialog that renames a group."},
+  "projectGroupRename": "Rename",
+  "@projectGroupRename": {"description": "Button that renames a group."},
+  "projectGroupCreate": "Create",
+  "@projectGroupCreate": {"description": "Button that makes a group."},
+  "projectGroupNameLabel": "Name",
+  "@projectGroupNameLabel": {"description": "Label of the name of a group."},
+  "projectGroupMissing": "The folder is missing.",
+  "@projectGroupMissing": {"description": "A project of a group has no folder."},
+  "projectGroupReadOnly": "The folder cannot be written.",
+  "@projectGroupReadOnly": {"description": "A project of a group cannot be written."},
+  "projectGroupLeft": "{project} left {group}.",
+  "@projectGroupLeft": {"description": "A project left its group.", "placeholders": {"project": {"type": "String"}, "group": {"type": "String"}}},
+  "projectGroupJoined": "{project} joined {group}.",
+  "@projectGroupJoined": {"description": "A project joined a group.", "placeholders": {"project": {"type": "String"}, "group": {"type": "String"}}},
+  "projectGroupMoved": "{project} moved from {from} to {group}.",
+  "@projectGroupMoved": {"description": "A project moved between groups.", "placeholders": {"project": {"type": "String"}, "from": {"type": "String"}, "group": {"type": "String"}}},
+  "projectGroupDeleted": "Deleted group {name}.",
+  "@projectGroupDeleted": {"description": "A group was deleted.", "placeholders": {"name": {"type": "String"}}},
+  "projectGroupSkip": "{name}: {reason}",
+  "@projectGroupSkip": {"description": "A project that a group change left out, and why.", "placeholders": {"name": {"type": "String"}, "reason": {"type": "String"}}},
+  "projectGroupSkipped": "Left out: {list}",
+  "@projectGroupSkipped": {"description": "The projects that a group change left out.", "placeholders": {"list": {"type": "String"}}},
+  "projectGroupUsing": "{count, plural, =1{Using {sdk}@{version} in 1 project.} other{Using {sdk}@{version} in {count} projects.}}",
+  "@projectGroupUsing": {"description": "A group change was queued.", "placeholders": {"sdk": {"type": "String"}, "version": {"type": "String"}, "count": {"type": "int"}}},
+  "projectGroupUsed": "{count, plural, =1{{sdk}@{version} is used in 1 project.} other{{sdk}@{version} is used in {count} projects.}}",
+  "@projectGroupUsed": {"description": "A group change is done.", "placeholders": {"sdk": {"type": "String"}, "version": {"type": "String"}, "count": {"type": "int"}}},
+  "projectGroupVersionTitle": "Set a version for {name}",
+  "@projectGroupVersionTitle": {"description": "Title of the dialog that sets a version of a group.", "placeholders": {"name": {"type": "String"}}},
+  "projectGroupApply": "Use in the group",
+  "@projectGroupApply": {"description": "Button that uses a version in every project of a group."},
+  "projectGroupAddFrom": "{name} (now in {group})",
+  "@projectGroupAddFrom": {"description": "A project that is in another group, in the menu that adds projects.", "placeholders": {"name": {"type": "String"}, "group": {"type": "String"}}},
+  "projectGroupAddProject": "Add project",
+  "@projectGroupAddProject": {"description": "Adds a project to a group."},
+  "projectGroupSetVersion": "Set version",
+  "@projectGroupSetVersion": {"description": "Sets a version of a group."},
+  "projectGroupEmpty": "No projects yet.",
+  "@projectGroupEmpty": {"description": "A group without projects."},
+  "projectGroupRemoveMember": "Remove from group",
+  "@projectGroupRemoveMember": {"description": "Takes a project out of its group."},
+  "projectGroupUseAgain": "Use again in every project",
+  "@projectGroupUseAgain": {"description": "Uses the version of the group again."},
+  "projectGroupDelete": "Delete group",
+  "@projectGroupDelete": {"description": "Deletes a group."},
+  "projectGroupMenuAdd": "Add to group {name}",
+  "@projectGroupMenuAdd": {"description": "Menu entry that puts a project in a group.", "placeholders": {"name": {"type": "String"}}},
+  "projectGroupMenuLeave": "Leave group {name}",
+  "@projectGroupMenuLeave": {"description": "Menu entry that takes a project out of its group.", "placeholders": {"name": {"type": "String"}}},
+  "versionCopyExec": "Copy vfox exec command",
+  "@versionCopyExec": {"description": "Copies the command that runs a program in a version."},
+  "versionOpenTerminal": "Open terminal here",
+  "@versionOpenTerminal": {"description": "Opens a terminal in the environment of a version."},
+  "versionExecCopied": "Copied. Type the command after it.",
+  "@versionExecCopied": {"description": "The vfox exec command was copied."},
+  "versionTerminalFailed": "No terminal opened. The command is copied instead.",
+  "@versionTerminalFailed": {"description": "A terminal could not be started."},
+  "editorNotSet": "Set an editor command first.",
+  "@editorNotSet": {"description": "No editor is set."},
+  "editorFailed": "The editor did not open: {reason}",
+  "@editorFailed": {"description": "The editor could not be started.", "placeholders": {"reason": {"type": "String"}}},
+  "projectOpenEditor": "Open in editor",
+  "@projectOpenEditor": {"description": "Opens a project in the editor."},
+  "settingsEditorTitle": "Editor",
+  "@settingsEditorTitle": {"description": "Heading of the setting of the editor."},
+  "settingsEditor": "Editor command",
+  "@settingsEditor": {"description": "Title of the editor command."},
+  "settingsEditorHelp": "Opens a project folder, such as code.",
+  "@settingsEditorHelp": {"description": "Explains the editor command."},
+  "sdkWhichShadowed": "In your shell, {commands} runs {path}, not vfox's {version}.",
+  "@sdkWhichShadowed": {"description": "A program on the PATH runs instead of the SDK.", "placeholders": {"commands": {"type": "String"}, "path": {"type": "String"}, "version": {"type": "String"}}},
+  "updateNotes": "What's new",
+  "@updateNotes": {"description": "Shows the notes of a release."},
+  "updateNotesTitle": "What's new in {version}",
+  "@updateNotesTitle": {"description": "Title of the notes of a release.", "placeholders": {"version": {"type": "String"}}},
+  "updateNotesMore": "The page of the release has the rest.",
+  "@updateNotesMore": {"description": "The notes were cut."},
+  "backupTitle": "Backup",
+  "@backupTitle": {"description": "Heading of the export and the import of the settings."},
+  "backupExport": "Export settings",
+  "@backupExport": {"description": "Title of the export."},
+  "backupExportHelp": "Without secrets or paired devices.",
+  "@backupExportHelp": {"description": "Explains the export."},
+  "backupExportAction": "Export",
+  "@backupExportAction": {"description": "Button that exports."},
+  "backupImport": "Import settings",
+  "@backupImport": {"description": "Title of the import."},
+  "backupImportHelp": "Shows what changes first.",
+  "@backupImportHelp": {"description": "Explains the import."},
+  "backupImportAction": "Import",
+  "@backupImportAction": {"description": "Button that imports."},
+  "backupFailed": "The file failed: {reason}",
+  "@backupFailed": {"description": "A file could not be read or written.", "placeholders": {"reason": {"type": "String"}}},
+  "backupExported": "Exported to {path}.",
+  "@backupExported": {"description": "The settings were exported.", "placeholders": {"path": {"type": "String"}}},
+  "backupSet": "{what}: {was} → {now}",
+  "@backupSet": {"description": "A change that an import makes.", "placeholders": {"what": {"type": "String"}, "was": {"type": "String"}, "now": {"type": "String"}}},
+  "backupAdded": "{field}: + {subject}",
+  "@backupAdded": {"description": "An addition that an import makes.", "placeholders": {"field": {"type": "String"}, "subject": {"type": "String"}}},
+  "backupNotExport": "This file is not an export of vfox+ settings.",
+  "@backupNotExport": {"description": "The file is no export."},
+  "backupPreviewTitle": "Import these changes?",
+  "@backupPreviewTitle": {"description": "Title of the preview of an import."},
+  "backupNothing": "Nothing changes.",
+  "@backupNothing": {"description": "An import changes nothing."},
+  "backupApply": "Apply",
+  "@backupApply": {"description": "Applies an import."},
+  "backupApplied": "Settings imported.",
+  "@backupApplied": {"description": "An import was applied."},
+  "backupSearches": "Searches",
+  "@backupSearches": {"description": "Name of the searches that plugins remember, in what an import changes."},
+  "backupIgnored": "Ignored findings",
+  "@backupIgnored": {"description": "Name of the findings that are ignored, in what an import changes."},
+  "backupOn": "On",
+  "@backupOn": {"description": "A switch that an import sets is on."},
+  "backupOff": "Off",
+  "@backupOff": {"description": "A switch that an import sets is off."},
+  "planOpen": "Plan",
+  "@planOpen": {"description": "Opens the plan."},
+  "planOpenPicked": "Plan ({count})",
+  "@planOpenPicked": {"description": "Opens the plan with the picked plugins.", "placeholders": {"count": {"type": "int"}}},
+  "planTitle": "Preview a plan",
+  "@planTitle": {"description": "Title of the plan."},
+  "planPick": "Add to plan",
+  "@planPick": {"description": "Picks a plugin for the plan."},
+  "planUnpick": "Remove from plan",
+  "@planUnpick": {"description": "Takes a plugin out of the plan."},
+  "planUseNowhere": "Only install",
+  "@planUseNowhere": {"description": "The plan does not use the versions."},
+  "planUseGlobal": "Use globally",
+  "@planUseGlobal": {"description": "The plan uses the versions globally."},
+  "planUseProject": "Use in {name}",
+  "@planUseProject": {"description": "The plan uses the versions in a project.", "placeholders": {"name": {"type": "String"}}},
+  "planEntries": "Plugins and versions",
+  "@planEntries": {"description": "Label of the field of the plan."},
+  "planPreview": "Preview",
+  "@planPreview": {"description": "Works out the plan."},
+  "planApply": "Apply",
+  "@planApply": {"description": "Queues the plan."},
+  "planPlugins": "Plugins",
+  "@planPlugins": {"description": "Heading of the plugins of a plan."},
+  "planVersions": "Versions",
+  "@planVersions": {"description": "Heading of the versions of a plan."},
+  "planUses": "In effect",
+  "@planUses": {"description": "Heading of what a plan puts in effect."},
+  "planEnvironment": "Environment",
+  "@planEnvironment": {"description": "Heading of the variables that a plan changes."},
+  "planConflicts": "May stand in the way",
+  "@planConflicts": {"description": "Heading of the conflicts of a plan."},
+  "planProblems": "Cannot be done",
+  "@planProblems": {"description": "Heading of what a plan cannot do."},
+  "planCommands": "Commands",
+  "@planCommands": {"description": "Heading of the commands of a plan."},
+  "planRegistry": "the registry",
+  "@planRegistry": {"description": "Where a plugin comes from."},
+  "planPluginAdd": "Add {name} from {source}",
+  "@planPluginAdd": {"description": "The plan adds a plugin.", "placeholders": {"name": {"type": "String"}, "source": {"type": "String"}}},
+  "planPluginHave": "{name} is added; skipped",
+  "@planPluginHave": {"description": "The plugin is added already.", "placeholders": {"name": {"type": "String"}}},
+  "planVersionInstall": "Install {name}",
+  "@planVersionInstall": {"description": "The plan installs a version.", "placeholders": {"name": {"type": "String"}}},
+  "planVersionAlias": "{name} is installed as {version}; skipped",
+  "@planVersionAlias": {"description": "The version is an alias of an installed one.", "placeholders": {"name": {"type": "String"}, "version": {"type": "String"}}},
+  "planVersionHave": "{name} is installed; skipped",
+  "@planVersionHave": {"description": "The version is installed already.", "placeholders": {"name": {"type": "String"}}},
+  "planUsedBy": "(asked for by {projects})",
+  "@planUsedBy": {"description": "Projects that ask for a version.", "placeholders": {"projects": {"type": "String"}}},
+  "planScopeGlobal": "globally",
+  "@planScopeGlobal": {"description": "The scope of a use."},
+  "planScopeProject": "in {name}",
+  "@planScopeProject": {"description": "The scope of a use.", "placeholders": {"name": {"type": "String"}}},
+  "planUseSame": "{sdk} {where}: already {version}",
+  "@planUseSame": {"description": "The plan changes nothing.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "version": {"type": "String"}}},
+  "planUseChange": "{sdk} {where}: {was} → {now}",
+  "@planUseChange": {"description": "The plan changes a version in effect.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "was": {"type": "String"}, "now": {"type": "String"}}},
+  "planUseWrite": "{sdk} {where}: use {version}",
+  "@planUseWrite": {"description": "The plan uses a version that the settings name already and that is not in effect, such as one that is not installed.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "version": {"type": "String"}}},
+  "planEnv": "{sdk}: {variables}",
+  "@planEnv": {"description": "The variables that a version changes.", "placeholders": {"sdk": {"type": "String"}, "variables": {"type": "String"}}},
+  "planConflictShadowed": "{path} runs before vfox's {sdk}.",
+  "@planConflictShadowed": {"description": "A program shadows a version.", "placeholders": {"sdk": {"type": "String"}, "path": {"type": "String"}}},
+  "planConflictSystem": "{sdk} is on the PATH at {path}.",
+  "@planConflictSystem": {"description": "A command is on the PATH.", "placeholders": {"sdk": {"type": "String"}, "path": {"type": "String"}}},
+  "planConflictLinked": "{sdk}@{version} is a link to {path}.",
+  "@planConflictLinked": {"description": "A version is a link.", "placeholders": {"sdk": {"type": "String"}, "path": {"type": "String"}, "version": {"type": "String"}}},
+  "planUnknownPlugin": "not in the registry",
+  "@planUnknownPlugin": {"description": "A plugin that the registry does not list."},
+  "planNothing": "Nothing to do.",
+  "@planNothing": {"description": "A plan has no commands."},
+  "planQueued": "{count, plural, =1{Queued 1 command.} other{Queued {count} commands.}}",
+  "@planQueued": {"description": "A plan was queued.", "placeholders": {"count": {"type": "int"}}},
+  "planDone": "{count, plural, =1{1 command done.} other{{count} commands done.}}",
+  "@planDone": {"description": "A plan ran.", "placeholders": {"count": {"type": "int"}}},
   "projectsMissing": "{count} missing",
   "@projectsMissing": {
     "description": "A project misses versions.",
@@ -744,10 +1020,6 @@
   "projectsNoFileTitle": "No .vfox.toml yet",
   "@projectsNoFileTitle": {
     "description": "Title of a project without the file of vfox."
-  },
-  "projectsNoFileBody": "Add a tool to write one: the project then uses that version.",
-  "@projectsNoFileBody": {
-    "description": "How a project gets the file of vfox."
   },
   "projectsNotInstalled": "Not installed",
   "@projectsNotInstalled": {
@@ -1284,10 +1556,6 @@
   "@sdksEmptyTitle": {
     "description": "Shown when no plugin is installed."
   },
-  "sdksEmptyBody": "Add a plugin to get started.",
-  "@sdksEmptyBody": {
-    "description": "Shown when no plugin is installed."
-  },
   "sdksNoMatch": "No plugin matches “{query}”.",
   "@sdksNoMatch": {
     "description": "Shown when the search on the SDKs page has no result.",
@@ -1311,16 +1579,6 @@
   "sdksNoCurrent": "No version in use",
   "@sdksNoCurrent": {
     "description": "Shown when an SDK has no current version."
-  },
-  "sdksVersionCount": "{count, plural, =0{No version installed} =1{1 version installed} other{{count} versions installed}}",
-  "@sdksVersionCount": {
-    "description": "Number of installed versions of an SDK.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
   },
   "sdksLoadError": "Could not list the installed SDKs.",
   "@sdksLoadError": {
@@ -1386,15 +1644,9 @@
   "@sdkRemoveConfirm": {
     "description": "Confirms removing a plugin."
   },
-  "sdkInstalledEmpty": "No version of {name} is installed yet.",
+  "sdkInstalledEmpty": "Nothing installed",
   "@sdkInstalledEmpty": {
-    "description": "Shown when an SDK has no installed version.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "nodejs"
-      }
-    }
+    "description": "Shown when an SDK has no installed version."
   },
   "sdkBrowseVersions": "Browse versions",
   "@sdkBrowseVersions": {
@@ -1515,13 +1767,13 @@
   "@availableLoading": {
     "description": "Shown while vfox search runs."
   },
-  "availableLoadingEverything": "Listing every distribution takes a while: the plugin asks for each of them in turn.",
-  "@availableLoadingEverything": {
-    "description": "Shown while vfox search lists the versions of every distribution at once."
-  },
   "availableEmpty": "No version matches.",
   "@availableEmpty": {
     "description": "Shown when the version filter has no result."
+  },
+  "availableNone": "The plugin lists no versions.",
+  "@availableNone": {
+    "description": "Shown when the plugin lists no version at all to download, as the web interface says."
   },
   "availableError": "Could not list the versions of {name}.",
   "@availableError": {
@@ -1533,13 +1785,13 @@
       }
     }
   },
-  "availableCount": "{count, plural, =1{1 version} other{{count} versions}}",
-  "@availableCount": {
-    "description": "Number of listed versions.",
+  "availableInstallNamed": "Install “{name}”",
+  "@availableInstallNamed": {
+    "description": "Button of a search that matches no version: installs the name that was typed as it is.",
     "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "872"
+      "name": {
+        "type": "String",
+        "example": "22.1"
       }
     }
   },
@@ -1783,10 +2035,6 @@
   "@pluginsCustomSource": {
     "description": "Label of the source field."
   },
-  "pluginsCustomSourceHelp": "URL or path of a plugin archive (.zip) or script (.lua).",
-  "@pluginsCustomSourceHelp": {
-    "description": "Help text of the source field."
-  },
   "pluginsCustomFileType": "vfox plugins",
   "@pluginsCustomFileType": {
     "description": "Name of the file type in the file chooser for plugin sources."
@@ -1794,10 +2042,6 @@
   "pluginsCustomAlias": "Name (optional)",
   "@pluginsCustomAlias": {
     "description": "Label of the alias field."
-  },
-  "pluginsCustomAliasHelp": "Install the plugin under this name instead of its own.",
-  "@pluginsCustomAliasHelp": {
-    "description": "Help text of the alias field."
   },
   "pluginsCustomInvalidName": "Start with a lowercase letter, and use only lowercase letters, digits, dashes and underscores, up to 64 characters.",
   "@pluginsCustomInvalidName": {
@@ -2071,16 +2315,6 @@
   "@settingsSystemColor": {
     "description": "Derive the colors from the accent color of the desktop."
   },
-  "settingsColorOption": "Accent color {index}",
-  "@settingsColorOption": {
-    "description": "Accessibility label of a color swatch.",
-    "placeholders": {
-      "index": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "colorOrange": "Orange",
   "@colorOrange": {
     "description": "Name of an accent colour of the settings."
@@ -2134,16 +2368,6 @@
   "@settingsLightweight": { "description": "Title of the switch that keeps the application running without its window." },
   "settingsLightweightHelp": "Keeps running in the background when closed.",
   "@settingsLightweightHelp": { "description": "Explains what the lightweight mode does." },
-  "settingsNeedsOtherDevices": "Turn on other devices first.",
-  "@settingsNeedsOtherDevices": { "description": "Says why a switch cannot be flipped: it depends on other devices being allowed." },
-  "settingsHelpAndReason": "{help} {reason}",
-  "@settingsHelpAndReason": {
-    "description": "What a switch does, followed by why it cannot be flipped: two sentences.",
-    "placeholders": {
-      "help": { "type": "String", "example": "Keeps running in the background when closed." },
-      "reason": { "type": "String", "example": "Turn on other devices first." }
-    }
-  },
   "settingsRemote": "Other devices",
   "@settingsRemote": { "description": "Title of the switch that lets phones and other computers connect to the web interface." },
   "webRemoteListening": "Listening on port {port}",
@@ -2341,10 +2565,6 @@
   "@settingsEnvironment": {
     "description": "Extra environment variables for vfox."
   },
-  "settingsEnvironmentHelp": "Passed to vfox and its plugins.",
-  "@settingsEnvironmentHelp": {
-    "description": "Help text of the environment variables field."
-  },
   "settingsEnvironmentInvalid": "{count, plural, =1{Line {lines} is not KEY=VALUE.} other{Lines {lines} are not KEY=VALUE.}}",
   "@settingsEnvironmentInvalid": {
     "description": "Validation error of the environment variables field.",
@@ -2371,10 +2591,6 @@
   "settingsVfoxConfig": "vfox configuration",
   "@settingsVfoxConfig": {
     "description": "Heading of the settings stored by vfox."
-  },
-  "settingsVfoxConfigHelp": "Shared with the vfox command line.",
-  "@settingsVfoxConfigHelp": {
-    "description": "Explains where the vfox configuration lives."
   },
   "settingsVfoxConfigError": "Could not read the vfox configuration.",
   "@settingsVfoxConfigError": {
@@ -2589,7 +2805,6 @@
   "updateNoAsset": "No package for this system",
   "openLinkRefused": "This address is not a web address, so it is not opened.",
   "updateMirror": "Update mirror",
-  "updateMirrorHelp": "Empty means direct.",
   "@updateCurrent": {
     "description": "Current version of vfox-plus.",
     "placeholders": {
@@ -2646,9 +2861,6 @@
   },
   "@updateMirror": {
     "description": "Mirror prefix for GitHub downloads."
-  },
-  "@updateMirrorHelp": {
-    "description": "Help for the update mirror field."
   },
   "taskInstallUse": "Install and use {subject}",
   "@taskInstallUse": {
@@ -4400,6 +4612,18 @@
   "@phonePairCameraUnavailable": {
     "description": "Phone app: says that the phone has no camera that the app can use."
   },
+  "phonePairAim": "Point the camera at the code.",
+  "@phonePairAim": {
+    "description": "Phone app: line over the preview of the camera that reads a pairing QR code live."
+  },
+  "phonePairNotLink": "That code is not a pairing link.",
+  "@phonePairNotLink": {
+    "description": "Phone app: says that the QR code that the camera read holds no vfox+ pairing link; the camera keeps reading."
+  },
+  "phonePaletteKeys": "Tap to run. Keyboard: ↑↓ choose, ↵ run, Esc close.",
+  "@phonePaletteKeys": {
+    "description": "Phone app: line at the foot of the command palette, which says how to run an entry by touch and with a keyboard."
+  },
   "phonePairPhotoFailed": "The photo could not be read.",
   "@phonePairPhotoFailed": {
     "description": "Phone app: says that the photo taken for a QR code cannot be read."
@@ -4538,9 +4762,9 @@
   "@phoneErrReadOnly": {
     "description": "Phone app: says that the vfox of an environment is too old to change anything."
   },
-  "phoneErrPlaceChanged": "You switched to another environment or computer meanwhile, so the rest of this was left undone.",
+  "phoneErrPlaceChanged": "Meanwhile you switched to another environment or computer, or disconnected, so the rest of this was left undone.",
   "@phoneErrPlaceChanged": {
-    "description": "Phone app: says that the rest of an action was left undone, because another environment or computer was chosen meanwhile."
+    "description": "Phone app: says that the rest of an action was left undone, because another environment or computer was chosen meanwhile, or the person disconnected from the computer."
   },
   "phoneErrOther": "Something went wrong.",
   "@phoneErrOther": {
@@ -4676,13 +4900,13 @@
   "@phoneSearch": {
     "description": "Phone app: hint of the field that searches the available versions."
   },
-  "phoneVersionCount": "{count, plural, =1{1 version} other{{count} versions}}",
-  "@phoneVersionCount": {
-    "description": "Phone app: how many versions a list of available versions has.",
+  "availableCount": "{count, plural, =1{1 version} other{{count} versions}}",
+  "@availableCount": {
+    "description": "How many versions the list of versions to download has: the same words on the desktop, the phone app and the web interface.",
     "placeholders": {
       "count": {
         "type": "int",
-        "example": "3"
+        "example": "872"
       }
     }
   },
@@ -4853,10 +5077,6 @@
         "example": "5120"
       }
     }
-  },
-  "phoneTaskLogNone": "The computer kept no complete log of this task.",
-  "@phoneTaskLogNone": {
-    "description": "Phone app: says that the computer kept no full log of a task."
   },
   "phoneApp": "Application",
   "@phoneApp": {
@@ -5064,9 +5284,9 @@
       }
     }
   },
-  "phoneSystemSourceChip": "{name} ({count})",
-  "@phoneSystemSourceChip": {
-    "description": "Phone app: chip of a source of SDKs, with the number of its SDKs.",
+  "systemSourceChip": "{name} {count}",
+  "@systemSourceChip": {
+    "description": "Chip of a source of SDKs, with the number of its SDKs: the same words on the desktop, the phone app and the web interface.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -5106,7 +5326,7 @@
   "@refusalRequestTooSlow": {
     "description": "Phone app: why the computer refused a request, by the code requestTooSlow of the remote protocol: the body of the request did not arrive in time."
   },
-  "refusalTimeout": "The computer did not answer in time. What you asked for may still happen.",
+  "refusalTimeout": "The computer did not answer in time. If you asked for a change, it may still happen.",
   "@refusalTimeout": {
     "description": "Phone app: why the computer refused a request, by the code timeout of the remote protocol: the computer did not answer in time; what the request changes may still change."
   },
@@ -5442,6 +5662,34 @@
   "@refusalNoSuchProject": {
     "description": "Phone app: why the computer refused a request, by the code noSuchProject of the remote protocol: the project is not listed."
   },
+  "refusalGroupNameEmpty": "Give the group a name.",
+  "@refusalGroupNameEmpty": {
+    "description": "Phone app: why the computer refused a request, by the code groupNameEmpty of the remote protocol: a group needs a name."
+  },
+  "refusalGroupNameLong": "The name of the group is too long.",
+  "@refusalGroupNameLong": {
+    "description": "Phone app: why the computer refused a request, by the code groupNameLong of the remote protocol: the name of the group is too long."
+  },
+  "refusalGroupNameTaken": "Another group has this name.",
+  "@refusalGroupNameTaken": {
+    "description": "Phone app: why the computer refused a request, by the code groupNameTaken of the remote protocol: another group has the name."
+  },
+  "refusalNoSuchGroup": "That group is not in the list.",
+  "@refusalNoSuchGroup": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchGroup of the remote protocol: there is no such group."
+  },
+  "refusalPlanEmpty": "The plan has nothing to do.",
+  "@refusalPlanEmpty": {
+    "description": "Phone app: why the computer refused a request, by the code planEmpty of the remote protocol: the plan has nothing to do."
+  },
+  "refusalNoSuchPlanRun": "The computer no longer keeps this plan.",
+  "@refusalNoSuchPlanRun": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchPlanRun of the remote protocol: there is no such applied plan."
+  },
+  "refusalPlanUndone": "This plan was taken back already.",
+  "@refusalPlanUndone": {
+    "description": "Phone app: why the computer refused a request, by the code planUndone of the remote protocol: the plan was taken back already."
+  },
   "refusalNoDirectory": "The folder {path} does not exist.",
   "@refusalNoDirectory": {
     "description": "Phone app: why the computer refused a request, by the code noDirectory of the remote protocol: the folder is not there.",
@@ -5521,5 +5769,37 @@
   "refusalGatewayRenews": "The gateway renews its session at vfox+ itself.",
   "@refusalGatewayRenews": {
     "description": "Phone app: why the computer refused a request, by the code gatewayRenews of the remote protocol: the session of the gateway at vfox+ is the gateway's to renew."
+  },
+  "phoneDeviceThis": "This phone",
+  "@phoneDeviceThis": {
+    "description": "Phone app: tag of the row of the paired devices that is this phone."
+  },
+  "phoneDeviceRevokeThisBody": "{device} is this phone. It loses access at once, and so does every device that it invited. Pair again with a new link to come back.",
+  "@phoneDeviceRevokeThisBody": {
+    "description": "Phone app: warns, before the device that is this phone is revoked, that this phone's connection ends with it.",
+    "placeholders": {"device": {"type": "String"}}
+  },
+  "phoneDeviceRevoked": "{device} was revoked.",
+  "@phoneDeviceRevoked": {
+    "description": "Phone app: says that a paired device was revoked.",
+    "placeholders": {"device": {"type": "String"}}
+  },
+  "phoneLicensesSearch": "Search licenses",
+  "@phoneLicensesSearch": {
+    "description": "Phone app: hint of the search of the open-source licenses."
+  },
+  "phoneLicensesNone": "Nothing matches “{query}”.",
+  "@phoneLicensesNone": {
+    "description": "Phone app: says that no license matches the search; names it.",
+    "placeholders": {"query": {"type": "String"}}
+  },
+  "phoneNoTasksNext": "Install, update or remove a version, and its task is listed here.",
+  "@phoneNoTasksNext": {
+    "description": "Phone app: what to do next under the message that there is no task."
+  },
+  "phoneNoPluginsFor": "No plugin matches “{query}”.",
+  "@phoneNoPluginsFor": {
+    "description": "Phone app: says that no plugin of the registry matches the search, and names it.",
+    "placeholders": {"query": {"type": "String"}}
   }
 }

@@ -78,13 +78,74 @@ export function applyTheme(theme: Theme): void {
   changed();
 }
 
-/** Shows the page in the light or in the dark, as the system asks, and follows it from now on. */
+/** How the page is lit: as the system asks, or always in the light or in the dark. */
+export type ThemeChoice = "system" | "light" | "dark";
+
+/** How the page moves: as the system asks, in full, or with less. */
+export type MotionChoice = "system" | "full" | "reduced";
+
+// What the person chose for this browser, which the page keeps in the storage of the browser: the computer's own choices (the
+// settings of the desktop application) are another person's, on another screen.
+const THEME_KEY = "vfox-plus-theme";
+const MOTION_KEY = "vfox-plus-motion";
+
+function kept<T extends string>(key: string, choices: readonly T[]): T {
+  try {
+    const value = localStorage.getItem(key);
+    return choices.find((choice) => choice === value) ?? choices[0];
+  } catch {
+    /* private mode */
+    return choices[0];
+  }
+}
+
+function keep(key: string, value: string): void {
+  try {
+    if (value === "system") localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* private mode */
+  }
+}
+
+const THEMES = ["system", "light", "dark"] as const;
+const MOTIONS = ["system", "full", "reduced"] as const;
+let theme: ThemeChoice = kept(THEME_KEY, THEMES);
+let motion: MotionChoice = kept(MOTION_KEY, MOTIONS);
+let dark: MediaQueryList | null = null;
+
+/** The light or the dark that the person chose for this browser. */
+export const themeChoice = (): ThemeChoice => theme;
+
+/** How the person chose that the page moves. */
+export const motionChoice = (): MotionChoice => motion;
+
+// Puts the page in the light or in the dark that it is chosen to be, or that the system asks for.
+function paint(): void {
+  document.documentElement.dataset.theme = theme === "system" ? (dark?.matches ? "dark" : "light") : theme;
+  document.documentElement.dataset.motionPref = motion;
+  changed();
+}
+
+/** Keeps the choice of the light or the dark, and shows the page so. */
+export function chooseTheme(choice: ThemeChoice): void {
+  theme = choice;
+  keep(THEME_KEY, choice);
+  paint();
+}
+
+/** Keeps the choice of how the page moves, and shows the page so. */
+export function chooseMotion(choice: MotionChoice): void {
+  motion = choice;
+  keep(MOTION_KEY, choice);
+  paint();
+}
+
+/** Shows the page in the light or in the dark, as the person chose or the system asks, and follows the system from now on. */
 export function followAppearance(): void {
   const query = window.matchMedia("(prefers-color-scheme: dark)");
-  const apply = () => {
-    document.documentElement.dataset.theme = query.matches ? "dark" : "light";
-    changed();
-  };
+  dark = query;
+  const apply = paint;
   apply();
   try {
     query.addEventListener("change", apply);

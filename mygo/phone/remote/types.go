@@ -628,6 +628,26 @@ type WebPatch struct {
 	Lightweight *bool `json:"lightweight,omitempty"`
 }
 
+// Device is a device that is paired with the computer (GET /api/devices): a browser, the
+// gateway or a phone. Current is the one that asks.
+type Device struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name,omitempty"`
+	Address    string `json:"address,omitempty"`
+	PairedAt   string `json:"pairedAt"`
+	LastSeenAt string `json:"lastSeenAt"`
+	ExpiresAt  string `json:"expiresAt,omitempty"`
+	InvitedBy  string `json:"invitedBy,omitempty"`
+	Current    bool   `json:"current"`
+}
+
+// Revocation is what the computer answers when a device is revoked (DELETE /api/devices/<id>):
+// the IDs of the devices whose sessions ended, which are those that the device invited too.
+type Revocation struct {
+	Revoked []string `json:"revoked"`
+}
+
 // PairingCode is a pairing link for another device, and the QR code of it as an
 // SVG document.
 type PairingCode struct {

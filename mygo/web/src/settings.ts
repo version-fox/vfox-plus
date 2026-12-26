@@ -20,21 +20,28 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
+import { api, confirmDlg, copyText, inEnvironment, messageOf, showError, snack, unsaved, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
-import { configSection } from "./config";
+import { backupSection } from "./backup";
+import { configSection, forgetKeys } from "./config";
 import { loadStorage, refreshAll } from "./data";
 import { devicesSection, loadDevices } from "./devices";
 import { formatEnvironmentLines } from "./environment-lines";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
-import { setLang, systemLang, t, tf, type Lang } from "./i18n";
+import { LANGUAGE_NAMES, setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
+import { loadRelease, releaseRow } from "./release";
 import { renderNow, update } from "./render";
+import { RowMemory } from "./row-memory";
+import { foldingList, rowClock } from "./rows";
 import { LOCAL } from "./scope";
 import { sessionEnded } from "./session";
+import { lifting, pulseRow, rowOf } from "./settings-motion";
 import { state } from "./state";
+import { chooseMotion, chooseTheme, motionChoice, themeChoice, type MotionChoice, type ThemeChoice } from "./theme";
+import { fadeColours } from "./theme-fade";
 import { groupHeader, icon, pageHeader, spinner } from "./ui";
 
 /** The settings of the application that the page shows, as the computer has them, and the draft of the port that is typed into. */
@@ -77,7 +84,11 @@ export function forgetSettings(): void {
   fields.problem = "";
   fields.rereading = false;
   stale = true;
+  // The keys of the configuration that another environment shows are others: what they say is no change of these.
+  forgetKeys();
 }
+
+const byId = (id: string) => (typeof document === "undefined" ? null : document.getElementById(id));
 
 async function loadSettings(): Promise<void> {
   // The executable and the variables of another environment than the computer are its own.
@@ -85,11 +96,18 @@ async function loadSettings(): Promise<void> {
   try {
     const settings = (await api("/api/settings")) as { vfoxExecutable?: string; language?: string; extraEnvironment?: Record<string, string> };
     if (environment !== state.environment) return;
+    const was = { ...fields };
     fields.vfoxExecutable = settings.vfoxExecutable || "";
     fields.language = settings.language || "system";
     fields.environment = formatEnvironmentLines(settings.extraEnvironment || {});
     fields.read = true;
     fields.problem = "";
+    // What the computer changed since the page read it pulses its row; what is read for the first time is no change.
+    if (was.read) {
+      if (was.vfoxExecutable !== fields.vfoxExecutable) pulseRow(byId("vfoxRow"));
+      if (was.environment !== fields.environment) pulseRow(byId("envRow"));
+      if (was.language !== fields.language) pulseRow(rowOf(byId("langSeg")));
+    }
     // The button that reads them again goes as they are read: where it has the focus, its row takes it.
     const focused = document.activeElement as HTMLElement | null;
     const row = focused?.matches("[data-reread]") ? focused.closest<HTMLElement>(".item") : null;
@@ -112,7 +130,10 @@ async function loadSettings(): Promise<void> {
 export function loadWeb(): void {
   api("/api/web")
     .then((web: WebState) => {
+      const before = state.web;
       state.web = web;
+      // What the computer or another device changed since the page last read it pulses its row; what is read for the first time is no change.
+      if (before) pulseWeb(before, web);
       update();
     })
     .catch(() => {
@@ -120,6 +141,18 @@ export function loadWeb(): void {
     });
   // The devices that are paired change with the connections, and the computer says so by the same event.
   void loadDevices();
+  void loadRelease();
+}
+
+/**
+ * Pulses the rows of how other devices connect that the read changed: the switch of the other devices, the port and the lightweight mode, which are
+ * the rows that hold a setting (the pairing and the quit are actions). The port comes and goes with the other devices, as the rows that it brings
+ * with it do: it is made with its value, and is no change of its own then.
+ */
+function pulseWeb(before: WebState, after: WebState): void {
+  if (before.remote !== after.remote) pulseRow(rowOf(byId("webRemote")));
+  if (before.remote && after.remote && before.port !== after.port) pulseRow(rowOf(byId("webPort")));
+  if (before.lightweight !== after.lightweight) pulseRow(rowOf(byId("webLight")));
 }
 
 /** Reads what the page of the settings shows and is out of date. */
@@ -157,16 +190,33 @@ function webRow(row: WebRow) {
   </div>`;
 }
 
-const webSwitch = (id: string, on: boolean, title: string, toggle: () => void) =>
-  html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title} @click=${toggle}></button>`;
+// The control that was pressed gives its row, which pulses once the change is taken (settings-motion.ts).
+const webSwitch = (id: string, on: boolean, title: string, toggle: (row: HTMLElement | null) => void) =>
+  html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title}
+    @click=${(event?: Event) => toggle(rowOf(event?.currentTarget as Element | null | undefined))}></button>`;
 
-/** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
-export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
+/** Changes how other devices connect; the error that the computer refused with, which says why in its words and by its code, or null where it took the change. */
+async function sendWeb(change: Record<string, unknown>): Promise<Error | null> {
   try {
     state.web = (await api("/api/web", { method: "PUT", body: JSON.stringify(change) })) as WebState;
   } catch (error) {
-    return messageOf(error);
+    return error instanceof Error ? error : new Error(messageOf(error));
   }
+  update();
+  return null;
+}
+
+/** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
+export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
+  const failure = await sendWeb(change);
+  if (failure === null) return null;
+  if (!unsaved(failure)) return failure.message;
+  // The computer put the change in force and could not write the settings that say so (pair/webapi.go changeWeb answers it, and applies a change
+  // that ends the connections all the same): it is said, and the page goes on as for a change that it took. The answer holds no state of the
+  // connections, so that what was asked for is put in force here. The state is not asked for, as that call would be answered with the page of the
+  // pairing where the change ends the sessions; the computer tells of the rest (the event "web").
+  showError(failure.message);
+  if (state.web) state.web = { ...state.web, ...change } as WebState;
   update();
   return null;
 }
@@ -180,24 +230,31 @@ export async function putWeb(change: Record<string, unknown>): Promise<void> {
 }
 
 // Switches the lightweight mode, which the page shows at once, and takes back where the computer refuses it.
-async function toggleLight(web: WebState): Promise<void> {
+async function toggleLight(web: WebState, row: HTMLElement | null): Promise<void> {
   const lightweight = !web.lightweight;
   state.web = { ...web, lightweight };
   update();
-  const refusal = await changeWeb({ lightweight });
-  if (refusal === null) return;
+  pulseRow(row);
+  const failure = await sendWeb({ lightweight });
+  if (failure === null) return;
+  if (unsaved(failure)) {
+    // The computer changed the mode and could not write the settings that say so (pair/webapi.go changeWeb answers it, with the change in force
+    // until vfox+ ends): the switch stays where the computer has it, as the desktop shows it, and the message says that the settings were not kept.
+    showError(failure.message);
+    return;
+  }
   // Only the switch goes back: what another change set meanwhile (the remote access, the port) stays.
   state.web = { ...state.web, lightweight: web.lightweight };
-  showError(refusal);
+  showError(failure.message);
   update();
 }
 
 // Turning other devices off, and moving them to another port, end every session of the computer, this browser's too: the
 // computer answers first and ends them a moment later. Both ask first, and say that this browser and every paired device pair
 // again; once the computer has changed, the page says that it lost its connection, where it pairs again, instead of reconnecting.
-async function toggleRemote(web: WebState): Promise<void> {
+async function toggleRemote(web: WebState, row: HTMLElement | null): Promise<void> {
   if (web.remote) {
-    if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRemoteOffBody"), t("webRemoteOffOk"), true))) return;
+    if (!(await confirmDlg(t("webRemoteOffTitle"), t("webRepairBody"), t("webRemoteOffOk"), true))) return;
     const refusal = await changeWeb({ remote: false });
     if (refusal !== null) {
       showError(refusal);
@@ -209,12 +266,18 @@ async function toggleRemote(web: WebState): Promise<void> {
   }
   if (!(await confirmDlg(t("webRemoteTitle"), t("webRemoteBody"), t("webRemoteOk"), false))) return;
   state.pairing = null;
-  await putWeb({ remote: true });
+  const refusal = await changeWeb({ remote: true });
+  if (refusal !== null) {
+    showError(refusal);
+    update();
+    return;
+  }
+  pulseRow(row);
 }
 
 /** Moves other devices to another port, once that is confirmed. A port that the computer cannot listen on is refused and saved nowhere: the settings say why. */
 async function changePort(port: number): Promise<void> {
-  if (!(await confirmDlg(tf("webPortTitle", { port }), t("webPortBody"), t("webPortOk"), true))) {
+  if (!(await confirmDlg(tf("webPortTitle", { port }), t("webRepairBody"), t("webPortOk"), true))) {
     update();
     return;
   }
@@ -236,6 +299,9 @@ async function quit(): Promise<void> {
     showError(messageOf(error));
   }
 }
+
+type WebItem = "remote" | "port" | "error" | "pair" | "light" | "quit";
+const webItemRows = new RowMemory<WebItem>(rowClock);
 
 function webRows(web: WebState) {
   const port = html`<input id="webPort" type="number" min="1024" max="65535" .value=${live(fields.port ?? String(web.port))} aria-label=${t("webPort")}
@@ -262,31 +328,34 @@ function webRows(web: WebState) {
       return changePort(chosen);
     }}>`;
   const pair = html`<button type="button" class="btn tonal" id="webPair" @click=${() => showPairing()}>${t("pairShowCode")}</button>`;
-  return html`${webRow({
-      icon: "devices",
-      title: t("webRemote"),
-      control: webSwitch("webRemote", web.remote, t("webRemote"), () => toggleRemote(web)),
-    })}
-    ${web.remote
-      ? html`${webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem })}
-          ${web.error
-            ? html`<div class="item"><span class="grow bad t-body">${webError(web.error)}</span></div>`
-            : web.listening
-              ? webRow({ icon: "hub", title: t("webPairBtn"), control: pair })
-              : nothing}`
-      : nothing}
-    ${webRow({
-      icon: "eco",
-      title: t("webLight"),
-      control: webSwitch("webLight", web.lightweight, t("webLight"), () => void toggleLight(web)),
-      help: t("webLightHelp"),
-    })}
-    ${webRow({
-      icon: "power-settings-new",
-      title: t("webQuit"),
-      // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
-      control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
-    })}`;
+  const rowOf = (item: WebItem) => {
+    switch (item) {
+      case "remote":
+        return webRow({ icon: "devices", title: t("webRemote"), control: webSwitch("webRemote", web.remote, t("webRemote"), (row) => toggleRemote(web, row)) });
+      case "port":
+        return webRow({ icon: "tune", title: t("webPort"), control: port, help: t("webPortHelp"), problem: fields.portProblem });
+      case "error":
+        return html`<div class="item"><span class="grow bad t-body">${webError(web.error ?? "")}</span></div>`;
+      case "pair":
+        return webRow({ icon: "hub", title: t("webPairBtn"), control: pair });
+      case "light":
+        return webRow({ icon: "eco", title: t("webLight"), control: webSwitch("webLight", web.lightweight, t("webLight"), (row) => void toggleLight(web, row)) });
+      case "quit":
+        // A tonal button, as on the desktop and the phone: the confirmation that it asks is the one in the colour of errors.
+        return webRow({
+          icon: "power-settings-new",
+          title: t("webQuit"),
+          control: html`<button type="button" class="btn tonal" id="webQuit" @click=${quit}>${t("webQuitBtn")}</button>`,
+        });
+    }
+  };
+  // The rows that the remote access brings fold in and away with it, as the rows of any list do.
+  const items: WebItem[] = ["remote"];
+  if (web.remote) items.push("port", ...(web.error ? (["error"] as const) : web.listening ? (["pair"] as const) : []));
+  // Quitting is offered while the lightweight mode keeps the application without its window, whether or not other devices may connect.
+  items.push("light");
+  if (web.lightweight) items.push("quit");
+  return foldingList(webItemRows, items, (item) => item, rowOf);
 }
 
 // Why other devices cannot connect.
@@ -383,21 +452,107 @@ export function setPageLang(mode: string): void {
   rememberLanguage(mode);
 }
 
-function applicationLanguage(language: string): void {
+function applicationLanguage(language: string, row: HTMLElement | null): void {
+  const environment = state.environment;
   fields.language = language;
   update();
+  pulseRow(row);
   void api("/api/settings", { method: "PUT", body: JSON.stringify({ language }) })
-    .catch((error: unknown) => showError(messageOf(error)))
+    .catch((error: unknown) => showError(inEnvironment(environment, messageOf(error))))
     .finally(() => {
       stale = true;
       update();
     });
 }
 
-function segment(id: string, label: string, choices: [string, string][], chosen: string, choose: (value: string) => void) {
+interface Choice {
+  value: string;
+  label: string;
+  /** The icon that goes before the label, where the choice has one. */
+  icon?: string;
+}
+
+// The choice is told the row that it is in, for the row to pulse (settings-motion.ts): none where the choice that was pressed is the one made.
+function segment(id: string, label: string, choices: Choice[], chosen: string, choose: (value: string, row: HTMLElement | null) => void) {
   return html`<div class="seg" id=${id} role="group" aria-labelledby=${label}>${choices.map(
-    ([value, text]) => html`<button type="button" data-l=${value} aria-pressed=${chosen === value} @click=${() => choose(value)}>${text}</button>`,
+    (one) =>
+      html`<button type="button" data-l=${one.value} aria-pressed=${chosen === one.value}
+        @click=${(event?: Event) => choose(one.value, chosen === one.value ? null : rowOf(event?.currentTarget as Element | null | undefined))}>${one.icon ? icon(one.icon, "sm") : nothing}${one.label}</button>`,
   )}</div>`;
+}
+
+// The look of this browser: the light or the dark, and how the page moves, which the browser keeps. The computer's own choices
+// are in the settings of the application on it.
+function appearanceSection() {
+  const theme: { value: ThemeChoice; label: string; icon: string }[] = [
+    { value: "system", label: t("themeSystem"), icon: "brightness-auto" },
+    { value: "light", label: t("themeLight"), icon: "light-mode" },
+    { value: "dark", label: t("themeDark"), icon: "dark-mode" },
+  ];
+  const motion: { value: MotionChoice; label: string }[] = [
+    { value: "system", label: t("motionSystem") },
+    { value: "full", label: t("motionFull") },
+    { value: "reduced", label: t("motionReduced") },
+  ];
+  return html`<section class="group" id="appearanceCard">
+    ${groupHeader(t("settingsAppearance"), undefined, "h-appearance")}
+    <div class="list" id="appearanceList">
+      <div class="item setting">
+        <span class="icon-tile">${icon("dark-mode")}</span>
+        <div class="grow stack">
+          <b id="l-theme">${t("settingsTheme")}</b>
+          ${segment("themeSeg", "l-theme", theme, themeChoice(), (value, row) => {
+            // The colours of the page fade into the new ones (theme-fade.ts); what draws on a canvas reads them again once they have.
+            fadeColours(
+              () => chooseTheme(value as ThemeChoice),
+              () => chooseTheme(value as ThemeChoice),
+            );
+            update();
+            pulseRow(row);
+          })}
+        </div>
+      </div>
+      <div class="item setting">
+        <span class="icon-tile">${icon("animation")}</span>
+        <div class="grow stack">
+          <b id="l-motion">${t("settingsMotion")}</b>
+          ${segment("motionSeg", "l-motion", motion, motionChoice(), (value, row) => {
+            chooseMotion(value as MotionChoice);
+            update();
+            // A page that is asked to move less does not pulse; one that is asked to move more shows that it does.
+            pulseRow(row);
+          })}
+        </div>
+      </div>
+    </div>
+  </section>`;
+}
+
+const REPOSITORY = "https://github.com/version-fox/vfox-plus";
+const DOCS = "https://vfox.dev/";
+
+// What vfox+ is, and where to read more: the links open in a tab of their own, as on the desktop.
+function aboutSection() {
+  // Each link lifts while the pointer is over it or the keyboard has it (motion.ts: lift), as the buttons of the group do on the desktop.
+  const link = (id: string, glyph: { icon: string }, title: string, address: string) =>
+    html`<a class="item setting" id=${id} href=${address} target="_blank" rel="noopener noreferrer" ${lifting()}>
+      <span class="icon-tile">${icon(glyph.icon)}</span>
+      <span class="grow"><b>${title}</b><span class="muted t-body">${address}</span></span>
+      ${icon("open-in-new", "muted")}
+    </a>`;
+  return html`<section class="group" id="aboutCard">
+    ${groupHeader(t("settingsAbout"), undefined, "h-about")}
+    <div class="list nlist" id="aboutList">
+      <div class="item setting" id="aboutApp">
+        <span class="icon-tile">${icon("deployed-code")}</span>
+        <span class="grow"><b>vfox+</b><span class="muted t-body">${t("aboutLicense")}</span></span>
+      </div>
+      ${releaseRow()}
+      ${link("aboutSource", { icon: "code" }, t("aboutSource"), REPOSITORY)}
+      ${link("aboutDocs", { icon: "menu-book" }, t("aboutDocs"), DOCS)}
+      ${link("aboutLicenses", { icon: "gavel" }, t("aboutLicenses"), REPOSITORY + "/blob/main/LICENSE")}
+    </div>
+  </section>`;
 }
 
 // A setting that the computer changes and the page shows: its title, what the computer has, a line each, and where it is
@@ -452,9 +607,10 @@ export function settingsPage() {
   return html`${pageHeader({ title: t("settings") })}
     <section class="group" id="webCard">
       ${groupHeader(t("webH"), undefined, "h-web")}
-      <div class="list" id="webList">${state.web ? webRows(state.web) : spinner()}</div>
+      <div class="list nlist" id="webList">${state.web ? webRows(state.web) : spinner()}</div>
     </section>
     ${devicesSection()}
+    ${appearanceSection()}
     <section class="group">
       ${groupHeader(t("app"), undefined, "h-gui")}
       <div class="list" id="appList">
@@ -463,22 +619,29 @@ export function settingsPage() {
           <span class="icon-tile">${icon("translate")}</span>
           <div class="grow stack">
             <b id="l-lang">${t("applicationLanguage")}</b>
-            ${segment("langSeg", "l-lang", [["system", t("langSystem")], ["english", "English"], ["simplifiedChinese", "简体中文"]], fields.language, applicationLanguage)}
+            ${segment("langSeg", "l-lang", [{ value: "system", label: t("langSystem") }, { value: "english", label: LANGUAGE_NAMES.english }, { value: "simplifiedChinese", label: LANGUAGE_NAMES.simplifiedChinese }], fields.language, applicationLanguage)}
           </div>
         </div>
         <div class="item setting">
           <span class="icon-tile">${icon("language")}</span>
           <div class="grow stack">
             <b id="l-pageLang">${t("pageLang")}</b>
-            ${segment("pageLangSeg", "l-pageLang", [["system", t("langSystem")], ["en", "English"], ["zh", "简体中文"]], state.langMode, (value) => {
+            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: LANGUAGE_NAMES.english }, { value: "zh", label: LANGUAGE_NAMES.simplifiedChinese }], state.langMode, (value, row) => {
               setPageLang(value);
               update();
               void refreshAll();
+              pulseRow(row);
             })}
           </div>
         </div>
         ${computerRow("envRow", icon("data-object"), t("extraEnv") + of, onceRead(environmentValue))}
       </div>
     </section>
-    ${configSection()}`;
+    ${configSection()}
+    ${backupSection(() => {
+      settingsChanged();
+      void refreshAll();
+      update();
+    })}
+    ${aboutSection()}`;
 }

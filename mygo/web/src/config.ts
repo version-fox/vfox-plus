@@ -22,17 +22,18 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, messageOf, showError, snack, type ConfigEntry } from "./api";
+import { api, apiIn, confirmDlg, inEnvironment, messageOf, showError, snack, type ConfigEntry, type Inventory } from "./api";
 import { validAddress } from "./checks";
-import { loadInventory, loadProjects, loadStorage, readNow, reloadConfig } from "./data";
+import { knownNow, loadInventory, loadProjects, loadStorage, reloadConfigOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, type Key } from "./i18n";
 import { openMenu, openSheet } from "./overlay";
 import { update } from "./render";
 import { navigate } from "./router";
 import { LOCAL } from "./scope";
+import { pulseRow } from "./settings-motion";
 import { readOnly, serverHas, state } from "./state";
-import { isActive, queueTask, runTask } from "./tasks";
+import { isActive, notUndone, queueTask, runTask } from "./tasks";
 import { chip, groupHeader, icon, named, spinner, tag } from "./ui";
 import { isEnding } from "./version-model";
 
@@ -105,36 +106,81 @@ const KNOWN = new Set([...GROUPS.flat(), ...ADVANCED].map((known) => known.key))
 // environment that they are of.
 const pending = new Map<string, string>();
 
-const pendingKey = (key: string) => state.environment + "\u0000" + key;
+const pendingKey = (key: string, environment = state.environment) => environment + "\u0000" + key;
 
 // How often each key was asked to be written, by the environment that it is of: what undoes a reset writes only over what
 // nothing wrote since, which the computer may not have taken yet.
 const writes = new Map<string, number>();
 const wrote = (at: string) => writes.set(at, (writes.get(at) ?? 0) + 1);
 
+/** The value of a key of the configuration as an inventory says it. */
+const valueIn = (inventory: Inventory | null, key: string): string => inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
+
 /** The value of a key of the configuration as the page shows it: what was asked for last, until the inventory has it. */
 export function configValue(key: string): string {
-  return pending.get(pendingKey(key)) ?? state.inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
+  return pending.get(pendingKey(key)) ?? valueIn(state.inventory, key);
+}
+
+/** The row of a key of the configuration, where the page draws it. */
+function rowOfKey(key: string): Element | null {
+  if (typeof document === "undefined") return null;
+  return Array.from(document.querySelectorAll<HTMLElement>("[data-config]")).find((row) => row.dataset.config === key) ?? null;
+}
+
+// What the rows showed of each key the last time that the page looked, by the environment that the keys are of. A key that shows another
+// value the next time pulses its row, whoever changed it (the person here, a terminal, another device, a move of the versions that ended)
+// and whenever the page learns of it; a value that is read again as it was is no change, and neither is one that is seen for the first time,
+// which the row is made with.
+const looked = new Map<string, Map<string, string>>();
+
+/** Forgets what the rows showed: another environment is shown, whose keys are others, and what the page reads of them is no change of these. */
+export function forgetKeys(): void {
+  looked.clear();
+}
+
+/**
+ * Pulses the row of each key of the configuration whose value the page shows is not the one that it showed when it last looked, and
+ * remembers what it shows now (settings-motion.ts). It is called where the value that a row shows can change: as the inventory is read,
+ * and as the page changes a key, which shows the new value at once. Nothing is shown, and so nothing changes, while the configuration is
+ * not read.
+ */
+export function pulseChangedKeys(): void {
+  const entries = state.inventory?.config?.value;
+  if (!entries) return;
+  const was = looked.get(state.environment);
+  const now = new Map<string, string>(entries.map((entry): [string, string] => [entry.Key, configValue(entry.Key)]));
+  looked.set(state.environment, now);
+  if (!was) return;
+  for (const [key, value] of now) if (was.has(key) && was.get(key) !== value) pulseRow(rowOfKey(key));
 }
 
 /** Sets a key of the configuration of vfox, or takes it back to its default where the value is empty, as the desktop does. */
 async function storeConfig(key: string, value: string): Promise<void> {
+  // The page looks at what it shows before the change, so that what the change brings is seen against it.
+  pulseChangedKeys();
   wrote(pendingKey(key));
   if (value) await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   else await api("/api/config?key=" + encodeURIComponent(key), { method: "DELETE" });
   await loadInventory();
+  // The row of the key pulses once, as the inventory that says the new value is read (main.ts); this one is for an inventory that was read without it.
+  pulseChangedKeys();
 }
 
 /**
  * Sets a key of the configuration of vfox, or takes it back to its default with null: the page shows the new value at once,
- * and the old one again where vfox refuses it, which a message says. Whether vfox took it.
+ * and the old one again where vfox refuses it, which a message says, with the name of its environment where another one is
+ * shown by then (`refused`, where the caller says it itself). Whether vfox took it.
  */
-export async function setConfig(key: string, value: string | null): Promise<boolean> {
+export async function setConfig(key: string, value: string | null, refused?: (message: string) => void): Promise<boolean> {
+  const environment = state.environment;
   const at = pendingKey(key);
+  pulseChangedKeys();
   wrote(at);
   if (value !== null) {
     pending.set(at, value);
     update();
+    // The row shows the new value at once, and its icon pulses with it, unless the value is the one that it had.
+    pulseChangedKeys();
   }
   let taken = true;
   try {
@@ -142,16 +188,39 @@ export async function setConfig(key: string, value: string | null): Promise<bool
     else await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   } catch (error) {
     taken = false;
-    showError(messageOf(error));
+    if (refused) refused(messageOf(error));
+    else showError(inEnvironment(environment, messageOf(error)));
   }
-  await loadInventory();
+  // A page that shows another environment by now has nothing of this one to read, and what waits for the change goes on at once: the
+  // inventory that would be read is that of the other, which may take long.
+  if (environment === state.environment) await loadInventory();
   // A newer change of the key waits for its own answer.
   if (pending.get(at) === value) pending.delete(at);
   update();
+  // A key that was taken back to its default shows what its default is once vfox says it, and pulses then, if that is not what it showed; so
+  // does a key that vfox refused, which goes back to the value that it had.
+  pulseChangedKeys();
   return taken;
 }
 
-// Takes a key back to its default, which a snack bar offers to take back.
+// Gives a key the value again that the Undo of its reset takes back, in the environment of the reset; what the computer refuses it with is said
+// with the key. Where the page shows another environment, it has nothing of this one to show.
+async function giveBack(environment: string, key: string, value: string): Promise<void> {
+  const refused = (message: string) => notUndone(environment, key, message);
+  if (environment === state.environment) {
+    await setConfig(key, value, refused);
+    return;
+  }
+  wrote(pendingKey(key, environment));
+  try {
+    await apiIn(environment, "/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
+  } catch (error) {
+    refused(messageOf(error));
+  }
+}
+
+// Takes a key back to its default, which a snack bar offers to take back. The Undo goes on in the environment of the reset, whatever the page
+// shows by then, as that of a version or a tool does (tasks.ts: runUndoable).
 async function resetConfig(key: string): Promise<void> {
   const environment = state.environment;
   const before = configValue(key);
@@ -159,17 +228,24 @@ async function resetConfig(key: string): Promise<void> {
   const resetting = setConfig(key, null);
   // The write that Undo takes back: any later one of the key stays.
   const reset = writes.get(at);
-  if (!(await resetting) || !before || environment !== state.environment) return;
-  // What the reset left, which Undo writes over only while it is there.
-  const left = configValue(key);
+  if (!(await resetting) || !before) return;
+  // What the reset left, which Undo writes over only while it is there: null where the page has no inventory that says it. A page that shows
+  // another environment by now has none of this one, whose configuration is read for it.
+  const left = environment === state.environment ? (state.inventory ? configValue(key) : null) : await readValue(environment, key);
   const undo = async () => {
-    const read = await reloadConfig();
-    if (environment !== state.environment) return;
-    if (!readNow(read, "config")) snack(t("undoUnchecked"));
-    else if (writes.get(at) !== reset || configValue(key) !== left) snack(t("undoChangedSince"));
-    else await setConfig(key, before);
+    const read = await reloadConfigOf(environment);
+    const known = knownNow(read, "config", environment);
+    if (!known || left === null) notUndone(environment, key, t("undoUnchecked"));
+    else if (writes.get(at) !== reset || known.some((inventory) => valueIn(inventory, key) !== left)) notUndone(environment, key, t("undoChangedSince"));
+    else await giveBack(environment, key, before);
   };
-  snack(tf("configWasReset", { key }), t("actionUndo"), () => void undo(), false, true);
+  snack(tf("configWasReset", { key }), t("actionUndo"), () => void undo(), false, environment);
+}
+
+/** The value of a key as a read of the configuration of `environment` says it, null where it does not say. */
+async function readValue(environment: string, key: string): Promise<string | null> {
+  const known = knownNow(await reloadConfigOf(environment), "config", environment);
+  return known ? valueIn(known[0], key) : null;
 }
 
 // A list of the configuration cannot be written again with `vfox config`: taking it away is asked first.
@@ -180,24 +256,22 @@ async function resetList(key: string, value: string): Promise<void> {
 /** The dialog that edits a key of the configuration of vfox, which stays open with what the computer says where it refuses the value. */
 export function openConfigEditor(entry: ConfigEntry, title = entry.Key): void {
   let value = entry.Value;
-  let problem = "";
-  let saving = false;
+  const sending = notSending();
   openSheet({
     title: () => title,
     icon: "tune",
+    onClose: () => (sending.closed = true),
     body: (close) => {
-      const submit = async (event: Event) => {
+      const submit = (event: Event) => {
         event.preventDefault();
-        if (saving) return;
-        saving = true;
-        try {
-          await storeConfig(entry.Key, value.trim());
-          close();
-        } catch (error) {
-          problem = messageOf(error);
-        }
-        saving = false;
-        update();
+        return sendRequest(
+          sending,
+          async () => {
+            await storeConfig(entry.Key, value.trim());
+            return null;
+          },
+          close,
+        );
       };
       return html`<form @submit=${submit} novalidate>
         <div class="field">
@@ -206,10 +280,10 @@ export function openConfigEditor(entry: ConfigEntry, title = entry.Key): void {
             placeholder=${t("unset")} aria-describedby="configProblem" .value=${live(value)}
             @input=${(event: Event) => {
               value = (event.target as HTMLInputElement).value;
-              problem = "";
+              sending.refusal = "";
               update();
             }}>
-          <div class="t-label bad" id="configProblem" role="status">${problem}</div>
+          <div class="t-label bad" id="configProblem" role="status">${sending.refusal}</div>
         </div>
         <div class="actions">
           <button type="button" class="btn text" id="configCancel" @click=${close}>${t("cancel")}</button>

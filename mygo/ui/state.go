@@ -30,14 +30,20 @@ import (
 // pageStates is what the pages remember while the user moves between them: signals of the window, which the pages
 // follow and their handlers write, and where the lists are scrolled to.
 type pageStates struct {
-	sdksQuery *mui.Signal[string]
-	sdksList  *mui.ScrollState
-	detail    *detailState
+	// projectsQuery is what the search of the projects holds, and readyOpen whether the list of the projects shows those that
+	// miss nothing.
+	projectsQuery *mui.Signal[string]
+	readyOpen     *mui.Signal[bool]
+	sdksQuery     *mui.Signal[string]
+	sdksList      *mui.ScrollState
+	detail        *detailState
 
 	pluginsRequested bool
 	pluginsQuery     *mui.Signal[string]
-	pluginsFilter    *mui.Signal[string]
-	pluginsList      *mui.ScrollState
+	// planPicked are the plugins that the registry has picked for the plan, by name, separated by spaces.
+	planPicked    *mui.Signal[string]
+	pluginsFilter *mui.Signal[string]
+	pluginsList   *mui.ScrollState
 
 	tasksList *mui.ScrollState
 	// openTasks says of each task whether its output shows: the row of a task is made anew as the list scrolls to it.
@@ -86,6 +92,10 @@ type pageStates struct {
 	opens  map[string]mui.Element
 	wanted *opening
 
+	// undoing is how many undos of each environment, by its ID, are reading what is there (see undoInBackground): the message
+	// that says so of an environment stays while one of it is. It is the main thread's.
+	undoing map[string]int
+
 	// systemSelected are the SDKs of the system that are selected, by their key.
 	systemSelected *mui.Signal[map[string]bool]
 	// systemSource is the source whose installs the page of the SDKs of the system
@@ -122,9 +132,14 @@ type pageStates struct {
 	// updateMirrorText is the text of the field of the mirror of the updates, which updateMirrorReady says was filled with
 	// the mirror of the settings, updateMirrorSeen; updateMirrorRefused is set while the field holds what is no address of a
 	// mirror, which is not saved; update is where the check of the updates stands.
-	updateMirrorReady   bool
-	updateMirrorSeen    string
-	updateMirrorText    *mui.Signal[string]
+	updateMirrorReady bool
+	updateMirrorSeen  string
+	updateMirrorText  *mui.Signal[string]
+	// editorText is the text of the field of the editor command, which editorReady says was filled with the command of the
+	// settings, editorSeen.
+	editorReady         bool
+	editorSeen          string
+	editorText          *mui.Signal[string]
 	updateMirrorRefused *mui.Signal[bool]
 	update              *mui.Signal[updateState]
 
@@ -148,18 +163,19 @@ type updateState struct {
 func newPageStates() pageStates {
 	return pageStates{
 		sdksQuery: mui.NewSignal(""), sdksList: mui.NewScrollState(),
-		pluginsQuery: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
+		projectsQuery: mui.NewSignal(""), readyOpen: mui.NewSignal(false),
+		pluginsQuery: mui.NewSignal(""), planPicked: mui.NewSignal(""), pluginsFilter: mui.NewSignal(""), pluginsList: mui.NewScrollState(),
 		tasksList: mui.NewScrollState(), openTasks: map[int]*mui.Signal[bool]{}, sshDetails: mui.NewSignal(""),
 		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), ignoredOpen: mui.NewSignal(false),
 		storage: mui.NewSignalFunc(storageState{}, nil), overviewScroll: mui.NewScrollState(), chosen: mui.NewStore(map[string]string{}),
 		advancedOpen: mui.NewSignal(false),
-		markButtons:  map[string]mui.Element{}, opens: map[string]mui.Element{},
+		markButtons:  map[string]mui.Element{}, opens: map[string]mui.Element{}, undoing: map[string]int{},
 		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allNotices: mui.NewSignal(false),
 		systemSelected: mui.NewSignalFunc[map[string]bool](nil, maps.Equal), systemSource: mui.NewSignal(""),
 		systemAllSources: mui.NewSignal(false),
 		environmentText:  mui.NewSignal(""), environmentError: mui.NewSignal(""),
 		portText: mui.NewSignal(""), publicAddressText: mui.NewSignal(""), publishing: mui.NewSignal(false),
-		pairing: mui.NewSignal[*pairingState](nil), updateMirrorText: mui.NewSignal(""), updateMirrorRefused: mui.NewSignal(false),
+		pairing: mui.NewSignal[*pairingState](nil), updateMirrorText: mui.NewSignal(""), editorText: mui.NewSignal(""), updateMirrorRefused: mui.NewSignal(false),
 		update: mui.NewSignalFunc(updateState{progress: -1}, nil),
 	}
 }
@@ -173,10 +189,13 @@ func (a *App) resetEnvironmentPages() {
 	}
 	p := &a.pages
 	p.sdksQuery.Set("")
+	p.projectsQuery.Set("")
+	p.readyOpen.Set(false)
 	p.sdksList = mui.NewScrollState()
 	a.shell.selectedProject.Set("")
 	p.pluginsRequested = false
 	p.pluginsQuery.Set("")
+	p.planPicked.Set("")
 	p.pluginsFilter.Set("")
 	p.pluginsList = mui.NewScrollState()
 	p.openShell.Set("")

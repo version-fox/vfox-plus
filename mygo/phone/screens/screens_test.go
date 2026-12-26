@@ -577,7 +577,7 @@ func TestASucceededCallShowsItsMessageOnce(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if left := root.takeDone(); len(left) != 0 {
+	if left := root.takeSaid(); len(left) != 0 {
 		t.Errorf("the message was kept after it was shown: %v", left)
 	}
 }

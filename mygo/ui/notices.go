@@ -46,8 +46,9 @@ const (
 )
 
 // markNotices marks notices of the environment of model, and says so in a snack bar with Undo, which marks the notices that
-// changed the other way: it never asks first, as the marks are put back by it. A newer snack bar replaces the older one, so
-// that Undo takes back what was done last. It runs on the main thread, as the handler of a button does.
+// changed the other way: it never asks first, as the marks are put back by it. A newer snack bar of the environment replaces
+// the older one, so that Undo takes back what was done there last. It runs on the main thread, as the handler of a button
+// does.
 func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string) {
 	var changed []string
 	switch mark {
@@ -67,7 +68,8 @@ func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string)
 	read := mark != markUnread
 	// A newer mark takes the place of the one before it: the last is the one that can be undone.
 	a.env.ShowSnackbar(kit.Snack{
-		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"), Group: "notice-marks",
+		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"), Group: "notice-marks:" + model.ID(),
+		Where: a.elsewhere(model),
 		OnAction: func() {
 			if read {
 				model.Notices.Unread(changed...)
@@ -307,6 +309,49 @@ func noticeGlyph(k kit.Ctx, name string, look noticeLook, ground kit.Color) func
 	}
 }
 
+// noticeLine is the line under the title of a notice on the desktop: the versions that are missed, which the title does not say,
+// and nothing for the rest, whose title and badge say what they are and how bad. The sentence that the phone adds under the
+// global versions that are not installed is not said: the row leads to the page that does.
+func (a *App) noticeLine(n notice.Notice) string {
+	if n.Kind == notice.KindProject || n.Kind == notice.KindMissing {
+		return pages.MissingSummary(a.T, n.Missing)
+	}
+	return ""
+}
+
+// noticeTime is how long ago a notice came into the state that its group is of: nothing for what is just now, as the row that
+// came or was marked a moment ago is the one that the person is looking at.
+func (a *App) noticeTime(n notice.Notice, now time.Time) string {
+	at := n.First
+	switch n.State {
+	case notice.StateRead:
+		at = n.Read
+	case notice.StateResolved:
+		at = n.Resolved
+	}
+	if now.Sub(at) < time.Minute {
+		return ""
+	}
+	return pages.Ago(a.T, now, at)
+}
+
+// noticeCount is the number that the title of the row of n says where it is a count that changes while the row is watched, which rolls as
+// it does (ListItemSpec.TitleCount): how many SDKs of the system vfox does not manage, and how many global versions are not installed.
+// It is nil for the title that says none, and for the others: a project's title holds its name beside its count (`overviewMissing`),
+// whose digits could be taken for the number, and a finding's title is what vfox found.
+func noticeCount(n notice.Notice) func() int {
+	var count int
+	switch n.Kind {
+	case notice.KindSystem:
+		count = n.Found
+	case notice.KindMissing:
+		count = len(n.Missing)
+	default:
+		return nil
+	}
+	return func() int { return count }
+}
+
 // noticeItem is the row of a notice, as the overview and the page of the notices have it: what it is about and how bad it is
 // by its leading visual, its title, and the line under it. What a press on it opens, and what the end of the row holds, are the
 // page's to say.
@@ -315,8 +360,12 @@ func (a *App) noticeItem(k kit.Ctx, n notice.Notice) kit.ListItemSpec {
 	title := pages.Title(a.T, n)
 	style := look.title
 	item := kit.ListItemSpec{
-		ID: n.ID, Title: title, TitleStyle: &style, Subtitle: pages.Detail(a.T, n), Tone: look.tone,
+		ID: n.ID, Title: title, TitleCount: noticeCount(n), TitleStyle: &style, Subtitle: a.noticeLine(n), Tone: look.tone,
 		Leading: a.noticeLeading(k, n, look),
+	}
+	if n.Kind == notice.KindFinding {
+		// How bad it is, which the badge of the row shows, is said to assistive technology.
+		item.Name = title + ", " + pages.SeverityLabel(a.T, n.Severity)
 	}
 	if n.Kind == notice.KindProject || n.Kind == notice.KindMissing {
 		// The line under the title names the first of the versions, and counts the rest: assistive technology reads them all.
@@ -406,7 +455,7 @@ func (a *App) overviewItem(k kit.Ctx, model *state.EnvModel, n notice.Notice, or
 		// assistive technology with it.
 		if len(finding.Hints) > 0 {
 			id, shown := n.ID, finding.Hints[0]
-			item.Name = strings.Join([]string{item.Title, item.Subtitle, shown}, ", ")
+			item.Name = strings.Join(nonEmpty(item.Title, pages.SeverityLabel(a.T, n.Severity), item.Subtitle, shown), ", ")
 			item.Subtitle = ""
 			item.SubtitleWidget = func(foreground func() kit.Color) {
 				kit.Label(k, func() string {
@@ -460,10 +509,9 @@ type noticeEntryKind int
 const (
 	// entryHeader is the header of the page, which scrolls with the list.
 	entryHeader noticeEntryKind = iota
-	// entryGroup is the title of a group of notices, entryNote the line under it that says how a notice gets into the group and
-	// out of it, and entryNotice a notice of it.
+	// entryGroup is the title of a group of notices, which has an icon that says how a notice gets into the group and out of it,
+	// and entryNotice a notice of it.
 	entryGroup
-	entryNote
 	entryNotice
 	// entryIgnored is the findings that the person ignores, folded, at the end of the list.
 	entryIgnored
@@ -487,9 +535,6 @@ func (a *App) noticeEntries(snapshot notice.Snapshot, resolvedOpen bool) []notic
 		entries = append(entries, noticeEntry{kind: entryGroup, state: group.State})
 		if group.State == notice.StateResolved && len(groups) > 1 && !resolvedOpen {
 			continue
-		}
-		if group.Note != "" {
-			entries = append(entries, noticeEntry{kind: entryNote, state: group.State})
 		}
 		for _, n := range group.Notices {
 			entries = append(entries, noticeEntry{kind: entryNotice, state: group.State, id: n.ID})
@@ -548,14 +593,13 @@ func (a *App) pageClock() *mui.Signal[time.Time] {
 func (a *App) noticesPage(k kit.Ctx) {
 	model := a.model()
 	em := a.mirror.env(model)
-	cs := k.Colors()
 	a.askAboutProjects(model)
 	a.followNoticeSources(model)
 	now := a.pageClock()
 	shown := em.notices.Select(noticesShownOf)
 	kit.Pane(k, func() {
 		header := func() {
-			kit.PageHeader(k, func() string { return a.T("noticesTitle") }, func() string { return a.T("noticesSubtitle") }, func() {
+			kit.PageHeader(k, func() string { return a.T("noticesTitle") }, "", func() {
 				back := kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
 						ID: "back", Icon: "back", Tooltip: a.T("actionBack"), OnClick: a.leaveNotices,
@@ -567,7 +611,8 @@ func (a *App) noticesPage(k kit.Ctx) {
 				mui.Show(func() bool { return em.notices.Get().Snapshot.Unread > 0 }, func() {
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{
-							ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.T("noticesMarkAllRead"),
+							ID: "notices-read-all", Icon: "markAllRead", Tooltip: a.shortcutTip(a.T("noticesMarkAllRead"), readAllMods, readAllKey),
+							Name:    a.T("noticesMarkAllRead"),
 							OnClick: func() { a.markEvery(model) },
 						}
 					})
@@ -611,6 +656,11 @@ func (a *App) noticesPage(k kit.Ctx) {
 				}
 				return ids
 			}
+			// The titles of the groups and the notices settle in one after another as the page is shown (pages.Arrival): the first eight,
+			// from below, and the others are where they are; the title of the page, which the shell moves in with the page, stays. A row
+			// that is made after the page was shown, as one is when a notice is marked and takes its place in another group, is in its
+			// place at once.
+			arrival := pages.Arrival{Wide: true}
 			var width listWidth
 			width.sized(mui.List(rows, func(e noticeEntry) noticeEntry { return e }, func(e noticeEntry, _ mui.ListRow) {
 				width.wide(func() {
@@ -618,15 +668,16 @@ func (a *App) noticesPage(k kit.Ctx) {
 					case entryHeader:
 						header()
 					case entryGroup:
-						a.noticeGroupHeader(k, model, e.state)
+						arrival.Hold(k, "notices", 0, func() { a.noticeGroupHeader(k, model, e.state) })
 					case entryIgnored:
-						mui.Column().Style(s.Margin(0, gapXL, 0, gapXL)).Children(func() { a.ignoredSection(k, model) })
-					case entryNote:
-						kit.Label(k, func() string { return a.noticeGroup(model, e.state).Note }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant,
-							kit.Breakable()).Style(s.Margin(0, gapXL+gapL, gapS, gapXL+gapL))
+						arrival.Hold(k, "notices", 0, func() {
+							mui.Column().Style(s.Margin(0, gapXL, 0, gapXL)).Children(func() { a.ignoredSection(k, model) })
+						})
 					default:
-						a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order).
-							Style(s.Margin(0, gapXL, hairline, gapXL))
+						arrival.Hold(k, "notices", 0, func() {
+							a.noticeRow(k, model, e, func() kit.Position { return positions.Get()[e] }, now.Get, order).
+								Style(s.Margin(0, gapXL, hairline, gapXL))
+						})
 					}
 				})
 			}).Style(s.Grow(1)).TrackScroll(a.pages.noticesList))
@@ -644,11 +695,8 @@ func (a *App) noticesPage(k kit.Ctx) {
 				})
 			default:
 				headerAndBody(header, func() {
-					kit.StatusMessage(k, func() kit.StatusSpec {
-						return kit.StatusSpec{
-							Icon: "notices", Shape: shapes.ShapeSunny, Title: a.T("noticesEmptyTitle"), Body: a.T("noticesEmptyBody"),
-						}
-					})
+					// The badge of the message is the small picture that is awake on touch (calmMark).
+					a.calmStatus(k, "notices-empty", "notices", shapes.ShapeSunny, func() string { return a.T("noticesEmptyTitle") })
 					mui.Column().Style(s.Margin(0, gapXL, gapL, gapXL)).Children(func() { a.ignoredSection(k, model) })
 				})
 			}
@@ -670,9 +718,20 @@ func (a *App) noticeGroup(model *state.EnvModel, state notice.State) pages.Group
 // resolved is a button that opens and closes the group, while there are other groups: they are kept for a month, and a page that
 // lists them all above the rest would lose what needs attention among them.
 func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.State) {
+	cs := k.Colors()
 	title := func() string { return a.noticeGroup(model, state).Title }
+	// The number of the notices of the group rolls as they are marked, come and go: the title is the line as it is said for the count that
+	// is now (`New · 12`), and the group keeps its row as long as it has a notice.
+	count := func() int { return len(a.noticeGroup(model, state).Notices) }
+	// How a notice gets into the group and out of it is an icon beside the title, which says it where it is looked for.
+	note := func() {
+		mui.Show(func() bool { return a.noticeGroup(model, state).Note != "" }, func() {
+			kit.Tip(k, kit.Icon(k, "info", 20, cs.OnSurfaceVariant, 0), func() string { return a.noticeGroup(model, state).Note }).
+				Key("notices-note:" + string(state))
+		})
+	}
 	if state != notice.StateResolved {
-		kit.GroupHeader(k, title, nil).Style(s.Margin(0, gapXL, 0, gapXL))
+		kit.GroupHeader(k, title, note, kit.TitleCount(count)).Style(s.Margin(0, gapXL, 0, gapXL))
 		return
 	}
 	// With no other group the notices are listed, and the title says only what they are.
@@ -682,22 +741,21 @@ func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.S
 		return fresh+read > 0
 	}
 	open := func() bool { return !folds() || a.pages.resolvedOpen.Get() }
+	turn := k.Animate(func() float32 { return kit.Flag(open()) }, kit.FastSpatial)
 	mui.Show(folds, func() {
-		mui.Row().Style(s.Margin(gapL, gapXL, gapXS, gapXL)).Children(func() {
-			button := kit.Button(k, func() kit.ButtonSpec {
-				icon := "expandMore"
-				if open() {
-					icon = "expandLess"
-				}
-				return kit.ButtonSpec{
-					ID: "notices-resolved", Kind: kit.TextButton, Icon: icon, Label: title(),
+		mui.Row().Style(s.Margin(gapL, gapXL, gapXS, gapXL), s.Align(s.Center), s.Gap(gapS)).Children(func() {
+			// The title of a group, whose room here is the row's: it keeps beside the controls, and does not grow to push them to the end.
+			kit.GroupHeader(k, title, nil, kit.TitleCount(count), kit.InRow())
+			note()
+			kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
+				return kit.IconButtonSpec{
+					ID: "notices-resolved", Icon: "expandMore", Tooltip: title(), Rotation: 180 * turn.Get(), Selected: open(),
 					OnClick: func() { a.pages.resolvedOpen.Set(!a.pages.resolvedOpen.Peek()) },
 				}
-			})
-			kit.Discloses(button, open, nil)
+			}), open, nil)
 		})
 	}, func() {
-		kit.GroupHeader(k, title, nil).Style(s.Margin(0, gapXL, 0, gapXL))
+		kit.GroupHeader(k, title, note, kit.TitleCount(count)).Style(s.Margin(0, gapXL, 0, gapXL))
 	})
 }
 
@@ -714,17 +772,24 @@ func (a *App) noticeRow(k kit.Ctx, model *state.EnvModel, e noticeEntry, positio
 		}
 		item := a.noticeItem(k, n)
 		item.ID, item.Position = "notice:"+n.ID, position()
-		detail, when := pages.Detail(a.T, n), pages.When(a.T, now(), n)
+		item.Name = strings.Join(nonEmpty(pages.Title(a.T, n), a.noticeLine(n), a.noticeTime(n, now())), ", ")
+		// The line under the title is the versions that are missed, where there are any, and how long ago: in two parts, so that the
+		// second goes under the first where the row is too narrow for both.
 		item.Subtitle = ""
-		item.Name = strings.Join(nonEmpty(pages.Title(a.T, n), detail, when), ", ")
-		// The line under the title is what it is and since when: in two parts, so that the second goes under the first where the row
-		// is too narrow for both, and neither is as long as a sentence.
 		item.SubtitleWidget = func(secondary func() kit.Color) {
 			mui.Row().Style(s.Wrap(true), s.Gap(gapXS)).Children(func() {
-				mui.Show(func() bool { return detail != "" }, func() {
-					kit.Label(k, func() string { return a.noticeDetail(model, e.id) + " ·" }, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
+				mui.Show(func() bool { return a.noticeLine(n) != "" }, func() {
+					kit.Label(k, func() string {
+						line := a.noticeDetail(model, e.id)
+						if a.noticeWhen(model, e.id, now()) != "" {
+							line += " ·"
+						}
+						return line
+					}, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
 				})
-				kit.Label(k, func() string { return a.noticeWhen(model, e.id, now()) }, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
+				mui.Show(func() bool { return a.noticeWhen(model, e.id, now()) != "" }, func() {
+					kit.Label(k, func() string { return a.noticeWhen(model, e.id, now()) }, kit.Type(kit.BodyMedium), secondary, kit.Breakable())
+				})
 			})
 		}
 		if target := a.noticeTarget(model, n); target != nil {
@@ -744,12 +809,12 @@ func (a *App) noticeRow(k kit.Ctx, model *state.EnvModel, e noticeEntry, positio
 // noticeDetail and noticeWhen are the two parts of the line under the title of a notice, as they are, which a binding follows.
 func (a *App) noticeDetail(model *state.EnvModel, id string) string {
 	n, _ := a.noticeGot(model, id)
-	return pages.Detail(a.T, n)
+	return a.noticeLine(n)
 }
 
 func (a *App) noticeWhen(model *state.EnvModel, id string, now time.Time) string {
 	n, _ := a.noticeGot(model, id)
-	return pages.When(a.T, now, n)
+	return a.noticeTime(n, now)
 }
 
 // nonEmpty are the parts that say something.

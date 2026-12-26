@@ -39,7 +39,32 @@ func runTray(command []string, run runner) error {
 	if err != nil {
 		return err
 	}
-	return run(config, "tray", func(s *appsession.Session) { windowsTrayScenario(s, command[0]) })
+	if err := run(config, "tray", func(s *appsession.Session) { windowsTrayScenario(s, command[0]) }); err != nil {
+		return err
+	}
+	// The lightweight mode on its own.
+	lightweight, err := lightweightConfig(command)
+	if err != nil {
+		return err
+	}
+	return run(lightweight, "lightweight", func(s *appsession.Session) { lightweightScenario(s, windowsLightweightDesktop(command[0])) })
+}
+
+// windowsLightweightDesktop is the desktop of the runner as the lightweight scenario sees it: the icon is judged as the tray
+// scenario judges it (waitForIcon), and the control file does what the menu of the icon does.
+func windowsLightweightDesktop(executable string) lightweightDesktop {
+	var probe probeResult
+	return lightweightDesktop{
+		start: func(s *appsession.Session) {
+			probe = probePlainIcon()
+			s.Step("a plain icon, as a probe: " + probe.Report)
+		},
+		iconCame: func(s *appsession.Session) func() {
+			waitForIcon(s, executable, 1, probe)
+			return func() { s.Check(s.Tell("show") == nil, "Open vfox+ is chosen") }
+		},
+		iconGone: func(*appsession.Session) {},
+	}
 }
 
 // windowsTrayScenario is the application on Windows: the icon comes with the closing of the

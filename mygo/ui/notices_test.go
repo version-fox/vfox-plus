@@ -149,14 +149,14 @@ func TestAMarkTakesTheNoticeOutOfTheOverviewAndUndoPutsItBack(t *testing.T) {
 	if got := model.Notices.Snapshot().Unread; got != 12 {
 		t.Fatalf("%d notices are new, want 12", got)
 	}
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	ta.mustText(missingRow)
 	ta.click(kit.RoleButton, "Mark polyglot-monorepo as read")
 	if ta.text(missingRow) {
 		t.Errorf("the row of the notice that was marked stays: %q", ta.texts())
 	}
 	ta.mustText("Marked as read")
-	ta.mustText("Show all 11 new")
+	ta.mustSay("Show all 11 new")
 	if got := model.Notices.Snapshot().Unread; got != 11 {
 		t.Errorf("%d notices are new after the mark, want 11", got)
 	}
@@ -164,7 +164,7 @@ func TestAMarkTakesTheNoticeOutOfTheOverviewAndUndoPutsItBack(t *testing.T) {
 	ta.mustText(changedRowTitle(ta))
 	ta.button("Undo")
 	ta.mustText(missingRow)
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	if got := model.Notices.Snapshot().Unread; got != 12 {
 		t.Errorf("%d notices are new after Undo, want 12", got)
 	}
@@ -183,11 +183,11 @@ func TestMarkingANoticeCollapsesItsRowOnASpringAndMakesNoLayer(t *testing.T) {
 	ta := officialNoticesApp(t, 1280)
 	ta.tester.SetPreferences(mui.Preferences{TextScale: 1})
 	ta.settle()
+	// The place of a row is that of its item, whose title is not at the same height in a row that has a line under it and in one
+	// that has none.
 	top := func(title string) float32 {
-		for _, n := range ta.nodes() {
-			if n.Role == kit.RoleText && n.Text == title {
-				return n.Rect.Y
-			}
+		if n, ok := ta.findIn(ta.nodes(), kit.RoleListItem, title); ok {
+			return n.Rect.Y
 		}
 		return -1
 	}
@@ -229,12 +229,12 @@ func TestMarkingEveryNoticeAsReadSaysSoOnceAndUndoPutsThemBack(t *testing.T) {
 	ta.click(kit.RoleButton, "Mark all as read")
 	ta.mustText("12 marked as read")
 	ta.mustText("Nothing new. 12 notices that you marked as read still need attention.")
-	ta.mustText("Check health")
+	ta.mustButton("Check health")
 	if got := ta.app.model().Notices.Snapshot().Unread; got != 0 {
 		t.Errorf("%d notices are new, want none", got)
 	}
 	ta.button("Undo")
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	if got := ta.app.model().Notices.Snapshot().Unread; got != 12 {
 		t.Errorf("%d notices are new after Undo, want 12", got)
 	}
@@ -337,18 +337,18 @@ func TestThePageOfTheNoticesGroupsThemAndFoldsTheResolvedOnes(t *testing.T) {
 		t.Fatalf("the page is %v, want the notices", ta.app.shell.destination.Peek())
 	}
 	for _, text := range []string{
-		"Notices", "What needed your attention, and what became of it.",
-		"New · 8", "Read · 2", "You marked these as read. They turn new again when there is news about them.",
-		noticeLost, noticeEmpty,
+		"Notices", "New · 8", "Read · 2", noticeLost, noticeEmpty,
 	} {
 		ta.mustText(text)
 	}
+	// How a notice gets into a group and out of it is the tip of an icon beside its title.
+	ta.mustNamed("You marked these as read. They turn new again when there is news about them.")
 	// The resolved are under their title, which is a button.
-	if ta.text("These no longer need attention. They are kept for 30 days.") || ta.text(noticeChanged) {
+	if ta.text(noticeChanged) {
 		t.Errorf("the notices that are resolved are listed before their group is opened: %q", ta.texts())
 	}
 	ta.button("Resolved · 2")
-	ta.mustText("These no longer need attention. They are kept for 30 days.")
+	ta.mustNamed("These no longer need attention. They are kept for 30 days.")
 	ta.mustText(noticeChanged)
 	// A resolved row has no button; one that is new has the button that marks it, and one that was read has that which makes it new.
 	if _, ok := ta.find(kit.RoleButton, "Mark "+noticeChanged+" as read"); ok {
@@ -424,7 +424,7 @@ func TestTheResolvedGroupIsOpenWhenItIsTheOnlyOne(t *testing.T) {
 	ta.app.showNotices()
 	ta.settle()
 	ta.mustText("Resolved · 1")
-	ta.mustText("These no longer need attention. They are kept for 30 days.")
+	ta.mustNamed("These no longer need attention. They are kept for 30 days.")
 	ta.mustText("my-app: 2 versions are missing")
 	if _, ok := ta.find(kit.RoleButton, "Resolved · 1"); ok {
 		t.Error("the title of the only group is a button that folds it")
@@ -485,11 +485,14 @@ func TestTheTimesOnThePageOfTheNoticesMoveOnWhileItIsOpen(t *testing.T) {
 	ta.app.clock = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
 	ta.app.showNotices()
 	ta.settle()
-	ta.mustText("First seen just now")
+	// Just now says nothing: the time is a line once it is a minute old.
+	if ta.text("just now") || ta.text("First seen just now") {
+		t.Fatalf("the page says just now: %q", ta.texts())
+	}
 	offset.Store(int64(3*time.Hour + 5*time.Minute))
 	ta.tester.Advance(time.Minute)
 	ta.settle()
-	ta.mustText("First seen 3 hours ago")
+	ta.mustText("3 hours ago")
 	if ta.text("First seen just now") {
 		t.Errorf("the times of the notices did not move: %q", ta.texts())
 	}
@@ -518,7 +521,6 @@ func TestThePageOfNoNoticesSaysWhatItKnowsAndNoMore(t *testing.T) {
 	ta.app.model().Notices.Refresh()
 	ta.settle()
 	ta.mustText("Nothing has needed your attention yet")
-	ta.mustText("Projects that miss versions, SDKs that vfox could take over and problems that vfox finds show up here, and stay for you to look back on.")
 
 	// Failed: the health check does not answer, and there is nothing else to say.
 	failing := testsupport.FixtureRunner().On("doctor --json", core.ProcessOutput{ExitCode: 2, Stderr: "doctor: it broke"})
@@ -576,19 +578,19 @@ func TestTheEntriesOfThePageOfTheNoticesFoldTheResolvedGroup(t *testing.T) {
 	want := []noticeEntry{
 		{kind: entryHeader},
 		{kind: entryGroup, state: notice.StateNew}, {kind: entryNotice, state: notice.StateNew, id: "a"},
-		{kind: entryGroup, state: notice.StateRead}, {kind: entryNote, state: notice.StateRead}, {kind: entryNotice, state: notice.StateRead, id: "b"},
+		{kind: entryGroup, state: notice.StateRead}, {kind: entryNotice, state: notice.StateRead, id: "b"},
 		{kind: entryGroup, state: notice.StateResolved},
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("folded:\n%v\nwant\n%v", got, want)
 	}
 	open := ta.app.noticeEntries(snapshot, true)
-	if len(open) != len(want)+3 || open[len(open)-1] != (noticeEntry{kind: entryNotice, state: notice.StateResolved, id: "d"}) ||
-		open[len(want)] != (noticeEntry{kind: entryNote, state: notice.StateResolved}) {
+	if len(open) != len(want)+2 || open[len(open)-1] != (noticeEntry{kind: entryNotice, state: notice.StateResolved, id: "d"}) ||
+		open[len(want)] != (noticeEntry{kind: entryNotice, state: notice.StateResolved, id: "c"}) {
 		t.Errorf("open:\n%v", open)
 	}
 	only := ta.app.noticeEntries(notice.Snapshot{Notices: snapshot.Notices[2:]}, false)
-	if len(only) != 5 || only[1].kind != entryGroup || only[2].kind != entryNote || only[3].id != "c" {
+	if len(only) != 4 || only[1].kind != entryGroup || only[2].id != "c" {
 		t.Errorf("a group of resolved notices that is alone is folded: %v", only)
 	}
 	if got := ta.app.noticeEntries(notice.Snapshot{}, false); !slices.Equal(got, []noticeEntry{{kind: entryHeader}}) {
@@ -702,7 +704,7 @@ func TestThePageOfTheNoticesSpeaksChinese(t *testing.T) {
 	ta.mustText(zh("noticesTitle"))
 	ta.mustText(zh("noticesGroupNew", "count", 8))
 	ta.mustText(zh("noticesGroupRead", "count", 2))
-	ta.mustText(zh("noticesNoteRead"))
+	ta.mustNamed(zh("noticesNoteRead"))
 }
 
 // The button of a project that misses versions on the overview follows the project, as its row stays: it waits while the

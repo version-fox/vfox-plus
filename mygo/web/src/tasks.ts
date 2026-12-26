@@ -18,8 +18,10 @@
 // what the page asks the application to do.
 
 import { html, nothing } from "lit-html";
-import { api, ApiError, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
-import { loadTasks } from "./data";
+import "./tasks.css";
+import { api, ApiError, apiIn, copyText, inEnvironment, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
+import { countedText } from "./count-text";
+import { loadTasks, taskReadsSoFar } from "./data";
 import { dockSays } from "./dock";
 import { taskPlace } from "./environment-text";
 import { t, tf, tn } from "./i18n";
@@ -28,12 +30,60 @@ import { goBack, navigate } from "./router";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { readOnlyIn, serverHas, state } from "./state";
+import { isInstall, Linger, lookOfTask, taskMark, taskStages, taskWave } from "./task-parts";
 import { statusLine, taskTitle } from "./task-text";
-import { avatar, icon, named, pageHeader, spinner, stateBlock, wavy } from "./ui";
+import { lessMotion } from "./transition";
+import { icon, named, pageHeader, spinner, stateBlock } from "./ui";
 import { INSTALLS, versionTask } from "./version-model";
 
 export function isActive(task: Pick<Task, "status">): boolean {
   return task.status === "queued" || task.status === "running";
+}
+
+/** A change that queued tasks, which a page follows until they have ended, to say what it did. */
+export interface Queued {
+  /** The ids of the tasks that the change queued, in the order that the computer queued them. */
+  tasks: number[];
+  /** What the lists held of them, by id: the last that a list held of each, which is what a task was that a list has forgotten since. */
+  seen: Map<number, Task>;
+  /** How many reads of the list had been sent when the computer answered the change: a read numbered after it was asked for when the tasks existed. */
+  after: number;
+}
+
+/** The change that the answer of the computer says queued these tasks: call it where the answer is handled, before the page asks for a list. */
+export function queued(tasks: number[]): Queued {
+  return { tasks, seen: new Map(), after: taskReadsSoFar() };
+}
+
+/**
+ * The tasks of the change that have ended, once all of them have, in the order that they were queued, and null while the change waits: for
+ * a task that runs or waits, for one that was cancelled and has not stopped (`hasEnded`), and for one that no list has told of yet.
+ *
+ * A list that was asked for before the computer answered the change can be handled after the answer, when the two cross; it holds none of
+ * the tasks, which is not their end. A list that was asked for after the answer (its `read` is after `change.after`) holds every task that
+ * is not gone: the computer keeps 50 that have ended, and "Clear finished" takes them all, so that a run that ends and drops its first tasks
+ * between two lists, or is cleared first, has tasks that are in none, and a change that waited for them would wait for ever. Those are gone.
+ * Of a task that a list held and has forgotten since, the last that it held is what it was, where it had ended by then; a task whose end no
+ * list showed is left out of what is given, as nothing is known of how it ended.
+ */
+export function endedIn(change: Queued, list: Task[], read: number): Task[] | null {
+  const held = new Map(list.map((task) => [task.id, task] as const));
+  const mine: Task[] = [];
+  let untold = 0;
+  for (const id of change.tasks) {
+    const task = held.get(id);
+    if (task) {
+      change.seen.set(id, task);
+      mine.push(task);
+      continue;
+    }
+    const last = change.seen.get(id);
+    if (!last) untold++;
+    else if (hasEnded(last)) mine.push(last);
+  }
+  // A task that a list told of runs until a list tells that it has ended; it does not go from the lists before it has.
+  if (mine.some((task) => !hasEnded(task))) return null;
+  return untold > 0 && read <= change.after ? null : mine;
 }
 
 /** Whether a task has ended: one that was cancelled while it ran has once vfox has too, which the computer says with finishedAt. */
@@ -44,18 +94,6 @@ export function hasEnded(task: Pick<Task, "status" | "finishedAt">): boolean {
 /** Whether a task of the environment that is shown adds the plugin of this name, and waits or runs. */
 export function addingPlugin(name: string): boolean {
   return state.tasks.some((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "addPlugin" && task.sdk === name);
-}
-
-const STATUS: Record<Task["status"], { icon: string }> = {
-  queued: { icon: "hourglass-empty" },
-  running: { icon: "schedule" },
-  succeeded: { icon: "task-alt" },
-  failed: { icon: "error" },
-  cancelled: { icon: "close" },
-};
-
-function statusIcon(status: Task["status"]): string {
-  return STATUS[status]?.icon ?? STATUS.queued.icon;
 }
 
 /** The output of a task whose row is open: the answer of the application, or why there is none. */
@@ -192,12 +230,49 @@ export function atWork(tasks: Task[]): { listed: Task[]; more: number } {
   return { listed: ordered.slice(0, ordered.length - waiting + shown), more: waiting - shown };
 }
 
-// What a row of a task starts with: its place in line while it waits, its status while it runs or where it failed, and
-// else the avatar of the plugin that it was about, which tells the rows of many installations apart.
+// What a row of a task starts with: its place in line while it waits, and else its mark (task-parts.ts), which says in a face of its own whether the
+// task waits, runs, succeeded, failed or was cancelled, and rings its check or shakes as the task ends (mygo/ui/tasks.go does the same).
 function leading(task: Task, place: number | undefined) {
   if (task.status === "queued" && place) return html`<span class="tstatus place" aria-hidden="true">${place}</span>`;
-  if (task.sdk && task.status !== "running" && task.status !== "failed" && task.status !== "queued") return avatar(task.sdk);
-  return html`<span class=${"tstatus " + task.status}>${icon(statusIcon(task.status))}</span>`;
+  return taskMark(lookOfTask(task));
+}
+
+// What shows how far a task has come stays for a moment after the task ended, while its mark rings the check or shakes, and folds away after
+// (pages.Linger of the desktop). The tasks that have had it show, so that it can fold away: those that only ever were done have no room made for it.
+const afterglow = new Linger(
+  { set: (run, ms) => globalThis.setTimeout(run, ms), clear: (timer) => globalThis.clearTimeout(timer as ReturnType<typeof setTimeout>) },
+  () => update(),
+  lessMotion,
+);
+const folded = new Set<number>();
+
+/**
+ * Forgets what is kept of the tasks that the computer does not list any more (cleared, or no longer held by it): the room that was made for
+ * what they show, and the time that it is held for. Those that it lists keep theirs, so that a row that folded away does not make room again,
+ * and so does a row that is leaving, which draws what it had until it has folded away: it is forgotten once it has gone, at the drawing that
+ * follows. `shown` are the tasks that the list that is drawn has, which the computer may not have listed yet.
+ */
+function forgetGone(shown: Task[]): void {
+  if (folded.size === 0) return;
+  const listed = new Set([...state.tasks, ...shown].map((task) => task.id));
+  for (const id of [...folded]) {
+    if (listed.has(id) || [...taskRows.values()].some((rows) => rows.holds(String(id)))) continue;
+    folded.delete(id);
+    afterglow.forget(id);
+  }
+}
+
+/** How many tasks have room made for what they show: the ones that have run, and the ones that wait. */
+export const foldsKept = (): number => folded.size;
+
+/** The stages of an installation and the wave of a task, which fold in under its status while it runs and a moment after. */
+function progressRow(task: Task, title: string) {
+  afterglow.follow(task.id, task.status === "running");
+  const open = task.status === "running" || afterglow.holds(task.id);
+  if (isActive(task) || open) folded.add(task.id);
+  if (!folded.has(task.id)) return nothing;
+  const look = lookOfTask(task);
+  return html`<div class=${open ? "taskfold open" : "taskfold"}><div><div class="taskrun">${isInstall(task) ? taskStages(look) : nothing}${taskWave(look, title)}</div></div></div>`;
 }
 
 // What a row of a task ends with: the button that cancels one that waits or runs, or retries one that failed or was cancelled.
@@ -218,13 +293,13 @@ export function taskRow(task: Task, place?: number) {
   const output = outputs.get(task.id);
   const line = statusLine(task, taskPlace(state.environments, task.environment));
   const title = taskTitle(task);
-  return html`<div class="taskline">
+  return html`<div class="taskline" data-touch data-shake>
       <button type="button" class="taskrow" data-open=${task.id} aria-expanded=${!!output} @click=${() => toggleOutput(task.id)}>
         ${leading(task, place)}
         <span class="grow">
           <b>${title}</b>
           <span class=${task.status === "failed" ? "t-body muted failure" : "t-body muted"}>${line}</span>
-          ${task.status === "running" ? wavy(task.progress ?? null, title) : nothing}
+          ${progressRow(task, title)}
         </span>
         ${icon("keyboard-arrow-down", "sm muted turn")}
       </button>
@@ -244,12 +319,13 @@ export function taskList(tasks: Task[], id?: string, more = 0) {
   const places = waitingPlaces(orderTasks(state.tasks));
   const rest = more
     ? html`<button type="button" class="taskrow" data-more-queued @click=${() => navigate({ page: "tasks" })}>
-        <span class="tstatus queued">${icon("hourglass-empty")}</span><span class="grow"><b>${tf("tasksMoreQueued", { n: more })}</b></span>${icon("chevron-right", "sm muted")}
+        <span class="tstatus queued">${icon("hourglass-empty")}</span><span class="grow"><b>${countedText(tf("tasksMoreQueued", { n: more }), more)}</b></span>${icon("chevron-right", "sm muted")}
       </button>`
     : nothing;
   const name = id ?? "taskList";
   let rows = taskRows.get(name);
   if (!rows) taskRows.set(name, (rows = new RowMemory(rowClock)));
+  forgetGone(tasks);
   return html`<div class="list grouped tasklist" id=${name}>${foldingList(rows, tasks, (task) => String(task.id), (task) => taskRow(task, places.get(task.id)))}${rest}</div>`;
 }
 
@@ -263,7 +339,12 @@ export function tasksPage() {
       ${icon("check-circle", "sm")}<span>${t("clear")}</span>
     </button>`,
   })}
-  ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({ icon: "pending-actions", title: t("noTasks") })}`;
+  ${!state.tasksLoaded ? spinner() : state.tasks.length ? taskList(orderTasks(state.tasks)) : stateBlock({
+          icon: "pending-actions",
+          title: t("noTasks"),
+          // What fills the list: a plugin, whose versions are installed.
+          actions: readOnlyIn(state.environment) ? undefined : html`<button type="button" class="btn tonal" id="noTasksNext" @click=${() => navigate({ page: "registry" })}>${icon("add", "sm")}<span>${t("registryBrowse")}</span></button>`,
+        })}`;
 }
 
 /** What Undo looks at of a task, or of one that is asked for. */
@@ -311,11 +392,12 @@ function writtenBy(request: RunRequest): Written {
 
 // Asks the computer for a task, calls `answered` with what it answers, and reads the tasks, which have it then: until
 // they are read, it counts as asked for.
-async function ask(request: RunRequest, answered: (task: Task | null) => void = () => {}): Promise<void> {
-  const one: Asked = { environment: state.environment, task: writtenBy(request) };
+async function ask(request: RunRequest, answered: (task: Task | null) => void = () => {}, of?: string): Promise<void> {
+  const one: Asked = { environment: of ?? state.environment, task: writtenBy(request) };
   asked.add(one);
   try {
-    const task = (await api("/api/tasks", { method: "POST", body: JSON.stringify(request) })) as Task | null;
+    const send = { method: "POST", body: JSON.stringify(request) };
+    const task = (await (of === undefined ? api("/api/tasks", send) : apiIn(of, "/api/tasks", send))) as Task | null;
     one.id = task?.id;
     answered(task);
     await loadTasks();
@@ -326,11 +408,12 @@ async function ask(request: RunRequest, answered: (task: Task | null) => void = 
 
 /**
  * Queues a task, and answers what the application refused it with, in its words and the language of the page, or null where it
- * took it. A dialog that asked for the task says the refusal where the person typed what it refused.
+ * took it. A dialog that asked for the task says the refusal where the person typed what it refused. `environment` is the one that
+ * the task is for where it is not the shown one.
  */
-export async function queueTask(request: RunRequest): Promise<string | null> {
+export async function queueTask(request: RunRequest, environment?: string): Promise<string | null> {
   try {
-    await ask(request);
+    await ask(request, undefined, environment);
   } catch (error) {
     return messageOf(error);
   }
@@ -361,53 +444,73 @@ async function takenForUndo(task: Task | null): Promise<UndoTaken | null> {
 }
 
 /**
- * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
- * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the number of the task,
- * which tells what was asked for since, and the value that the task actually took, which it writes back instead of what the page
- * showed where the computer said one.
+ * Says why an Undo leaves what `item` names as it is, of `environment`, that of the change, which is named where the page shows another one.
+ * It stays until dismissed, as the desktop keeps it: what was not taken back would pass for what was.
  */
-export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined, taken: UndoTaken) => void): Promise<boolean> {
+export function notUndone(environment: string, item: string, why: string): void {
+  snack(tf("undoAbout", { name: item, reason: why }), undefined, undefined, true, environment);
+}
+
+/** Queues the task that an Undo writes with, in the environment of the change; where the computer refuses it, says so of `item`. */
+export async function putBack(environment: string, item: string, request: RunRequest): Promise<void> {
+  const refusal = await queueTask(request, environment === state.environment ? undefined : environment);
+  if (refusal !== null) notUndone(environment, item, refusal);
+}
+
+/**
+ * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
+ * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the environment of the task,
+ * where it goes on whatever the page shows by then, the number of the task, which tells what was asked for since, and the value that
+ * the task actually took, which it writes back instead of what the page showed where the computer said one. `item` names what the
+ * task takes away, for what is said where Undo leaves it.
+ */
+export async function runUndoable(request: RunRequest, said: string, item: string, undo: (environment: string, since: number | undefined, taken: UndoTaken) => void): Promise<boolean> {
   const environment = state.environment;
   try {
     await ask(request, (task) => {
-      // Another environment is shown by now, whose snack bars are its own.
-      if (environment !== state.environment) return;
+      // It is offered wherever the person is by then: what takes it back goes on in the environment of the change.
       const dismiss = snack(said, t("actionUndo"), () => {
+        // The computer answers this once the tasks before are done, and another environment may be shown by then: what takes the change back
+        // goes on in that of the change, as the desktop does.
         void takenForUndo(task).then((taken) => {
-          if (!taken) snack(t("undoUnchecked"));
-          else if (taken.kind === "known" && !taken.version) snack(t("undoNothingToRestore"));
-          else undo(task?.id, taken);
+          if (!taken) notUndone(environment, item, t("undoUnchecked"));
+          else if (taken.kind === "known" && !taken.version) notUndone(environment, item, t("undoNothingToRestore"));
+          else undo(environment, task?.id, taken);
         });
-      }, false, true);
+      }, false, environment);
       if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
     });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     return false;
   }
   return true;
 }
 
 /**
- * Whether a task that was asked for after the task `since` concerns the same thing, in the environment that is shown: it is
- * not answered yet, or waits, runs or is done, and what takes the first back would write over it. One that failed or was
- * cancelled changed nothing.
+ * Whether a task that was asked for after the task `since` concerns the same thing, in `environment`, the shown one unless the
+ * caller goes on in another: it is not answered yet, or waits, runs or is done, and what takes the first back would write over
+ * it. One that failed or was cancelled changed nothing.
  */
-export function askedSince(since: number | undefined, concerns: (task: Written) => boolean): boolean {
+export function askedSince(since: number | undefined, concerns: (task: Written) => boolean, environment = state.environment): boolean {
   if (since === undefined) return false;
   const after = (id: number | undefined) => id === undefined || id > since;
   return (
-    [...asked].some((one) => after(one.id) && one.environment === state.environment && concerns(one.task)) ||
+    [...asked].some((one) => after(one.id) && one.environment === environment && concerns(one.task)) ||
     state.tasks.some(
-      (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === state.environment && concerns(task),
+      (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === environment && concerns(task),
     )
   );
 }
 
-/** Queues a task; whether the application took it. A refusal is said in a message. The dock and the rows then show the task. */
+/**
+ * Queues a task; whether the application took it. A refusal is said in a message, with the name of the environment that was asked
+ * where another one is shown by then. The dock and the rows then show the task.
+ */
 export async function runTask(request: RunRequest): Promise<boolean> {
+  const environment = state.environment;
   const refusal = await queueTask(request);
-  if (refusal !== null) showError(refusal);
+  if (refusal !== null) showError(inEnvironment(environment, refusal));
   return refusal === null;
 }
 
@@ -425,26 +528,45 @@ export function installingAll(versions: Missing[]): boolean {
   return versions.length > 0 && notInstalling(versions).length === 0;
 }
 
-/** Queues the installation of each of the versions that no task installs already. */
+/**
+ * Queues the installation of each of the versions that no task installs already, in the environment that was shown as it began.
+ * It stops, and says so, when another environment is shown meanwhile (the rest would be asked of the wrong one), and at the first
+ * that the application refuses, whose reason is said once.
+ */
 export async function installVersions(versions: Missing[]): Promise<void> {
-  for (const one of notInstalling(versions)) await runTask({ operation: "install", sdk: one.sdk, version: one.required });
+  const environment = state.environment;
+  for (const one of notInstalling(versions)) {
+    if (state.environment !== environment) {
+      showError(inEnvironment(environment, t("errPlaceChanged")));
+      return;
+    }
+    if (!(await runTask({ operation: "install", sdk: one.sdk, version: one.required }))) return;
+  }
 }
 
-async function change(path: string, method: "POST" | "DELETE"): Promise<void> {
+// The environment of a task of the list, and the one that is shown for a task that the list does not hold yet.
+function environmentOfTask(id: number): string {
+  const task = state.tasks.find((one) => one.id === id);
+  return task ? task.environment || "local" : state.environment;
+}
+
+// A refusal is said with the name of the environment of the task where another one is shown.
+async function change(path: string, environment: string): Promise<void> {
   try {
-    await api(path, { method });
+    await api(path, { method: "POST" });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   await loadTasks();
 }
 
-export function cancelTask(id: number): Promise<void> {
-  return change("/api/tasks/" + id + "/cancel", "POST");
+/** Cancels a task; `environment` is that of the task, for a caller that knows it before the list holds the task. */
+export function cancelTask(id: number, environment = environmentOfTask(id)): Promise<void> {
+  return change("/api/tasks/" + id + "/cancel", environment);
 }
 
 export function retryTask(id: number): Promise<void> {
-  return change("/api/tasks/" + id + "/retry", "POST");
+  return change("/api/tasks/" + id + "/retry", environmentOfTask(id));
 }
 
 /**
@@ -517,11 +639,16 @@ export function watchTasks(tasks: Task[]): Task[] {
     if (task.status === "cancelled" || state.route.page === "tasks") continue;
     const failed = task.status === "failed";
     if (failed && dockSays(tasks, task)) continue;
-    const place = taskPlace(state.environments, task.environment);
     // What every interface says of a task that ended: what it was, as done or failed, and for a failure what vfox said, on the next line.
     const title = taskTitle(task);
     const message = failed ? [tf("taskFailedTitle", { title }), task.errorMessage].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
-    const dismiss = snack((place ? place + ": " : "") + message, t("view"), () => navigate({ page: "tasks" }), failed);
+    // Its environment is named on a computer with more than one. One that lists only its own names it where the page shows another all the
+    // same: as the message comes, and, on a failure, which stays, also as the page goes to another later. A success is soon gone, and takes
+    // the place of one that reads the same, which one that is renamed does not.
+    const environment = task.environment || "local";
+    const place = taskPlace(state.environments, environment);
+    const said = place ? place + ": " + message : failed ? message : inEnvironment(environment, message);
+    const dismiss = snack(said, t("view"), () => navigate({ page: "tasks" }), failed, failed && !place ? environment : undefined);
     if (dismiss) results.push(dismiss);
   }
   state.prevTasks = Object.fromEntries(tasks.map((task) => [task.id, task.status]));

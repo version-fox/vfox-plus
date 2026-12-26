@@ -22,15 +22,18 @@
    （Copy link）即可复制链接。
 4. 在手机上打开 vfox+。配对界面有三种获取链接的方式，并排放着。
 
-   **拍照**（Photo）用相机拍下二维码。安卓会请求一次相机权限。如果拒绝，App 会提示*相机权限未开启*，
-   并提供**打开设置**（Open settings），或改为选择图片。把相机对准二维码，点**拍摄**（Take the photo）。
+   **拍照**（Photo）打开取景框，实时读取二维码：把相机对准取景框里的二维码，App 一看到链接就自动读取，不用再点。
+   安卓会请求一次相机权限。如果拒绝，App 会提示*相机权限未开启*，并提供**打开设置**（Open settings），
+   或改为选择图片。不是 vfox+ 链接的二维码（例如 Wi-Fi 码）会提示*这个二维码不是配对链接。*，相机继续读取。
+   如果二维码一直对不上焦或读不出来，点**拍摄**（Take the photo）读取拍下的照片。手机没有可用的相机时，
+   App 会提示*相机不可用。*，可以改用选图或粘贴链接。
 
    **相册**（Picture）从手机的相册中选一张二维码图片。只能读取 PNG 与 JPEG 图片。
 
    **粘贴**（Paste）粘贴你复制的链接，然后点**连接**（Connect）。也可以把链接输入或粘贴到*配对链接*
    （Pairing link）输入框里，再点**连接**。
 
-   拍照或选图之后不需要点**连接**：App 读到二维码后就立即检查 PC。
+   相机、拍照或选图之后都不需要点**连接**：App 读到二维码后就立即检查 PC。
 
 5. App 检查 PC 后显示*信任这台电脑吗？*（Trust this computer?），并给出链接里的地址与 PC 证书的 SHA-256
    指纹。确认这个地址是你 PC 的地址，并把指纹与 PC 上*设置 → 其他设备*里*证书*（Certificate）一项下显示的
@@ -38,11 +41,9 @@
 6. 只有地址是你 PC 的、两个指纹也一致时，才点**信任并配对**（Trust and pair）。App 会保存 PC 的地址与指纹；证书若不是安卓
    本来就信任的，还会固定它：此后只接受这个证书，拒绝任何其他证书。
 
-截图用的是英文界面。
-
 | 配对界面 | 询问是否信任这台电脑 |
 | --- | --- |
-| ![手机端 App 的配对界面（英文界面）：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://basepic.com/rdHQH5Ky/android-pairing.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://basepic.com/cd84wMwv/android-trust.png) |
+| ![手机端 App 的配对界面：配对链接输入框，以及 Paste、Photo、Picture 三个按钮](https://iili.io/Eqm2fbLM.png) | ![询问是否信任这台电脑的对话框：PC 证书的指纹，以及 Cancel 与 Trust and pair 两个按钮](https://iili.io/P6iXY3fb.png) |
 
 链接一次性有效，五分钟后过期。如果 App 提示链接无效、已使用或已过期，请在 PC 上重新生成。链接若是在手机的
 浏览器里打开的（例如手机自带的相机 App 从二维码里读出链接后打开它），不会配对任何东西：页面会提示把它粘贴到 App 里，
@@ -60,13 +61,13 @@
 
 | 总览 | 项目 | 工具链 | 设置 |
 | --- | --- | --- | --- |
-| ![手机端 App 的总览](https://basepic.com/V7BAzcWd/android-overview.png) | ![手机端 App 的项目页](https://basepic.com/sfvvYZYT/android-projects.png) | ![手机端 App 的工具链](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![手机端 App 的设置](https://basepic.com/PxeXfE9B/android-settings.png) |
+| ![手机端 App 的总览](https://iili.io/LkWwKWgC.png) | ![手机端 App 的项目页](https://iili.io/M8Nwo3fd.png) | ![手机端 App 的工具链](https://iili.io/tpwwyFMe.png) | ![手机端 App 的设置](https://iili.io/mJdXT3D8.png) |
 
 电脑或它的发行版、容器、主机上没有 vfox、vfox 无法运行或低于 1.1.1 时，App 提供**安装 vfox**（Install vfox）或
 **更新 vfox**（Update vfox），由电脑像[桌面应用那样](using.md#找不到-vfox-时)完成（电脑上的 vfox+ 足够新时）。
 
 **总览**显示 vfox 的版本与刷新按钮；**进行中**（Activity）画出正在安装的版本及 vfox 所在阶段（解析、下载、校验、解压），
-画法由页眉选择（**传送带** Conveyor、**轨道仪表** Orbit、**织机** Loom、**船闸** Locks 或**节拍** Rhythm），下面是排队与运行
+画成**传送带**（Conveyor），其他在跑的任务会自动换成自己的画面（切换在用版本是**轨道仪表**、插件是**织机**、搬动版本是**船闸**、卸载是**节拍**），下面是排队与运行
 中的任务；**待处理**（Needs attention）列出缺版本的项目（带**补齐**（Install））、电脑上 vfox 尚未管理的 SDK（带**查看**
 （View），打开**电脑上的 SDK**（SDKs on the computer）页面：按 SDK 列出其他工具安装的版本，可按来源筛选，点**链接**
 （Link），插件未添加时点**添加并链接**（Add and link），也可以多选后点**链接所选**（Link N selected）；目录里还装着其他程序
@@ -111,13 +112,17 @@ SDK 的插件，会把找到的列在**本机发现**（Found on this computer�
 则是 PC 的原话，即英文。没有对话框的修改被 PC 拒绝时，会以同样的方式用一条消息说明原因。
 对话框与手机当前显示的内容不再对应时也会关闭：它所针对的环境已不存在、手机与另一台 PC 配对，或 PC 不再接受这台手机。
 
+多数可以撤回的改动不会先询问：它们立即生效，随后的提示条带**撤销**（Undo），只要被改动的内容仍是改完时的样子就有效。这适用于
+**标为已读**、**从列表移除**、**删除别名**（Remove alias）、某个工具有生效版本时的**从项目中移除**、放弃插件的全局版本、忽略健康检查的某条发现，
+以及原来有值的 vfox 配置项的**重置**（Reset）。其中没有会删除文件的操作。
+
 卸载版本和移除插件都会先询问，并写明会丢掉什么：插件名，卸载时还有版本号，并说明文件会被删除；若是正在使用的版本，则说明
 vfox 会切换到另一个已安装的版本（如有）；移除插件时写明会一并删除多少个已安装的版本。有任务在排队或运行的版本，操作按钮的位置
 显示加载指示；下载版本的列表里，正在安装的版本显示安装进度和取消按钮。
 
 | 插件页面 | 添加插件 | 任务 |
 | --- | --- | --- |
-| ![nodejs 页面与已安装版本](https://basepic.com/iKak42wr/android-sdk.png) | ![从来源或文件添加插件的对话框](https://basepic.com/Xf9TqQ2y/android-add-plugin.png) | ![任务列表](https://basepic.com/8VL5Gjr4/android-tasks.png) |
+| ![nodejs 页面与已安装版本](https://iili.io/RX3PYyTp.png) | ![从来源或文件添加插件的对话框](https://iili.io/qEBTKeTx.png) | ![任务列表](https://iili.io/c2zwtWoA.png) |
 
 **设置**从上到下有以下几节：
 
@@ -135,6 +140,10 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
   设备都需要用新链接重新配对。点**更改端口**（Change port）继续，PC 改好端口后手机会显示配对页。PC 无法使用的端口
   （例如已被别的程序占用）会被拒绝：输入框会说明原因，并恢复为 PC 当前的端口。端口范围 1024 到 65535
   只在你填的不是端口时才会提示。
+- **已配对设备**（Paired devices）：与 PC 配对的设备，每台写明从哪里配对、何时配对、最近何时活动，以及邀请它的设备；这台手机标为*这台手机*
+  （This phone）。**撤销**（Revoke）会先询问*撤销这台设备？*，随即结束那台设备以及它邀请过的所有设备，并提示*已被撤销*。撤销这台手机，
+  或邀请过它的设备，会结束这台手机的连接：需要用新链接重新配对。读取列表期间，以及 PC 上的 vfox+ 太旧、没有这个列表时，这一节不显示；
+  列表读取失败时会说明，并提供**重试**（Retry）。它与 [PC 上的](remote.md#已配对设备)是同一个列表。
 - **应用**（Application）：**vfox 可执行文件**（vfox executable）、**应用语言**（Application language，
   由 PC 保存）与**界面语言**（Interface language，只改变这台手机的界面）。两者都有*跟随系统*（system）、
   *English* 与*简体中文*。然后是**环境变量**（Environment variables），每行一个 `KEY=value`。vfox 可执行文件
@@ -145,13 +154,22 @@ vfox 会切换到另一个已安装的版本（如有）；移除插件时写明
 - **vfox 配置**（vfox config）：PC 上 vfox 的设置。打开某一项的**操作**（Actions）菜单，选**修改**（Edit）
   来更改它，或选**重置**（Reset）来删除它。
 - **关于**（About）：**开源许可**（Open-source licenses）打开这个 App 所用全部组成部分的许可证：
-  Go 模块与标准库、移植的代码、图标，以及 AndroidX、CameraX、ZXing 等 Android 的 Java 与 Kotlin 库。
+  Go 模块与标准库、移植的代码、图标，以及 AndroidX、CameraX、ZXing 等 Android 的 Java 与 Kotlin 库。输入框*搜索许可证*（Search licenses）
+  按标题或正文查找含有这个词的声明并展开；没有匹配时显示*没有与“…”匹配的内容。*点一项可展开或收起它的声明。
 
 App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 
 | 深色主题的配对界面 | 深色主题的总览 |
 | --- | --- |
-| ![深色主题下手机端 App 的配对界面](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![深色主题下手机端 App 的总览](https://basepic.com/MDPWJise/android-dark-overview.png) |
+| ![深色主题下手机端 App 的配对界面](https://iili.io/qh9XXvKE.png) | ![深色主题下手机端 App 的总览](https://iili.io/LxRBuYAE.png) |
+
+## 搜索与命令
+
+每个目的地顶部的**搜索**（Search）按钮会打开命令面板，与桌面应用的是同一个：输入文字即可查找页面、已安装的
+SDK、项目或插件注册表里的插件，点一项就会跳转过去。输入的词可以表达一个动作：*use go 1.22*
+切换使用的版本，*install java 21* 打开 Java 可下载的版本并搜索 21，*add zig* 添加插件，*open app* 打开项目。
+面板列出手机当前所显示的 PC 的 SDK、项目与插件；那台 PC 的 vfox 太旧、什么也改不了时，不提供*使用*和*添加*。
+手机接了键盘时，**Ctrl+K** 打开或关闭面板，↑ 与 ↓ 选择，**Enter** 运行，**Esc** 关闭。
 
 ## 手机无法连到 PC 时
 
@@ -171,9 +189,12 @@ App 跟随手机的深色主题；文字大小与动效跟随系统设置。
 
 ## 与桌面应用的区别
 
-- **相机**拍下二维码，不是实时扫描。
 - **项目**在电脑上添加（开发容器的文件夹除外），手机也不能复制安装路径。
 - **终端**在电脑上激活：手机只复制激活命令。
+- **项目分组、编辑器、`vfox exec` 与设置备份**在桌面应用里；网页界面有其中除编辑器和**在此环境中打开终端**之外的部分；
+  手机端 App 都没有，也没有更新的*更新内容*。
+- **预演安装计划**手机端 App 也有：注册表页眉里的**预演**，以及命令面板（Ctrl+K）里的**预演安装计划**。插件卡片上的图标把它选入预演；**应用**把命令作为一次运行
+  在电脑上排队，运行前可**取消**，运行后可**撤销**。
 - **SSH 主机**在 PC 上添加、编辑和移除；手机可连接它们。OpenSSH 需要密码或验证码时，提示会显示在 PC 上，回答不会发送到手机。
 - **证书、公网地址与公网隧道**只在 PC 上设置。
 - **断开连接**只在这台手机上忘记 PC。PC 上的会话会保持到 24 小时后过期，除非你在 PC 上撤销这台手机

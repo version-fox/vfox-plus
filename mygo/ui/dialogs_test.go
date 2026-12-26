@@ -20,6 +20,7 @@ import (
 
 	mui "github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -104,8 +105,15 @@ func TestAVersionIsUninstalledOnceWhateverTheClicksOnTheConfirmation(t *testing.
 	if calls := ta.runner.Calls("uninstall"); len(calls) != 1 {
 		t.Errorf("a double click ran vfox uninstall %d times: %v", len(calls), calls)
 	}
-	if tasks := ta.app.model().Tasks.Tasks(); len(tasks) != 1 {
-		t.Errorf("a double click queued %d tasks, want one", len(tasks))
+	// What the second click reaches behind the dialog, where it has closed, is the page: only the uninstallations are counted.
+	uninstalls := 0
+	for _, task := range ta.app.model().Tasks.Tasks() {
+		if task.Command.Operation == vfox.OperationUninstall {
+			uninstalls++
+		}
+	}
+	if uninstalls != 1 {
+		t.Errorf("a double click queued %d uninstallations, want one", uninstalls)
 	}
 }
 

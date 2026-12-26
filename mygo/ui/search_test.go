@@ -73,7 +73,7 @@ func TestTheSearchFieldOfTheToolchainKeepsTheFocusWhileNothingMatches(t *testing
 	if ta.text("No plugin matches “nodejs”.") {
 		t.Error("the message stays while a plugin matches")
 	}
-	ta.mustText("In use: 24.11.1\n2 versions installed")
+	ta.mustText("24.11.1")
 
 	// A first letter that matches nothing is no different.
 	ta.backspace(len("nodejs"))
@@ -111,7 +111,7 @@ func TestTheSearchFieldOfThePluginRegistryKeepsTheFocusWhileNothingMatches(t *te
 	ta.backspace(1)
 	ta.tester.Type("t")
 	ta.settle()
-	ta.mustText("version-fox/vfox-dotnet")
+	ta.mustText("dotnet")
 }
 
 // The field that is typed into while the registry loads is the one that holds the text, and has the focus, once it has loaded.
@@ -142,7 +142,7 @@ func TestTheSearchFieldOfThePluginRegistryKeepsTheFocusWhileItLoads(t *testing.T
 	finish()
 	ta.until("the registry", func() bool { return ta.app.model().Registry.HasValue() })
 	ta.settle()
-	ta.mustText("version-fox/vfox-dotnet")
+	ta.mustText("dotnet")
 	// What is typed after the registry has loaded goes where the first letters went.
 	if typed, ok := ta.typeEach("ne", query); !ok {
 		t.Fatalf("the field lost the focus after the registry loaded, and %q: it holds %q", typed, query())

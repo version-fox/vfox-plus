@@ -292,7 +292,7 @@ func TestAnUndoOfAResetWritesNothingWhereTheValueCannotBeReadThen(t *testing.T) 
 			if err := tt.Click("Undo"); err != nil {
 				t.Fatalf("Click(Undo): %v", err)
 			}
-			tsWaitText(t, tt, undoUnread)
+			tsWaitText(t, tt, leftAs(proxyURL, undoUnread))
 			tsSettle(tt)
 			if want := []string{"DELETE /api/config proxy.url"}; !slices.Equal(configCalls(f), want) {
 				t.Errorf("the computer was asked %q, want %q", configCalls(f), want)
@@ -342,7 +342,7 @@ func TestAnUndoOfAResetKeepsWhatThePhoneHasAskedForSince(t *testing.T) {
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 	}
-	tsWaitText(t, tt, undoKept)
+	tsWaitText(t, tt, leftAs(proxyURL, undoKept))
 	release()
 	tsWaitCall(t, tt, f, `PUT /api/config {"key":"proxy.url","value":"http://other:8080"}`)
 	tsSettle(tt)

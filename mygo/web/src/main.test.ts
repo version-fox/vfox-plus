@@ -17,7 +17,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "lit-html";
 import { confirmDlg, type Task } from "./api";
-import { loadNotices, onTasks, outdate } from "./data";
+import { pulseChangedKeys } from "./config";
+import { loadNotices, onInventory, onTasks, outdate } from "./data";
 import { initEnvironments } from "./environments";
 import { computedStyle, FakeElement, overlaidPage } from "./fake-page";
 import { foldResolved, noticesPage, reconcileNotices } from "./notices";
@@ -75,7 +76,7 @@ vi.mock("./system", () => ({ reconcileSystem: vi.fn(), renderSelectionBar: vi.fn
 vi.mock("./tasks", () => ({ dismissResults: vi.fn(), followLogs: vi.fn(), refreshOutputs: vi.fn(), tasksPage: vi.fn(), watchTasks: vi.fn() }));
 vi.mock("./theme", () => ({ followAppearance: vi.fn() }));
 vi.mock("./toolchain", () => ({ reconcileToolchain: vi.fn(), toolchainPage: vi.fn() }));
-vi.mock("./transition", () => ({ leaveCopy: vi.fn(), takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
+vi.mock("./transition", () => ({ leaveCopy: vi.fn(), lessMotion: () => false, takeOpening: () => null, transition: vi.fn((_motion: unknown, apply: () => void) => apply()) }));
 
 // The stream of the events, as the browser opens it: one that the tests end by hand. It reads no status, as none does.
 class FakeEventSource {
@@ -107,8 +108,10 @@ const retries: (() => void)[] = [];
 const go = (route: Route, back = false) => router.apply(route, back);
 // What the page does as it comes to show another environment, which it hands to the module of the environments.
 let showEnvironment: () => void;
+// What the page has called whenever the inventory is read, which it hands to the module that reads it.
+let inventoryListeners: (() => void)[];
 // What reads the tasks that the page was told of, which it hands to the module that loads them.
-let readTasks: (tasks: Task[]) => void;
+let readTasks: (tasks: Task[], read: number) => void;
 const toolchain = (sdk: string | null): Route => ({ page: "toolchain", sdk, download: false });
 
 beforeAll(async () => {
@@ -130,6 +133,7 @@ beforeAll(async () => {
   await import("./main");
   showEnvironment = vi.mocked(initEnvironments).mock.calls[0][0];
   readTasks = vi.mocked(onTasks).mock.calls[0][0];
+  inventoryListeners = vi.mocked(onInventory).mock.calls.map(([listener]) => listener);
   go(toolchain("nodejs"));
 });
 
@@ -141,11 +145,11 @@ describe("a move of the installed versions that is cancelled", () => {
     const cancelled = { id: 9, operation: "migrate", status: "cancelled", environment: "local" } as Task;
     // The page counts the task as ended as soon as its status says so.
     vi.mocked(watchTasks).mockReturnValueOnce([cancelled]).mockReturnValue([]);
-    readTasks([cancelled]);
+    readTasks([cancelled], 1);
     vi.mocked(outdate).mockClear();
-    readTasks([cancelled]);
+    readTasks([cancelled], 2);
     expect(outdate).not.toHaveBeenCalled();
-    readTasks([{ ...cancelled, finishedAt: "2026-12-11T17:00:00Z" }]);
+    readTasks([{ ...cancelled, finishedAt: "2026-12-11T17:00:00Z" }], 3);
     expect(outdate).toHaveBeenCalledWith("storage");
   });
 });
@@ -252,6 +256,11 @@ describe("the settings", () => {
     FakeEventSource.opened[0].tell("settings");
     expect(settingsChanged).toHaveBeenCalledTimes(1);
     expect(state.doctor.stale).toBe(true);
+  });
+
+  // A key of the configuration that a terminal or another device changed pulses its row where the page learns of it, whichever page is shown.
+  it("have the rows of the keys of the configuration that the inventory changed pulse, as the inventory is read", () => {
+    expect(inventoryListeners).toContain(pulseChangedKeys);
   });
 
   it("are read again whenever their page is opened", () => {

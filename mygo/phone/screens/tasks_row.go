@@ -25,6 +25,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // taskOf returns the task with id as the computer lists it, which a binding follows,
@@ -47,11 +48,13 @@ func (r *Root) taskOf(id int) *ui.Memo[remote.Task] {
 // the button that opens its output under the row. The output is read from the computer
 // only while it is open, so a closed row costs no request. position is the place of
 // the row in its list, and place its place in line while it waits (see waitingPlaces);
-// the row follows them, and its task, in place.
-func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place func() int) ui.Element {
+// the row follows them, and its task, in place. arrives says that the task was queued after the list was shown, whose row then rises into the list; the
+// mark of the row, its stages and its wave are awake while a finger is on the row, and while the task runs (pages.Touches).
+func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place func() int, arrives ...bool) ui.Element {
 	cs := k.Colors()
 	task := r.taskOf(id)
 	places := r.taskPlaces(k)
+	touches := pages.NewTouches(k, taskMotion)
 	open := ui.NewSignal(false)
 	turn := k.Animate(func() float32 { return kit.Flag(open.Get()) }, kit.FastSpatial)
 	status := func() string {
@@ -70,7 +73,10 @@ func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place fu
 		return position == kit.PosLast || position == kit.PosSingle
 	}
 	titleStyle := kit.Emph(kit.BodyLarge)
-	return ui.Column().Key(id).Children(func() {
+	row := ui.Column().Key(id)
+	touches.Attach(row)
+	pages.Live(k, row, len(arrives) > 0 && arrives[0], func() bool { return task.Get().Status == remote.TaskFailed })
+	return row.Children(func() {
 		kit.ListItem(k, func() kit.ListItemSpec {
 			title := taskTitle(task.Get())
 			// An open row has its output under it, so its corners at the bottom are square.
@@ -87,15 +93,17 @@ func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place fu
 				Name: title + ", " + status(),
 				Leading: func(func() kit.Color) {
 					ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						taskLeading(k, task.Get, place)
+						taskLeading(k, task.Get, place, touches)
 					})
 				},
 				SubtitleWidget: func(func() kit.Color) {
 					ui.Column().Children(func() {
 						kit.Label(k, status, kit.Type(kit.BodyMedium), statusColor, kit.Lines(2), kit.Breakable())
-						// A bar for each that waits would move without end in a long line.
-						ui.Show(func() bool { return task.Get().Status == remote.TaskRunning }, func() {
-							taskProgress(k, task.Get)
+						// A bar for each that waits would move without end in a long line. How far the task has come stays for a moment after it ended, while
+						// its mark rings the check, and folds away.
+						running := pages.Linger(k, func() bool { return task.Get().Status == remote.TaskRunning }, pages.Afterglow)
+						kit.Collapsible(k, "running", running, func() {
+							taskProgress(k, task.Get, touches)
 						})
 					})
 				},
@@ -117,69 +125,36 @@ func (r *Root) taskRow(k kit.Ctx, id int, position func() kit.Position, place fu
 	})
 }
 
-// leading is what a row of a task starts with (see taskLeading): its kind, and the
-// plugin whose avatar it is.
-type leading struct {
-	kind int
-	sdk  string
+// taskMotion is how the drawn parts of a row of a task move: for the tail of a finger (kit.PhoneTail).
+var taskMotion = pages.Motion{Tail: kit.PhoneTail}
+
+// taskLeading is what a row of a task starts with, as on the desktop: its place in line while it waits, and else its mark (pages.TaskMark), which says in a
+// face of its own whether the task waits, runs, succeeded, failed or was cancelled, and rings its check or shakes as the task ends. It follows the
+// task and its place; touches wake the mark with the rest of the row.
+func taskLeading(k kit.Ctx, task func() remote.Task, place func() int, touches *pages.Touches) {
+	cs := k.Colors()
+	ui.DynamicOn(func() bool { return task().Status == remote.TaskQueued && place() > 0 }, func(waiting bool) {
+		if !waiting {
+			pages.TaskMark(k, func() pages.MarkSpec { return markOf(task()) }, 32, touches)
+			return
+		}
+		ui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), k.Background(cs.SurfaceContainerHighest), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			kit.Line(k, func() string { return strconv.Itoa(place()) }, kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
+		})
+	})
 }
 
-// The kinds of the start of a row of a task.
-const (
-	leadingPlace = iota
-	leadingQueued
-	leadingRunning
-	leadingFailed
-	leadingAvatar
-	leadingSucceeded
-	leadingCancelled
-)
+// markOf is what the mark of a task shows of it (pages.TaskMark).
+func markOf(task remote.Task) pages.MarkSpec {
+	return pages.MarkSpec{Status: pages.Status(task.Status), Stage: task.Stage, Progress: progressOf(task)}
+}
 
-// taskLeading is what a row of a task starts with, as on the desktop: its place in
-// line while it waits, a spinner while it runs, the error that failed it, and else
-// the avatar of the plugin that it was about. It follows the task and its place.
-func taskLeading(k kit.Ctx, task func() remote.Task, place func() int) {
-	cs := k.Colors()
-	shown := func() leading {
-		t := task()
-		switch {
-		case t.Status == remote.TaskQueued && place() > 0:
-			return leading{kind: leadingPlace}
-		case t.Status == remote.TaskQueued:
-			return leading{kind: leadingQueued}
-		case t.Status == remote.TaskRunning:
-			return leading{kind: leadingRunning}
-		case t.Status == remote.TaskFailed:
-			return leading{kind: leadingFailed}
-		case t.Sdk != "":
-			return leading{kind: leadingAvatar, sdk: t.Sdk}
-		case t.Status == remote.TaskSucceeded:
-			return leading{kind: leadingSucceeded}
-		}
-		return leading{kind: leadingCancelled}
+// progressOf is how far the download of a task has come, from 0 to 1, and negative where the computer says none.
+func progressOf(task remote.Task) float64 {
+	if task.Progress == nil {
+		return -1
 	}
-	ui.DynamicOn(shown, func(shown leading) {
-		switch shown.kind {
-		case leadingPlace:
-			ui.Box().Style(s.Width(32), s.Height(32), s.Radius(16), k.Background(cs.SurfaceContainerHighest), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				kit.Line(k, func() string { return strconv.Itoa(place()) }, kit.Emph(kit.LabelLarge), cs.OnSurfaceVariant, kit.InitialText())
-			})
-		case leadingQueued:
-			kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
-		case leadingRunning:
-			kit.LoadingIndicator(k, func() kit.LoadingSpec {
-				return kit.LoadingSpec{ID: "running", Size: 32, Label: tr("taskStatusRunning")}
-			})
-		case leadingFailed:
-			kit.Icon(k, "error", 24, cs.Error, 1)
-		case leadingAvatar:
-			sdkAvatar(k, shown.sdk, 32)
-		case leadingSucceeded:
-			kit.Icon(k, "succeeded", 24, cs.Primary, 1)
-		default:
-			kit.Icon(k, "cancel", 24, cs.OnSurfaceVariant, 0)
-		}
-	})
+	return *task.Progress
 }
 
 // taskStatus is the status of a task, as core.OrderTasks reads it.
@@ -192,18 +167,30 @@ func waitingPlaces(tasks []remote.Task) map[int]int {
 		func(task remote.Task) string { return task.Environment }, func(task remote.Task) int { return task.ID })
 }
 
-// taskProgress is the bar of a task that waits or runs, which follows it. It is
-// determinate when the computer reports a progress, and it moves without a value when
-// it reports none.
-func taskProgress(k kit.Ctx, task func() remote.Task) {
-	kit.WavyProgress(k, func() kit.WavySpec {
-		t := task()
-		value, indeterminate := 0.0, t.Progress == nil
-		if !indeterminate {
-			value = *t.Progress
-		}
-		return kit.WavySpec{ID: "progress", Value: value, Indeterminate: indeterminate, Label: taskTitle(t)}
-	}).Style(s.MaxWidth(480), s.Margin(4, 0, 0, 0))
+// taskProgress is how far a task that runs has come, which follows it: the stages of an installation, as a row of shapes that fill in turn, and the wave, whose
+// amplitude and speed follow the progress. The wave is determinate when the computer reports a progress, and it moves without a value when it reports none. The
+// parts are awake with the row that touches says; a page that has no row makes its own touches, for the finger that is on it.
+func taskProgress(k kit.Ctx, task func() remote.Task, touches ...*pages.Touches) {
+	own := touches
+	if len(own) == 0 {
+		own = []*pages.Touches{pages.NewTouches(k, taskMotion)}
+	}
+	row := ui.Row().Style(s.Width(pages.TaskWaveWidth), s.MaxWidth(s.Percent(100)), s.Gap(12), s.Align(s.Center), s.Margin(4, 0, 0, 0))
+	if len(touches) == 0 {
+		own[0].Attach(row)
+	}
+	row.Children(func() {
+		ui.Show(func() bool { return task().Operation == remote.OperationInstall }, func() {
+			pages.TaskStages(k, func() pages.StagesSpec {
+				t := task()
+				return pages.StagesSpec{Stage: t.Stage, Progress: progressOf(t), Status: pages.Status(t.Status)}
+			}, own[0])
+		})
+		pages.TaskWave(k, func() pages.WaveSpec {
+			t := task()
+			return pages.WaveSpec{ID: "progress", Label: taskTitle(t), Status: pages.Status(t.Status), Progress: progressOf(t)}
+		}, own[0]).Style(s.Grow(1))
+	})
 }
 
 // taskPanel is the output of a row, under it: the detail of the task, with the
@@ -244,7 +231,8 @@ func (r *Root) taskRowsAndMore(k kit.Ctx, ids func() []int, more func() int, pla
 			kit.ListItem(k, func() kit.ListItemSpec {
 				title := tr("tasksMoreQueued", "count", more())
 				return kit.ListItemSpec{
-					ID: "queued-more", Position: kit.PositionOf(rows()-1, rows()), Title: title, Name: title,
+					// The number rolls as the computer queues more tasks, or the tasks that waited begin to run.
+					ID: "queued-more", Position: kit.PositionOf(rows()-1, rows()), Title: title, TitleCount: more, Name: title,
 					Leading: func(func() kit.Color) {
 						ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 							kit.Icon(k, "queued", 24, k.Colors().OnSurfaceVariant, 0)

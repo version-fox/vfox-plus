@@ -61,7 +61,7 @@ func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key f
 			}
 			if !theme.Transitions || theme.ReducedMotion {
 				// Without a transition the view is made where it is, and the layers that a transition draws its children in are
-				// not made: a pose that only moves it brings it into place.
+				// not made: moving it into place (arrive) takes none.
 				pose := s.Transform{Y: riseFrom}
 				if kind == SharedAxisX {
 					pose = s.Transform{X: slideFrom * from}
@@ -85,26 +85,39 @@ func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key f
 	})
 }
 
-// Collapsible shows what build makes while open is true (a bool, or a function, signal or memo of one, which it follows),
-// so that content appears and disappears by growing where the theme draws transitions: under a height that follows a
-// spring. Where it draws none, the content is there while the section is open, and not while it is shut. id names it for
-// the automation of the end-to-end tests.
+// CollapseRoom is the style of a part that comes to a column, or goes from it, after the window was shown, such as a section that
+// is there while there is something to list in it, or the line that says there is nothing: the room that it takes grows from
+// nothing as it comes and collapses to nothing as it goes, on the default spatial spring, its siblings following and its content
+// clipped to that room. It is what CollapseRows has the rows of a list do, and what Collapsible has its content do, and it draws
+// no layer, as they do not (the theme draws no transitions, Theme.Transitions, whose layers cost memory:
+// docs/en/dev/memory.md#motion-and-memory; a test holds this to none). It is used in the builder of what shows the part
+// (ui.Show, ui.DynamicOn), on the element that is made for it, which is gone, with the room that it took, once it has collapsed
+// out. What the window is made with does not move: the page that has it arrives as a whole. Where the theme moves nothing
+// (Theme.ReducedMotion), or the desktop asks for less motion, it comes and goes at once.
+//
+// What the part needs, as the screens that swap one tab for another found out:
+//
+//   - It needs a definite height. Grow(1) on the wrapper of the part defeats the collapse.
+//   - A wrapper that is as high as its content, around a list that scrolls, starts to collapse from the whole height of its content and not
+//     from the room that there is on the screen: from 1,580 dp where the room is 828 dp, which is a jump.
+//   - With Height(Fill) the part does not animate as it comes (its Enter is not seen): the tab that comes is already at its full height,
+//     and it is revealed by the collapse of the tab that goes, so that the height that shows in all stays the same through the change.
+func CollapseRoom(k Ctx) s.Attr { return rowCollapse(k.Env) }
+
+// Collapsible shows what build makes while open is true (a bool, or a function, signal or memo of one, which it follows), so
+// that content appears and disappears by growing: the room that it takes follows the default spatial spring, as that of a row
+// of a list does (CollapseRoom), the sections and the lines after it follow, and it makes no layer. The content that the window is
+// made with, in a section that is open, is in place from the first frame: the page that has it arrives as a whole. Where the
+// theme moves nothing (Theme.ReducedMotion), or the desktop asks for less motion, the content is there while the section is open
+// and not while it is shut. id names it for the automation of the end-to-end tests.
 func Collapsible[V ui.BoolValue](k Ctx, id string, open V, build func()) ui.Element {
-	env := k.Env
 	el := ui.Column().Style(s.Overflow(s.ClipY))
 	if id != "" {
 		el.Key(id)
 	}
 	return el.Children(func() {
 		ui.Show(open, func() {
-			content := ui.Column()
-			if env.theme.Peek().Transitions {
-				content.Style(s.Dynamic(func() s.Attr {
-					return s.Of(s.Enter(s.Collapse(true)), s.Exit(s.Collapse(true)),
-						transition(env.theme.Get(), DefaultSpatial, ui.Transition{Size: true}))
-				}))
-			}
-			content.Children(build)
+			ui.Column().Style(CollapseRoom(k)).Children(build)
 		})
 	})
 }

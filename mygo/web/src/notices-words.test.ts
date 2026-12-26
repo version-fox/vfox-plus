@@ -59,7 +59,6 @@ const plain: [string, string?][] = [
   ["noticesShowAll"],
   ["noticesNothing"],
   ["noticesEmptyTitle"],
-  ["noticesEmptyBody"],
   ["noticesLoadError"],
   ["noticesOld", "phoneNoticesOld"],
   ["actionUndo"],

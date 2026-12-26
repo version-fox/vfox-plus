@@ -61,10 +61,10 @@ func TestSavingTheEnvironmentKeepsTheVariablesSetElsewhere(t *testing.T) {
 	// The options of Node.js set its mirror.
 	ta.button("Toolchain")
 	ta.item("nodejs")
-	ta.openTab("Options")
+	ta.openOptionsTab()
 	ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.loaded()
-	ta.button("Change")
+	ta.button("Change Download mirror")
 	ta.button("npmmirror")
 	ta.button("Save")
 	const mirror = "VFOX_NODEJS_MIRROR=https://npmmirror.com/mirrors/node"
@@ -170,7 +170,7 @@ func tallSettings(t *testing.T, runner *testsupport.FakeProcessRunner) *testApp 
 	ta.button("Settings")
 	ta.until("the vfox configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 	ta.loaded()
-	ta.button("Advanced")
+	ta.item("Advanced")
 	return ta
 }
 
@@ -493,7 +493,7 @@ func TestASettingThatCannotBeSavedIsNotSaidToBeSaved(t *testing.T) {
 		ta.button("Options")
 		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 		ta.loaded()
-		ta.button("Change")
+		ta.button("Change Download mirror")
 		ta.button("npmmirror")
 		ta.button("Save")
 		ta.mustText(notSaved)
@@ -722,7 +722,7 @@ func TestTheSettingsOfVfoxShowWhatIsNeededAsItIs(t *testing.T) {
 	ta.click(kit.RoleSwitch, "Download through a proxy")
 	ta.until("the address of the proxy", func() bool { return ta.text("Proxy URL") })
 	close(answer)
-	ta.button("Advanced")
+	ta.item("Advanced")
 	ta.mustText("Request timeout")
 }
 
@@ -751,4 +751,27 @@ func TestResettingAValueOfTheConfigurationIsUndone(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
 	ta.button("Undo")
 	ta.until("the value back", func() bool { return len(ta.runner.Calls("config registry.address https://plugins.example")) == 1 })
+}
+
+// The numbers of the lines of the environment variables that are not KEY=VALUE are a list, which the language writes with its own
+// separator, as the other lists of the window.
+func TestTheLinesThatAreNotKeyValueAreListedWithTheSeparatorOfTheLanguage(t *testing.T) {
+	for _, c := range []struct {
+		language settings.LanguagePreference
+		said     string
+		save     string
+	}{
+		{settings.LanguageEnglish, "Lines 2, 4 are not KEY=VALUE.", "Save"},
+		{settings.LanguageSimplifiedChinese, "第 2、4 行不是 KEY=VALUE 格式。", "保存"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			ta := defaultApp(t)
+			ta.button("Settings")
+			ta.inLanguage(c.language)
+			ta.settle()
+			ta.fill(ta.environmentField(), "HTTP_PROXY=http://proxy.example:8080\nwhat\nGOPROXY=https://goproxy.cn\nwhatever", false)
+			ta.button(c.save)
+			ta.mustText(c.said)
+		})
+	}
 }

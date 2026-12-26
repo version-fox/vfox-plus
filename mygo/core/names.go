@@ -14,7 +14,10 @@
 
 package core
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // IsPath reports whether name is more than one name in a folder: it holds a `/`
 // or a `\`, or is `.` or `..`. vfox joins versions into the paths of its folders
@@ -50,4 +53,57 @@ func IsValidPluginName(name string) bool {
 		}
 	}
 	return true
+}
+
+// IsValidVersion reports whether version can be handed to vfox: it is not empty,
+// does not look like a flag, holds no white space, no control character and no
+// character that a shell reads as more than a name, and no `@`, and is not a path
+// (see IsPath).
+//
+// It is the one rule of the application for a version, as IsValidPluginName is for a
+// plugin: the client of vfox takes it for every command that names a version, and the
+// versions that a group remembers are held to it too, whether the person made them,
+// an undo put them back or a file brought them in, so that what is stored is what a
+// command can be made of. It lives here and not in the client, so that the settings
+// can hold a file to it without depending on the client of vfox.
+func IsValidVersion(version string) bool {
+	return version != "" && !strings.HasPrefix(version, "-") && !strings.ContainsFunc(version, forbiddenInVersion) && !IsPath(version)
+}
+
+// shellCharacters are the characters of a command line that the shells give a
+// meaning of their own: the substitution of a command or of a variable, the end of
+// a command and the pipes and redirections after it, the quotes, the globs, the
+// history and brace expansions, a comment and the escape. A version never holds
+// one (the versions of the plugins are made of letters, digits and `. - _ + ~ : ,`),
+// and the lines that the application writes for a person to paste into a terminal
+// or to run in one (`vfox exec …`) carry the version as it is: a plugin chooses
+// what it calls a version, and `1.0$(curl${IFS}x|sh)` is no version that may reach
+// them. The backslash is here for those who ask about the characters alone: it
+// makes a path (see IsPath) before it makes anything else.
+const shellCharacters = "$()&|;<>`'\"\\*?![]{}#"
+
+// forbiddenInVersion reports whether a version may not hold r: the `@` that
+// separates it from the plugin, a character of shellCharacters, and any white
+// space, control or format character (a zero-width space, a mark that turns the
+// direction of the text), which a plugin or a person would see as the end of the
+// version or not see at all. The `\s` of Go's regular expressions is only
+// `[\t\n\f\r ]`, and lets through the no-break space, the vertical tab, the
+// separators of lines and NUL.
+func forbiddenInVersion(r rune) bool {
+	return r == '@' || strings.ContainsRune(shellCharacters, r) || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
+}
+
+// IsValidSearchArgument reports whether argument can follow the name of a plugin in
+// `vfox search`: it is not empty, does not look like a flag that vfox could take, and
+// holds no white space and no control character, which a plugin would see as several
+// arguments or as none.
+//
+// It is the rule that the command holds every argument to, and what the settings hold
+// the choice of a search that a file brings in to. Which arguments a plugin takes is
+// not for it to say: that is the search of the profile of the plugin, whose choices
+// the settings do not know.
+func IsValidSearchArgument(argument string) bool {
+	return argument != "" && !strings.HasPrefix(argument, "-") && !strings.ContainsFunc(argument, func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	})
 }

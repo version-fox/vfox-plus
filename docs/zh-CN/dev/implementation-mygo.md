@@ -64,7 +64,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | 运行 | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | 格式检查（CI 有差异即失败） | `golangci-lint fmt --diff` |
 | Lint（CI 有发现即失败） | `golangci-lint run` 与 `golangci-lint run --build-tags e2e`，以及 `go vet ./...` |
-| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时 | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-run`、`-count=1` 等参数会传给两次运行） |
+| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时；再加第三遍，把卡一帧耗时的测试（图画、桌面的页面与控件、手机端应用的屏幕）不带竞态检测与覆盖率计数器、一次一个包地跑一次，预算按机器的速度放宽，最多 3 倍，处理器不足四个时再按比例放宽（两个放宽 2 倍；只有一个时这些测试跳过；多于四个时按四个计时） | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-count=1` 等参数会传给三次运行，第三遍无论 `-run` 写什么都跑它的清单） |
 | 屏幕普查（单元测试在 `-race` 下跳过它） | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | 覆盖率门禁 | `vfxtool coverage coverage.out` |
 | `.deb`、`.tar.gz`、`.msix`、`.msixbundle` | 见[打包](#打包) |
@@ -135,8 +135,9 @@ Go 模块与构建缓存。
   （[`automation_e2e.go`](../../../mygo/automation_e2e.go)）：`MYGO_AUTOMATION` 指定 Unix 套接字时，
   应用在其上监听，应答这些请求：列出窗口元素（给屏幕阅读器的那些，带组件设的 key）、按下元素、
   填写输入框、发送按键、截取窗口。场景在 [`shared/tooling`](../../../shared/tooling)
-  （`internal/e2erun`）；应用里没有场景代码，只有离线测试插件的配置档案与窄布局的窗口尺寸
-  （`VFOX_PLUS_E2E_WINDOW`，形如 `宽x高`）：
+  （`internal/e2erun`）；应用里没有场景代码，只有离线测试插件的配置档案、窄布局的窗口尺寸
+  （`VFOX_PLUS_E2E_WINDOW`，形如 `宽x高`），以及让场景看到并回答应用在窗口之外做的事的那几处：
+  剪贴板、文件选择器，和它去问的新版本（[这些变量](contributing.md#截图)）：
 
   ```sh
   vfxtool build --e2e build/vfox-plus-e2e
@@ -148,9 +149,15 @@ Go 模块与构建缓存。
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
-  `fake` 对夹具假 vfox，先在应用从未运行过的电脑上（主目录是空的，没有设置文件夹，vfox 在 `PATH` 里找）安装一个版本，再在已有设置的电脑上跑；`python` 对同一个假 vfox，但机器上装着 Python，`real` 对带离线测试插件及其服务器的真实 vfox。`tray` 是托盘图标：在 Linux 上对着一个
+  只指定了 X 显示、没指定 Wayland 时（`xvfb-run` 就是这样），场景把应用固定在 X 上（`GDK_BACKEND=x11`）：否则 GTK 会自己找到
+  桌面的 Wayland 合成器（例如 WSLg 的），把窗口开到那里。
+
+  `fake` 对夹具假 vfox，先在应用从未运行过的电脑上（主目录是空的，没有设置文件夹，vfox 在 `PATH` 里找）安装一个版本，再在已有设置的电脑上跑，最后（`features`）在有项目的电脑上跑应用伸到窗口之外的功能：建一个项目分组、给分组设一个版本（`vfox use --project` 在每个项目的文件夹里运行，假 vfox 的日志说明了这一点；场景像 vfox 那样在撤销之前与之后写下项目的 `.vfox.toml`，因为撤销要重新读它们）并撤销；预览一份计划、应用它并撤销，最后一条命令先撤；复制 `vfox exec`，在 Linux 上打开终端，并用设置里的编辑器打开项目，这两者都是记下自己如何被启动的替身；把设置导出到场景选定的文件，改动之后再导入，并撤销；以及显示场景提供的新版本的发布说明。`fake` 的最后两个会话是图画的动效（`motion` 与 `motion-reduced`，
+[`motion.go`](../../../shared/tooling/internal/e2erun/motion.go)）：在已经装过一个版本的电脑上（概览因此有两幅图画），它们在页面显示后，于入场结束时归于静止，静止时 3 秒内
+一帧也不要，指针在上面时画帧，指针离开后再画一条尾巴的时间，键盘和滚轮也能唤醒它们；工具链的行没有帧数，就看窗口要不要帧；设置里把动效设为“减少”（以及一开始就是这个设置）时，什么都不动
+（数值见[触碰即醒](design-system.md#触碰即醒)）。`python` 对同一个假 vfox，但机器上装着 Python，`real` 对带离线测试插件及其服务器的真实 vfox。`tray` 是托盘图标：在 Linux 上对着一个
   替身托盘宿主，它需要 `dbus-run-session` 给的会话总线（见[托盘](architecture.md#托盘)），
-  在 Windows 上对着本机的任务栏。在 Linux 上 `tray` 还让宿主重启一次，`tray-late` 让宿主在窗口关闭之后才出现，图标两次都跟着宿主走。`tray-gnome` 是同一个图标对着一个没有屏幕的真实 GNOME Shell，它在
+  在 Windows 上对着本机的任务栏。在 Linux 上 `tray` 还让宿主重启一次，`tray-late` 让宿主在窗口关闭之后才出现，图标两次都跟着宿主走。`lightweight` 单独测轻量模式（不允许其他设备）：只有开了该模式，窗口关闭后应用才带着图标继续运行，图标能把窗口带回来，再关掉该模式后，应用随窗口一起结束。`tray-gnome` 是同一个图标对着一个没有屏幕的真实 GNOME Shell，它在
   `shared/sandbox/gnome.Dockerfile` 的容器里（需要 Docker；构建产物以挂载方式放进去）：
 
   ```sh
@@ -188,7 +195,9 @@ Go 模块与构建缓存。
 
   同一个任务还用 `vfxtool web-check` 在运行器的无头 Chrome 里驱动网页界面（`mygo/web` 的单元测试只在假 DOM 上驱动它）。
   它启动允许了其他设备的端到端构建（在假 vfox 的“装有全部官方插件的机器”上）和网关程序，再次扮演浏览器前的人：在网关页面上
-  配对，安装一个 Node.js 版本，用代理的 HTML 页面回应一次安装请求并读页面对它怎么说，在五种窗口、两种语言、两种配色里给各页面
+  配对，安装一个 Node.js 版本，用代理的 HTML 页面回应一次安装请求并读页面对它怎么说，驱动页面最近新增的功能（计划、GitHub 替身
+  发布的新版本的更新说明、项目分组和备份），记录点击之后的每一帧，看面板的各步与其行的收起是否按弹簧在动、
+  要求减少动态效果时是否根本不动（[动效](design-system.md#动效)），在五种窗口、两种语言、两种配色里给各页面
   做普查并对照[设计系统的预算](design-system.md#预算)，最后在另一个标签页里让网关忘掉应用，之后页面必须转到浏览器重新配对的地方。
   浏览器控制台里的错误会让它失败，只有某一步故意引起的请求失败除外（[审查界面](contributing.md#审查界面)）：
 
@@ -280,8 +289,8 @@ Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，
 用 `g_set_prgname` 设置），与桌面入口对应。Go 模块、Go 标准库、移植代码与图标
 许可证装为 `/usr/share/doc/vfox-plus/THIRD-PARTY-LICENSES` 并在应用内展示
 （[`NOTICE.txt`](../../../mygo/NOTICE.txt) 存移植声明；其余由 `vfxtool golicenses` 为每个发布构建收集，
-Windows 包与手机应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
-手机应用在设置里展示同一个文件（[许可证](packaging-android.md#许可证)）。
+Windows 包与手机端应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
+手机端应用在设置里展示同一个文件（[许可证](packaging-android.md#许可证)）。
 
 包依赖 GTK 4.14 或更高，即 mygo 能运行的最早版本（`libgtk-4-1`，含 mygo 加载的 GLib、
 Pango、Cairo 等）、fontconfig 与字体（`fonts-ubuntu` 或 `fonts-noto-core`），推荐中文

@@ -111,7 +111,9 @@ func (s *Service) onEvent(client *remote.Client, kind, environment string) {
 			s.pictures.dirty = true
 		}
 	case remote.EventWeb:
-		s.web.dirty = true
+		// The computer says web too as a device pairs or is revoked (docs/en/dev/remote-protocol.md), so that the list of the paired
+		// devices is out of date with it.
+		s.web.dirty, s.devices.dirty = true, true
 	case remote.EventSettings:
 		// The event names no environment: the settings that are read are those of the one shown, as is the health, since the
 		// findings that a person ignores are settings.

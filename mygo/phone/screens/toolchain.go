@@ -28,6 +28,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // toolchainTab is the toolchain tab, which lists the plugins that are installed, with
@@ -43,6 +44,7 @@ func (r *Root) toolchainTab(k kit.Ctx) {
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		kit.PageHeader(k, func() string { return tabTitle(app.TabToolchain) }, "", nil,
+			func() { r.paletteButton(k) },
 			func() {
 				kit.IconButton(k, func() kit.IconButtonSpec {
 					return kit.IconButtonSpec{
@@ -103,7 +105,7 @@ func (r *Root) sdkListBody(k kit.Ctx, inventory func() app.Resource[remote.Inven
 		r.sdkInventory(k, inventory, func(inv func() remote.Inventory) {
 			installed := func() []remote.InstalledSdk { return inv().Installed.Value }
 			ui.Show(func() bool { return len(installed()) == 0 }, func() {
-				r.sdkNoPlugins(k)
+				r.sdkNoPlugins(k, func() bool { return inventory().Loading() })
 			}, func() {
 				ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 					ui.Column().Style(s.Padding(12, 16, 4, 16)).Children(func() {
@@ -133,7 +135,7 @@ func (r *Root) sdkListBody(k kit.Ctx, inventory func() app.Resource[remote.Inven
 							}}}
 						})
 					}, func() {
-						r.sdkRows(k, matches.Get, limit)
+						r.sdkRows(k, matches.Get, limit, func() bool { return inventory().Loading() })
 					})
 				})
 			})
@@ -142,15 +144,17 @@ func (r *Root) sdkListBody(k kit.Ctx, inventory func() app.Resource[remote.Inven
 }
 
 // sdkNoPlugins says that no plugin is installed, and offers the plugin registry,
-// where one is added.
-func (r *Root) sdkNoPlugins(k kit.Ctx) {
-	statusView(k, func() kit.StatusSpec {
+// where one is added. A finger pulls the message down as it does the list, to read
+// the plugins again, and the indicator spins while busy says that they are read: one
+// may have been installed on the computer since.
+func (r *Root) sdkNoPlugins(k kit.Ctx, busy func() bool) {
+	pullableStatus(k, func() kit.StatusSpec {
 		return kit.StatusSpec{
 			Icon:    "toolchain",
 			Title:   tr("phoneNoSdks"),
 			Actions: []func(){func() { r.addPluginButton(k, "sdkAddPlugin") }},
 		}
-	})
+	}, busy, r.service.Refresh)
 }
 
 // sdkMatching returns the plugins whose names contain query, without regard to case.
@@ -167,11 +171,14 @@ func sdkMatching(installed []remote.InstalledSdk, query string) []remote.Install
 }
 
 // sdkRows makes the rows of the plugins that match, the first page of them at once,
-// with the button that shows the next page, in a scrolling list. It follows plugins.
-func (r *Root) sdkRows(k kit.Ctx, plugins func() []remote.InstalledSdk, limit *ui.Signal[int]) {
-	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
+// with the button that shows the next page, in a scrolling list. It follows plugins. A finger pulls the list down to read the plugins
+// again, as the button of the title does, and the indicator spins while busy says that they are read.
+func (r *Root) sdkRows(k kit.Ctx, plugins func() []remote.InstalledSdk, limit *ui.Signal[int], busy func() bool) {
+	// The plugins settle in one after another as the page is shown (pages.Arrival): the first eight, and the others where they are.
+	var arrival pages.Arrival
+	refreshable(ui.ScrollView().Style(s.Grow(1), s.Shrink(1)), busy, r.service.Refresh).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
-			kit.ListGroup(k, func() []kit.ListItemSpec {
+			arrival.Group(k, "sdks", 0, func() []kit.ListItemSpec {
 				all := plugins()
 				shown := min(limit.Get(), len(all))
 				rows := make([]kit.ListItemSpec, 0, shown)
@@ -218,7 +225,11 @@ func (r *Root) sdkRow(k kit.Ctx, name string, plugins func() []remote.InstalledS
 				})
 			})
 		},
-		Subtitle: versionCount(len(sdk().Versions)),
+		// The number of versions rolls as one is installed or removed while the list is watched.
+		SubtitleWidget: func(func() kit.Color) {
+			kit.Counted(k, func() string { return versionCount(len(sdk().Versions)) }, func() int { return len(sdk().Versions) },
+				kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
+		},
 		Trailing: func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Show(func() bool { return sdk().HasCurrent }, func() {

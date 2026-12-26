@@ -161,15 +161,15 @@ GTK 4 与字体是应用启动时要加载的；它用处理器绘制，不需�
 `shared/sandbox/gnome.Dockerfile` 的容器里运行，所以需要 Docker。构建、测试与打包的命令见
 [mygo 指南](implementation-mygo.md#日常命令)。
 
-`vfxtool webheap` 给 Web 界面截图（拍一个页面，或 Java 发行版之类的场景），附带看一眼它的 JavaScript 堆做本地诊断，
+`vfxtool webheap` 给网页界面截图（拍一个页面，或 Java 发行版之类的场景），附带看一眼它的 JavaScript 堆做本地诊断，
 `vfxtool gateway-shots` 拍网关各页的截图，它们都驱动一个讲 DevTools Protocol 的 Chrome：用
 `--chrome` 指定，或让工具去找 `google-chrome`、`chromium` 之类（见[截图](contributing.md#截图)，
 那里还说明了哪种 Chrome 能给出你要的尺寸）。对真实 vfox 的端到端场景在沙箱里运行，沙箱自带固定版本的
 vfox，所以不会碰你的 `~/.vfox`。
 
-## Node 与 Web 界面
+## Node 与网页界面
 
-Web 界面是 TypeScript 加 Vite，源码在 `mygo/web`（Node 22.12 起；开发容器与 CI 装 Node 26）。
+网页界面是 TypeScript 加 Vite，源码在 `mygo/web`（Node 22.12 起；开发容器与 CI 装 Node 26）。
 它的构建把页面打成 `mygo/gateway/webapp.html` 这单个文件供网关嵌入，所以仓库里的页面是生成物：
 改源码，别改页面。
 
@@ -284,7 +284,8 @@ Windows 更新提供的更新，重启，运行 `wsl --shutdown`，再按上面�
   `--check-restore` 会清掉它的数据，`--mobile-network` 会暂时关掉它的 WiFi。adb 经网络连上的设备（`HOST:PORT`，或无线调试
   广播的名字）则保留 WiFi：关掉它会断开 adb 的连接，运行就再也打不开它了。运行切换过的东西（WiFi 与移动数据、主题、文字
   粗细，以及 `--check-restore` 时的备份开关与传输方式）在运行结束时恢复原样，被 Ctrl-C 或 SIGTERM 中断时也一样；再按一次
-  Ctrl-C 立即退出，尚未恢复的就保持原样。
+  Ctrl-C 立即退出，尚未恢复的就保持原样。`--check-live-scan 文件` 会把图片写到模拟器启动时当作后置相机来读的那个文件里
+  （`-camera-back imagefile:文件`，见[打包页](packaging-android.md#持续集成)），`--check-palette` 会把应用的屏幕语言切到中文再切回来。
 
 ### 自己的模拟器
 
@@ -296,13 +297,13 @@ export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
 avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
-emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu lavapipe &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 启动完成后是 1，约一分钟
 ```
 
 `pixel_6` 是 1080×2400、420 dpi，和 CI 的模拟器一样。`~/.android/avd/pixel6.avd/config.ini` 里有
 `hw.camera.back=virtualscene` 时，模拟器的后置摄像头显示一间客厅（`avdmanager` 写的是 `emulated`，只是一段
-普通动画）。手机端应用用原生界面，它的画面由 GPU 绘制，所以模拟器要有 GPU：保留 `-gpu swiftshader_indirect`（CI 测内存用的软件 GPU），或改用 `-gpu host`（本机的 GPU）；屏幕上画着大图时模拟器退出的话，用 CI 拍指南用图时用的 `-gpu lavapipe`。去掉 `-no-window` 就能在显示器上
+普通动画）。手机端应用用原生界面，它的画面由 GPU 绘制，所以模拟器要有 GPU：保留 `-gpu lavapipe`（CI 测内存、拍指南用图用的软件 GPU），或改用 `-gpu host`（本机的 GPU）；`-gpu swiftshader_indirect` 下，屏幕上画着大图时模拟器会退出。去掉 `-no-window` 就能在显示器上
 （WSLg）看到模拟器。不想自己构建、直接装 CI 构建好的 APK，可以从该 Pull Request 的运行里下载：
 `gh run download RUN -n vfox-plus-android-amd64`。
 

@@ -38,8 +38,10 @@ import {
   type Stream,
 } from "./atlas-model";
 import { CROWD_SIZE, toolVersion } from "./atlas-crowd";
+import { bubbles, clouds, contact, events, fireflies, island, Life, pointerLight, texture, water as lifeWater, type Drawn as LifeDrawn, type LifeFrame, type Pose } from "./atlas-life";
+import { trackerOf } from "./atlas-touch";
 import type { Point, Size } from "./camera";
-import { alpha, avatarColors, BLACK, css, mix, type Color } from "./color";
+import { alpha, avatarColors, BLACK, css, mix, WHITE, type Color } from "./color";
 import { initial, initialScale, shorten, stableHash } from "./dom";
 import { CORNER, type Painter, type Rect } from "./paint";
 import { RIM_WIDTH, see, shore, type Water as RiverWater } from "./river";
@@ -60,6 +62,19 @@ const BORDER_DASH = 3.6;
 
 const square = (at: Point, side: number): Rect => ({ x: at.x - side / 2, y: at.y - side / 2, w: side, h: side });
 
+/** The life of the maps that are drawn, by the context of the canvas that each draws on, which stays the same from one frame to the next. */
+const lives = new WeakMap<object, Life>();
+
+/** The life (atlas-life.ts) that a painter keeps between the frames of a map. */
+function lifeOf(painter: Painter): Life {
+  let life = lives.get(painter.ctx);
+  if (!life) {
+    life = new Life();
+    lives.set(painter.ctx, life);
+  }
+  return life;
+}
+
 /** Draws the map into a picture of `size`. */
 export function drawAtlas(painter: Painter, frame: AtlasFrame, size: Size, texts: AtlasTexts): void {
   const bounds = { x: 0, y: 0, w: size.w, h: size.h };
@@ -75,12 +90,21 @@ interface Drawn {
   stream: Stream;
   water: RiverWater;
   hues: Hues;
+  /** How far it glows as one of the lineage of what is lit, from 0 to 1, on the spring of the map (atlas-life.ts). */
+  glow: number;
 }
 
 class AtlasScene {
   /** The colour of the land of the map. */
   private readonly land: Color;
   private readonly runes: Map<string, number>;
+  /** The small detail of the map (atlas-life.ts), and what it takes of this frame. */
+  private readonly life: Life;
+  private readonly lifeFrame: LifeFrame;
+  /** The rivers as they were drawn, whose water the lanterns and the glints are on. */
+  private lifeDrawn: LifeDrawn[] = [];
+  /** How the island of the node that is being drawn is posed: as it leans, floats, breathes and pops. */
+  private pose: Pose = { k: 1, turn: 0, dx: 0, dy: 0 };
 
   constructor(
     private readonly p: Painter,
@@ -89,13 +113,45 @@ class AtlasScene {
   ) {
     this.land = mix(p.cs.surfaceContainerLow, p.cs.primaryContainer, 0.24);
     this.runes = labelRunes(f.map, f.camera, f.text, texts.global);
+    this.life = lifeOf(p);
+    const host = (p.ctx.canvas as HTMLCanvasElement | undefined)?.parentElement;
+    this.lifeFrame = {
+      camera: f.camera,
+      map: f.map,
+      now: f.now,
+      energy: f.energy,
+      phase: f.flow,
+      reveal: f.reveal,
+      still: f.still,
+      lit: f.lit,
+      lineage: f.lineage,
+      fade: (id) => f.looks.get(id)?.fade ?? 0,
+      crowded: !!f.camera.crowd,
+      touch: f.touch !== undefined ? f.touch : trackerOf(host),
+    };
+    this.life.begin(this.lifeFrame);
   }
 
   draw(): void {
+    const { life } = this;
+    const { cs } = this.p;
+    const { camera } = this.f;
     this.ground();
+    texture(this.p, life, camera, cs, this.land);
+    clouds(this.p, life, camera, cs, this.f.reveal);
     this.rivers();
     const nodes = farthestFirst(this.f.map, this.f.camera);
     for (const node of nodes) this.shore(node);
+    // What lives on the land and the water: the light of the pointer, the shadows under the islands, the lanterns, the rings that
+    // a press and a change of state sent out, and the fireflies.
+    pointerLight(this.p, life, camera, cs);
+    for (const node of nodes) {
+      contact(this.p, life, this.lifeFrame, node, appear(node.layer, this.f.reveal), camera.crowd && node.kind === "plugin" ? CROWD_SIZE : NODE_SIZE);
+      bubbles(this.p, life, camera, cs, node);
+    }
+    lifeWater(this.p, life, this.lifeFrame, cs, this.lifeDrawn);
+    events(this.p, life, camera, cs, this.f.now);
+    fireflies(this.p, life, this.lifeFrame, cs);
     // The farthest first, so that a node in front covers one behind it.
     for (const node of nodes) {
       if (node.id !== this.f.lit) this.node(node, this.runes.get(node.id)!);
@@ -115,6 +171,7 @@ class AtlasScene {
       { z: 0, w: 1, d: 1 },
       { z: 0.14, w: 0.9, d: 0.86 },
       { z: 0.42, w: 0.72, d: 0.62 },
+      { z: 0.66, w: 0.5, d: 0.4 },
     ];
     rings.forEach((ring, i) => {
       const w = half * ring.w;
@@ -129,7 +186,9 @@ class AtlasScene {
         ctx.fillStyle = css(this.land);
         ctx.fill();
       }
-      this.p.strokePath(mix(this.land, cs.outlineVariant, i ? 0.45 : 0.8), 1);
+      // The contours glimmer in turn while the map is awake, and those of the hill are dashed, as those of a chart are.
+      const edge = mix(mix(this.land, cs.outlineVariant, i ? 0.45 : 0.8), cs.primary, this.life.glimmer(i));
+      this.p.strokePath(edge, 1, i ? [3, 3] : []);
     });
     const size = CAPTION * this.f.text;
     this.texts.bands.forEach((text, layer) => {
@@ -146,17 +205,28 @@ class AtlasScene {
   private rivers(): void {
     const drawn = streams(this.f).map((stream): Drawn => {
       let hues = riverHues(this.p.cs, this.land, stream.sdk);
-      if (this.f.lit) {
-        hues = stream.related ? { ...hues, rim: mix(this.land, this.p.cs.primary, 0.75) } : toward(hues, this.land, 0.72 * stream.fade);
-      }
+      // The rim of a river of the lineage of what is lit glows, wider, as the lineage comes and goes (atlas-life.ts).
+      const glow = this.life.link(stream.index).glow.x;
+      if (this.f.lit && !stream.related) hues = toward(hues, this.land, 0.72 * stream.fade);
+      if (glow > 0) hues = { ...hues, rim: mix(hues.rim, mix(this.land, this.p.cs.primary, 0.75), glow) };
       if (stream.quiet) hues = toward(hues, this.land, 0.35);
-      return { stream, water: see(stream.channel, this.f.camera), hues };
+      return { stream, water: see(stream.channel, this.f.camera), hues, glow };
     });
     for (const group of [drawn.filter((d) => !d.stream.related), drawn.filter((d) => d.stream.related)]) {
       group.forEach((d) => this.bed(d));
       group.forEach((d) => this.fill(d));
       group.forEach((d) => this.ripples(d));
     }
+    this.lifeDrawn = drawn.map((d) => ({
+      index: d.stream.index,
+      water: d.water,
+      hues: d.hues,
+      state: d.stream.link.state,
+      front: d.stream.front,
+      quiet: d.stream.quiet,
+      related: d.stream.related,
+      seed: d.stream.channel.seed,
+    }));
   }
 
   // A colour of a river that is not of the lineage of the lit node, faded toward the ground as its nodes are.
@@ -166,7 +236,7 @@ class AtlasScene {
 
   // What lies under the water of a river: its rim, or the dry bed of a version that is missing, or the bed that an
   // installation fills.
-  private bed({ stream, water, hues }: Drawn): void {
+  private bed({ stream, water, hues, glow }: Drawn): void {
     const { cs } = this.p;
     const toned = (t: number) => this.faded(stream, mix(this.land, cs.tertiary, t));
     const wrong = (t: number) => this.faded(stream, mix(this.land, cs.error, t));
@@ -188,7 +258,7 @@ class AtlasScene {
       }
       default:
         // A river that rests has no rim, which halves what it takes to draw.
-        if (!stream.quiet) ribbon(this.p, water, stream.front, RIM_WIDTH, (t) => mix(this.land, hues.rim, 0.55 + 0.45 * t));
+        if (!stream.quiet) ribbon(this.p, water, stream.front, RIM_WIDTH * (1 + 1.4 * glow), (t) => mix(this.land, hues.rim, 0.55 + 0.45 * t));
     }
   }
 
@@ -210,7 +280,8 @@ class AtlasScene {
     const installing = stream.link.state === "installing";
     const light = installing ? mix(this.land, cs.surface, 0.7) : hues.light;
     const deep = installing ? this.faded(stream, cs.tertiary) : hues.deep;
-    current(this.p, water, this.f.flow, stream.front, stream.channel.seed, light, deep);
+    // The current is hurried as the river glows, and keeps the seconds that it was hurried by.
+    current(this.p, water, this.f.flow + this.life.link(stream.index).boost, stream.front, stream.channel.seed, light, deep);
     if (installing && stream.front < 1) wavefront(this.p, water, stream.front, this.f.flow, this.faded(stream, cs.tertiary));
   }
 
@@ -224,7 +295,8 @@ class AtlasScene {
     const look = this.f.looks.get(node.id)!;
     const tint = (color: Color) => mix(color, this.land, 0.65 * look.fade);
     const at = foot(node, camera.halfWidth, camera.crowd);
-    const spread = (x: number, z: number, rx: number, rz: number, color: Color) => pool(this.p, camera, x, z, rx * grown, rz * grown, tint(color));
+    const swell = grown * this.life.swell(node);
+    const spread = (x: number, z: number, rx: number, rz: number, color: Color) => pool(this.p, camera, x, z, rx * swell, rz * swell, tint(color));
     const reeds = (x: number, z: number) => this.reeds(tint(mix(this.land, cs.tertiary, 0.75)), x, z, node.id);
     switch (node.kind) {
       case "plugin": {
@@ -283,7 +355,7 @@ class AtlasScene {
     const base = camera.at(x, 0, z);
     const stems = Array.from({ length: 5 }, (_, i): [Point, Point] => {
       const off = (i - 2) * 0.055;
-      const sway = Math.sin(this.f.flow * 1.4 + i + h) * 0.025;
+      const sway = Math.sin(this.f.flow * 1.4 + i + h) * 0.025 * this.f.energy;
       return [{ x: base.x + off * camera.scale, y: base.y }, camera.at(x + off * 1.7 + sway, 0.2 + 0.05 * ((h + i * 3) % 4), z)];
     });
     this.p.bars(stems, 1.2, color);
@@ -296,7 +368,9 @@ class AtlasScene {
     const look = this.f.looks.get(node.id)!;
     const at = place(this.f.camera, node);
     const tint = (color: Color) => alpha(color, (1 - 0.6 * look.fade) * Math.min(grown, 1));
-    // The nodes of a crowded map only fade in, as on the desktop.
+    // The nodes of a crowded map only fade in, as on the desktop. The island of a node leans to the pointer, floats and breathes while
+    // the map is awake (atlas-life.ts); its growth is the scale of what is drawn, so that the pose adds only the breath and the pop.
+    this.pose = this.life.poseOf(this.f.still, node, at, 1, node.kind === "global" || node.kind === "plugin");
     this.p.scaled(at, (1 + 0.18 * look.grow) * (this.f.camera.crowd ? 1 : grown), () => {
       if (node.kind === "version") this.version(node, at, runes, tint);
       else this.shape(node, at, runes, tint);
@@ -308,21 +382,28 @@ class AtlasScene {
     const size = NODE_SIZE;
     const shadow = (side: number, radius: number, opacity: number) => this.p.shadow(square(at, side), radius, 0, 2, 6, tint(alpha(BLACK, opacity)));
     switch (node.kind) {
-      case "global":
+      case "global": {
         shadow(size * 0.9, size * 0.45, 0.16);
-        this.p.shape(this.p.res.outline(SHAPE.cookie9), at.x, at.y, size * 1.3, 0, tint(cs.primary));
-        this.p.icon("#i-public-fill", at.x, at.y, size * 0.66, tint(cs.onPrimary));
+        island(this.p, this.p.res.outline(SHAPE.cookie9), at, size * 1.3, tint(cs.primary), this.pose, true);
+        this.p.icon("#i-public-fill", at.x + this.pose.dx, at.y + this.pose.dy, size * 0.66, tint(cs.onPrimary));
         break;
-      case "project":
+      }
+      case "project": {
         shadow(size, size * 0.3, 0.16);
-        this.p.fill(square(at, size), tint(cs.primaryContainer), size * 0.3);
-        this.p.icon("#i-folder-code-fill", at.x, at.y, size * 0.62, tint(cs.onPrimaryContainer));
+        // The light comes from the top left: the square is lighter at its edge there, and has a sheen over its top.
+        const body = { x: at.x + this.pose.dx, y: at.y + this.pose.dy };
+        this.p.fill(square(body, size), tint(mix(cs.primaryContainer, WHITE, 0.4)), size * 0.3);
+        this.p.fill(square({ x: body.x + 0.8, y: body.y + 0.9 }, size), tint(cs.primaryContainer), size * 0.3);
+        this.p.fill({ x: body.x - size * 0.4, y: body.y - size * 0.44, w: size * 0.8, h: size * 0.34 }, tint(alpha(WHITE, 0.12)), size * 0.17);
+        this.p.icon("#i-folder-code-fill", body.x, body.y, size * 0.62, tint(cs.onPrimaryContainer));
         if (node.state === "missing") {
-          const badge = { x: at.x + size * 0.45, y: at.y - size * 0.45 };
-          this.p.fill(square(badge, 15), tint(cs.error), 7.5);
-          this.p.icon("#i-warning-fill", badge.x, badge.y, 11, tint(cs.onError));
+          const beat = this.life.beat(at);
+          const badge = { x: body.x + size * 0.45, y: body.y - size * 0.45 };
+          this.p.fill(square(badge, 15 * beat), tint(cs.error), 7.5 * beat);
+          this.p.icon("#i-warning-fill", badge.x, badge.y, 11 * beat, tint(cs.onError));
         }
         break;
+      }
       default: {
         if (this.f.camera.crowd) {
           this.tool(node, at, runes, tint);
@@ -332,8 +413,8 @@ class AtlasScene {
         let { background, foreground } = avatarColors(cs, name);
         if (node.state === "missing") [background, foreground] = [cs.errorContainer, cs.onErrorContainer];
         shadow(size * 0.8, size * 0.4, 0.14);
-        this.p.shape(this.p.res.outline(shapeOf(name)), at.x, at.y, size, 0, tint(background));
-        this.p.label(initial(name), at.x, at.y, size * initialScale(name), 800, tint(foreground));
+        island(this.p, this.p.res.outline(shapeOf(name)), at, size, tint(background), this.pose, true);
+        this.p.label(initial(name), at.x + this.pose.dx, at.y + this.pose.dy, size * initialScale(name), 800, tint(foreground));
       }
     }
     if (this.f.ring === node.id) this.p.stroke(square(at, size * 1.45), cs.secondary, size * 0.5, 3);
@@ -352,8 +433,8 @@ class AtlasScene {
     const name = node.sdk ?? node.label ?? "";
     let { background, foreground } = avatarColors(cs, name);
     if (node.state === "missing" && !node.inUse?.length) [background, foreground] = [cs.errorContainer, cs.onErrorContainer];
-    this.p.shape(this.p.res.outline(shapeOf(name)), at.x, at.y, CROWD_SIZE, 0, tint(background));
-    this.p.label(initial(name), at.x, at.y, CROWD_SIZE * initialScale(name), 800, tint(foreground));
+    island(this.p, this.p.res.outline(shapeOf(name)), at, CROWD_SIZE, tint(background), this.pose, false);
+    this.p.label(initial(name), at.x + this.pose.dx, at.y + this.pose.dy, CROWD_SIZE * initialScale(name), 800, tint(foreground));
     if (this.f.ring === node.id) this.p.stroke(square(at, CROWD_SIZE * 1.5), cs.secondary, CROWD_SIZE * 0.5, 3);
     const under = nameAt(at, this.f.text);
     this.caption(shorten(nodeName(node, this.texts.global), runes), under.x, under.y, tint);
@@ -374,7 +455,12 @@ class AtlasScene {
     if (!this.f.camera.crowd) this.p.shadow(box, box.h / 2, 0, 1, 4, tint(alpha(BLACK, 0.14)));
     this.p.fill(box, tint(background), box.h / 2);
     if (state === "missing") {
-      this.p.stroke(box, tint(cs.error), box.h / 2, 1.2, [BORDER_DASH, BORDER_DASH]);
+      // The dashes of a version that is missing tremble while the map is awake, a second outline following the first.
+      const shiver = this.life.shiver(at);
+      if (shiver.x !== 0 || shiver.y !== 0) {
+        this.p.stroke({ x: box.x - shiver.x * 0.8, y: box.y - shiver.y * 0.8, w: box.w, h: box.h }, tint(alpha(cs.error, 0.35)), box.h / 2, 1.2, [BORDER_DASH, BORDER_DASH]);
+      }
+      this.p.stroke({ x: box.x + shiver.x, y: box.y + shiver.y, w: box.w, h: box.h }, tint(cs.error), box.h / 2, 1.2, [BORDER_DASH, BORDER_DASH]);
     } else if (state === "installing") {
       // The wavy progress indicator of Material 3 Expressive, turning on a disc at the corner.
       const corner = { x: box.x + box.w - 1, y: box.y + 1 };

@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDecodePercentB(t *testing.T) {
@@ -71,6 +72,35 @@ func fixtureEnv(t *testing.T, dir string) {
 	t.Setenv("__VFOX_PID", "")
 	t.Setenv("__VFOX_SHELL", "")
 	t.Setenv("VFOX_PLUS_FAKE_DELAY", "0")
+	t.Setenv(AddDelayVariable, "")
+}
+
+// A scenario that has to see a plugin being added asks the fake vfox to take its time over it, and only over that.
+func TestAddingAPluginTakesAsLongAsAScenarioAsks(t *testing.T) {
+	dir := t.TempDir()
+	fixtureEnv(t, dir)
+	t.Setenv(AddDelayVariable, "0.3")
+	took := func(args ...string) time.Duration {
+		t.Helper()
+		var out, errOut strings.Builder
+		began := time.Now()
+		if code := runCommand(args, &out, &errOut); code != 0 {
+			t.Fatalf("%q exit code = %d, want 0 (stderr %q)", args, code, errOut.String())
+		}
+		return time.Since(began)
+	}
+	if d := took("add", "deno"); d < 300*time.Millisecond {
+		t.Errorf("the plugin was added in %s, want 300ms at least", d)
+	}
+	if d := took("remove", "--yes", "deno"); d >= 300*time.Millisecond {
+		t.Errorf("the plugin was removed in %s, which nothing asks to take its time", d)
+	}
+	for _, value := range []string{"", "0", "-1", "soon"} {
+		t.Setenv(AddDelayVariable, value)
+		if d := addDelay(); d != 0 {
+			t.Errorf("%s=%q asks for %s, want none", AddDelayVariable, value, d)
+		}
+	}
 }
 
 func writeFixture(t *testing.T, dir, name, stdout, stderr string) {
@@ -251,6 +281,35 @@ func TestRunCommandContract(t *testing.T) {
 		}
 		if got := out.String(); got != "Now using nodejs@24.11.1.\n" {
 			t.Errorf("stdout = %q", got)
+		}
+	})
+
+	t.Run("use in a project writes what a scenario said", func(t *testing.T) {
+		folder := t.TempDir()
+		t.Setenv("PWD", folder)
+		t.Chdir(folder)
+		t.Setenv("__VFOX_SHELL", "bash")
+		file, next := filepath.Join(folder, ".vfox.toml"), filepath.Join(folder, ProjectFileNext)
+		for path, content := range map[string]string{file: "[tools]\nnodejs = \"24.11.1\"\n", next: "[tools]\nnodejs = \"22.21.0\"\n"} {
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		use := func(where, want string) {
+			t.Helper()
+			var out, errOut strings.Builder
+			if code := runCommand([]string{"use", where, "nodejs@22.21.0"}, &out, &errOut); code != 0 {
+				t.Fatalf("use %s: exit code %d (%s)", where, code, errOut.String())
+			}
+			content, err := os.ReadFile(file)
+			if err != nil || string(content) != "[tools]\nnodejs = \""+want+"\"\n" {
+				t.Errorf("use %s: the .vfox.toml holds %q (%v), want Node.js %s", where, content, err, want)
+			}
+		}
+		use("--global", "24.11.1")
+		use("--project", "22.21.0")
+		if _, err := os.Stat(next); !os.IsNotExist(err) {
+			t.Errorf("what was said for one use is there for the next: %v", err)
 		}
 	})
 

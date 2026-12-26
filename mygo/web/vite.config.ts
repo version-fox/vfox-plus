@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
@@ -26,6 +27,11 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 // declaration-per-line shape. (Only the JavaScript is minified.)
 export default defineConfig({
   plugins: [viteSingleFile()],
+  test: {
+    // The tests of the pictures draw each state of a task in light and dark, wide and narrow, frame by frame: a few of them take 2 to 4 s on
+    // a runner of two cores and more where something else runs, and the 5 s that vitest allows by default are not a bound of the drawing.
+    testTimeout: 30000,
+  },
   build: {
     cssMinify: false,
     outDir: "dist",

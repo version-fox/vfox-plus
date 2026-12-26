@@ -85,7 +85,9 @@ const (
 	pillPadding = 18
 	nameGap     = 2
 
-	// arrival is how long the water takes to flow in once the map appears.
+	// arrival is how long the water takes to flow in once the map appears, which is the entrance of its clock, the longest that a
+	// clock has (kit.EntranceBurst): the window draws its last frame for it 1.7 s after the page was shown at the latest, before the
+	// application unmaps the pages of its files (docs/en/dev/memory.md#ambient-motion-and-the-memory).
 	arrival = 1400 * time.Millisecond
 	// flowRate is how many frames a second the map draws while its water flows.
 	flowRate = 24
@@ -122,6 +124,9 @@ type AtlasSpec struct {
 	// Sideways turns the picture sideways only, as a finger drags it, so that a
 	// swipe up or down on it scrolls what holds it.
 	Sideways bool
+	// Tail is how long the water keeps flowing after the last touch, slowing down (kit.Awake): kit.DesktopTail by default, and
+	// kit.PhoneTail on the phone.
+	Tail time.Duration
 }
 
 // painted is told each time a map paints, which the tests count.
@@ -147,11 +152,16 @@ type atlasState struct {
 	// pointer is where the pointer is over the map, while over says that it is, and pressed whether it presses it.
 	pointer       ui.Point
 	over, pressed bool
-	// born is when the map was first drawn, flow how far its water has flowed, in
-	// seconds, and flowed when it last moved on.
-	born   time.Time
-	flow   float64
-	flowed time.Time
+	// wake is the clock of the map (kit.Awake): its water flows while the map is awake, which is as it appears, while the pointer
+	// is over it, as the keyboard touches it, as it changes and while an installation fills a bed, and for a tail after that.
+	wake *kit.Awake
+	// keyed and changed say that the keyboard touched the map and that the map changed since it was last painted, which its
+	// painting tells the clock (the water of a crowded map on the processor does not flow for them: see tick).
+	keyed, changed bool
+	// life is the small detail of the map (atlas_life.go), which it keeps between its frames.
+	life *lifeState
+	// pressedAt is where a press just came, in the window, until the map paints it: it sends a ring out (see begin).
+	pressedAt *ui.Point
 }
 
 // shownMap is the map as a picture shows it: the spec, with the versions of a crowded map merged into its plugins, where
@@ -181,18 +191,27 @@ type atlas struct {
 	lineage map[string]bool
 	// ring is the node that has the ring of the keyboard focus.
 	ring string
-	// watched is whether the pointer or the keyboard is on the map.
+	// watched is whether the pointer is over the map, or presses it.
 	watched bool
 	still   bool
 	// text scales the text of the picture.
 	text float32
 	// reveal is how far the water has flowed in as the map appeared, from 0 to 1,
-	// flow how far it has flowed since, and flowing whether it moves.
+	// flow the clock of the water in seconds (the phase of the clock of the map, which slows to a stop as the map settles), and
+	// flowing whether it moves.
 	reveal  float32
 	flow    float64
 	flowing bool
+	// energy is how awake the map is, from 0 to 1 (the energy of its clock, which eases to 0 across the tail), which the small
+	// detail of the map moves by (atlas_life.go); 0 at rest and with less motion.
+	energy float32
+	// moving is the springs of the map, which what leans, glows or pops moves on, and drawn the rivers as they were drawn last in
+	// this painting, whose water the lanterns and glints are on.
+	moving *springs
+	drawn  []stream
 	// calm is whether the water moves only as the map appears and where an
-	// installation fills its bed.
+	// installation fills its bed: the map of every plugin on the processor, which has no light of the pointer, no lean, no ring and no
+	// cloud either (atlas_life.go).
 	calm bool
 	// turning is whether the map is being turned (turn.turning), and light whether
 	// it is drawn with fewer turned shapes for that: on the processor, where every
@@ -206,9 +225,6 @@ type atlas struct {
 	memory         *atlasState
 	// crowd is where the nodes of a crowded map stand; nil for a map that is not.
 	crowd *arrangement
-	// painting is told each frame that the map asks to be painted again
-	// (kit.Env.PaintsAgain).
-	painting func()
 }
 
 // Atlas is the map of an environment, which turns when it is dragged, and whose nodes the pointer and the keyboard open.
@@ -222,11 +238,13 @@ func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
 		el.Key(first.ID)
 	}
 	var (
-		memory = atlasState{turn: turn{pitch: atlasPitch}}
+		memory = atlasState{turn: turn{pitch: atlasPitch}, wake: k.NewAwake(kit.AwakeSpec{Tail: first.Tail, Entrance: arrival, Rate: flowRate}), life: newLife()}
 		moving springs
 		// last is the map as it painted last, whose view the pointer points at.
 		last *atlas
 	)
+	// The map is paused while its window is hidden or is not the one in use.
+	(&touch{el: el, wake: memory.wake, now: c.Now}).follow(c)
 	window, size := c.Size(), el.Size()
 	shown := ui.NewMemoFunc(func() shownMap {
 		s := get()
@@ -310,6 +328,12 @@ func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
 		switch ev.Kind {
 		case ui.PointerPress:
 			memory.pressed, memory.byKeys, memory.lifted = true, false, nil
+			// A press sends a ring out over the water, which takes a few frames to spread: it wakes the map for a moment, as a touch
+			// does, but not a crowded map on the processor, whose frames cost more than a tail is worth (see tick).
+			if last == nil || last.crowd == nil || !last.calm {
+				memory.pressedAt = &ui.Point{X: ev.X, Y: ev.Y}
+				memory.wake.Poke(kit.TouchPointer, c.Now())
+			}
 		case ui.PointerRelease:
 			memory.pressed = false
 			if ev.Button == 0 {
@@ -338,8 +362,23 @@ func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
 			}
 			memory.selected = ui.Untrack(current.Get)
 			last.move(key == ui.KeyLeft, key == ui.KeyRight, key == ui.KeyUp, key == ui.KeyDown, &memory)
-			memory.byKeys = true
+			memory.byKeys, memory.keyed = true, true
 			selected.Set(memory.selected)
+			el.Repaint()
+		})
+	}
+	// The keyboard that comes to the map touches it, as the arrows that move on it do.
+	el.OnFocus(func(in bool) {
+		if in {
+			memory.keyed = true
+			el.Repaint()
+		}
+	})
+	// A change of the map is a change of state, which touches it.
+	if isFunc[AtlasSpec](spec) {
+		ui.Effect(func() {
+			get()
+			memory.changed = true
 			el.Repaint()
 		})
 	}
@@ -383,7 +422,7 @@ func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
 		moving.begin(p.Now(), still)
 		a := &atlas{
 			spec: m.spec, nodes: make(map[string]scene.Node, len(m.spec.Map.Nodes)), narrow: m.narrow, crowd: m.crowd,
-			still: still, text: m.text, memory: &memory, painting: k.Env.PaintsAgain,
+			still: still, text: m.text, memory: &memory, moving: &moving,
 		}
 		for _, n := range m.spec.Map.Nodes {
 			a.nodes[n.ID] = n
@@ -401,7 +440,7 @@ func Atlas[A AtlasValue](k kit.Ctx, spec A) ui.Element {
 				a.lit = memory.selected
 			}
 		}
-		a.watched = memory.over || keys
+		a.watched = memory.over || memory.pressed
 		a.lineage = a.lineageOf(a.lit)
 		a.looks = make(map[string]look, len(m.spec.Map.Nodes))
 		for _, n := range m.spec.Map.Nodes {
@@ -509,6 +548,48 @@ func (a *atlas) move(left, right, up, down bool, memory *atlasState) {
 	}
 }
 
+// lifeOf is the small detail of the map (atlas_life.go), nil where the map draws without it: a map that turns on the processor, and
+// one that no painting of a picture made (the tests of the drawing).
+func (a *atlas) lifeOf() *lifeState {
+	if a.memory == nil || a.moving == nil || a.light {
+		return nil
+	}
+	return a.memory.life
+}
+
+// glowOf is how far the river of the link i glows: on the spring that the map keeps for it, or at once (0 or 1) where it has none.
+func (a *atlas) glowOf(i int, related bool) float32 {
+	if l := a.lifeOf(); l != nil && i < len(l.links) {
+		return l.links[i].glow.x
+	}
+	return kit.Flag(related)
+}
+
+// boostOf is how many seconds the current of the river of the link i has been hurried by, as it glows.
+func (a *atlas) boostOf(i int) float64 {
+	if l := a.lifeOf(); l != nil && i < len(l.links) {
+		return l.links[i].boost
+	}
+	return 0
+}
+
+// hash is the stable hash of a name, which the map keeps once it has asked for it: a frame of it asks for those of its nodes and of its
+// links again and again, and each is an allocation that is made once instead (kit.StableHash allocates).
+func (a *atlas) hash(name string) uint32 {
+	if a.memory == nil || a.memory.life == nil {
+		return kit.StableHash(name)
+	}
+	return a.memory.life.hash(name)
+}
+
+// linkSeed is the number that makes the banks and the current of the river of the link i its own, from 0 to 10.
+func (a *atlas) linkSeed(i int, link scene.Link) float64 {
+	if a.memory == nil || a.memory.life == nil {
+		return float64(kit.StableHash(link.From+" "+link.To)%1000) / 100
+	}
+	return a.memory.life.linkSeed(i, link)
+}
+
 // halfWidth is half the width of the land of the map.
 func (a *atlas) halfWidth() float64 {
 	if a.narrow {
@@ -522,7 +603,7 @@ func (a *atlas) foot(n scene.Node) ground {
 	if a.crowd != nil {
 		return a.crowd.feet[n.ID]
 	}
-	off := float64(int(kit.StableHash(n.ID)%21)-10) / 10 * wander
+	off := float64(int(a.hash(n.ID)%21)-10) / 10 * wander
 	return ground{n.X * a.halfWidth() * nodeSpread, bandZ[n.Layer] + n.Z*bandRows + off}
 }
 
@@ -659,40 +740,49 @@ func (a *atlas) nodeAt(x, y float32, r ui.Rect) string {
 	return found
 }
 
-// tick moves the water on while the map is watched, while an installation fills
-// its bed, and for the arrival, and asks for the next frame as long as it moves.
-// On a crowded map only the rivers of what is lit have a current, which a calm
-// one keeps still.
+// tick moves the water on by the clock of the map (kit.Awake), which is awake as the map appears (its entrance, arrival long: the
+// energy is whole for all of it but the last quarter of a second, which lets it go quickly, and no tail follows it, as it is the page's
+// and not a touch of a person: what touches the map while it goes on joins it), while the pointer is over it, as the keyboard touches
+// it or it changes, and while an installation fills its bed, and for a tail after the last of that, with the water slowing as the
+// tail goes. It asks for the next frame as long as the clock is awake, and for none at rest.
+// On a crowded map on the processor (a calm one) only the arrival and the installation wake the water, and it rests at once when
+// they are over, which is as the burst of the arrival ends, without its quick release: a frame of the whole flow of it can take longer
+// than the time between two frames, which no tail is worth.
+// Where the pointer is over a crowded map only the rivers of what is lit have a current.
 func (a *atlas) tick(p *ui.Painter, installing bool) {
 	m := a.memory
-	a.reveal, a.flowing = 1, false
+	a.reveal, a.flowing, a.energy = 1, false, 0
 	if m == nil {
 		return
 	}
 	now := p.Now()
-	if m.born.IsZero() {
-		m.born = now
+	touched := a.watched && (a.crowd == nil || a.lit != "" && !a.calm)
+	m.wake.Hold(kit.TouchPointer, touched, now)
+	m.wake.Hold(kit.TouchState, installing, now)
+	if a.crowd == nil || !a.calm {
+		if m.keyed {
+			m.wake.Poke(kit.TouchKey, now)
+		}
+		if m.changed {
+			m.wake.Poke(kit.TouchState, now)
+		}
 	}
-	age := now.Sub(m.born)
+	m.keyed, m.changed = false, false
+	pulse := m.wake.Advance(now, a.still)
+	if a.calm && pulse.Awake && !pulse.Touched {
+		// The arrival and the installation are over, and the water rests: its frames cost more than a tail is worth.
+		m.wake.Rest(now)
+		pulse = m.wake.Advance(now, a.still)
+	}
 	if !a.still {
-		a.reveal = float32(min(max(age.Seconds()/arrival.Seconds(), 0), 1))
-		current := a.watched
-		if a.crowd != nil {
-			current = a.lit != "" && !a.calm
-		}
-		a.flowing = installing || age < arrival || current
+		a.reveal = float32(min(max(pulse.Age/arrival.Seconds(), 0), 1))
 	}
-	if a.flowing {
-		if !m.flowed.IsZero() {
-			m.flow += min(max(now.Sub(m.flowed).Seconds(), 0), 0.1)
-		}
-		m.flowed = now
-		p.AnimationFrameRate(flowRate)
-		a.painting()
-	} else {
-		m.flowed = time.Time{}
+	a.flowing = pulse.Awake
+	if pulse.Awake {
+		m.wake.Ask(p)
+		a.energy = pulse.Energy
 	}
-	a.flow = m.flow
+	a.flow = pulse.Phase
 }
 
 // drift is how far the strokes of the current and the dashes of the beds that
@@ -718,12 +808,34 @@ func (a *atlas) draw(p *ui.Painter, r ui.Rect, cs *kit.Palette) {
 	land := mix(cs.SurfaceContainerLow, cs.PrimaryContainer, 0.24)
 	runes := a.labelRunes(cam)
 	order := a.farthestFirst(cam)
+	// The small detail of the map (atlas_life.go), which a map that turns on the processor leaves out, as it does what is turned.
+	life := a.lifeOf()
+	if life != nil {
+		life.begin(a, cam, p)
+	}
+	if a.memory != nil {
+		a.memory.pressedAt = nil
+	}
 	p.Clip(r, kit.CornerExtraLarge, func() {
 		p.Fill(r, cs.SurfaceContainerLow, 0)
 		a.land(p, cam, cs, r, land)
+		if life != nil {
+			life.texture(p, cam, cs, land)
+			life.clouds(p, a, cam, cs)
+		}
 		a.rivers(p, cam, cs, land)
 		for _, n := range order {
 			a.shore(p, cam, cs, land, n)
+		}
+		if life != nil {
+			life.pointerLight(p, cam, cs)
+			for _, n := range order {
+				life.contact(p, a, cam, n)
+				life.bubbles(p, a, cam, cs, n)
+			}
+			life.water(p, a, cam, cs)
+			life.events(p, cam, cs, p.Now())
+			life.fireflies(p, a, cam, cs)
 		}
 		// The farthest first, so that a node in front covers one behind it.
 		for _, n := range order {
@@ -758,10 +870,15 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 	// little to draw; turned, the same shapes on the ground, filled in rows and
 	// outlined in bars.
 	turned := math.Abs(cam.sinY) > 0.005
-	for i, ring := range []struct{ z, w, d float64 }{{0, 1, 1}, {0.14, 0.9, 0.86}, {0.42, 0.72, 0.62}} {
+	life := a.lifeOf()
+	for i, ring := range []struct{ z, w, d float64 }{{0, 1, 1}, {0.14, 0.9, 0.86}, {0.42, 0.72, 0.62}, {0.66, 0.5, 0.4}} {
 		edge := mix(colour, cs.OutlineVariant, 0.45)
 		if i == 0 {
 			edge = mix(colour, cs.OutlineVariant, 0.8)
+		}
+		// The contours glimmer in turn, from the edge of the land to the top of its hill, while the map is awake.
+		if life != nil {
+			edge = mix(edge, cs.Primary, life.glimmer(i))
 		}
 		w, d := half*ring.w, a.halfDepth()*ring.d
 		// The corners, round as the view starts: rx across and rz deep.
@@ -786,8 +903,11 @@ func (a *atlas) land(p *ui.Painter, cam camera, cs *kit.Palette, r ui.Rect, colo
 		radius := float32(rx) * cam.scale
 		if i == 0 {
 			p.Fill(rect, colour, radius)
+			p.Border(rect, edge, 1, radius)
+			continue
 		}
-		p.Border(rect, edge, 1, radius)
+		// The contours of the hill are dashed, as those of a chart are.
+		p.StrokeDashed(rect, edge, radius, 1)
 	}
 	for layer, text := range a.spec.Bands {
 		z := bandZ[layer]
@@ -819,6 +939,9 @@ type stream struct {
 	// until what it joins is pointed at.
 	quiet bool
 	seed  float64
+	// index is the place of its link among those of the map, and glow how far it glows as one of the lineage of what is lit.
+	index int
+	glow  float32
 }
 
 // rivers draws the rivers of the links, from the node that a link names last, its
@@ -827,6 +950,7 @@ type stream struct {
 func (a *atlas) rivers(p *ui.Painter, cam camera, cs *kit.Palette, land style.Color) {
 	streams := a.streams(cam, cs, land)
 	slices.SortStableFunc(streams, func(x, y stream) int { return cmp.Compare(kit.Flag(x.related), kit.Flag(y.related)) })
+	a.drawn = streams
 	// The others, then the lineage: in each, the rims and the beds, the water
 	// over them, which merges where rivers meet, and the current.
 	split := slices.IndexFunc(streams, func(s stream) bool { return s.related })
@@ -875,7 +999,7 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land style.Color) []stream 
 		from.z -= 0.08
 		to.x += spread(into[link.From], i, 0.18)
 		to.z += 0.1
-		seed := float64(kit.StableHash(link.From+" "+link.To)%1000) / 100
+		seed := a.linkSeed(i, link)
 		meander := 0.24 * math.Sin(seed*2.3)
 		if a.crowd != nil {
 			meander /= 2
@@ -899,7 +1023,7 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land style.Color) []stream 
 		if quiet {
 			course.widest = crowdResting
 		}
-		s := stream{water: course.see(cam), hues: riverHues(cs, land, version.Sdk), link: link, seed: seed, related: related, quiet: quiet}
+		s := stream{water: course.see(cam), hues: riverHues(cs, land, version.Sdk), link: link, seed: seed, related: related, quiet: quiet, index: i}
 		// The rivers flow in from the springs as the map appears.
 		start := float32(0)
 		if a.crowd == nil && mouth.Kind != scene.KindVersion {
@@ -920,13 +1044,16 @@ func (a *atlas) streams(cam camera, cs *kit.Palette, land style.Color) []stream 
 			}
 			s.front = min(s.front, progress)
 		}
+		// The rim of a river of the lineage of what is lit glows, wider, as the lineage comes and goes (atlas_life.go).
+		s.glow = a.glowOf(i, related)
 		if a.lit != "" {
 			fade := max(a.looks[link.From].fade, a.looks[link.To].fade)
-			if s.related {
-				s.hues.rim = mix(land, cs.Primary, 0.75)
-			} else {
+			if !s.related {
 				s.hues = s.hues.toward(land, 0.72*fade)
 			}
+		}
+		if s.glow > 0 {
+			s.hues.rim = mix(s.hues.rim, mix(land, cs.Primary, 0.75), s.glow)
 		}
 		if s.quiet {
 			s.hues = s.hues.toward(land, 0.35)
@@ -968,7 +1095,7 @@ func (a *atlas) bed(p *ui.Painter, cs *kit.Palette, land style.Color, s *stream)
 		// A river that rests has no rim, which halves what it takes to draw.
 		if !s.quiet {
 			rim := s.hues.rim
-			s.water.ribbon(p, s.front, rimWidth, func(t float32) style.Color { return mix(land, rim, 0.55+0.45*t) })
+			s.water.ribbon(p, s.front, rimWidth*(1+1.4*s.glow), func(t float32) style.Color { return mix(land, rim, 0.55+0.45*t) })
 		}
 	}
 }
@@ -1007,7 +1134,7 @@ func (a *atlas) ripples(p *ui.Painter, cs *kit.Palette, s *stream) {
 		land := mix(cs.SurfaceContainerLow, cs.PrimaryContainer, 0.24)
 		light, deep = mix(land, cs.Surface, 0.7), a.faded(land, s, cs.Tertiary)
 	}
-	s.water.current(p, a.drift(), s.front, s.seed, light, deep)
+	s.water.current(p, a.drift()+a.boostOf(s.index), s.front, s.seed, light, deep)
 	if s.link.State == scene.StateInstalling && s.front < 1 {
 		s.water.wavefront(p, s.front, a.flow, a.faded(mix(cs.SurfaceContainerLow, cs.PrimaryContainer, 0.24), s, cs.Tertiary))
 	}
@@ -1023,7 +1150,7 @@ func (a *atlas) shore(p *ui.Painter, cam camera, cs *kit.Palette, land style.Col
 	shown := a.looks[n.ID]
 	tint := func(c style.Color) style.Color { return mix(c, land, 0.65*shown.fade) }
 	at := a.foot(n)
-	size := float64(s)
+	size := float64(s) * a.lifeOf().swell(n)
 	switch n.Kind {
 	case scene.KindPlugin:
 		h := riverHues(cs, land, n.Sdk)
@@ -1086,11 +1213,11 @@ func (a *atlas) reeds(p *ui.Painter, cam camera, colour style.Color, at ground, 
 	if a.light {
 		return
 	}
-	h := float64(kit.StableHash(seed) % 17)
+	h := float64(a.hash(seed) % 17)
 	base := cam.at(at.x, 0, at.z)
 	for i := range 5 {
 		x := float64(i-2) * 0.055
-		sway := math.Sin(a.flow*1.4+float64(i)+h) * 0.025
+		sway := math.Sin(a.flow*1.4+float64(i)+h) * 0.025 * float64(a.energy)
 		top := cam.at(at.x+x*1.7+sway, 0.2+0.05*math.Mod(h+float64(i)*3, 4), at.z)
 		bar(p, point{base.x + float32(x)*cam.scale, base.y}, top, 1.2, colour)
 	}
@@ -1152,6 +1279,11 @@ func (a *atlas) node(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, run
 		grow.k = grow.wide
 		at = onGrid(p, at)
 	}
+	// An island leans to the pointer, floats and breathes while the map is awake (atlas_life.go).
+	grow.o = pose{k: grow.k}
+	if l := a.lifeOf(); l != nil {
+		grow.o = l.poseOf(a, n, at, grow.k, n.Kind == scene.KindGlobal || n.Kind == scene.KindPlugin)
+	}
 	a.shape(p, cs, n, at, runes, grow)
 }
 
@@ -1163,6 +1295,8 @@ type growth struct {
 	// k is how large its shape has grown, 1 at rest, and wide how large its pill
 	// is.
 	k, wide float32
+	// o is how its island is posed: grown by k, and as it leans, floats, breathes and pops.
+	o pose
 }
 
 // from is where a point of a node at rest, centred at c, lies once the node has
@@ -1174,20 +1308,24 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 	size := float32(nodeSize)
 	switch n.Kind {
 	case scene.KindGlobal:
-		scaled(p, at, g.k, func() {
-			p.Shadow(square(at, size*0.9), size*0.45, 0, 2, 6, 0, g.tint(black.Alpha(0.16)))
-			shapeAt(p, shapes.ShapeCookie9.Cubics, at.x, at.y, size*1.3, 0, g.tint(cs.Primary))
-			icon(p, "globalScope", at.x, at.y, size*0.66, g.tint(cs.OnPrimary))
-		})
+		scaled(p, at, g.k, func() { p.Shadow(square(at, size*0.9), size*0.45, 0, 2, 6, 0, g.tint(black.Alpha(0.16))) })
+		a.island(p, shapes.ShapeCookie9.Cubics, at, size*1.3, g.tint(cs.Primary), g)
+		body := g.o.moved(at)
+		scaled(p, body, g.k, func() { icon(p, "globalScope", body.x, body.y, size*0.66, g.tint(cs.OnPrimary)) })
 	case scene.KindProject:
+		body := g.o.moved(at)
+		beat := a.lifeOf().beat(at)
 		scaled(p, at, g.k, func() {
 			p.Shadow(square(at, size), size*0.3, 0, 2, 6, 0, g.tint(black.Alpha(0.16)))
-			p.Fill(square(at, size), g.tint(cs.PrimaryContainer), size*0.3)
-			icon(p, "projects", at.x, at.y, size*0.62, g.tint(cs.OnPrimaryContainer))
+			// The light comes from the top left: the square is lighter at its edge there, and has a sheen over its top.
+			p.Fill(square(body, size), g.tint(mix(cs.PrimaryContainer, white, 0.4)), size*0.3)
+			p.Fill(square(point{body.x + 0.8, body.y + 0.9}, size), g.tint(cs.PrimaryContainer), size*0.3)
+			p.Fill(ui.Rect{X: body.x - size*0.4, Y: body.y - size*0.44, W: size * 0.8, H: size * 0.34}, g.tint(white.Alpha(0.12)), size*0.17)
+			icon(p, "projects", body.x, body.y, size*0.62, g.tint(cs.OnPrimaryContainer))
 			if n.State == scene.StateMissing {
-				badge := point{at.x + size*0.45, at.y - size*0.45}
-				p.Fill(square(badge, 15), g.tint(cs.Error), 7.5)
-				icon(p, "warning", badge.x, badge.y, 11, g.tint(cs.OnError))
+				badge := point{body.x + size*0.45, body.y - size*0.45}
+				p.Fill(square(badge, 15*beat), g.tint(cs.Error), 7.5*beat)
+				icon(p, "warning", badge.x, badge.y, 11*beat, g.tint(cs.OnError))
 			}
 		})
 	case scene.KindVersion:
@@ -1202,12 +1340,10 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 		if n.State == scene.StateMissing {
 			background, foreground = cs.ErrorContainer, cs.OnErrorContainer
 		}
-		scaled(p, at, g.k, func() {
-			p.Shadow(square(at, size*0.8), size*0.4, 0, 2, 6, 0, g.tint(black.Alpha(0.14)))
-			shapeAt(p, kit.DecorativeShape(n.Sdk).Cubics, at.x, at.y, size, 0, g.tint(background))
-		})
+		scaled(p, at, g.k, func() { p.Shadow(square(at, size*0.8), size*0.4, 0, 2, 6, 0, g.tint(black.Alpha(0.14))) })
+		a.island(p, kit.DecorativeShape(n.Sdk).Cubics, at, size, g.tint(background), g)
 		if g.words != nil {
-			initial(p, n.Sdk, at, size, g.words(foreground))
+			initial(p, n.Sdk, g.o.moved(at), size, g.words(foreground))
 		}
 	}
 	if a.ring == n.ID {
@@ -1216,6 +1352,21 @@ func (a *atlas) shape(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, ru
 	if g.words != nil {
 		under := g.from(at, point{at.x, at.y + size*0.62 + 8*a.text})
 		caption(p, cs, shorten(a.name(n), runes), under.x, under.y, atlasCaption*a.text, g.words)
+	}
+}
+
+// island draws the body of a node that is a shape of the library: posed as it leans, floats and breathes, with a rim of light at its top
+// left where the map has the detail of atlas_life.go (and a crowded map has no rim anywhere, which is a path more for each plugin of it,
+// and the pictures of a phone and of a computer are to look alike), as it was drawn before where it does not.
+func (a *atlas) island(p *ui.Painter, cubics []shapes.Cubic, at point, size float32, col style.Color, g growth) {
+	l := a.lifeOf()
+	switch {
+	case l == nil:
+		scaled(p, at, g.k, func() { shapeAt(p, cubics, at.x, at.y, size, 0, col) })
+	case a.crowd != nil:
+		l.posed(p, cubics, at, size, col, g.o)
+	default:
+		l.rimmed(p, cubics, at, size, col, g.o)
 	}
 }
 
@@ -1259,7 +1410,12 @@ func (a *atlas) pill(p *ui.Painter, cs *kit.Palette, state scene.NodeState, text
 	p.Fill(box, tint(background), box.H/2)
 	switch state {
 	case scene.StateMissing:
-		p.StrokeDashed(box, tint(cs.Error), box.H/2, 1.2)
+		// The dashes of a version that is missing tremble while the map is awake, a second outline following the first.
+		sx, sy := a.lifeOf().shiver(at)
+		if sx != 0 || sy != 0 {
+			p.StrokeDashed(ui.Rect{X: box.X - sx*0.8, Y: box.Y - sy*0.8, W: box.W, H: box.H}, tint(cs.Error.Alpha(0.35)), box.H/2, 1.2)
+		}
+		p.StrokeDashed(ui.Rect{X: box.X + sx, Y: box.Y + sy, W: box.W, H: box.H}, tint(cs.Error), box.H/2, 1.2)
 	case scene.StateInstalling:
 		// The wavy progress indicator of Material 3 Expressive, turning on a disc
 		// at the corner.

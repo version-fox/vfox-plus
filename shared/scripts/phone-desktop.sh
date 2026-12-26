@@ -18,13 +18,19 @@
 # display, against the fake vfox. The one that runs before, which holds the port,
 # is stopped first.
 #
-#   phone-desktop.sh MACHINE [NAME]
+#   phone-desktop.sh [--remember] MACHINE [NAME]
 #
 # MACHINE is the machine that the fake vfox plays (VFOX_PLUS_FAKE_INVENTORY) and
 # whose projects the application lists (vfxtool demo-projects): profiles, with
 # Node.js, Java and Flutter, or official, with every official plugin and the SDKs
 # that other tools installed (VFOX_PLUS_E2E_MACHINE). The fake vfox is a copy of
-# vfxtool named vfox, first on the PATH. The end-to-end build
+# vfxtool named vfox, first on the PATH. With --remember it keeps what it is asked
+# to install, uninstall, add and remove, in a file of the home, vfox-state.jsonl
+# (VFOX_PLUS_FAKE_STATE), which the home takes with it at each start. The undo of
+# a plan takes back only what it sees the plan add in what vfox lists before and
+# after, and a fake vfox that forgets lists the same twice: the session that
+# applies a plan and undoes it asks for --remember (phone-flows.sh plan), and the
+# others, whose machine is to stay as it is, do not. The end-to-end build
 # lists 10.0.2.2, at which the emulator reaches this computer, as one of its
 # addresses (VFOX_PLUS_E2E_ADDRESSES).
 #
@@ -36,10 +42,26 @@
 # phone-link` pair with. The link works once, and for five minutes.
 set -euo pipefail
 
-if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-  echo "usage: $0 profiles|official [NAME]" >&2
+usage() {
+  echo "usage: $0 [--remember] profiles|official [NAME]" >&2
   exit 2
+}
+
+remember=0
+if [ "${1:-}" = --remember ]; then
+  remember=1
+  shift
 fi
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+  usage
+fi
+# The flag comes first: after the machine it would be taken for the name of the
+# computer, which would then keep nothing.
+for argument in "$@"; do
+  case "$argument" in
+    -*) usage ;;
+  esac
+done
 
 machine=$1
 dir="$RUNNER_TEMP/phone-e2e/${2:-$machine}"
@@ -71,6 +93,16 @@ rm -rf "$projects"
 # memory of the paired app is measured as it was before.
 if [ "$machine" = official ]; then
   export VFOX_PLUS_E2E_MACHINE=1
+fi
+
+# The file is in the home, which was made anew above, so that what an earlier run
+# of the session installed is not on this machine. Where the session does not ask
+# for it, a variable that the runner has set is not passed on: the fake vfox
+# forgets what it is asked, as it did before, and the machine stays as it is.
+if [ "$remember" -eq 1 ]; then
+  export VFOX_PLUS_FAKE_STATE="$home/vfox-state.jsonl"
+else
+  unset VFOX_PLUS_FAKE_STATE
 fi
 
 # The application outlives this script: it writes to its log, not to the output of

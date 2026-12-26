@@ -16,8 +16,12 @@ package picture
 
 import (
 	"fmt"
+	"runtime"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
@@ -40,12 +44,14 @@ func Maskless(t testing.TB) {
 // processor many times as much as those that stand, until the test ends.
 func TurnedShapes(t testing.TB) *atomic.Int64 {
 	var count atomic.Int64
-	saved := turned
-	turned = func(p *ui.Painter, tr ui.Matrix, x, y float32, draw func()) {
+	saved := turnedHook
+	turnedHook = func() {
 		count.Add(1)
-		saved(p, tr, x, y, draw)
+		if saved != nil {
+			saved()
+		}
 	}
-	t.Cleanup(func() { turned = saved })
+	t.Cleanup(func() { turnedHook = saved })
 	return &count
 }
 
@@ -59,6 +65,73 @@ func Paintings(t testing.TB) *atomic.Int64 {
 	}
 	t.Cleanup(func() { painted = saved })
 	return &count
+}
+
+// Drawings counts the frames that the pictures draw, one for each frame that draws one, until the test ends.
+func Drawings(t testing.TB) *atomic.Int64 {
+	var count atomic.Int64
+	saved := drawing
+	drawing = func() func() {
+		count.Add(1)
+		return saved()
+	}
+	t.Cleanup(func() { drawing = saved })
+	return &count
+}
+
+// TimedDrawings lists how long each frame that a picture draws took to draw, in the order of the frames, until the test ends.
+// The list is read once no window draws.
+func TimedDrawings(t testing.TB) func() []time.Duration {
+	var (
+		mu    sync.Mutex
+		times []time.Duration
+	)
+	saved := drawing
+	drawing = func() func() {
+		ended := saved()
+		start := time.Now()
+		return func() {
+			ended()
+			mu.Lock()
+			times = append(times, time.Since(start))
+			mu.Unlock()
+		}
+	}
+	t.Cleanup(func() { drawing = saved })
+	return func() []time.Duration {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(times)
+	}
+}
+
+// AllocatedDrawings lists how many objects each frame that a picture draws allocated while it drew, in the order of the frames,
+// until the test ends. It reads the memory statistics around each frame, which stops the world: the frames are not timed.
+func AllocatedDrawings(t testing.TB) func() []uint64 {
+	var (
+		mu     sync.Mutex
+		counts []uint64
+	)
+	saved := drawing
+	drawing = func() func() {
+		ended := saved()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+		return func() {
+			var after runtime.MemStats
+			runtime.ReadMemStats(&after)
+			ended()
+			mu.Lock()
+			counts = append(counts, after.Mallocs-before.Mallocs)
+			mu.Unlock()
+		}
+	}
+	t.Cleanup(func() { drawing = saved })
+	return func() []uint64 {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(counts)
+	}
 }
 
 // Segment draws a straight line of width w from (x0, y0) to (x1, y1).

@@ -8,51 +8,51 @@ cross-platform version manager. It follows the
 English and Simplified Chinese, and follows your desktop theme and accent
 colour.
 
-![vfox+ overview: what needs attention, and the map of what is in use](https://basepic.com/QUAGBLxi/overview.png)
+![vfox+ overview: what needs attention, and the map of what is in use](https://iili.io/gtqXnFkL.png)
 
 | Projects, with what their `.vfox.toml` asks for | The overview in the dark theme |
 | --- | --- |
-| ![The projects, and the versions that one of them asks for](https://basepic.com/VeyMLvkn/projects.png) | ![The overview in the dark theme](https://basepic.com/tdfA6A7c/dark-overview.png) |
+| ![The projects, and the versions that one of them asks for](https://iili.io/7qZYdYfG.png) | ![The overview in the dark theme](https://iili.io/CagysMjv.png) |
 
 | WSL distributions and development containers | The conveyor of the installations |
 | --- | --- |
-| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://basepic.com/hrNx9nCL/environments.png) | ![An installation on the conveyor, with another one waiting](https://basepic.com/K3MPWW74/conveyor.png) |
+| ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/nkDqkveN.png) | ![An installation on the conveyor, with another one waiting](https://iili.io/2CCTu63f.png) |
 
 | Installed versions of an SDK | Available versions, dark theme |
 | --- | --- |
-| ![Installed versions of nodejs](https://basepic.com/3Sqr2NTd/toolchain.png) | ![Available versions of nodejs, dark theme](https://basepic.com/PJxDML3T/dark-download.png) |
+| ![Installed versions of nodejs](https://iili.io/KfLEfCFf.png) | ![Available versions of nodejs, dark theme](https://iili.io/2Q1qwgvY.png) |
 
 | An installation in progress | Tasks, which can be followed and cancelled |
 | --- | --- |
-| ![Installing a version of nodejs](https://basepic.com/ZhM2wnK3/installing.png) | ![Tasks](https://basepic.com/XA4uAmex/tasks.png) |
+| ![Installing a version of nodejs](https://iili.io/wSju4EdH.png) | ![Tasks](https://iili.io/wcDLuyRz.png) |
 
 | The plugin registry | Settings |
 | --- | --- |
-| ![Plugins](https://basepic.com/qkTLsJgr/plugins.png) | ![Settings](https://basepic.com/RAGciw7a/settings.png) |
+| ![Plugins](https://iili.io/DCtoBwvU.png) | ![Settings](https://iili.io/qHCHYULY.png) |
 
 | The overview in a compact window | An SDK in a compact window |
 | --- | --- |
-| ![The overview in a compact window](https://basepic.com/xrM3KFEU/compact-overview.png) | ![An SDK in a compact window](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![The overview in a compact window](https://iili.io/UXAM2BEQ.png) | ![An SDK in a compact window](https://iili.io/z8ej5M1z.png) |
 
 | The distribution of Java to list | Temurin, with the chip for long-term support |
 | --- | --- |
-| ![The distributions of Java](https://basepic.com/mb9AFheW/java-choose.png) | ![Temurin releases with long-term support](https://basepic.com/v9HRHtdA/java-temurin.png) |
+| ![The distributions of Java](https://iili.io/dDB64NvY.png) | ![Temurin releases with long-term support](https://iili.io/68YTLTSS.png) |
 
 | Flutter, with its channels and architectures | The options of Node.js |
 | --- | --- |
-| ![Flutter versions of the stable channel](https://basepic.com/2WWYrmsk/flutter-available.png) | ![The options of Node.js](https://basepic.com/6jHH7rPc/options.png) |
+| ![Flutter versions of the stable channel](https://iili.io/4ossHdTu.png) | ![The options of Node.js](https://iili.io/cnNFJEB4.png) |
 
 | The web interface in a browser |
 | --- |
-| ![The overview of the web interface in a wide window](https://basepic.com/7pHLfCBW/web-wide-overview.png) |
+| ![The overview of the web interface in a wide window](https://iili.io/cY2teqzT.png) |
 
 | The web interface, on a phone | A project in the web interface | Java in the web interface |
 | --- | --- | --- |
-| ![The overview of the web interface on a phone](https://basepic.com/jn47rtXb/webapp-en.png) | ![A project in the web interface on a phone](https://basepic.com/Jw4XLAqr/web-phone-project.png) | ![Temurin releases with long-term support in the web interface](https://basepic.com/GQWfuiTx/web-phone-java-temurin.png) |
+| ![The overview of the web interface on a phone](https://iili.io/guK12412.png) | ![A project in the web interface on a phone](https://iili.io/GpLHxN69.png) | ![Temurin releases with long-term support in the web interface](https://iili.io/x3FHFX4V.png) |
 
 | The Android app | Its projects | A plugin |
 | --- | --- | --- |
-| ![The overview of the Android app](https://basepic.com/V7BAzcWd/android-overview.png) | ![The projects in the Android app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The page of a plugin in the Android app](https://basepic.com/iKak42wr/android-sdk.png) |
+| ![The overview of the Android app](https://iili.io/LkWwKWgC.png) | ![The projects in the Android app](https://iili.io/M8Nwo3fd.png) | ![The page of a plugin in the Android app](https://iili.io/RX3PYyTp.png) |
 
 ## What it does
 
@@ -60,8 +60,10 @@ colour.
   SSH hosts that you add, besides the computer's, each on its own (see
   [Environments](using.md#environments)).
 - Shows what is in use, what needs attention and the health of your installed SDKs, at a glance: a map
-  of your projects, versions and plugins drawn as a watershed, and the installations on a conveyor, an
-  orbit, a loom, canal locks or a rhythm, on the desktop, in the browser and on the phone.
+  of your projects, versions and plugins drawn as a watershed, and the work that runs drawn as what it is
+  (the installations on a conveyor, a switch of the version in use as an orbit, plugins on a loom, the move of
+  the versions to another folder as canal locks, an uninstall as a rhythm), on the desktop, in the browser
+  and on the phone.
 - Finds the SDKs of the computer that vfox does not manage yet, those that version managers such as nvm,
   SDKMAN! or pyenv and package managers such as Homebrew, apt or Scoop installed among them, and links those
   that you choose, adding their plugins; tells when
@@ -95,6 +97,10 @@ colour.
   aliases for versions, moves the installed versions to another folder, and checks
   the health of vfox and the installed SDKs, where findings that do not matter to
   you can be ignored.
+- Keeps projects on the same versions in [groups](using.md#groups), previews what a set of plugins and versions would do
+  before it installs them ([plan](using.md#plan)), copies a `vfox exec` command or opens a terminal in the
+  environment of a version, opens a project in your editor, and exports and imports the settings
+  ([settings](using.md#settings)). The web interface has the groups, the plan, the backup and the copied command; the phone app has the plan only.
 - Lets phones, the gateway and other computers on your network connect over HTTPS, if you
   allow it, and keeps running without its window for them, see
   [Other devices and the lightweight mode](remote.md).

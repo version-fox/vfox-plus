@@ -120,7 +120,7 @@ vfox 1.1.1 的捕获有 `current-json`、`current-json-missing` 与 `current-mis
 `list-profiles` 与 `current-profiles` 是一台装了 Java（正在用 21.0.12.1+1-tem，另有 25.0.4+9-librca-fx 与
 25.0.2+10）和 Flutter（正在用 3.47.7-x64，另有 3.44.9-x64），同时装着 Node.js 与 Maven 的机器的 `list` 与
 `current`；`info-java` 与 `info-flutter` 是这两个插件对自己的描述。设置了 `VFOX_PLUS_FAKE_INVENTORY=profiles`
-时，假 vfox 用它们回答 `list` 与 `current`，图里的开发容器与手机应用测量内存时对着的电脑就是这样；搜索与插件信息则始终由它回答。
+时，假 vfox 用它们回答 `list` 与 `current`，图里的开发容器与手机端应用测量内存时对着的电脑就是这样；搜索与插件信息则始终由它回答。
 
 `vfxtool capture` 也最后添加 vfox-python 0.6.5：配置档案跟随已发布的插件。`search-python` 在 Linux x64 上列出 999 个版本，其中 GraalPy 构建带有
 备注 `GraalPy` 与 `GraalPy Community`，配置档案的筛选靠它们区分。`info-python` 是插件对自己的描述。`list-python`
@@ -179,4 +179,11 @@ flutter 与 maven 的 `link --detect` 回放上一节那台机器的捕获，对
 `link --detect` 找不到任何新东西。端到端工具把 vfxtool 二进制复制为 `vfox` 文件安装：
 以该文件名执行即回答 vfox 命令而非跑子命令（见 `cmd/vfxtool`）。它还检查 CLI 契约
 对调用者的要求：`NO_COLOR=1`、无激活 shell 的 `__VFOX_PID`、非项目命令工作目录 `/`。
-无状态。端到端测试用它不碰真实 vfox 试应用，端到端测试与 `vfxtool measure` 都用。
+默认无状态；`VFOX_PLUS_FAKE_STATE` 指定一个文件时，被要求 `install`、`uninstall`、`add`、`remove`、`use --global`、
+`unuse --global` 的结果会记进去（每个改动一行 JSON：`{"op": "install", "sdk": "nodejs", "version": "26.15.0"}`，见
+[`state.go`](../../../shared/tooling/internal/fakevfox/state.go)），此后 `vfox list` 与 `vfox current` 的输出就带着
+这些改动：撤销计划只拿掉它在前后两次 `vfox list` 里看到计划多出来的东西，并且只在 `current` 仍是计划设的全局版本时
+写回原来的版本。不设时 `list` 与 `current` 仍是捕获原样。项目里的 `use` 等其他命令不记进状态，所以 `VFOX_PLUS_FAKE_LOG` 指定一个文件，它为每条被问到的命令往里追加一行 JSON
+（`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`，见
+[`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)）：端到端场景靠它看到应用要求它改了什么、
+在哪个文件夹里改，状态里没有这个记录。端到端测试用它不碰真实 vfox 试应用，端到端测试与 `vfxtool measure` 都用。

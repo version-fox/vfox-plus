@@ -81,11 +81,14 @@ func controlledServer(t *testing.T, control pair.Control) (*pair.Server, *state.
 	return server, model, webSession(t, server)
 }
 
-func send(t *testing.T, method, url, session, body, origin string) (int, string) {
-	t.Helper()
+// exchange sends a request as the device of session (none where it is empty), from origin (none where it is empty), and returns
+// the status and the body of the answer, or why there is none. It never stops the test, which is what a goroutine of a test needs:
+// t.Fatal ends the goroutine that calls it, and not the test, so that a test that waits for the goroutine for an answer that
+// never comes waits until the whole run is timed out. send is it for the goroutine of the test itself.
+func exchange(method, url, session, body, origin string) (int, string, error) {
 	request, err := http.NewRequest(method, url, strings.NewReader(body))
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	if session != "" {
 		request.AddCookie(&http.Cookie{Name: "vfox-plus-session", Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
@@ -96,14 +99,27 @@ func send(t *testing.T, method, url, session, body, origin string) (int, string)
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	defer func() { _ = response.Body.Close() }()
 	content, err := io.ReadAll(response.Body)
+	return response.StatusCode, string(content), err
+}
+
+// send is exchange for the goroutine of the test: it stops the test where there is no answer.
+func send(t *testing.T, method, url, session, body, origin string) (int, string) {
+	t.Helper()
+	status, content, err := exchange(method, url, session, body, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response.StatusCode, string(content)
+	return status, content
+}
+
+// requestStatus is the status of a request of a device, or its failure: for a goroutine of a test, which may not stop the test.
+func requestStatus(method, url, session, body string) (int, error) {
+	status, _, err := exchange(method, url, session, body, "")
+	return status, err
 }
 
 func TestTheWebInterfaceReadsAndWritesHowOtherDevicesConnect(t *testing.T) {

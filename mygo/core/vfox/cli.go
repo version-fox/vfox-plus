@@ -999,19 +999,13 @@ func checkAlias(alias string) (string, error) {
 }
 
 // IsValidVersion reports whether version can be handed to vfox: it is not empty,
-// does not look like a flag, holds no white space and no control character, and
-// no `@`, and is not a path (see core.IsPath).
+// does not look like a flag, holds no white space, no control character and no
+// character that a shell reads as more than a name, and no `@`, and is not a path
+// (see core.IsPath). The rule is core.IsValidVersion's, as the rule of the name of
+// a plugin is core.IsValidPluginName's: what the settings hold a file to is the
+// same function, not a copy of it.
 func IsValidVersion(version string) bool {
-	return version != "" && !strings.HasPrefix(version, "-") && !strings.ContainsFunc(version, forbiddenInVersion) && !core.IsPath(version)
-}
-
-// forbiddenInVersion reports whether a version may not hold r: the `@` that
-// separates it from the plugin, and any white space or control character, which a
-// plugin or a person would see as the end of the version or not see at all. The
-// `\s` of Go's regular expressions is only `[\t\n\f\r ]`, and lets through the
-// no-break space, the vertical tab, the separators of lines and NUL.
-func forbiddenInVersion(r rune) bool {
-	return r == '@' || unicode.IsSpace(r) || unicode.IsControl(r)
+	return core.IsValidVersion(version)
 }
 
 func checkVersion(version string) (string, error) {
@@ -1026,11 +1020,10 @@ func checkVersion(version string) (string, error) {
 
 // checkSearchArgument rejects an argument that vfox could take for a flag, and
 // one that is empty or holds a space or a control character, which a plugin
-// would see as several arguments or as none.
+// would see as several arguments or as none (see core.IsValidSearchArgument, the
+// rule that the settings hold the searches of a file to as well).
 func checkSearchArgument(argument string) (string, error) {
-	if argument == "" || strings.HasPrefix(argument, "-") || strings.IndexFunc(argument, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}) >= 0 {
+	if !core.IsValidSearchArgument(argument) {
 		return "", fmt.Errorf("Not a valid search argument: %s", argument) //nolint:staticcheck // Shown to the user as it is.
 	}
 	return argument, nil

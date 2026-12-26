@@ -81,7 +81,27 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Lint GitHub Actions workflows
         run: actionlint -color
+      - name: Install ShellCheck
+        # The archive of its release, as actionlint's is, and not the ShellCheck that the image of the runner has: what it finds changes
+        # with its version, and the version of a person's is another. It is installed after actionlint has run, which runs the ShellCheck that
+        # it finds on the path over the scripts of the workflows, so that the check of the workflows is the one that it was.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.12.0 --repo koalaman/shellcheck --pattern shellcheck-v0.12.0.linux.x86_64.tar.xz --output "$RUNNER_TEMP/shellcheck.tar.xz"
+          echo "28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum --check --strict -
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP" --strip-components=1 shellcheck-v0.12.0/shellcheck
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Lint the shell scripts
+        # The scripts of shared/scripts, which the workflows and the sandbox run: a warning or an error of ShellCheck, such as a cd whose
+        # failure nothing looks at, or a pipe whose reader ends before its writer under pipefail, fails the step.
+        run: shellcheck -S warning shared/scripts/*.sh
       - name: Vet and test vfxtool
+        # The runner has Chrome, which the tests of the pictures, of the heap and of the awake and motion checks of the web pages drive: they
+        # are the only proof that those checks fail on a page that is broken, so a runner that has lost its Chrome fails them, where the
+        # computer of a person that has none skips them (internal/chrometest).
+        env:
+          VFOX_PLUS_REQUIRE_CHROME: '1'
         run: |
           test -z "$(gofmt -l shared/tooling)"
           go -C shared/tooling vet ./...

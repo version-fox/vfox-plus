@@ -1,0 +1,54 @@
+/*
+ * Copyright 2026 Han Li and contributors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/* The tasks and the dock (docs/en/dev/design-system.md#the-tasks-and-the-dock): the layout of the parts that task-parts.ts draws on canvases, and what moves
+   around them, all on the springs of theme.css. Their sizes are those of task-motion.ts (MARK_SIZE, STAGES_WIDTH and STAGES_HEIGHT, WAVE_HEIGHT, TASK_WAVE_WIDTH),
+   which tasks.test.ts holds this sheet to. */
+
+/* the mark: a disc that says how the task stands, and the stages and the wave of an installation. Each is a picture on a canvas that its script lays over
+   its box with room around it, for the light that goes beyond. None of the three takes a click or a pointer of its own: the row under them does. */
+vfox-task-mark{display:inline-block;position:relative;flex:none;width:32px;height:32px;pointer-events:none}
+vfox-task-stages{display:block;position:relative;flex:none;width:74px;height:18px;pointer-events:none}
+vfox-task-wave{display:block;position:relative;flex:1 1 0;min-width:0;height:26px;pointer-events:none}
+vfox-task-mark>canvas,vfox-task-stages>canvas,vfox-task-wave>canvas{position:absolute;pointer-events:none}
+
+/* what shows how far a task has come folds in as the task runs and away a moment after it ended, on the spring that folds the lists. Where it shows, the box
+   that it clips to has the room of the light beyond what it takes in the layout (8 above and below, 24 to each side, which its negative margins give back);
+   where it does not, the box has no size, so that the page sees that nothing of it is in the window and its parts draw nothing. */
+.taskfold{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.taskfold.open{grid-template-rows:1fr;visibility:visible}
+.taskfold>div{min-height:0;overflow:hidden;padding:0;margin:0;transition:padding var(--sp-default-spatial-t) var(--sp-default-spatial),margin var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.taskfold.open>div{padding:8px 24px;margin:-8px -24px}
+/* the stages of an installation and its wave, side by side; the wave takes what the stages leave */
+.taskrun{display:flex;align-items:center;gap:12px;width:360px;max-width:100%;margin-top:4px}
+
+/* the row of a task that comes after the list was shown rises into its place and clears, on the spring that folds it in */
+.tasklist .nrow.arriving .taskline{animation:taskRise var(--sp-default-spatial-t) var(--sp-default-spatial)}
+@keyframes taskRise{from{transform:translateY(12px) scale(.96)}}
+
+/* in the dock: the mark leads the card, and what shows how far the task has come lies under the title, after the room that the mark and its gap take; it takes
+   no room of its own while it is folded away */
+.dock>.docklead>vfox-task-mark{display:block}
+.dock>.taskfold{flex:1 0 100%;margin-top:-4px;transition:grid-template-rows var(--sp-default-spatial-t) var(--sp-default-spatial),margin var(--sp-default-spatial-t) var(--sp-default-spatial),visibility var(--sp-default-spatial-t) var(--sp-default-spatial)}
+.dock>.taskfold.open{margin-top:0}
+.dock .taskrun{width:auto;margin:0 8px 0 44px}
+/* the line under the title says its words whole to assistive technology, in a text that is not seen, as the counter of a number does; the numbers that it shows roll.
+   It is transparent (opacity 0), which leaves it to assistive technology and keeps it out of the census of the words that a person reads, which are those of the line that is seen */
+.dockspoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;opacity:0}
+.dockcount{display:inline-block;font-variant-numeric:tabular-nums}
+/* as the counter of the pages has it (.countnum in theme.css): the box of the digits stands on the top of its line, as a place that goes while the number rolls
+   would move the baseline of the box, and the words round it with it (the dock's "10 queued" going to "9 queued" moved its word up to 1.8 px) */
+.dockcount>[aria-hidden]{vertical-align:top}

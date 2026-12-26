@@ -84,6 +84,11 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 		sdk, _ := data.installed()
 		return sdk.Versions
 	}
+	// inUse says whether the version is the one that is in use, which a binding follows.
+	inUse := func(version string) bool {
+		sdk, _ := data.installed()
+		return sdk.HasCurrent && sdk.Current == version
+	}
 	rowOf := func(version string) versionRow {
 		sdk, _ := data.installed()
 		aliases, _ := aliases().Value()
@@ -94,7 +99,7 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 			parts = sdkPartsLine(profile.Installed[version], sdkChinese())
 		}
 		marks := sdk.Marks[version]
-		current := sdk.HasCurrent && sdk.Current == version
+		current := inUse(version)
 		row := versionRow{
 			current: current, linked: marks.LinkedTo != "", detail: sdkJoin(" · ", parts, marks.LinkedTo),
 			paths: profile.ReportsDirectories(), readOnly: data.view().outdated(), copies: data.supports(remote.FeatureInstallCopy),
@@ -114,14 +119,15 @@ func (r *Root) sdkVersions(k kit.Ctx, data sdkData, limit *ui.Signal[int]) {
 	}
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16)).Children(func() {
-			kit.ListGroup(k, func() []kit.ListItemSpec {
+			// The versions come in one after another from the side that the tab is on (pages.Arrival).
+			data.arrival.Group(k, data.visit, data.side, func() []kit.ListItemSpec {
 				all := versions()
 				shown := min(limit.Get(), len(all))
 				rows := make([]kit.ListItemSpec, 0, shown)
 				for _, version := range all[:shown] {
 					row := func() versionRow { return rowOf(version) }
 					task := func() (remote.Task, bool) { return working(version) }
-					rows = append(rows, r.sdkVersionRow(k, name, version, row, task))
+					rows = append(rows, r.sdkVersionRow(k, name, version, row, task, func() bool { return inUse(version) }))
 				}
 				return rows
 			})
@@ -203,24 +209,43 @@ func sdkVersionTags(name, version string, current bool, marks remote.VersionMark
 // offered for the global one already, nor where vfox is only read), and a menu of the
 // rest (sdkVersionMenu); while a task runs or waits for the version, a spinner stands for
 // them. row gives what the row shows, which a binding makes it with, and which its parts
-// follow; working gives the task, which only the parts that show it follow.
+// follow; working gives the task, which only the parts that show it follow; inUse says whether
+// the version is the one in use, which the mark of it follows.
 func (r *Root) sdkVersionRow(
-	k kit.Ctx, name, version string, row func() versionRow, working func() (remote.Task, bool),
+	k kit.Ctx, name, version string, row func() versionRow, working func() (remote.Task, bool), inUse func() bool,
 ) kit.ListItemSpec {
+	cs := k.Colors()
 	return kit.ListItemSpec{
 		ID:       version,
 		Name:     version,
 		Subtitle: row().detail,
 		TitleWidget: func(foreground func() kit.Color) {
+			// without is whether the title has been without the mark of the global version: the mark is stamped on where the version becomes
+			// the one in use while the row is there, as one that was not it is, or one that lost the mark and has it back, and not where the
+			// row is made with it, as those that "show more" lists, those of a tab that comes back and those that a second line makes again
+			// are. It is the desktop's rule (installedVersionRow in ui/detail.go).
+			without := false
+			ui.Watch(inUse, func(on, _ bool) {
+				if !on {
+					without = true
+				}
+			})
 			ui.Row().Style(s.Gap(8), s.GapY(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
 				kit.Label(k, version, kit.Type(kit.BodyLarge), foreground, kit.Monospace(), kit.Breakable())
 				ui.For(func() []indexedTag { return indexTags(row().tags) }, func(tag indexedTag) indexedTag { return tag }, func(tag indexedTag) {
+					// The mark of the global version is the first of the tags.
+					if tag.at == 0 && ui.Untrack(inUse) && without {
+						pages.Stamp(k, func() { kit.Tag(k, tag.tag) })
+						return
+					}
 					kit.Tag(k, tag.tag)
 				})
 			})
 		},
 		Trailing: func() {
-			ui.DynamicOn(func() bool { _, busy := working(); return busy }, func(busy bool) {
+			// The button that uses the version fills across as it is pressed, and the row shows the work after that.
+			wipe := pages.NewWipe(k)
+			ui.DynamicOn(func() bool { _, busy := working(); holding := wipe.Holding(); return busy && !holding }, func(busy bool) {
 				if busy {
 					// While a task runs or waits for a version, a spinner stands for what can be done with it.
 					kit.LoadingIndicator(k, func() kit.LoadingSpec {
@@ -231,17 +256,20 @@ func (r *Root) sdkVersionRow(
 				}
 				ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 					ui.Show(func() bool { return !row().current && !row().readOnly }, func() {
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID:    "sdkUse",
-								Kind:  kit.TonalButton,
-								Icon:  "globalScope",
-								Label: tr("phoneUse"),
-								OnClick: func() {
-									r.runTask(remote.TaskRequest{Operation: remote.RequestUse, Sdk: name, Version: version, Scope: remote.ScopeGlobal})
-								},
-							}
-						})
+						wipe.Over(func() {
+							kit.Button(k, func() kit.ButtonSpec {
+								return kit.ButtonSpec{
+									ID:    "sdkUse",
+									Kind:  kit.TonalButton,
+									Icon:  "globalScope",
+									Label: tr("phoneUse"),
+									OnClick: func() {
+										wipe.Play()
+										r.runTask(remote.TaskRequest{Operation: remote.RequestUse, Sdk: name, Version: version, Scope: remote.ScopeGlobal})
+									},
+								}
+							})
+						}, cs.Primary, cs.OnPrimary, "check")
 					})
 					kit.IconButton(k, func() kit.IconButtonSpec {
 						return kit.IconButtonSpec{

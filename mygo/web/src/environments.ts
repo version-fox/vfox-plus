@@ -21,7 +21,7 @@
 
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, dismissEnvironmentSnacks, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
+import { api, inEnvironment, messageOf, renameEnvironmentSnacks, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
 import { loadInventory } from "./data";
 import { el } from "./dom";
 import {
@@ -31,6 +31,7 @@ import {
   environmentName,
   environmentState,
   findEnvironment,
+  rememberNames,
   sshCommandHelps,
   sshFailureText,
   sshShortFailure,
@@ -38,14 +39,22 @@ import {
 } from "./environment-text";
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
+import { Arrival, slideOf, TILE_SCALE, TILE_TURN } from "./env-motion";
+import { spinIcon } from "./icon-motion";
 import { computerBlock, installButton, installOffered } from "./installer";
 import { closeOverlays, openSheet } from "./overlay";
+import { enterResults } from "./palette-motion";
+import { enterPage } from "./page-motion";
 import { update } from "./render";
 import { LOCAL } from "./scope";
 import { forgetEnvironmentData, state } from "./state";
+import { forgetToolchain } from "./toolchain-motion";
 import { icon, spinner, stateBlock } from "./ui";
 
 const STORED = "vfox-plus-env";
+
+// What the choice of another environment moves, and which way (env-motion.ts).
+const arrival = new Arrival();
 
 // The page shows another environment: the module that shows the pages is told.
 let changed: () => void = () => {};
@@ -79,6 +88,12 @@ export function restoreEnvironment(): void {
   }
 }
 
+/** Takes a list of the environments that the computer sent, whose names are kept for those that a later list does not have. */
+function take(list: Environments): void {
+  rememberNames(list);
+  state.environments = list;
+}
+
 export async function loadEnvironments(): Promise<void> {
   let list: Environments;
   try {
@@ -88,7 +103,7 @@ export async function loadEnvironments(): Promise<void> {
     showError(messageOf(error));
     return;
   }
-  state.environments = list;
+  take(list);
   // An environment that the computer found no longer, once it has looked, leaves the computer.
   if (state.environment !== LOCAL && !list.discovering && !list.environments.some((e) => e.id === state.environment)) {
     snack(t("envGone"));
@@ -98,21 +113,31 @@ export async function loadEnvironments(): Promise<void> {
   update();
 }
 
+// What the pages showed of an environment, and what they knew of what was new in it (which version became the global one of a plugin),
+// which another one starts anew: its first drawing of a plugin is no change from what the other had.
+function forgetEnvironment(): void {
+  forgetEnvironmentData();
+  forgetToolchain();
+}
+
 export function selectEnvironment(id: string): void {
   if (id === state.environment) return;
-  // What is over the pages is about the environment that they showed: it would change the next one, as the button of a
-  // snack bar that undoes what was done there would.
+  // What is over the pages is about the environment that they showed: it would change the next one.
   closeOverlays();
-  dismissEnvironmentSnacks();
+  arrival.choose(slideOf((state.environments?.environments ?? []).map((e) => e.id), state.environment, id), now());
   state.environment = id;
+  // The snack bars stay, as what they offer to take back is asked of the environment of the change: they say which where it is not this one.
+  renameEnvironmentSnacks();
   try {
     localStorage.setItem(STORED, id);
   } catch {
     /* private mode */
   }
-  forgetEnvironmentData();
+  forgetEnvironment();
   changed();
 }
+
+const now = (): number => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
 function healthMark(health: Health) {
   if (health === "warning" || health === "error") return html`<span class=${"health " + health}>${icon("warning", "sm")}</span>`;
@@ -159,7 +184,7 @@ function sshBlock(e: Environment, availability: string) {
     return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("sshConnectingBody"), actions: connectButton(e) });
   }
   if (stopped && !e.failure) {
-    return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("envNotConnectedBody"), actions: connectButton(e) });
+    return stateBlock({ icon: "dns", title: tf("envNotConnectedTitle", { name }), body: t("sshConnectingBody"), actions: connectButton(e) });
   }
   if (!e.failure || (!stopped && availability !== "broken")) return null;
   const retry = html`<button type="button" class="btn primary" data-act @click=${() => void discover()}>${t("retry")}</button>`;
@@ -196,10 +221,10 @@ function blockContent(e: Environment, vfox: VfoxStatus | undefined, availability
     error: !missing,
     icon: missing ? "search-off" : "error",
     title: tf(missing ? "envNoVfoxTitle" : "envBrokenTitle", { name }),
-    body: missing ? t("envNoVfoxBody") : vfox?.error || "",
-    // Where vfox can be installed there, that comes first.
+    body: missing ? t("vfoxMissingBody") : vfox?.error || "",
+    // Where vfox can be installed there, that comes first; each comes in on a turn of its own (ui.ts: stateBlock).
     actions: installOffered(vfox, e)
-      ? html`${installButton(vfox!)}<button type="button" class="btn tonal" data-act @click=${retry}>${t("retry")}</button>`
+      ? [installButton(vfox!), html`<button type="button" class="btn tonal" data-act @click=${retry}>${t("retry")}</button>`]
       : action(t("retry"), retry),
   });
 }
@@ -242,6 +267,21 @@ export function renderEnvironments(): void {
   document.body.classList.toggle("env-blocked", blocked || computer || unread);
   block.hidden = !blocked && !computer && !unread;
   render(blocked ? blockContent(e, vfox, availability) : computer ? computerBlock(vfox!, () => void discover()) : unread ? unreadBlock() : nothing, block);
+  arrive(switcher, strip, block);
+}
+
+/**
+ * What comes of showing another environment: the tile of the switcher turns in as the one of the environment, and the pages come in
+ * along the line of the choice, element by element (page-motion.ts), once there is something to show. The pages are drawn after
+ * this, so that what comes in is what they drew.
+ */
+function arrive(switcher: HTMLElement, strip: HTMLElement, block: HTMLElement): void {
+  const turn = arrival.tile(state.environment);
+  if (turn !== 0) for (const host of [switcher, strip]) spinIcon(host.querySelector<HTMLElement>(".envtile .ic"), turn, TILE_TURN, TILE_SCALE);
+  const motion = arrival.pages(now(), !!state.inventory || !block.hidden);
+  if (!motion) return;
+  const pages = document.getElementById("pages");
+  queueMicrotask(() => enterPage(pages, motion));
 }
 
 // In place of the pages about vfox, why the inventory could not be read.
@@ -265,7 +305,7 @@ function readAgain(): void {
 /** Has the computer look for the environments again, which checks vfox again where it did not work. */
 export async function discover(): Promise<void> {
   try {
-    state.environments = (await api("/api/environments/refresh", { method: "POST" })) as Environments;
+    take((await api("/api/environments/refresh", { method: "POST" })) as Environments);
   } catch (error) {
     showError(messageOf(error));
   }
@@ -277,14 +317,14 @@ export async function startEnvironment(id: string): Promise<void> {
   starting.add(id);
   update();
   try {
-    state.environments = (await api("/api/environments/" + encodeURIComponent(id) + "/start", { method: "POST" })) as Environments;
+    take((await api("/api/environments/" + encodeURIComponent(id) + "/start", { method: "POST" })) as Environments);
     if (id === state.environment) {
-      forgetEnvironmentData();
+      forgetEnvironment();
       changed();
     }
   } catch (error) {
     if (findEnvironment(state.environments, id).kind === "ssh") await announceConnectFailure(id, messageOf(error));
-    else showError(messageOf(error));
+    else showError(inEnvironment(id, messageOf(error)));
   } finally {
     starting.delete(id);
     update();
@@ -299,7 +339,7 @@ async function announceConnectFailure(id: string, message: string): Promise<void
   const page = document.body.dataset.page;
   if (id === state.environment && page !== "settings" && page !== "tasks" && e.failure) return;
   if (e.failure) snack(tf("envConnectFailed", { name: environmentName(e), reason: sshShortFailure(e.failure.reason) }));
-  else showError(message);
+  else showError(inEnvironment(id, message));
 }
 
 function choice(e: Environment, close: () => void) {
@@ -349,6 +389,9 @@ export function openEnvironmentPicker(): void {
         </div>`;
     },
   });
+  // Its rows come in one after the other, once the sheet has grown.
+  const rows = Array.from(document.querySelectorAll<HTMLElement>("#envChoices .envitem"));
+  queueMicrotask(() => enterResults(rows, 110));
   void discover();
 }
 

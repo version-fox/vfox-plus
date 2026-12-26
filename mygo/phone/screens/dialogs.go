@@ -106,7 +106,7 @@ func (r *Root) submit(form *dialogCall, call func(ctx context.Context) error) {
 		err := call(ctx)
 		r.later(func() {
 			if said, _ := form.end(err); said != "" {
-				r.env.ShowSnackbar(kit.Snack{Text: said})
+				r.env.ShowSnackbar(kit.Snack{Text: said, Keep: app.Unsaved(err), Where: r.failedIn(err)})
 			}
 		})
 		return dismissing(err)
@@ -163,6 +163,11 @@ func (f *dialogCall) end(err error) (said string, notice error) {
 		return "", nil
 	case errors.Is(err, errNothingDone), app.KindOf(err) == app.KindCanceled:
 		return "", nil
+	case app.Unsaved(err):
+		// The computer made the change and could not save the settings: the dialog closes as for a change that was made, without saying that it
+		// was saved, and why it was not is said.
+		f.done = true
+		return sdkErrorTextBy(once, err), nil
 	case dismissing(err) != nil:
 		f.dismissed = true
 		return "", err

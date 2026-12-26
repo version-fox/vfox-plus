@@ -20,6 +20,7 @@ package screens
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -28,6 +29,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The states of the registry under its search and its filter.
@@ -113,10 +115,23 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 		case registryNone:
 			// A plugin that the registry does not list can still be added from its source.
 			readOnly := r.readOnly(k)
+			// A search that finds nothing says what it searched for and offers to clear it.
 			kit.StatusMessage(k, func() kit.StatusSpec {
 				spec := kit.StatusSpec{Icon: "notFound", Title: tr("phoneNoPlugins")}
+				searched := strings.TrimSpace(st.query.Get())
+				if searched != "" {
+					spec.Title = tr("phoneNoPluginsFor", "query", searched)
+					spec.Actions = append(spec.Actions, func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "clearSearch", Kind: kit.TonalButton, Icon: "close", Label: tr("phoneClearSearch"),
+								OnClick: func() { st.query.Set(""); st.limit.Set(availPageSize) },
+							}
+						})
+					})
+				}
 				if !readOnly() {
-					spec.Actions = []func(){func() {
+					spec.Actions = append(spec.Actions, func() {
 						env := k.Env
 						kit.Button(k, func() kit.ButtonSpec {
 							return kit.ButtonSpec{
@@ -124,7 +139,7 @@ func (r *Root) pluginsBody(k kit.Ctx, st *pluginsState) {
 								OnClick: func() { r.pluginsOpenAdd(env) },
 							}
 						})
-					}}
+					})
 				}
 				return spec
 			})
@@ -147,18 +162,24 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 	}
 	rest := func() int { return len(shown()) - min(len(shown()), st.limit.Get()) }
 	readOnly := r.readOnly(k)
+	// The cards settle in one after another as the registry is shown (pages.Arrival): the first eight, and the others where they are.
+	var arrival pages.Arrival
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			ui.For(names, func(name string) string { return name }, func(name string) {
 				plugin := itemOf(shown, func(p remote.AvailablePlugin) string { return p.Name }, name)
-				r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
+				arrival.Hold(k, "cards", 0, func() {
+					r.pluginCard(k, plugin, func() bool { return installed()[name] }, readOnly)
+				})
 			})
-			ui.Show(func() bool { return rest() > 0 }, func() {
+			kit.Collapsible(k, "showMoreRow", func() bool { return rest() > 0 }, func() {
+				// The number rolls as the list is shown further, or the search or the filter changes what it lists.
 				kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
 						ID:      "showMore",
 						Kind:    kit.TonalButton,
 						Label:   tr("phoneShowMore", "count", rest()),
+						Count:   rest,
 						OnClick: func() { st.limit.Set(st.limit.Peek() + availPageStep) },
 					}
 				})
@@ -203,6 +224,14 @@ func (r *Root) pluginCard(k kit.Ctx, plugin func() remote.AvailablePlugin, insta
 					ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 						ui.Show(func() bool { return plugin().Homepage != "" }, func() {
 							pluginHomepage(k, plugin)
+						})
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							picked := slices.Contains(strings.Fields(r.planPicked.Get()), name)
+							label := tr("planPick")
+							if picked {
+								label = tr("planUnpick")
+							}
+							return kit.IconButtonSpec{ID: "plan-pick", Icon: "plan", Tooltip: label, Name: label + " " + name, Selected: picked, OnClick: func() { planPickToggle(r.planPicked, name) }}
 						})
 						kit.Spacer(k)
 						ui.DynamicOn(installed, func(installed bool) {

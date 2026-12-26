@@ -103,7 +103,8 @@ func (r *Root) projectHeader(k kit.Ctx, project func() remote.Project) {
 	cs := k.Colors()
 	shown := ui.Untrack(project)
 	headerRow(k, func() {
-		projectBadge(k, shown.Name, 44)
+		// The tile of the page breathes as the page is shown and while a finger is on it, for the tail of a finger, as the tile of a row does.
+		pages.TileTail(k, pages.TileSpec{Name: shown.Name, Size: 44}, kit.PhoneTail)
 		headerText(k, shown.Name, func() {
 			ui.Row().Style(s.Gap(8), s.GapY(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
 				kit.Label(k, func() string { return project().Name }, kit.Type(kit.TitleLarge), cs.OnSurface, kit.Breakable())
@@ -166,7 +167,8 @@ func (r *Root) projectTools(k kit.Ctx, project func() remote.Project, readOnly f
 				state := r.installState(project())
 				return kit.ButtonSpec{
 					ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle(),
-					Label:   tr("projectsInstallMissing", "count", state.Count),
+					// The number rolls as a tool is queued for its install, or installed.
+					Label: tr("projectsInstallMissing", "count", state.Count), Count: func() int { return state.Count },
 					OnClick: func() { r.installProject(ui.Untrack(project), "") },
 				}
 			})
@@ -174,7 +176,11 @@ func (r *Root) projectTools(k kit.Ctx, project func() remote.Project, readOnly f
 	})
 	ui.Show(func() bool { return len(project().Tools) > 0 }, func() {
 		rows := projectRows{root: r, readOnly: readOnly}
-		pages.ToolList(k, tr, rows, path, func() []pages.Tool { return pageProject(project()).Tools }, false)
+		// The end of a row is under its text while its task works and beside it once it ended, in a window as narrow as a phone's, so that the box
+		// that holds the end of the row moves as it changes: the bar goes in the frame in which the task ends and what takes its place pops in
+		// (pages.EndsAtOnce), where a bar that shrank on the spring would be drawn at the old place of a box that is no longer there, and the
+		// row would drop for the frames that it takes.
+		pages.ToolList(k, tr, rows, path, func() []pages.Tool { return pageProject(project()).Tools }, false, pages.EndsAtOnce())
 	})
 	ui.Show(func() bool { return !readOnly() }, func() {
 		ui.Row().Children(func() {
@@ -257,7 +263,8 @@ func (r *Root) removeFromProject(path string, tool pages.Tool) {
 		list, _ := r.service.Projects().Value()
 		project, _ := list.Find(path)
 		r.queueUndoable(request, useInProjectRequest(path, tool.Sdk, tool.Required), r.noTool(path, tool.Sdk),
-			once("projectsToolRemoved", "name", tool.Sdk, "project", project.Name), "tool", path, tool.Sdk)
+			once("projectsToolRemoved", "name", tool.Sdk, "project", project.Name),
+			once("undoItemProject", "name", tool.Sdk, "project", projectNamed(list, path)), "tool", path, tool.Sdk)
 		return
 	}
 	r.confirmDialog(r.env, "removeTool/"+path+"/"+tool.Sdk, "removeProject", msg("projectsRemoveToolTitle", "name", tool.Sdk),

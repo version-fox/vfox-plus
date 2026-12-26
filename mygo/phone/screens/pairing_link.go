@@ -100,6 +100,11 @@ func pairFieldHoldsLink(text string) bool {
 	return err == nil
 }
 
+// maxPairedLinkBytes is the longest text that the field of the link takes from the clipboard. A pairing link is an address and a
+// token, a hundred bytes or so, and a clipboard that holds more than two kilobytes holds a document: the field would draw all of it,
+// and the parse of the link would read all of it, for a text that is no link.
+const maxPairedLinkBytes = 2 << 10
+
 // pairPasteClipboard puts the text of the clipboard of the window of c in the field of
 // the link. It reports the key of the message that says why nothing was pasted, or ""
 // when the text was pasted. The clipboard is read on the main thread, in a click.
@@ -107,6 +112,9 @@ func (r *Root) pairPasteClipboard(c *ui.Context) string {
 	text := strings.TrimSpace(c.Clipboard().Text())
 	if text == "" {
 		return "phonePairClipboardEmpty"
+	}
+	if len(text) > maxPairedLinkBytes {
+		return "phoneErrNotLink"
 	}
 	r.linkText.Set(text)
 	return ""

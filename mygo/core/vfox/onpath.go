@@ -122,19 +122,27 @@ func firstOnPath(locator *VfoxLocator, directories, extensions []string, name st
 // JDK, which asks to install one.
 func IsCommandOfTheMachine(goos string, environment map[string]string, path string) bool {
 	slashed := strings.ReplaceAll(path, `\`, "/")
+	// The paths of Windows are the same whatever the case of their letters.
+	fold := func(text string) string {
+		if goos == "windows" {
+			return strings.ToLower(text)
+		}
+		return text
+	}
+	slashed = fold(slashed)
 	for _, directory := range []string{".vfox", ".version-fox"} {
 		if strings.Contains(slashed, "/"+directory+"/") {
 			return false
 		}
 	}
-	if home := strings.TrimRight(strings.ReplaceAll(core.Variable(goos, environment, "VFOX_HOME"), `\`, "/"), "/"); home != "" {
+	if home := strings.TrimRight(fold(strings.ReplaceAll(core.Variable(goos, environment, "VFOX_HOME"), `\`, "/")), "/"); home != "" {
 		if strings.HasPrefix(slashed, home+"/") {
 			return false
 		}
 	}
 	switch goos {
 	case "windows":
-		return !strings.Contains(strings.ToLower(slashed), "/microsoft/windowsapps/")
+		return !strings.Contains(slashed, "/microsoft/windowsapps/")
 	case "darwin":
 		return path != "/usr/bin/java" && path != "/usr/bin/javac" || hasJDK(environment["HOME"])
 	}

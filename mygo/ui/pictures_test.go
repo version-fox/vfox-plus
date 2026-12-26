@@ -29,6 +29,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/state"
 	layout "github.com/version-fox/vfox-plus/mygo/state/scene"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
 
 // picture is the node of the picture of the page whose name starts with prefix.
@@ -161,16 +162,20 @@ func TestTheOverviewShowsAnInstallationOnTheConveyor(t *testing.T) {
 		t.Errorf("the conveyor opens the tasks, got %v", ta.app.shell.destination.Peek())
 	}
 	ta.button("Back")
-	// The other modes of the picture, which the settings keep.
-	for _, mode := range []struct{ name, value string }{{"Orbit", "orbit"}, {"Loom", "loom"}, {"Locks", "locks"}, {"Rhythm", "rhythm"}} {
-		ta.button(mode.name)
-		if got := ta.app.workspace.Settings.Settings().ActivityView; got != mode.value {
-			t.Errorf("after %s the settings keep %q", mode.name, got)
+	// The picture is chosen by the kind of task that it shows, and no person chooses it: the header of the section has the way to
+	// all the tasks, and nothing that picks an animation.
+	for _, gone := range []string{"Conveyor", "Orbit", "Loom", "Locks", "Rhythm"} {
+		if _, ok := ta.find(kit.RoleButton, gone); ok {
+			t.Errorf("the overview offers the picture %q", gone)
 		}
-		if _, ok := ta.picture("Installing maven 3.9.16"); !ok {
-			t.Errorf("no picture in the mode %s: %q", mode.name, ta.texts())
+	}
+	for _, n := range ta.nodes() {
+		if strings.HasPrefix(n.Name, "Animation") || strings.HasPrefix(n.Text, "Animation") {
+			t.Errorf("the overview names a choice of the animation: %q %q", n.Name, n.Text)
 		}
-		ta.snapshot("overview-installing-" + mode.value)
+	}
+	if _, ok := ta.find(kit.RoleButton, "All tasks"); !ok {
+		t.Errorf("the header has no way to the tasks: %q", ta.texts())
 	}
 	process.WriteStdout("Verifying checksum ...\n")
 	process.WriteStdout("Unpacking ...\n")
@@ -239,7 +244,8 @@ func TestTheMapOpensWhatItsNodesStandFor(t *testing.T) {
 		t.Error(got)
 	}
 	for _, parcel := range []scene.Parcel{{Status: "succeeded"}, {Status: "failed"}, {Status: "cancelled"}, {Status: "running"}} {
-		if ta.app.parcelSays(parcel) == "" {
+		says := picture.Says(ta.app.T, scene.Picture{Family: scene.FamilyInstall, Pipeline: scene.Pipeline{Ended: []scene.Parcel{parcel}}}, ta.app.parcelTitle)
+		if says == "" {
 			t.Errorf("%s says nothing", parcel.Status)
 		}
 	}

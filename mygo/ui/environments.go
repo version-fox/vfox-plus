@@ -22,6 +22,7 @@ package ui
 // paths that the user chooses for one (docs/en/dev/ui-spec.md#environments).
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -468,6 +469,24 @@ func (a *App) taskPlace(environment string) string {
 		}
 	}
 	return pages.TaskPlace(a.T, listed, environment)
+}
+
+// elsewhere names the environment of model while the pages show another one, which a snack bar says before its words
+// (kit.Snack.Where): a binding follows the environment that the pages show, and what discovery says of the names.
+func (a *App) elsewhere(model *state.EnvModel) func() string {
+	id := model.ID()
+	return func() string {
+		shown := a.shell.environment.Get()
+		if shown == "" {
+			shown = env.LocalID
+		}
+		if id == shown {
+			return ""
+		}
+		// The tasks name no environment where the machine lists only its own, which is named here all the same: the pages may show
+		// another one, added since or listed no longer.
+		return cmp.Or(a.taskPlace(id), a.T("environmentLocal"))
+	}
 }
 
 // readOnlyBanner says above the pages of an environment that its vfox is only read

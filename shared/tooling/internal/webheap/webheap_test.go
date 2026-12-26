@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 )
 
 // The tests that run the tool drive a real Chrome (the one that chrome.Find
@@ -290,14 +291,10 @@ func unescape(note string) (string, error) {
 	return strings.NewReplacer("%3D", "=", "%3A", ":", "%2F", "/").Replace(note), nil
 }
 
-// needChrome is the browser of the tests, or the end of the test.
+// needChrome is the browser of the tests, or the end of the test (chrometest.Require).
 func needChrome(t *testing.T) string {
 	t.Helper()
-	binary, err := chrome.Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
-	return binary
+	return chrometest.Require(t, chrome.Find)
 }
 
 // trial is one run of the tool.

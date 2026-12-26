@@ -255,6 +255,8 @@ func TestAFailureStaysOnTheDockUntilItIsSeen(t *testing.T) {
 	f.tsSetTasks(failed, again)
 	root.Service().Refresh()
 	tsWaitText(t, tt, "Install nodejs@24 failed")
+	// The dock grows into the page on a spring (kit.Collapsible), and its buttons are pressed once it has come: the nav bar covers them while it is on its way.
+	tsSettle(tt)
 	// The dock says that it failed, and a message does not say it again over it, as on the desktop and in the web interface.
 	if tsHas(tt, "Close") {
 		t.Errorf("a message says again that the task failed; the frame shows %q", tt.Texts())
@@ -349,6 +351,9 @@ func TestADockThatStandsStillDrawsNoMoreFrames(t *testing.T) {
 	if root.env.SnackbarRoom.Peek() <= 0 {
 		t.Fatal("the dock leaves no room under the snack bars")
 	}
+	// The mark of the dock is awake as the dock comes, and for the tail of a finger after it, and then it stands still (docs/en/dev/design-system.md#awake-on-touch).
+	tt.Advance(kit.EntranceBurst + kit.PhoneTail)
+	tt.Frame()
 	before := tt.Stats().Frames
 	for range 3 {
 		tt.Frame()

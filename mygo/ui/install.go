@@ -95,13 +95,13 @@ func (a *App) installEnded(model *state.EnvModel) {
 		if errors.As(now.Err, &unsaved) && now.Plan != nil {
 			// vfox is installed and runs, as the dialog says: only the choice of it was not kept.
 			a.notify(a.T("installVfoxDone", "version", now.Plan.Version, "path", now.Plan.Path))
-			a.notify(a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)))
+			a.notifyOf(model, a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)))
 			return
 		}
 		a.env.ShowSnackbar(kit.Snack{
 			Text:    a.T("installVfoxFailed") + "\n" + a.errorText(now.Err),
 			Persist: true, Closable: true, CloseLabel: a.T("actionClose"), Action: a.T("taskView"),
-			OnAction: func() { a.showInstallVfox(model) },
+			OnAction: func() { a.showInstallVfox(model) }, Where: a.elsewhere(model),
 		})
 	}
 }
@@ -113,6 +113,9 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 	a.env.ShowDialog("install-vfox", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		// Whether the ways that need an administrator are shown, which a person opens.
 		more := mui.NewSignal(false)
+		// Whether the details are shown: the choice of the release, the ways to install it in a terminal, and its page. Only the plan
+		// and the button that carries it out are there before.
+		details := mui.NewSignal(false)
 		// Whether the advanced choices are shown, and the version that is typed in them.
 		advanced, version := mui.NewSignal(false), mui.NewSignal("")
 		shape := func() installShape {
@@ -133,7 +136,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 				return a.T("installVfoxTitle")
 			},
 			Content: func() {
-				mui.DynamicOn(shape, func(installShape) { a.installContent(k, model, more, advanced, version) })
+				mui.DynamicOn(shape, func(installShape) { a.installContent(k, model, more, advanced, details, version) })
 			},
 			Actions: []func(){
 				func() {
@@ -152,7 +155,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 							button("confirm", kit.FilledButton, func() string { return a.T("installVfoxConfirm") }, func() {
 								if current := installer.Peek(); current.Plan != nil {
 									if err := a.installVfox(model, current.Plan.Version); err != nil {
-										a.notify(a.describeError(err))
+										a.notifyOf(model, a.describeError(err))
 									}
 								}
 							})
@@ -180,7 +183,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 
 // installContent is what the dialog says in the phase that it is made in, which it follows within it; more says whether
 // the ways that need an administrator are shown.
-func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more, advanced *mui.Signal[bool], version *mui.Signal[string]) {
+func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more, advanced, details *mui.Signal[bool], version *mui.Signal[string]) {
 	cs := k.Colors()
 	installer := a.mirror.env(model).installer
 	current := mui.Untrack(installer.Get)
@@ -253,13 +256,30 @@ func (a *App) installContent(k kit.Ctx, model *state.EnvModel, more, advanced *m
 				body(func() string { return a.T("installVfoxInsteadOf", "path", chosen()) }, cs.OnSurfaceVariant)
 			})
 		}
-		a.installAdvanced(k, model, advanced, version)
-		a.installWays(k, current.Plan.Commands, more)
-		page := current.Plan.Page
-		mui.Row().Children(func() {
-			kit.Button(k, func() kit.ButtonSpec {
-				return kit.ButtonSpec{ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("installVfoxRelease"),
-					OnClick: func() { a.openURL(page) }}
+		// The rest is for those who look for it: folded under one row, whose chevron turns as it opens.
+		mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+			kit.Discloses(kit.Button(k, func() kit.ButtonSpec {
+				icon := "expandMore"
+				if details.Get() {
+					icon = "expandLess"
+				}
+				return kit.ButtonSpec{
+					ID: "install-details", Kind: kit.TextButton, Icon: icon, Label: a.T("installVfoxDetails"),
+					OnClick: func() { details.Set(!details.Peek()) },
+				}
+			}), details.Get, nil)
+		})
+		kit.Collapsible(k, "install-details-body", details, func() {
+			mui.Column().Style(s.Gap(gapM)).Children(func() {
+				a.installAdvanced(k, model, advanced, version)
+				a.installWays(k, current.Plan.Commands, more)
+				page := current.Plan.Page
+				mui.Row().Children(func() {
+					kit.Button(k, func() kit.ButtonSpec {
+						return kit.ButtonSpec{ID: "release", Kind: kit.TextButton, Icon: "openInNew", Label: a.T("installVfoxRelease"),
+							OnClick: func() { a.openURL(page) }}
+					})
+				})
 			})
 		})
 	})

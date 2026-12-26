@@ -76,11 +76,3 @@ func peek2[A, B any](fn func() (A, B)) (a A, b B) {
 	})
 	return a, b
 }
-
-func peek3[A, B, C any](fn func() (A, B, C)) (a A, b B, c C) {
-	ui.Untrack(func() struct{} {
-		a, b, c = fn()
-		return struct{}{}
-	})
-	return a, b, c
-}

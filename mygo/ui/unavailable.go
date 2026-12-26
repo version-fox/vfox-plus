@@ -38,6 +38,8 @@ func (a *App) unavailablePage(k kit.Ctx) {
 			availability := vfox.Get().Availability
 			return availability == state.VfoxNotFound || availability == state.VfoxBroken
 		}, func() {
+			// The four ways out are made bare: the message brings them in one after another, each in a holder of its own and on a turn
+			// of its own (kit.StatusMessage), and the page that stacked a rise of its own on that one would have each of them rise twice.
 			actions := []func(){
 				func() { a.installButton(k, model, kit.FilledButton) },
 				func() {
@@ -66,7 +68,7 @@ func (a *App) unavailablePage(k kit.Ctx) {
 				v := vfox.Get()
 				if v.Availability == state.VfoxNotFound {
 					return kit.StatusSpec{
-						Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"), Body: a.T("vfoxMissingBody"),
+						Icon: "notFound", Shape: shapes.ShapeClover4, Title: a.T("vfoxMissingTitle"),
 						Actions: actions,
 					}
 				}

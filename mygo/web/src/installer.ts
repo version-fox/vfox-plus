@@ -24,7 +24,7 @@
 import { html, nothing } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, ApiError, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type PackageCommand, type VfoxStatus } from "./api";
+import { api, ApiError, inEnvironment, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type PackageCommand, type VfoxStatus } from "./api";
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
 import { webAddress } from "./links";
@@ -208,7 +208,7 @@ async function install(open: Dialog, version: string, refused: () => void = read
     accepted++;
   } catch (error) {
     // 409: the computer plans another release by now, or none, which the dialog reads.
-    if (!(error instanceof ApiError && error.status === 409)) showError(messageOf(error));
+    if (!(error instanceof ApiError && error.status === 409)) showError(inEnvironment(environment, messageOf(error)));
   }
   open.posting = false;
   // Another environment is shown by then, or the dialog opened again.
@@ -270,9 +270,12 @@ export function computerBlock(vfox: VfoxStatus, retry: () => void) {
     icon: missing ? "search-off" : "error",
     title: t(missing ? "vfoxMissingTitle" : "vfoxBrokenTitle"),
     body: missing ? t("vfoxMissingBody") : vfox.error ? html`${vfox.error}<br>${t("vfoxPathOnComputer")}` : t("vfoxPathOnComputer"),
-    actions: html`${installButton(vfox)}
-      <button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>
-      <a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
+    // Each comes in on a turn of its own (ui.ts: stateBlock).
+    actions: [
+      installButton(vfox),
+      html`<button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>`,
+      html`<a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
+    ],
   });
 }
 

@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 )
 
 const (
@@ -76,16 +78,32 @@ func IsUpload(request *http.Request) bool {
 		(path == "/api/plugins" || strings.HasPrefix(path, "/api/environments/") && strings.HasSuffix(path, "/plugins"))
 }
 
-// maxBody is the most that the body of a request may hold, but for an upload: the settings and the requests of tasks
-// are a few kilobytes.
+// maxBody is the most that the body of a request may hold, but for an upload and for an import (see maxBackup): the settings
+// and the requests of tasks are a few kilobytes.
 const maxBody = 1 << 20
 
-// boundBodies keeps the bodies of requests that are no upload to maxBody. The upload of a plugin file has its own
-// limit (see pluginSource).
+// maxBackup is the most that the body of an import (POST /api/backup) may hold. The file of an export may have as many bytes as
+// the settings read (settings.MaxExportSize). The web interface sends what the file holds as an object, but a client may send
+// it as the text that holds it, as the protocol allows, in which a quote, a backslash and a line break take two characters: a
+// file of JSON takes at most twice its size to be written so, and nothing else in it needs more. What is added is the few bytes of the request around the file. A file that is larger than the settings read
+// is then refused by the import with the answer of any such file (400 notExport), and not by this limit with one that says no
+// more than that the request is too large (413 requestTooLarge), and a file that the settings do read is never refused by it.
+const maxBackup = 2*settings.MaxExportSize + 4096
+
+// bodyLimit is the most that the body of request may hold, but for an upload (see pluginSource).
+func bodyLimit(request *http.Request) int64 {
+	if request.Method == http.MethodPost && request.URL.Path == "/api/backup" {
+		return maxBackup
+	}
+	return maxBody
+}
+
+// boundBodies keeps the bodies of requests that are no upload to maxBody, or to maxBackup for an import. The upload of a plugin
+// file has its own limit (see pluginSource).
 func boundBodies(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.ContentLength != 0 && (!IsUpload(request) || !strings.HasPrefix(request.Header.Get("Content-Type"), "multipart/form-data")) {
-			request.Body = http.MaxBytesReader(writer, request.Body, maxBody)
+			request.Body = http.MaxBytesReader(writer, request.Body, bodyLimit(request))
 		}
 		next.ServeHTTP(writer, request)
 	})

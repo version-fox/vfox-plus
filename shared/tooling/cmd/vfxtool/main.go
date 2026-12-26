@@ -20,7 +20,9 @@
 //
 // When executed under the file name "vfox" (vfox.exe on Windows), it answers vfox commands
 // like the fake vfox instead: the end-to-end tools install a copy of this binary under that
-// name as the stand-in for vfox.
+// name as the stand-in for vfox. Under any other name than its own, with VFOX_PLUS_FAKE_LAUNCH_LOG
+// set, it is the stand-in for a terminal or an editor, which records how it was started and ends
+// (see package fakelaunch).
 package main
 
 import (
@@ -32,6 +34,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakelaunch"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakevfox"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/release"
 )
@@ -50,6 +53,13 @@ func main() {
 	if isFakeVfox(os.Args[0]) {
 		if err := fakevfox.Run(os.Args[1:]); err != nil {
 			fmt.Fprintf(os.Stderr, "vfox: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if fakelaunch.IsStandIn(os.Args[0]) {
+		if err := fakelaunch.Run(os.Args[0], os.Args[1:]); err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", fakelaunch.Name(os.Args[0]), err)
 			os.Exit(1)
 		}
 		return

@@ -91,22 +91,29 @@ type pairDesktop struct {
 	// tasks are the requests of POST /api/tasks, in order, and taskList the body of
 	// GET /api/tasks. taskPaths are the paths of those requests, which say the environment that
 	// each was made for (/api/environments/<id>/tasks), and holdTask, when set, keeps the computer
-	// from answering the first of them until it is closed.
+	// from answering one of them, the first after holdSkip others, until it is closed.
 	tasks     []remote.TaskRequest
 	taskList  string
 	taskPaths []string
 	holdTask  chan struct{}
+	holdSkip  int
 	// doctorReads counts the requests of GET /api/doctor.
 	doctorReads int
-	// ignores are the requests that ignored findings, or took that back (serveIgnore).
-	ignores []string
+	// ignores are the requests that ignored findings, or took that back (serveIgnore), and unsavedIgnores says that the computer does them
+	// and answers that it could not save the settings (writeUnsaved).
+	ignores        []string
+	unsavedIgnores bool
 	// environments are those of GET /api/environments, none for an older computer, and
 	// inventories their bodies of GET /api/environments/<id>/inventory.
 	environments []remote.Environment
 	inventories  map[string]string
 	// holdStart, when set, keeps the computer from answering a start until it is
-	// closed.
-	holdStart chan struct{}
+	// closed; startHeld receives once such a start waits. holdInventories keeps it from
+	// answering the inventory of an environment until the channel of that environment is
+	// (holdsInventoryOf).
+	holdStart       chan struct{}
+	startHeld       chan struct{}
+	holdInventories map[string]chan struct{}
 	// starts are the environments that the phone started, in order, and unreached
 	// why the computer cannot connect to the SSH hosts that it cannot reach.
 	starts    []string
@@ -121,6 +128,8 @@ type pairDesktop struct {
 	// detects the plugins that the phone had look again.
 	links   [][]remote.LinkedInstall
 	refused map[string]string
+	// broken answers them with 500 instead, as a computer does that cannot run them.
+	broken  map[string]string
 	detects []string
 	// greets has the event stream say hello as it opens, as the computer does, and
 	// streams counts the event streams that opened.
@@ -379,8 +388,11 @@ func (fd *pairDesktop) serveIgnore(w http.ResponseWriter, r *http.Request) {
 	body, _ := json.Marshal(report)
 	fd.doctor = string(body)
 	fd.ignores = append(fd.ignores, r.Method+" "+rule)
+	unsaved := fd.unsavedIgnores
 	fd.mu.Unlock()
-	if r.Method == http.MethodPost {
+	if unsaved {
+		writeUnsaved(w)
+	} else if r.Method == http.MethodPost {
 		pairWriteJSONValue(w, map[string]string{"rule": rule})
 	} else {
 		w.WriteHeader(http.StatusNoContent)
@@ -425,8 +437,13 @@ func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
 		fd.links = append(fd.links, body.Links)
 	}
 	reason, refused := fd.refused[cmp.Or(request.Path, request.Source)]
-	hold := fd.holdTask
-	fd.holdTask = nil
+	failure, fails := fd.broken[cmp.Or(request.Path, request.Source)]
+	var hold chan struct{}
+	if fd.holdSkip > 0 {
+		fd.holdSkip--
+	} else {
+		hold, fd.holdTask = fd.holdTask, nil
+	}
 	fd.mu.Unlock()
 	if hold != nil {
 		select {
@@ -437,6 +454,10 @@ func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if refused {
 		http.Error(w, reason, http.StatusBadRequest)
+		return
+	}
+	if fails {
+		http.Error(w, failure, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -468,10 +489,13 @@ func (fd *pairDesktop) tasksMadeFor() []string {
 
 // holdsTheFirstTask keeps the computer from answering the first request of a task until the function
 // that it returns is called, as a computer does that is slow or far away.
-func (fd *pairDesktop) holdsTheFirstTask() (release func()) {
+func (fd *pairDesktop) holdsTheFirstTask() (release func()) { return fd.holdsTheTaskAfter(0) }
+
+// holdsTheTaskAfter is holdsTheFirstTask for the request that comes after skip others.
+func (fd *pairDesktop) holdsTheTaskAfter(skip int) (release func()) {
 	hold := make(chan struct{})
 	fd.mu.Lock()
-	fd.holdTask = hold
+	fd.holdTask, fd.holdSkip = hold, skip
 	fd.mu.Unlock()
 	var once sync.Once
 	return func() { once.Do(func() { close(hold) }) }
@@ -1072,6 +1096,42 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 		t.Fatalf("Click(Paste) with an empty clipboard: %v", err)
 	}
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairClipboardEmpty"))
+}
+
+// A clipboard that holds more than a pairing link can be is not pasted: the field is not filled with a document, and says that the text
+// is not a pairing link, as of a shorter text that is none, and not in the words of the camera, which speak of a code, since nothing was
+// scanned. A link that fills the limit is pasted.
+func TestPasteTakesNoTextOfMoreThanTwoKilobytes(t *testing.T) {
+	root := newRoot(t)
+	tt := newTester(t, root, 480, 900)
+	notLink := i18n.TextIn(i18n.English, "phoneErrNotLink")
+	tt.SetClipboard("https://192.168.1.10:8369/auth/connect/abc123\n" + strings.Repeat("a document ", 400))
+	tt.Frame()
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste): %v", err)
+	}
+	pairWaitFor(t, tt, notLink)
+	if got := root.linkText.Peek(); got != "" {
+		t.Errorf("the field holds %d bytes of the clipboard, want none of a text over 2 KB", len(got))
+	}
+
+	// The limit counts bytes, which are not what a person counts in a language whose letters take three of them: 700 of them are
+	// over it as 2 100 bytes, and 600 are under it as 1 800.
+	tt.SetClipboard(strings.Repeat("链", 700))
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste) of 2 100 bytes: %v", err)
+	}
+	if got := root.linkText.Peek(); got != "" {
+		t.Errorf("the field holds %d bytes of a clipboard of 2 100 bytes, want none", len(got))
+	}
+	tt.SetClipboard(strings.Repeat("链", 600))
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste) of 1 800 bytes: %v", err)
+	}
+	tt.Frame()
+	if got := root.linkText.Peek(); len(got) != 1800 {
+		t.Errorf("the field holds %d bytes of a clipboard of 1 800 bytes, want all of them", len(got))
+	}
 }
 
 // The note of a read that gave no link is of the text that the field held then: it goes as the field changes, typed, pasted with

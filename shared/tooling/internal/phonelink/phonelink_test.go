@@ -148,6 +148,48 @@ func TestAComputerMakesANewLinkEachTimeItIsAsked(t *testing.T) {
 	}
 }
 
+// TestPairingCodeGivesTheCodeThatTheComputerShowsWithItsLink is what `measure-apk --check-live-scan` needs: the link, and the svg of
+// the code that the computer draws for it, which the camera of the emulator is given as a picture. A pairing link that is asked for
+// as a link only is the link of the same answer.
+func TestPairingCodeGivesTheCodeThatTheComputerShowsWithItsLink(t *testing.T) {
+	server := fakeServer(t, 0, true)
+	computer, err := Connect(context.Background(), loopbackFile(t, server.URL+"/auth/connect/tok"), "10.0.2.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, svg, err := computer.PairingCode(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "https://10.0.2.2:8443/auth/connect/new"; link != want {
+		t.Errorf("link = %q, want %q", link, want)
+	}
+	if svg != "<svg/>" {
+		t.Errorf("svg = %q, want the code that the computer answers with", svg)
+	}
+	// Each call asks for a new link, with a new code, as PairingLink does.
+	if again, _, err := computer.PairingCode(context.Background()); err != nil || again != "https://10.0.2.2:8443/auth/connect/new2" {
+		t.Errorf("the second link = %q, %v, want a new one", again, err)
+	}
+}
+
+// TestPairingCodeTakesTheWholeOfALargeCode checks that the answer is not cut short: the code of a link is a path of a bar for each
+// run of dark modules, tens of kilobytes, which the limit on the answer of a link alone (64 KB) would have cut off.
+func TestPairingCodeTakesTheWholeOfALargeCode(t *testing.T) {
+	big := "<svg>" + strings.Repeat("M4 4h7v1h-7z", 20000) + "</svg>"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"url":"https://10.0.2.2:8443/auth/connect/big","svg":"` + big + `"}`))
+	}))
+	t.Cleanup(server.Close)
+	link, svg, err := pairingCode(context.Background(), server.Client(), server.URL, "", "10.0.2.2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if link != "https://10.0.2.2:8443/auth/connect/big" || svg != big {
+		t.Errorf("link = %q, the svg has %d bytes, want %d", link, len(svg), len(big))
+	}
+}
+
 func TestPairingLinkNeedsTheCookie(t *testing.T) {
 	server := fakeServer(t, 0, false)
 	_, err := connectTo(t, server.URL+"/auth/connect/tok", "10.0.2.2")

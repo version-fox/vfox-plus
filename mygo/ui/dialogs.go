@@ -90,6 +90,8 @@ type chooseOptions struct {
 	// FilterLabel and Extensions limit the files that are offered.
 	FilterLabel string
 	Extensions  []string
+	// Save asks where to write a file, which Initial names, instead of which to read.
+	Save bool
 }
 
 // choose lets the user choose a file or a directory, and runs onChosen with it
@@ -197,8 +199,7 @@ func (a *App) askProjectDirectory(name, version string) {
 			Icon: "projectScope", TitleFunc: func() string { return a.T("useProjectTitle", "name", name, "version", version) }, MaxWidth: 560,
 			OnClose: func() { closed = true },
 			Content: func() {
-				kit.Label(k, func() string { return a.T("useProjectBody") }, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
-				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Align(s.Start), s.Margin(gapL, 0, 0, 0)).Children(func() {
+				mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Align(s.Start)).Children(func() {
 					kit.TextField(k, func() kit.TextFieldSpec {
 						helper := ""
 						if !model.Local() {
@@ -313,7 +314,7 @@ func (a *App) askCustomPlugin() {
 				a.post(func() {
 					switch {
 					case err != nil && closed:
-						a.notify(a.describeError(err))
+						a.notifyOf(model, a.describeError(err))
 					case closed:
 						// How the task ended is said as of any task.
 					case err != nil:
@@ -345,7 +346,7 @@ func (a *App) askCustomPlugin() {
 				mui.Row().Style(s.Gap(gapS), s.Align(s.Start)).Children(func() {
 					kit.TextField(k, func() kit.TextFieldSpec {
 						return kit.TextFieldSpec{
-							ID: "source", Label: a.T("pluginsCustomSource"), Helper: a.T("pluginsCustomSourceHelp"), Error: sourceProblem.Get(),
+							ID: "source", Label: a.T("pluginsCustomSource"), Hint: "https://example.com/plugin.zip", Error: sourceProblem.Get(),
 							AutoFocus: true, Text: source, OnSubmit: func(string) { submit() },
 						}
 					}).Style(s.Grow(1), s.Shrink(1))
@@ -353,7 +354,7 @@ func (a *App) askCustomPlugin() {
 				})
 				kit.TextField(k, func() kit.TextFieldSpec {
 					return kit.TextFieldSpec{
-						ID: "alias", Label: a.T("pluginsCustomAlias"), Helper: a.T("pluginsCustomAliasHelp"), Error: aliasProblem.Get(),
+						ID: "alias", Label: a.T("pluginsCustomAlias"), Hint: "nodejs", Error: aliasProblem.Get(),
 						Text: alias, OnSubmit: func(string) { submit() },
 					}
 				}).Style(s.Margin(gapL, 0, 0, 0))

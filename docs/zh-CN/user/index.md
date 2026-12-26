@@ -6,57 +6,57 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
 [Material 3 Expressive](https://m3.material.io/) 设计语言，支持英文与简体中文，
 跟随桌面主题与强调色。
 
-![vfox+ 总览：需要处理的事项与在用版本地图](https://basepic.com/AdZJystZ/zh-overview.png)
+![vfox+ 总览：需要处理的事项与在用版本地图](https://iili.io/nHLXxsVA.png)
 
 | 项目与它的 `.vfox.toml` 要求的版本 | 深色主题的总览 |
 | --- | --- |
-| ![项目列表与其中一个项目要求的版本](https://basepic.com/JWQxSpnQ/zh-projects.png) | ![深色主题的总览](https://basepic.com/tdfA6A7c/dark-overview.png) |
+| ![项目列表与其中一个项目要求的版本](https://iili.io/5eaW48CU.png) | ![深色主题的总览](https://iili.io/CagysMjv.png) |
 
 | WSL 发行版与开发容器 | 安装的传送带 |
 | --- | --- |
-| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://basepic.com/hrNx9nCL/environments.png) | ![传送带上正在安装的版本与排队的另一个](https://basepic.com/K3MPWW74/conveyor.png) |
+| ![vfox 的运行环境：这台电脑、WSL 发行版、开发容器与 SSH 主机](https://iili.io/nkDqkveN.png) | ![传送带上正在安装的版本与排队的另一个](https://iili.io/2CCTu63f.png) |
 
 | 某 SDK 的已安装版本 | 可安装版本（深色主题） |
 | --- | --- |
-| ![已安装的 nodejs 版本](https://basepic.com/3Sqr2NTd/toolchain.png) | ![可安装的 nodejs 版本，深色主题](https://basepic.com/PJxDML3T/dark-download.png) |
+| ![已安装的 nodejs 版本](https://iili.io/KfLEfCFf.png) | ![可安装的 nodejs 版本，深色主题](https://iili.io/2Q1qwgvY.png) |
 
 | 正在安装 | 可跟随、可取消的任务 |
 | --- | --- |
-| ![正在安装 nodejs 版本](https://basepic.com/ZhM2wnK3/installing.png) | ![任务](https://basepic.com/XA4uAmex/tasks.png) |
+| ![正在安装 nodejs 版本](https://iili.io/wSju4EdH.png) | ![任务](https://iili.io/wcDLuyRz.png) |
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://basepic.com/qkTLsJgr/plugins.png) | ![设置](https://basepic.com/pdjAH4Zj/zh-settings.png) |
+| ![插件](https://iili.io/DCtoBwvU.png) | ![设置](https://iili.io/Nvtnd5M6.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |
-| ![窄窗口的总览](https://basepic.com/xrM3KFEU/compact-overview.png) | ![窄窗口 SDK 页](https://basepic.com/EVhKxtPu/compact-detail.png) |
+| ![窄窗口的总览](https://iili.io/UXAM2BEQ.png) | ![窄窗口 SDK 页](https://iili.io/z8ej5M1z.png) |
 
 | 选择要列出的 Java 发行版 | Temurin，用 Chip 筛选长期支持版 |
 | --- | --- |
-| ![Java 的发行版](https://basepic.com/mb9AFheW/java-choose.png) | ![Temurin 的长期支持版](https://basepic.com/v9HRHtdA/java-temurin.png) |
+| ![Java 的发行版](https://iili.io/dDB64NvY.png) | ![Temurin 的长期支持版](https://iili.io/68YTLTSS.png) |
 
 | Flutter 的通道与架构 | Node.js 的选项 |
 | --- | --- |
-| ![稳定通道的 Flutter 版本](https://basepic.com/2WWYrmsk/flutter-available.png) | ![Node.js 的选项](https://basepic.com/6jHH7rPc/options.png) |
+| ![稳定通道的 Flutter 版本](https://iili.io/4ossHdTu.png) | ![Node.js 的选项](https://iili.io/cnNFJEB4.png) |
 
 | 浏览器里的网页界面 |
 | --- |
-| ![宽窗口里网页界面的总览](https://basepic.com/7pHLfCBW/web-wide-overview.png) |
+| ![宽窗口里网页界面的总览](https://iili.io/cY2teqzT.png) |
 
 | 手机上的网页界面 | 网页界面里的项目 | 网页界面里的 Java |
 | --- | --- | --- |
-| ![手机上网页界面的总览](https://basepic.com/XbNMSGCM/webapp-zh.png) | ![手机上网页界面里的项目](https://basepic.com/KUQictzh/web-phone-zh-project.png) | ![网页界面里的 Temurin 长期支持版](https://basepic.com/TvBzifGf/web-phone-zh-java-temurin.png) |
+| ![手机上网页界面的总览](https://iili.io/LznVRxoo.png) | ![手机上网页界面里的项目](https://iili.io/Q2exaoZB.png) | ![网页界面里的 Temurin 长期支持版](https://iili.io/1XyWE6My.png) |
 
 | 安卓 App | 它的项目 | 一个插件 |
 | --- | --- | --- |
-| ![安卓 App 的总览](https://basepic.com/V7BAzcWd/android-overview.png) | ![安卓 App 里的项目](https://basepic.com/sfvvYZYT/android-projects.png) | ![安卓 App 里插件的页面](https://basepic.com/iKak42wr/android-sdk.png) |
+| ![安卓 App 的总览](https://iili.io/LkWwKWgC.png) | ![安卓 App 里的项目](https://iili.io/M8Nwo3fd.png) | ![安卓 App 里插件的页面](https://iili.io/RX3PYyTp.png) |
 
 ## 它能做什么
 
 - 除了电脑上的 vfox，还分别管理每个 WSL 发行版、开发容器和你添加的 SSH 主机里的 vfox（见[运行环境](using.md#运行环境)）。
-- 一眼看到在用的内容、需要处理的事项与已安装 SDK 的健康状况：画成流域的项目、版本与插件地图，以及传送带、轨道仪表、织机、
-  船闸或节拍形式的安装画面，桌面、浏览器和手机上都有。
+- 一眼看到在用的内容、需要处理的事项与已安装 SDK 的健康状况：画成流域的项目、版本与插件地图，以及按任务画出的进行中的工作
+  （安装是传送带，切换在用版本是轨道仪表，插件是织机，搬动版本所在文件夹是船闸，卸载是节拍），桌面、浏览器和手机上都有。
 - 找出电脑上 vfox 尚未管理的 SDK（包括 nvm、SDKMAN!、pyenv 等版本管理器和 Homebrew、apt、Scoop 等包管理器安装的）
   并链接你选中的、添加所需插件，SDK 在安装或链接后发生变化（如运行 `flutter upgrade`）时提醒你，列出电脑上
   的各种终端（PowerShell、命令提示符、Git Bash、WSL 发行版等）是否激活了 vfox，并在你要求时激活，还提供缺少的终端的官方
@@ -72,6 +72,8 @@ vfox-plus 是 [vfox](https://vfox.dev)（跨平台版本管理器）的图形化
   [Java、Node.js、Flutter、Gradle、Go 与 Python](using.md#javanodejsfluttergradlego-与-python)。vfox-erlang、vfox-clang、vfox-etcd、vfox-deno、vfox-groovy、vfox-scala、vfox-zig 与 vfox-elixir 各有一节：[Erlang 与 Clang](using.md#erlang-与-clang)、[Elixir](using.md#elixir) 与 [etcd、Deno、Groovy、Scala 与 Zig](using.md#etcddenogroovyscala-与-zig)。
 - 一步安装并使用某个版本、以自己起的名称再装一份同一版本、把机器上已有的 SDK 链接进来、给版本起别名、
   把已安装版本移到别的文件夹，检查 vfox 与已安装 SDK 的健康状况，并忽略与你无关的发现。
+- 用[分组](using.md#分组)让项目保持同样的版本，在安装前预览一组插件与版本会做什么（[预演](using.md#预演)），复制 `vfox exec` 命令
+  或在某个版本的环境里打开终端，用你的编辑器打开项目，并导出、导入设置（[设置](using.md#设置)）。网页界面有分组、预演、备份和复制命令；手机端 App 只有预演。
 - 你允许的话，同一网络里的手机、网关和其他电脑可以连接它（走 HTTPS）；还可以不留窗口地在后台
   运行，见[其他设备与轻量模式](remote.md)。
 

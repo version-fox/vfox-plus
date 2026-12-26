@@ -81,6 +81,8 @@ type sdkFake struct {
 	Infos map[string]remote.PluginInfo
 	// Fail answers the request "METHOD /path" with a failure instead of its answer.
 	Fail map[string]sdkFailure
+	// Unsaved are the requests "METHOD /path" that the computer does, and answers that it could not save the settings (see unsaving).
+	Unsaved map[string]bool
 	// Tasks is the answer of GET /api/tasks; the computer adds the tasks that are
 	// started.
 	Tasks []remote.Task
@@ -98,6 +100,9 @@ type sdkFake struct {
 	Directories map[string]remote.Directories
 	// Doctor is the answer of GET /api/doctor.
 	Doctor remote.DoctorReport
+	// Mirrors is an environment whose requests the computer answers as it does those of
+	// its own, "" for none.
+	Mirrors string
 	// Environments is the answer of GET /api/environments; nil answers 404, as a
 	// computer with an older vfox+ does.
 	Environments *remote.Environments
@@ -112,9 +117,13 @@ type sdkFake struct {
 	desk   *noticeDesk
 	events chan [2]string
 
-	mu    sync.Mutex
-	gate  chan struct{}
-	calls []sdkCall
+	mu   sync.Mutex
+	gate chan struct{}
+	// held are the gates of the paths whose answers HoldPath holds.
+	held map[string]chan struct{}
+	// releases let go of what Hold and HoldPath hold, each once, which the end of the test does for the ones that it did not.
+	releases []func()
+	calls    []sdkCall
 }
 
 // newSDKFake starts a computer on a local TLS server, which the test closes.
@@ -133,9 +142,48 @@ func newSDKFake(t *testing.T) *sdkFake {
 		events:      make(chan [2]string, 16),
 	}
 	fake.desk = newNoticeDesk(fake.noticeSources, fake.tellNotices)
-	fake.server = newTLSServer(t, http.HandlerFunc(fake.serve))
+	fake.server = newTLSServer(t, fake.unsaving(fake.serve))
+	// A read that Hold holds waits in a handler, and closing the server waits for its handlers: a test that ends before it lets the read
+	// go (a failed one, which ends at its first failure) would not end. The cleanups run last to first, so this one runs before the
+	// server is closed.
+	t.Cleanup(func() {
+		fake.mu.Lock()
+		releases := slices.Clone(fake.releases)
+		fake.mu.Unlock()
+		for _, release := range releases {
+			release()
+		}
+	})
 	return fake
 }
+
+// unsaving answers the requests of Unsaved as a computer whose settings cannot be saved does: next does what is asked, and the answer says
+// that it could not be saved (pair.refuseUnsaved).
+func (f *sdkFake) unsaving(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		f.mu.Lock()
+		unsaved := f.Unsaved[req.Method+" "+req.URL.Path]
+		f.mu.Unlock()
+		if !unsaved {
+			next(w, req)
+			return
+		}
+		next(httptest.NewRecorder(), req)
+		writeUnsaved(w)
+	}
+}
+
+// writeUnsaved answers that the change of the settings that a request made is used and could not be saved.
+func writeUnsaved(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusInternalServerError)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"error": unsavedMessage, "code": "settingsNotSaved", "params": map[string]string{"reason": "the disk is full"},
+	})
+}
+
+// unsavedMessage is the phone's own wording of writeUnsaved, which is the computer's too.
+const unsavedMessage = "Could not save the settings: the disk is full. The change is used until vfox+ ends."
 
 // noticeSources are what the computer says of the sources of its notices now.
 func (f *sdkFake) noticeSources() noticeSources {
@@ -166,13 +214,37 @@ func (f *sdkFake) tellNotices() {
 }
 
 // Hold makes GET /api/inventory wait until the returned function is called, so
-// that a test can see the loading state. The function may be called once.
+// that a test can see the loading state. The function may be called as often as
+// it is, and does what it does once: a test that is to end whichever way it ends
+// registers it with t.Cleanup, and calls it where the read is to go on. The end of
+// the test lets go of what it held in any case (newSDKFake).
 func (f *sdkFake) Hold() func() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.gate = make(chan struct{})
 	gate := f.gate
-	return func() { close(gate) }
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	f.releases = append(f.releases, release)
+	return release
+}
+
+// HoldRequest is HoldPath for the requests of method, any method, to path, which wait before they are answered or refused (Fail).
+func (f *sdkFake) HoldRequest(method, path string) func() { return f.HoldPath(method + " " + path) }
+
+// HoldPath is Hold for GET path, whichever it is: the answers of the computer to it wait until the returned function is called.
+func (f *sdkFake) HoldPath(path string) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.held == nil {
+		f.held = map[string]chan struct{}{}
+	}
+	gate := make(chan struct{})
+	f.held[path] = gate
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	f.releases = append(f.releases, release)
+	return release
 }
 
 // Requests returns the requests of method whose path starts with prefix, in the
@@ -219,8 +291,14 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, sdkCall{Method: req.Method, Path: requested, Body: string(body)})
 	gate := f.gate
+	held := f.held[req.URL.Path]
+	requestHeld := f.held[req.Method+" "+req.URL.Path]
 	failure, failing := f.Fail[req.Method+" "+req.URL.Path]
 	f.mu.Unlock()
+
+	if requestHeld != nil {
+		<-requestHeld
+	}
 
 	if failing {
 		if failure.Code != "" {
@@ -234,6 +312,12 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.Method == http.MethodGet && req.URL.Path == "/api/inventory" && gate != nil {
 		<-gate
+	}
+	if req.Method == http.MethodGet && held != nil {
+		<-held
+	}
+	if f.Mirrors != "" {
+		req.URL.Path = strings.Replace(req.URL.Path, "/api/environments/"+f.Mirrors+"/", "/api/", 1)
 	}
 	f.mu.Lock()
 	readAnew(f.outside, req)
@@ -304,6 +388,8 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	case strings.HasPrefix(req.URL.Path, "/api/sdks/"):
 		f.serveSdk(w, req)
 	case req.URL.Path == "/api/config" || req.URL.Path == "/api/config/":
+		w.WriteHeader(http.StatusNoContent)
+	case req.Method == http.MethodDelete && req.URL.Path == "/api/doctor/ignore":
 		w.WriteHeader(http.StatusNoContent)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/plugins":
 		f.mu.Lock()

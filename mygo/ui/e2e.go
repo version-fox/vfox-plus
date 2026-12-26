@@ -17,8 +17,10 @@
 package ui
 
 import (
+	"encoding/json"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -38,10 +40,70 @@ func (a *App) startE2E() {
 	a.closeOnSignal()
 	a.followControlFile()
 	a.writeLink()
+	a.recordClipboard()
+	a.answerChooser()
 	if a.environment["MYGO_AUTOMATION"] == "" {
 		return
 	}
 	a.workspace.Local.Profiles.Register(testsdkProfile())
+}
+
+// recordClipboard makes the application write to the file that VFOX_PLUS_E2E_CLIPBOARD names what the clipboard holds, each
+// time that it copies something: a runner has no program that reads the clipboard of the desktop, and the scenarios check what
+// the buttons that copy put on it. The text is read back from the clipboard, so that it is what a paste gives.
+func (a *App) recordClipboard() {
+	path := a.environment["VFOX_PLUS_E2E_CLIPBOARD"]
+	if path == "" {
+		return
+	}
+	put := a.desktop.copy
+	a.desktop.copy = func(text string) {
+		put(text)
+		_ = atomicfile.WriteFile(path, []byte(mygo.Clipboard.ReadText()), atomicfile.Options{})
+	}
+}
+
+// The files of the chooser of the end-to-end build, in the directory that VFOX_PLUS_E2E_CHOOSER names.
+const (
+	chooserQuestion = "question.json"
+	chooserAnswer   = "answer"
+	// chooserWait is how long the chooser waits for the answer of the tools, as long as the scenario that asks has to run.
+	chooserWait = 5 * time.Minute
+)
+
+// answerChooser makes the application ask the tools what file or folder to choose, where the file chooser of the desktop is
+// a window of its own that no tool sees or answers: the directory that VFOX_PLUS_E2E_CHOOSER names gets the question as
+// question.json (the options of the chooser: its title, where it starts, whether it saves a file or chooses a folder, the
+// filter), and the answer is the file answer that the tool writes there: the path that the person chooses, or an empty file
+// for a chooser that they close. The application removes both once it has the answer.
+func (a *App) answerChooser() {
+	directory := a.environment["VFOX_PLUS_E2E_CHOOSER"]
+	if directory == "" {
+		return
+	}
+	a.desktop.choose = func(options chooseOptions) string {
+		question, err := json.Marshal(options)
+		if err != nil {
+			return ""
+		}
+		asked, answer := filepath.Join(directory, chooserQuestion), filepath.Join(directory, chooserAnswer)
+		if err := atomicfile.WriteFile(asked, question, atomicfile.Options{}); err != nil {
+			log.Printf("e2e: the question of the chooser cannot be written: %v", err)
+			return ""
+		}
+		for deadline := time.Now().Add(chooserWait); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			data, err := os.ReadFile(answer) //nolint:gosec // The file of this run, in the sandbox of the test.
+			if err != nil {
+				continue
+			}
+			_ = os.Remove(answer)
+			_ = os.Remove(asked)
+			return strings.TrimSpace(string(data))
+		}
+		log.Print("e2e: the chooser got no answer")
+		_ = os.Remove(asked)
+		return ""
+	}
 }
 
 // closeWindow closes the window, as its close button does: the memory of the lightweight
