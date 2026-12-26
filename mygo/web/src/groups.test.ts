@@ -280,6 +280,40 @@ describe("changing the groups", () => {
     expect(JSON.parse(init!.body as string)).toEqual({ name: "web", projects: ["/work/a", "/work/b"], versions: web.versions, index: 0 });
   });
 
+  const changes = [
+    ["a project leaves its group", () => leaveGroup("/work/a")],
+    ["a project joins a group", () => joinGroup("web", "/work/c")],
+    ["a group is forgotten", () => deleteGroup("web")],
+  ] as const;
+
+  // The snack bars of an environment go as it is switched. One that came with the answer after that was on the page of the other, and its Undo asked
+  // that one.
+  it.each(changes)("offers no Undo where the environment is switched while %s", async (_, change) => {
+    const shown = state.environment;
+    vi.mocked(api).mockImplementationOnce(async () => ((state.environment = "elsewhere"), { groups: [] }));
+    try {
+      await change();
+      expect(snack).not.toHaveBeenCalled();
+    } finally {
+      state.environment = shown;
+    }
+  });
+
+  it.each(changes)("has Undo ask the environment of the change, whatever the page shows, where %s", async (_, change) => {
+    const shown = state.environment;
+    answer([]);
+    await change();
+    const undo = undoOf();
+    vi.mocked(apiIn).mockClear();
+    try {
+      state.environment = "elsewhere";
+      undo();
+      expect(vi.mocked(apiIn).mock.calls.map(([environment]) => environment)).toEqual([shown]);
+    } finally {
+      state.environment = shown;
+    }
+  });
+
   // Forgets the group, as the computer answers with the groups that are left, presses Undo, and gives the request that it makes.
   const putBack = async (name: string, left: Group[]): Promise<Record<string, unknown>> => {
     answer(left);
@@ -896,6 +930,28 @@ describe("using a version in a group", () => {
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate).toHaveBeenCalledWith({ page: "tasks" });
     expect(said()).toEqual(["Not undone: /work/a: The computer refused it"]);
+  });
+
+  // What the Undo reads can be older than what the page shows by then, which a later read said, and the Undo went by what it read alone.
+  it("leaves a project as it is where the page shows another version by then, which a later read said", async () => {
+    const undo = await ended({ before: { "/work/a": "18" } }, ["/work/a"]);
+    const read = structuredClone(state.projects);
+    reading(["/work/a", "a", rows({ required: "21" })]);
+    vi.mocked(reloadProjectsOf).mockResolvedValueOnce(read);
+    vi.mocked(snack).mockClear();
+    await press(undo, [web]);
+    expect(queueTask).not.toHaveBeenCalled();
+    expect(said()).toEqual([expect.stringContaining("changed since then")]);
+  });
+
+  it("puts nothing back where the page has nothing of the projects of the environment to check against", async () => {
+    const undo = await ended({ before: { "/work/a": "18" } }, ["/work/a"]);
+    const read = structuredClone(state.projects);
+    vi.mocked(reloadProjectsOf).mockImplementationOnce(async () => ((state.projects = null), read));
+    vi.mocked(snack).mockClear();
+    await press(undo, [web]);
+    expect(queueTask).not.toHaveBeenCalled();
+    expect(said()).toEqual(["Could not check it, so it was not undone."]);
   });
 
   // The Undo reads the projects anew, which takes a while for a group and for an environment over a network, and the snack bar that offered

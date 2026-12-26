@@ -95,36 +95,53 @@ export function taskReadsSoFar(): number {
 }
 
 // The reads of the inventory and of the projects are numbered as they are sent. An answer that comes back after a
-// later read was applied is not applied, so that an old answer never shows the state from before a change. The call
-// that asked for it gets it all the same where the page shows what a later read said, which is then as new: not where
-// the page shows nothing newer, as where the later read failed.
-let inventorySent = 0;
-let inventoryApplied = 0;
-let inventoryShown = 0;
-let projectsSent = 0;
-let projectsApplied = 0;
-let projectsShown = 0;
+// later read of the same environment was applied is not applied, so that an old answer never shows the state from
+// before a change. The call that asked for it gets it all the same where the page shows what a later read said,
+// which is then as new: not where the page shows nothing newer, as where the later read failed, or where the page
+// dropped what it showed as the environment was switched. The reads of another environment are no later ones of
+// this one: each environment has its own latest answer.
+interface Latest {
+  /** The number of the last read that was answered, with what it read or with a failure. */
+  applied: number;
+  /** The number of the last read whose answer the page took. */
+  shown: number;
+}
 
-// Reads the inventory: what it read, or null where it could not, or where another environment is shown by then.
-async function readInventory(query = ""): Promise<Inventory | null> {
-  // An answer about another environment than the one that is shown by then is dropped.
-  const environment = state.environment;
-  const sent = ++inventorySent;
+let readsSent = 0;
+const inventoryLatest = new Map<string, Latest>();
+const projectsLatest = new Map<string, Latest>();
+
+function latestOf(reads: Map<string, Latest>, environment: string): Latest {
+  let latest = reads.get(environment);
+  if (!latest) reads.set(environment, (latest = { applied: 0, shown: 0 }));
+  return latest;
+}
+
+// Reads the inventory: what it read, or null where it could not, or where another environment is shown by then. `of` is an environment whose
+// inventory is read whatever the page shows, for what goes on there, and given also where the page shows another one by then; the page takes
+// it where it still shows that one.
+async function readInventory(query = "", of?: string): Promise<Inventory | null> {
+  const environment = of ?? state.environment;
+  const sent = ++readsSent;
+  const latest = latestOf(inventoryLatest, environment);
   try {
-    const inventory = normalizeInventory((await api(`/api/inventory${query}`)) as Inventory);
-    if (environment !== state.environment) return null;
+    const path = `/api/inventory${query}`;
+    const inventory = normalizeInventory((await (of === undefined ? api(path) : apiIn(of, path))) as Inventory);
+    // An answer about another environment than the one that is shown by then is none of the page's, and is for the caller that asked for
+    // that environment, unless a later read of it was answered meanwhile, which may say something else.
+    if (environment !== state.environment) return of === undefined || sent < latest.applied ? null : inventory;
     // As with the projects (readProjects): the event of the reading that a refresh asks for has the page read the inventory again, which may be
     // answered first.
-    if (sent < inventoryApplied) return sent < inventoryShown ? inventory : null;
-    inventoryApplied = inventoryShown = sent;
+    if (sent < latest.applied) return sent < latest.shown && state.inventory ? inventory : null;
+    latest.applied = latest.shown = sent;
     state.inventory = inventory;
     state.inventoryError = "";
     inventoryListeners.forEach((listener) => listener());
     update();
     return inventory;
   } catch (error) {
-    if (environment !== state.environment || sent < inventoryApplied) return null;
-    inventoryApplied = sent;
+    if (environment !== state.environment || sent < latest.applied) return null;
+    latest.applied = sent;
     showError(messageOf(error));
     // Where nothing was read, the pages say why, with a way to ask again, and not that they are still reading.
     if (!state.inventory) {
@@ -136,18 +153,28 @@ async function readInventory(query = ""): Promise<Inventory | null> {
 }
 
 /**
- * Whether the inventory that was just read says what one of its sections holds now: it was read, vfox runs, and the section
- * was read to its end without an error. What undoes a change writes only over what it read so.
+ * What an Undo may go by once the read that it waited for is answered: what that read says, and what the page shows by then, which is what a later
+ * read said where one was answered first. Neither stands for the other: an Undo writes only where both leave room for it. Null where either of them
+ * does not say what a section holds: there is none, vfox does not run, or the section was not read to its end without an error. `environment` is that
+ * of the change, where the Undo goes on there: the page has nothing of it where it shows another one, so that what was read alone says.
  */
-export function readNow(inventory: Inventory | null | undefined, section: "installed" | "config"): boolean {
-  return !!inventory && inventory.vfox.availability === "ready" && !inventory[section].loading && !inventory[section].error;
+export function knownNow(read: Inventory | null | undefined, section: "installed" | "config", environment = state.environment): Inventory[] | null {
+  const says = (inventory: Inventory | null | undefined): inventory is Inventory =>
+    !!inventory && inventory.vfox.availability === "ready" && !inventory[section].loading && !inventory[section].error;
+  const counted = environment === state.environment ? [read, state.inventory] : [read];
+  return counted.every(says) ? counted : null;
 }
 
 export const loadInventory = coalesced(() => readInventory(), shownEnvironment);
 /** Reads the installed plugins anew, as the application asks vfox again, such as after a change that it did not make. */
 export const reloadInstalled = coalesced(() => readInventory("?refresh=installed"), shownEnvironment);
-/** Reads the configuration of vfox anew, which a terminal may have changed. */
-export const reloadConfig = coalesced(() => readInventory("?refresh=config"), shownEnvironment);
+/** `reloadInstalled` for an environment that the page may no longer show by then, as an Undo that goes on there reads its versions. */
+export const reloadInstalledOf = (environment: string): Promise<Inventory | null> => readInventory("?refresh=installed", environment);
+/**
+ * Reads the configuration of vfox anew, which a terminal may have changed, in an environment that the page may no longer show by then, as an
+ * Undo that goes on there does.
+ */
+export const reloadConfigOf = (environment: string): Promise<Inventory | null> => readInventory("?refresh=config", environment);
 /** Reads the plugin registry anew, and the installed plugins with it. */
 export const reloadRegistry = coalesced(() => readInventory("?refresh=registry"), shownEnvironment);
 
@@ -168,25 +195,29 @@ export const loadTasks = coalesced(async (): Promise<Task[] | null> => {
 });
 
 // Reads the projects: what it read, or null where it could not, or where another environment is shown by then. `of` is an environment whose
-// projects are read whatever the page shows, and given in any case, for what goes on there; the page takes them where it still shows that one.
+// projects are read whatever the page shows, for what goes on there, and given also where the page shows another one by then; the page takes
+// them where it still shows that one.
 async function readProjects(query = "", of?: string): Promise<Projects | null> {
   const environment = of ?? state.environment;
-  const sent = ++projectsSent;
+  const sent = ++readsSent;
+  const latest = latestOf(projectsLatest, environment);
   let projects: Projects | null = null;
   try {
     const path = `/api/projects${query}`;
     projects = (await (of === undefined ? api(path) : apiIn(of, path))) as Projects;
-    if (environment !== state.environment) return of === undefined ? null : projects;
+    // As with the inventory (readInventory): none of the page's, and for the caller that asked for the environment unless a later read of it
+    // was answered meanwhile.
+    if (environment !== state.environment) return of === undefined || sent < latest.applied ? null : projects;
     // A read that was sent later was answered first, as one that an event has the page make while the computer reads what a refresh asked for:
     // the page keeps that one. What the computer read for this call is still what its caller asked for, which an Undo goes by.
-    if (sent < projectsApplied) return sent < projectsShown ? projects : null;
-    projectsApplied = projectsShown = sent;
+    if (sent < latest.applied) return sent < latest.shown && state.projects ? projects : null;
+    latest.applied = latest.shown = sent;
     state.projects = projects;
     state.projectsError = "";
     void loadGroups();
   } catch (error) {
-    if (environment !== state.environment || sent < projectsApplied) return null;
-    projectsApplied = sent;
+    if (environment !== state.environment || sent < latest.applied) return null;
+    latest.applied = sent;
     state.projectsError = messageOf(error);
   }
   update();

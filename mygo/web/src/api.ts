@@ -138,8 +138,9 @@ export interface PlanSkipped {
   line: string;
   /**
    * Why: `unknown` where what was there before the task was not read, `unwritable` where what a use replaced cannot be written back as
-   * it was, `ambiguous` for an installation that did not add exactly one version, and `invalid` for a name that vfox does not take. A
-   * computer that is newer may say another.
+   * it was, `ambiguous` for an installation that did not add exactly one version, `changed` where what is there is no longer what the
+   * task wrote, `unread` where what is there could not be read, `inUse` for an installation or a plugin that a use that is not taken
+   * back may still point at, and `invalid` for a name that vfox does not take. A computer that is newer may say another.
    */
   reason: string;
   /** The reason in words, in English; for `invalid` what vfox said. */

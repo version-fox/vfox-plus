@@ -501,7 +501,7 @@ describe("a task that can be taken back", () => {
     vi.mocked(api).mockReset().mockResolvedValue({ id: 9 });
     vi.mocked(snack).mockReset().mockReturnValue(dismiss);
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     expect(vi.mocked(snack).mock.lastCall!.slice(0, 2)).toEqual(["java has no global version now", "Undo"]);
     state.tasksLoaded = true;
     state.prevTasks = {};
@@ -531,11 +531,40 @@ describe("a task that can be taken back", () => {
     });
     vi.mocked(snack).mockReset();
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
     onUndo!();
-    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith(9, { kind: "known", version: "21", unlink: true }));
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith("local", 9, { kind: "known", version: "21", unlink: true }));
     expect(api).toHaveBeenNthCalledWith(2, "/api/tasks/9?wait=taken");
+  });
+
+  // The computer answers what the task took once the tasks before it are done, which takes as long as they do, and another environment may be
+  // shown by then. What was pressed stays undone in no one's eyes: Undo goes on in the environment of the task (undo-environment.test.ts), or
+  // says what it left, with the environment and what it was about.
+  it.each([
+    ["goes on in the environment of the task", { id: 9, taken: "21", takenReady: true, takenKnown: true }, []],
+    ["says that it was not checked", { id: 9, takenReady: true, takenKnown: false }, [["This computer: Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true]]],
+    ["says that there was nothing to restore", { id: 9, taken: "", takenReady: true, takenKnown: true }, [["This computer: Global version of java \u00b7 There was no value to restore.", undefined, undefined, true]]],
+  ])("%s where the environment is switched while the computer reads what the task took", async (_, taken, said) => {
+    let read!: (task: unknown) => void;
+    vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9, takenReady: false }).mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
+    vi.mocked(snack).mockReset();
+    const undo = vi.fn();
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
+    vi.mocked(snack).mock.lastCall![2]!();
+    vi.mocked(snack).mockClear();
+    state.environments = { environments: [{ id: "local", kind: "local", name: "", running: true }, { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", running: true }], discovering: false };
+    try {
+      state.environment = "wsl:Ubuntu";
+      read(taken);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(vi.mocked(snack).mock.calls).toEqual(said);
+      if (said.length) expect(undo).not.toHaveBeenCalled();
+      else expect(undo).toHaveBeenCalledWith("local", 9, { kind: "known", version: "21", unlink: false });
+    } finally {
+      state.environment = "local";
+      state.environments = null;
+    }
   });
 
   it("does not undo a value the computer could not read", async () => {
@@ -544,10 +573,10 @@ describe("a task that can be taken back", () => {
     });
     vi.mocked(snack).mockReset();
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
     onUndo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
     expect(undo).not.toHaveBeenCalled();
   });
 
@@ -557,10 +586,10 @@ describe("a task that can be taken back", () => {
     });
     vi.mocked(snack).mockReset();
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
     onUndo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("There was no value to restore."));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 There was no value to restore.", undefined, undefined, true));
     expect(undo).not.toHaveBeenCalled();
   });
 
@@ -568,18 +597,18 @@ describe("a task that can be taken back", () => {
     vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9 }).mockRejectedValueOnce(new ApiError("missing", 404));
     vi.mocked(snack).mockReset();
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     vi.mocked(snack).mock.lastCall![2]!();
-    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith(9, { kind: "legacy" }));
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledWith("local", 9, { kind: "legacy" }));
   });
 
   it("does not fall back when a newer computer has cleared the task", async () => {
     vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9, takenReady: false }).mockRejectedValueOnce(new ApiError("missing", 404));
     vi.mocked(snack).mockReset();
     const undo = vi.fn();
-    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", undo);
+    await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     vi.mocked(snack).mock.lastCall![2]!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
     expect(undo).not.toHaveBeenCalled();
   });
 });

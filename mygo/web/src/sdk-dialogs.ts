@@ -23,7 +23,7 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type Directories, type Project, type Variable, type VersionAlias } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Directories, type Project, type Variable, type VersionAlias } from "./api";
 import { validAddress } from "./checks";
 import { loadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
@@ -497,7 +497,12 @@ export function openChooser(detail: DetailState): void {
               })) as { value: string };
               search.current = answer.value;
             } catch (error) {
-              return messageOf(error);
+              if (!unsaved(error)) return messageOf(error);
+              // The computer made the choice and could not write the settings that say so, which is said: it is what the plugin lists until vfox+
+              // ends, and the page goes on as for one that was saved, as the desktop does (`applySearch` of mygo/ui/profiles.go). The answer
+              // holds no choice, which is the one that was sent.
+              showError(messageOf(error));
+              search.current = value;
             }
             return null;
           },
@@ -536,10 +541,22 @@ export function openChooser(detail: DetailState): void {
 
 /** Sets a variable of the plugin, or takes it away with an empty value, and shows the options with it. */
 export async function setVariable(detail: DetailState, variable: Variable, value: string): Promise<void> {
-  const answer = (await api("/api/sdks/" + encodeURIComponent(detail.name) + "/variables", {
-    method: "PUT",
-    body: JSON.stringify({ key: variable.key, value: value.trim() }),
-  })) as { value: string };
+  const sent = value.trim();
+  let answer: { value: string };
+  try {
+    answer = (await api("/api/sdks/" + encodeURIComponent(detail.name) + "/variables", {
+      method: "PUT",
+      body: JSON.stringify({ key: variable.key, value: sent }),
+    })) as { value: string };
+  } catch (error) {
+    if (!unsaved(error)) throw error;
+    // The computer set it and could not write the settings that say so, which is said: it holds until vfox+ ends, and the page goes on as for one
+    // that was saved, as the desktop does (`setVariable` of mygo/ui/profiles.go). The answer holds no value, which is the one that was sent.
+    showError(messageOf(error));
+    variable.value = sent;
+    update();
+    return;
+  }
   variable.value = answer.value || "";
   snack(t("saved"));
   update();

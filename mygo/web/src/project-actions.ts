@@ -17,14 +17,14 @@
 // What the pages ask the application to do with the projects.
 
 import { api, ApiError, confirmDlg, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
-import { loadProjects, loadTasks, reloadProjects } from "./data";
+import { loadProjects, loadTasks, reloadProjects, reloadProjectsOf } from "./data";
 import { t, tf } from "./i18n";
-import { findProject, installableTools, toolTask } from "./project-model";
+import { findProject, installableTools, namesApart, toolTask } from "./project-model";
 import { forgetDrop } from "./project-motion";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { askedSince, isActive, notUndone, putBack, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { growFrom } from "./transition";
 
 /** Opens a project, growing from the element that was activated. */
@@ -92,29 +92,36 @@ export async function removeTool(project: Project, tool: ProjectTool): Promise<v
     if (await confirmDlg(tf("removeToolTitle", { name: tool.sdk }), t("removeToolBody"), t("removeTool"), true)) await runTask(request);
     return;
   }
-  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), (since, taken) => void useAgain(project.path, tool, since, taken));
+  // Named as the projects are listed now, two folders of one name told apart: by the time that Undo says it, the page may show others.
+  const listed = state.projects?.projects ?? [];
+  const at = listed.findIndex((one) => one.path === project.path);
+  const item = tf("undoItemProject", { name: tool.sdk, project: at >= 0 ? namesApart(listed)[at] : project.name });
+  await runUndoable(request, tf("projectsToolRemoved", { name: tool.sdk, project: project.name }), item, (environment, since, taken) =>
+    void useAgain(environment, item, project.path, tool, since, taken),
+  );
 }
 
 // Has a project use the version again, as Undo of taking its tool out with the task `since` does, unless anything was asked
 // for since that changes the tool or removes the version, the project file asks for another one by now, or a use of another
 // one waits. The files of the projects are read anew first: they change by hand, too. Nothing is written where the tasks or
-// the project cannot be read.
-async function useAgain(path: string, tool: ProjectTool, since: number | undefined, taken: UndoTaken): Promise<void> {
+// the project cannot be read. Every request is about `environment`, that of the change, whatever the page shows by then;
+// `item` names what is left as it is.
+async function useAgain(environment: string, item: string, path: string, tool: ProjectTool, since: number | undefined, taken: UndoTaken): Promise<void> {
   // The version that the project file asked for as the task ran, which a terminal may have changed before the task,
   // wins over what the page showed. Newer servers decline an undo if they could not read it; the legacy variant falls back.
   const required = taken.kind === "known" ? taken.version : tool.required;
   const unlink = taken.kind === "known" ? taken.unlink : !!tool.unlink;
-  const environment = state.environment;
   // The tasks first: what one that ends meanwhile wrote shows in the projects that are read after.
   const tasks = await loadTasks();
-  const read = tasks && (await reloadProjects());
-  if (environment !== state.environment) return;
-  const project = read ? findProject(read, path) : undefined;
-  if (!project || project.loading || project.error) {
-    snack(t("undoUnchecked"));
+  const read = tasks && (await reloadProjectsOf(environment));
+  // What was read for this Undo, and what the page shows of the project by then where it shows the environment of the change, which is what a
+  // later read said where one was answered first. Neither stands for the other: the file is written only where both say that it may be.
+  const counted = environment === state.environment ? [read, state.projects] : [read];
+  const found = counted.map((projects) => findProject(projects, path));
+  if (!found.every((project): project is Project => !!project && !project.loading && !project.error)) {
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
-  const now = project.tools.find((one) => one.sdk === tool.sdk);
   const waiting = state.tasks.some(
     (task) =>
       isActive(task) &&
@@ -132,10 +139,15 @@ async function useAgain(path: string, tool: ProjectTool, since: number | undefin
         ? task.operation === "unuse" ||
           ((task.operation === "use" || task.operation === "installUse") && (task.version !== required || !!task.unlink !== unlink))
         : task.operation === "removePlugin" || (task.operation === "uninstall" && task.version === required)),
+    environment,
   );
   // What a version file such as .nvmrc asks for is none of the project file.
-  if (changed || waiting || (now && !now.legacy && (now.required !== required || !!now.unlink !== unlink))) snack(t("undoChangedSince"));
-  else await useInProject(path, tool.sdk, required, unlink);
+  const elsewhere = found.some((project) => {
+    const now = project.tools.find((one) => one.sdk === tool.sdk);
+    return !!now && !now.legacy && (now.required !== required || !!now.unlink !== unlink);
+  });
+  if (changed || waiting || elsewhere) notUndone(environment, item, t("undoChangedSince"));
+  else await putBack(environment, item, useRequest(path, tool.sdk, required, unlink));
 }
 
 /** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */

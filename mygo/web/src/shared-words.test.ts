@@ -19,8 +19,8 @@ import { describe, expect, it } from "vitest";
 import { en } from "./i18n-en";
 import { zh } from "./i18n-zh";
 
-// The preview of an import, the messages of an Undo and the count of the versions to download say the same words on the web interface as on the
-// desktop and the phone: those of shared/i18n, which the page has again in its own table (it reads no catalogue of the desktop). Each message
+// The preview of an import, the messages of an Undo, what the preview of a plan puts in effect and the count of the versions to download say
+// the same words on the web interface as on the desktop and the phone: those of shared/i18n, which the page has again in its own table (it reads no catalogue of the desktop). Each message
 // is held to the one of the application, by the key of the page and the key of the catalogue, which is the same where one is given. A message
 // that the page names otherwise has its reason. The refusals are held to it by refusal-words.test.ts, and the notices by notices-words.test.ts.
 
@@ -77,14 +77,24 @@ const undo: [string, string?][] = [
   ["undoChangedProjects"],
   ["groupUndoMore"],
   ["undoRunning"],
+  ["undoAbout"],
+  ["undoItemGlobal"],
+  ["undoItemProject"],
+  ["undoItemAlias"],
   ["planUndoneNothing"],
   ["planUndoSkipped"],
   ["planUndoSkip"],
   ["planUndoSkipUnknown"],
   ["planUndoSkipUnwritable"],
   ["planUndoSkipAmbiguous"],
+  ["planUndoSkipChanged"],
+  ["planUndoSkipUnread"],
+  ["planUndoSkipInUse"],
   ["planUndoSkipMore"],
 ];
+
+// What the preview of a plan says of a version that it puts in effect.
+const planned: [string, string?][] = [["planUseSame"], ["planUseChange"], ["planUseWrite"]];
 
 // The messages that count, which the page says by a pair (tn): the one for one, and the one for any other number, which has the count as {n}.
 // The message of the catalogue is a plural of ICU, or one plain message that holds the count, which says it the same way for both.
@@ -96,13 +106,18 @@ function words(message: string): { one: string; many: string } {
   return { one: message.replace(/\{count\}/g, "1"), many: message.replace(/\{count\}/g, "{n}") };
 }
 
-describe.each(catalogs)("the words of an import and of an Undo in %s", (_language, page, shared) => {
+describe.each(catalogs)("the words of an import, of a plan and of an Undo in %s", (_language, page, shared) => {
   it.each(preview)("say %s as the application does", (key, message = key) => {
     expect(shared[message], `${message} is in the messages of shared/i18n`).toBeDefined();
     expect(page[key], key).toBe(shared[message]);
   });
 
   it.each(undo)("say %s as the application does", (key, message = key) => {
+    expect(shared[message], `${message} is in the messages of shared/i18n`).toBeDefined();
+    expect(page[key], key).toBe(shared[message]);
+  });
+
+  it.each(planned)("say %s as the application does", (key, message = key) => {
     expect(shared[message], `${message} is in the messages of shared/i18n`).toBeDefined();
     expect(page[key], key).toBe(shared[message]);
   });

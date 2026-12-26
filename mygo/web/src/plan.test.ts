@@ -102,6 +102,19 @@ describe("the plan that the computer works out", () => {
     expect(text).toContain("nope: not in the registry");
   });
 
+  // A version that the settings name already and that is not in effect, such as one that is not installed, is used by the plan: the
+  // preview says that it is used, and not that it changes into itself, as the desktop says it.
+  it.each([
+    ["en", "nodejs in shop: use 22", "nodejs in shop: 22 → 22"],
+    ["zh", "nodejs 在 shop 中：使用 22", "nodejs 在 shop 中：22 → 22"],
+  ] as const)("says that a version that is not in effect is used (%s)", (language, said, unwanted) => {
+    setLang(language);
+    const use = { sdk: "nodejs", version: "22", scope: "project" as const, project: "/work/shop", was: "22", command: "vfox use --project nodejs@22" };
+    const text = drawn(planBody(plan({ uses: [use] })));
+    expect(text).toContain(said);
+    expect(text).not.toContain(unwanted);
+  });
+
   it("says that there is nothing to do where there are no commands", () => {
     expect(drawn(planBody(plan()))).toContain("data-plan=none");
   });
@@ -296,6 +309,25 @@ describe("the undo of a plan", () => {
   ] as const)("says that the version before a use cannot be written back, in the words of the page (%s)", async (language, message) => {
     setLang(language);
     expect(await pressed({ tasks: [], skipped: [skip(61, "vfox use --project nodejs@24", "unwritable", "in English")] })).toEqual([[message, true]]);
+  });
+
+  // What is there is no longer what the command wrote, so that putting back what was there before would take away what was chosen since.
+  it.each([
+    ["en", "Not undone: vfox use --project nodejs@24: it was changed since"],
+    ["zh", "未撤销：vfox use --project nodejs@24：这期间它又被改过"],
+  ] as const)("says that what a command wrote was changed since, in the words of the page (%s)", async (language, message) => {
+    setLang(language);
+    expect(await pressed({ tasks: [], skipped: [skip(61, "vfox use --project nodejs@24", "changed", "in English")] })).toEqual([[message, true]]);
+  });
+
+  // What could not be read, and the version that a use may still point at.
+  it.each([
+    ["en", "Not undone: vfox use --global nodejs@24: it could not be checked, vfox install --yes nodejs@24: it is still in use"],
+    ["zh", "未撤销：vfox use --global nodejs@24：无法核对、vfox install --yes nodejs@24：它还在被使用"],
+  ] as const)("says that a use could not be checked and that a version is still in use, in the words of the page (%s)", async (language, message) => {
+    setLang(language);
+    const skipped = [skip(61, "vfox use --global nodejs@24", "unread", "in English"), skip(62, "vfox install --yes nodejs@24", "inUse", "in English")];
+    expect(await pressed({ tasks: [], skipped })).toEqual([[message, true]]);
   });
 
   it("says which tasks it leaves where it takes others back, and says nothing of those that it takes back", async () => {

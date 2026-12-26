@@ -110,11 +110,11 @@ export const createGroup = (name: string) => change("/api/groups", "POST", { nam
 /** Renames a group; what the computer refused with, or null. */
 export const renameGroup = (name: string, newName: string) => change("/api/groups", "PUT", { name, newName });
 
-/** Puts the project in a group, which takes it out of the one it was in. */
-const addMember = (name: string, path: string) => change("/api/groups/members", "PUT", { name, path });
+/** Puts the project in a group, which takes it out of the one it was in. `of` is as in `change`. */
+const addMember = (name: string, path: string, of?: string) => change("/api/groups/members", "PUT", { name, path }, of);
 
-/** Takes the project out of its group. */
-const removeMember = (path: string) => change("/api/groups/members?path=" + encodeURIComponent(path), "DELETE");
+/** Takes the project out of its group. `of` is as in `change`. */
+const removeMember = (path: string, of?: string) => change("/api/groups/members?path=" + encodeURIComponent(path), "DELETE", undefined, of);
 
 const projectName = (path: string, projects = state.projects?.projects): string => projects?.find((project) => project.path === path)?.name ?? path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path;
 
@@ -139,29 +139,35 @@ function say(refusal: string | null): boolean {
   return refusal === null;
 }
 
+// A change of the groups is offered to be taken back on the page of the environment that it was made in, and the Undo asks that one: where another
+// one is shown by the time that the computer answers, whose snack bars are its own, nothing is offered (as with `runUndoable`).
+
 /** Takes the project out of its group, and says so with the button that puts it back. */
 export async function leaveGroup(path: string): Promise<void> {
+  const environment = state.environment;
   const from = groupOfProject(path);
   // The project is named among the projects of the group as they were, which it was one of: the groups that the computer answers with do not have it.
   const held = membersOf(from);
-  if (!from || !say(await removeMember(path))) return;
-  snack(tf("projectGroupLeft", { project: nameAmong(held, path), group: from }), t("actionUndo"), () => void addMember(from, path).then(say), false, true);
+  if (!from || !say(await removeMember(path)) || environment !== state.environment) return;
+  snack(tf("projectGroupLeft", { project: nameAmong(held, path), group: from }), t("actionUndo"), () => void addMember(from, path, environment).then(say), false, true);
 }
 
 /** Puts the project in the group, and says so with the button that puts it back where it was. */
 export async function joinGroup(name: string, path: string): Promise<void> {
+  const environment = state.environment;
   const from = groupOfProject(path);
   if (!say(await addMember(name, path))) {
     // The row that the menu would have flown in does not come: the place of its button is none of a row that comes later.
     forgetDrop("member:" + path);
     return;
   }
+  if (environment !== state.environment) return;
   // The project is named among the projects of the group as the computer answered them, which has it.
   const project = nameAmong(membersOf(name), path);
   snack(
     from ? tf("projectGroupMoved", { project, from, group: name }) : tf("projectGroupJoined", { project, group: name }),
     t("actionUndo"),
-    () => void (from ? addMember(from, path) : removeMember(path)).then(say),
+    () => void (from ? addMember(from, path, environment) : removeMember(path, environment)).then(say),
     false,
     true,
   );
@@ -169,6 +175,7 @@ export async function joinGroup(name: string, path: string): Promise<void> {
 
 /** Forgets a group, whose projects stay, and says so with the button that puts it back as it was. */
 export async function deleteGroup(name: string): Promise<void> {
+  const environment = state.environment;
   const shown = groupsShown();
   const index = shown.findIndex((one) => one.name === name);
   const group = shown[index];
@@ -176,12 +183,12 @@ export async function deleteGroup(name: string): Promise<void> {
   // version has nothing else to tell the computer that this puts a group back, and the place is what does. A group that this page
   // did not know has no place to go back to: it goes last, as one that is made does, and not first.
   const place = index >= 0 ? index : shown.length;
-  if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE"))) return;
+  if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE")) || environment !== state.environment) return;
   snack(
     tf("projectGroupDeleted", { name }),
     t("actionUndo"),
     // One request puts it back whole: its projects in their order, the versions that it held, and its place.
-    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: place }).then(say),
+    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: place }, environment).then(say),
     false,
     true,
   );
@@ -406,7 +413,10 @@ async function undoGroupUse(one: Pending, paths: string[], wrote: Record<string,
 
 async function putBackGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<Ending | null> {
   const read = await reloadProjectsOf(one.environment);
-  if (!read) return { text: t("undoUnchecked"), stays: false };
+  // Where the page shows the environment of the change, what it shows counts beside what was read: it is what a later read said where one was
+  // answered first. Where it shows another one, it has nothing of the projects to count.
+  const shown = state.environment === one.environment ? state.projects : read;
+  if (!read || !shown) return { text: t("undoUnchecked"), stays: false };
   const unknown: string[] = [];
   const unwritable: string[] = [];
   const changed: string[] = [];
@@ -421,13 +431,13 @@ async function putBackGroupUse(one: Pending, paths: string[], wrote: Record<stri
       unknown.push(path);
       continue;
     }
-    const project = findProject(read, path);
-    if (!project) {
+    const found = [read, shown].map((projects) => findProject(projects, path));
+    if (found.includes(undefined)) {
       removed.push(path);
       continue;
     }
     // A project that is not known to ask for the version that the change set is left as it is, as one that asks for another or for none.
-    (askedFor(project, one.sdk) === wrote[path] ? putBack : changed).push(path);
+    (found.every((project) => askedFor(project, one.sdk) === wrote[path]) ? putBack : changed).push(path);
   }
   // How many tasks the computer took, and which it refused, with what it said (a red banner that goes by itself would be too little for a project that
   // is left as it was): a task that was refused is none that the page of the tasks could show, and the project is named in what is said at the end.

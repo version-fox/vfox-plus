@@ -444,22 +444,40 @@ async function takenForUndo(task: Task | null): Promise<UndoTaken | null> {
 }
 
 /**
- * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
- * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the number of the task,
- * which tells what was asked for since, and the value that the task actually took, which it writes back instead of what the page
- * showed where the computer said one.
+ * Says why an Undo leaves what `item` names as it is. The page may show another environment than `environment`, that of the change, which is
+ * then named too. It stays until dismissed, as the desktop keeps it: what was not taken back would pass for what was.
  */
-export async function runUndoable(request: RunRequest, said: string, undo: (since: number | undefined, taken: UndoTaken) => void): Promise<boolean> {
+export function notUndone(environment: string, item: string, why: string): void {
+  const place = environment === state.environment ? "" : taskPlace(state.environments, environment);
+  snack((place ? place + ": " : "") + tf("undoAbout", { name: item, reason: why }), undefined, undefined, true);
+}
+
+/** Queues the task that an Undo writes with, in the environment of the change; where the computer refuses it, says so of `item`. */
+export async function putBack(environment: string, item: string, request: RunRequest): Promise<void> {
+  const refusal = await queueTask(request, environment === state.environment ? undefined : environment);
+  if (refusal !== null) notUndone(environment, item, refusal);
+}
+
+/**
+ * Queues a task that can be taken back: it is done without a question, and a snack bar says what it does, with Undo. Where the
+ * task fails the offer goes with it, and where it succeeds it is not said done a second time. Undo gets the environment of the task,
+ * where it goes on whatever the page shows by then, the number of the task, which tells what was asked for since, and the value that
+ * the task actually took, which it writes back instead of what the page showed where the computer said one. `item` names what the
+ * task takes away, for what is said where Undo leaves it.
+ */
+export async function runUndoable(request: RunRequest, said: string, item: string, undo: (environment: string, since: number | undefined, taken: UndoTaken) => void): Promise<boolean> {
   const environment = state.environment;
   try {
     await ask(request, (task) => {
       // Another environment is shown by now, whose snack bars are its own.
       if (environment !== state.environment) return;
       const dismiss = snack(said, t("actionUndo"), () => {
+        // The computer answers this once the tasks before are done, and another environment may be shown by then: what takes the change back
+        // goes on in that of the change, as the desktop does.
         void takenForUndo(task).then((taken) => {
-          if (!taken) snack(t("undoUnchecked"));
-          else if (taken.kind === "known" && !taken.version) snack(t("undoNothingToRestore"));
-          else undo(task?.id, taken);
+          if (!taken) notUndone(environment, item, t("undoUnchecked"));
+          else if (taken.kind === "known" && !taken.version) notUndone(environment, item, t("undoNothingToRestore"));
+          else undo(environment, task?.id, taken);
         });
       }, false, true);
       if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
@@ -472,17 +490,17 @@ export async function runUndoable(request: RunRequest, said: string, undo: (sinc
 }
 
 /**
- * Whether a task that was asked for after the task `since` concerns the same thing, in the environment that is shown: it is
- * not answered yet, or waits, runs or is done, and what takes the first back would write over it. One that failed or was
- * cancelled changed nothing.
+ * Whether a task that was asked for after the task `since` concerns the same thing, in `environment`, the shown one unless the
+ * caller goes on in another: it is not answered yet, or waits, runs or is done, and what takes the first back would write over
+ * it. One that failed or was cancelled changed nothing.
  */
-export function askedSince(since: number | undefined, concerns: (task: Written) => boolean): boolean {
+export function askedSince(since: number | undefined, concerns: (task: Written) => boolean, environment = state.environment): boolean {
   if (since === undefined) return false;
   const after = (id: number | undefined) => id === undefined || id > since;
   return (
-    [...asked].some((one) => after(one.id) && one.environment === state.environment && concerns(one.task)) ||
+    [...asked].some((one) => after(one.id) && one.environment === environment && concerns(one.task)) ||
     state.tasks.some(
-      (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === state.environment && concerns(task),
+      (task) => task.id > since && task.status !== "failed" && task.status !== "cancelled" && (task.environment || "local") === environment && concerns(task),
     )
   );
 }

@@ -22,9 +22,9 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, messageOf, showError, snack, type ConfigEntry } from "./api";
+import { api, apiIn, confirmDlg, messageOf, showError, snack, type ConfigEntry, type Inventory } from "./api";
 import { validAddress } from "./checks";
-import { loadInventory, loadProjects, loadStorage, readNow, reloadConfig } from "./data";
+import { knownNow, loadInventory, loadProjects, loadStorage, reloadConfigOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, type Key } from "./i18n";
 import { openMenu, openSheet } from "./overlay";
@@ -33,7 +33,7 @@ import { navigate } from "./router";
 import { LOCAL } from "./scope";
 import { pulseRow } from "./settings-motion";
 import { readOnly, serverHas, state } from "./state";
-import { isActive, queueTask, runTask } from "./tasks";
+import { isActive, notUndone, queueTask, runTask } from "./tasks";
 import { chip, groupHeader, icon, named, spinner, tag } from "./ui";
 import { isEnding } from "./version-model";
 
@@ -106,16 +106,19 @@ const KNOWN = new Set([...GROUPS.flat(), ...ADVANCED].map((known) => known.key))
 // environment that they are of.
 const pending = new Map<string, string>();
 
-const pendingKey = (key: string) => state.environment + "\u0000" + key;
+const pendingKey = (key: string, environment = state.environment) => environment + "\u0000" + key;
 
 // How often each key was asked to be written, by the environment that it is of: what undoes a reset writes only over what
 // nothing wrote since, which the computer may not have taken yet.
 const writes = new Map<string, number>();
 const wrote = (at: string) => writes.set(at, (writes.get(at) ?? 0) + 1);
 
+/** The value of a key of the configuration as an inventory says it. */
+const valueIn = (inventory: Inventory | null, key: string): string => inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
+
 /** The value of a key of the configuration as the page shows it: what was asked for last, until the inventory has it. */
 export function configValue(key: string): string {
-  return pending.get(pendingKey(key)) ?? state.inventory?.config?.value?.find((x) => x.Key === key)?.Value ?? "";
+  return pending.get(pendingKey(key)) ?? valueIn(state.inventory, key);
 }
 
 /** The row of a key of the configuration, where the page draws it. */
@@ -165,9 +168,9 @@ async function storeConfig(key: string, value: string): Promise<void> {
 
 /**
  * Sets a key of the configuration of vfox, or takes it back to its default with null: the page shows the new value at once,
- * and the old one again where vfox refuses it, which a message says. Whether vfox took it.
+ * and the old one again where vfox refuses it, which a message says (`refused`, where the caller says it itself). Whether vfox took it.
  */
-export async function setConfig(key: string, value: string | null): Promise<boolean> {
+export async function setConfig(key: string, value: string | null, refused: (message: string) => void = showError): Promise<boolean> {
   const at = pendingKey(key);
   pulseChangedKeys();
   wrote(at);
@@ -183,7 +186,7 @@ export async function setConfig(key: string, value: string | null): Promise<bool
     else await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   } catch (error) {
     taken = false;
-    showError(messageOf(error));
+    refused(messageOf(error));
   }
   await loadInventory();
   // A newer change of the key waits for its own answer.
@@ -195,7 +198,24 @@ export async function setConfig(key: string, value: string | null): Promise<bool
   return taken;
 }
 
-// Takes a key back to its default, which a snack bar offers to take back.
+// Gives a key the value again that the Undo of its reset takes back, in the environment of the reset; what the computer refuses it with is said
+// with the key. Where the page shows another environment, it has nothing of this one to show.
+async function giveBack(environment: string, key: string, value: string): Promise<void> {
+  const refused = (message: string) => notUndone(environment, key, message);
+  if (environment === state.environment) {
+    await setConfig(key, value, refused);
+    return;
+  }
+  wrote(pendingKey(key, environment));
+  try {
+    await apiIn(environment, "/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
+  } catch (error) {
+    refused(messageOf(error));
+  }
+}
+
+// Takes a key back to its default, which a snack bar offers to take back. The Undo goes on in the environment of the reset, whatever the page
+// shows by then, as that of a version or a tool does (tasks.ts: runUndoable).
 async function resetConfig(key: string): Promise<void> {
   const environment = state.environment;
   const before = configValue(key);
@@ -204,14 +224,14 @@ async function resetConfig(key: string): Promise<void> {
   // The write that Undo takes back: any later one of the key stays.
   const reset = writes.get(at);
   if (!(await resetting) || !before || environment !== state.environment) return;
-  // What the reset left, which Undo writes over only while it is there.
-  const left = configValue(key);
+  // What the reset left, which Undo writes over only while it is there: null where the page has no inventory that says it.
+  const left = state.inventory ? configValue(key) : null;
   const undo = async () => {
-    const read = await reloadConfig();
-    if (environment !== state.environment) return;
-    if (!readNow(read, "config")) snack(t("undoUnchecked"));
-    else if (writes.get(at) !== reset || configValue(key) !== left) snack(t("undoChangedSince"));
-    else await setConfig(key, before);
+    const read = await reloadConfigOf(environment);
+    const known = knownNow(read, "config", environment);
+    if (!known || left === null) notUndone(environment, key, t("undoUnchecked"));
+    else if (writes.get(at) !== reset || known.some((inventory) => valueIn(inventory, key) !== left)) notUndone(environment, key, t("undoChangedSince"));
+    else await giveBack(environment, key, before);
   };
   snack(tf("configWasReset", { key }), t("actionUndo"), () => void undo(), false, true);
 }

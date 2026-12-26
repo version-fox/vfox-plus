@@ -21,7 +21,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { snack, type Group, type Projects } from "./api";
 import { loadTasks, reloadProjectsOf } from "./data";
-import { useInGroup } from "./groups";
+import { deleteGroup, joinGroup, leaveGroup, useInGroup } from "./groups";
 import { setLang } from "./i18n";
 import { navigate } from "./router";
 import { state } from "./state";
@@ -154,5 +154,35 @@ describe("the Undo of a version that a group used, where the environment is swit
     expect(navigate).toHaveBeenCalledWith({ page: "tasks" });
     expect(state.projects).toEqual(projects);
     expect(state.groups).toEqual([{ ...group, versions: { node: "18" } }]);
+  });
+});
+
+// Taking a project out of a group, putting one in and forgetting a group are offered to be taken back where they were made. The answer of the
+// computer can come after the person has switched to another environment, whose groups are others.
+describe("the Undo of a change of the groups, where the environment is switched", () => {
+  const OTHER = "wsl:Debian";
+  const changes = [
+    ["a project leaves its group", () => leaveGroup("/p/a"), { method: "PUT", url: UNDER + "/groups/members", body: { name: "web", path: "/p/a" } }],
+    ["a project joins a group", () => joinGroup("web", "/p/b"), { method: "DELETE", url: UNDER + "/groups/members?path=%2Fp%2Fb", body: undefined }],
+    ["a group is forgotten", () => deleteGroup("web"), { method: "POST", url: UNDER + "/groups", body: { name: "web", projects: ["/p/a", "/p/c"], versions: { node: "20" }, index: 0 } }],
+  ] as const;
+
+  it.each(changes)("offers nothing where it is switched while %s", async (_, change) => {
+    state.groups = [group];
+    asked = () => (state.environment = OTHER);
+    await change();
+    expect(snack).not.toHaveBeenCalled();
+    expect(sent.map((one) => one.url.startsWith(UNDER + "/groups"))).toEqual([true]);
+  });
+
+  it.each(changes)("is asked of the environment of the change, whatever the page shows as it is pressed, where %s", async (_, change, back) => {
+    state.groups = [group];
+    await change();
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    sent.length = 0;
+    state.environment = OTHER;
+    (undo as () => void)();
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([back]);
   });
 });

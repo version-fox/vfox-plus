@@ -17,14 +17,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, confirmDlg, showError, snack, type StorageFolder } from "./api";
 import { configSection, configValue, GITHUB_MIRROR, openGithubMirror, openMigrate, setConfig } from "./config";
-import { loadInventory, reloadConfig } from "./data";
+import { loadInventory, reloadConfigOf } from "./data";
 import { allBound, bound, drawn } from "./fake-page";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
-import { emptyRead, state } from "./state";
+import { emptyRead, forgetEnvironmentData, state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), confirmDlg: vi.fn(), showError: vi.fn(), snack: vi.fn() }));
-vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadInventory: vi.fn(async () => {}), reloadConfig: vi.fn(async () => state.inventory), loadProjects: vi.fn(async () => {}), loadStorage: vi.fn(async () => {}), loadTasks: vi.fn(async () => {}) }));
+// An Undo reads the environment of its change (apiIn), which is the computer here, whose answers `api` gives.
+const toApi = vi.hoisted(() => (api: (path: string, opts?: RequestInit) => unknown) => (_: string, path: string, opts?: RequestInit) => (opts === undefined ? api(path) : api(path, opts)));
+vi.mock("./api", async (original) => {
+  const api = vi.fn();
+  return { ...(await original<typeof import("./api")>()), api, apiIn: toApi(api), confirmDlg: vi.fn(), showError: vi.fn(), snack: vi.fn() };
+});
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadInventory: vi.fn(async () => {}), reloadConfigOf: vi.fn(async () => state.inventory), loadProjects: vi.fn(async () => {}), loadStorage: vi.fn(async () => {}), loadTasks: vi.fn(async () => {}) }));
 vi.mock("./router", () => ({ navigate: vi.fn() }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 
@@ -121,11 +126,11 @@ describe("the settings of the configuration of vfox", () => {
     await vi.waitFor(() => expect(snack).toHaveBeenCalled());
     const [, , undo] = vi.mocked(snack).mock.lastCall!;
     // Another device or a terminal sets it, which the page has the computer read anew as Undo is pressed.
-    vi.mocked(reloadConfig).mockImplementationOnce(async () => ((entry.Value = "https://other.example"), state.inventory));
+    vi.mocked(reloadConfigOf).mockImplementationOnce(async () => ((entry.Value = "https://other.example"), state.inventory));
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -141,12 +146,91 @@ describe("the settings of the configuration of vfox", () => {
     const [, , undo] = vi.mocked(snack).mock.lastCall!;
     const now = state.inventory!;
     for (const read of [null, { ...now, config: { ...now.config, loading: true } }, { ...now, config: { ...now.config, error: "vfox config failed" } }]) {
-      vi.mocked(reloadConfig).mockResolvedValueOnce(read);
+      vi.mocked(reloadConfigOf).mockResolvedValueOnce(read);
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
       expect(api).not.toHaveBeenCalled();
+    }
+  });
+
+  /** Takes registry.address back to its default, which the inventory then says unless `read` says otherwise, and gives the Undo that is offered. */
+  async function resetting(read?: () => void): Promise<() => void> {
+    const entry = state.inventory!.config.value!.find((entry) => entry.Key === "registry.address")!;
+    entry.Value = "https://mirror.example";
+    vi.mocked(loadInventory).mockImplementationOnce(async () => (read ? read() : (entry.Value = ""), state.inventory));
+    (allBound(configSection(), "data-more=", "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
+    const [, reset] = vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    await reset.onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    return undo!;
+  }
+
+  // What Undo reads can be older than what the page shows by then, which a later read said, and Undo went by one of the two.
+  it("do not undo a reset where the read says another value, which the page does not show", async () => {
+    const undo = await resetting();
+    const read = structuredClone(state.inventory!);
+    read.config.value!.find((entry) => entry.Key === "registry.address")!.Value = "https://other.example";
+    vi.mocked(reloadConfigOf).mockResolvedValueOnce(read);
+    undo();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  // A page that had nothing of the environment took the key for one at its default, and Undo wrote over what there was.
+  it("do not undo a reset where the page has nothing of the environment to check against", async () => {
+    const undo = await resetting();
+    vi.mocked(reloadConfigOf).mockImplementationOnce(async () => {
+      const read = state.inventory;
+      state.inventory = null;
+      return read;
+    });
+    undo();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it("do not undo a reset whose value the page could not say", async () => {
+    const now = state.inventory!;
+    // The page has dropped what it showed by the time that the reset is answered, so that what the reset left is not known.
+    const undo = await resetting(() => (state.inventory = null));
+    state.inventory = now;
+    now.config.value!.find((entry) => entry.Key === "registry.address")!.Value = "";
+    undo();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  // The reads were numbered across the environments: that of another one made the read of this one count as an older one, which the page did not
+  // take, and Undo, which found no value on the page, wrote over what a terminal had set.
+  it("do not undo a reset over a newer value where the environment is left and come back to while it is read", async () => {
+    const real = await vi.importActual<typeof import("./data")>("./data");
+    const undo = await resetting();
+    const local = structuredClone(state.inventory!);
+    const chosen = structuredClone(local);
+    chosen.config.value!.find((entry) => entry.Key === "registry.address")!.Value = "https://other.example";
+    const held: ((value: unknown) => void)[] = [];
+    vi.mocked(api).mockImplementation((path) => (path.startsWith("/api/inventory") ? new Promise((resolve) => held.push(resolve)) : Promise.resolve({})));
+    vi.mocked(reloadConfigOf).mockImplementationOnce(real.reloadConfigOf);
+    try {
+      undo();
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      state.environment = "wsl:Ubuntu";
+      forgetEnvironmentData();
+      const other = real.loadInventory();
+      held[1](local);
+      await other;
+      state.environment = "local";
+      forgetEnvironmentData();
+      held[0](chosen);
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      expect(api).not.toHaveBeenCalledWith("/api/config", expect.anything());
+    } finally {
+      state.environment = "local";
     }
   });
 
@@ -168,7 +252,7 @@ describe("the settings of the configuration of vfox", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
     expect(api).not.toHaveBeenCalled();
   });
 

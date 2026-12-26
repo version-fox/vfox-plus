@@ -15,15 +15,15 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, type Notices } from "./api";
-import { askNotices, isOldComputer, loadInventory, loadNotices, loadProjects, loadScene, loadTasks, noticeLine, onTasks, refreshAll, reloadConfig, reloadInstalled, reloadProjects, taskReadsSoFar, wasSuperseded } from "./data";
+import { api, ApiError, apiIn, type Notices } from "./api";
+import { askNotices, isOldComputer, loadInventory, loadNotices, loadProjects, loadScene, loadTasks, noticeLine, onTasks, refreshAll, reloadConfigOf, reloadInstalled, reloadInstalledOf, reloadProjects, reloadProjectsOf, taskReadsSoFar, wasSuperseded } from "./data";
 import { answerOf, asRead, project, system } from "./notice-fixtures";
 import { noticesOf } from "./notices-model";
 import type { Scene } from "./scene";
 import { inOrder } from "./serial";
 import { emptyNotices, forgetEnvironmentData, state } from "./state";
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn() }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), apiIn: vi.fn(), showError: vi.fn() }));
 
 const sceneOf = (task: number, nodes: string[] = []): Scene => ({
   pipeline: { queue: [], ended: [{ task, environment: "local", sdk: "java", version: "21", status: "failed" }] },
@@ -72,9 +72,9 @@ describe("what a read answers", () => {
   it("is what it read, and nothing where it could not", async () => {
     const inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } };
     vi.mocked(api).mockResolvedValue(inventory);
-    expect(await reloadConfig()).toEqual(inventory);
+    expect(await loadInventory()).toEqual(inventory);
     vi.mocked(api).mockRejectedValue(new ApiError("connection lost", 0));
-    expect(await reloadConfig()).toBeNull();
+    expect(await loadInventory()).toBeNull();
     expect(await reloadInstalled()).toBeNull();
     expect(await reloadProjects()).toBeNull();
     expect(await loadTasks()).toBeNull();
@@ -123,6 +123,100 @@ describe("what a read answers", () => {
       held[0]({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, projects: [], suggestions: [] });
       expect(await first).toBeNull();
     }
+  });
+});
+
+// The reads were numbered across the environments, so that what was read of another one, or what became of it, counted against this one.
+describe("which read of an environment is the later one", () => {
+  const held: { path: string; answer: (value: unknown) => void }[] = [];
+  const inventory = (version: string) => ({ vfox: { availability: "ready", version }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } });
+  const projects = (path: string) => ({ projects: [{ path, name: path, tools: [] }], suggestions: [] });
+  /** Shows another environment, of which the page has nothing yet, as the switch of the environment does. */
+  const show = (environment: string) => {
+    state.environment = environment;
+    forgetEnvironmentData();
+  };
+
+  beforeEach(() => {
+    held.length = 0;
+    const hold = (path: string) =>
+      path === "/api/groups"
+        ? Promise.resolve({ groups: [] })
+        : new Promise((resolve, reject) => held.push({ path, answer: (value) => (value instanceof Error ? reject(value) : resolve(value)) }));
+    vi.mocked(api).mockReset().mockImplementation(hold);
+    vi.mocked(apiIn).mockReset().mockImplementation((_environment: string, path: string) => hold(path));
+    show("local");
+  });
+
+  it.each([
+    ["the inventory", reloadInstalled, loadInventory, inventory("1.0.0"), inventory("1.1.1"), () => state.inventory],
+    ["the projects", reloadProjects, loadProjects, projects("/work/a"), projects("/work/b"), () => state.projects],
+  ] as const)("is none of another environment: what was read of %s is taken where the page comes back before its answer", async (_, refresh, plain, mine, theirs, shown) => {
+    const first = refresh();
+    show("wsl:B");
+    const other = plain();
+    held[1].answer(theirs);
+    await other;
+    show("local");
+    held[0].answer(mine);
+    expect(await first).toEqual(mine);
+    expect(shown()).toEqual(mine);
+  });
+
+  // A later read said what there is, and the page dropped it since: nothing that it shows is as new as the earlier answer, which is not what there is.
+  it.each([
+    ["the inventory", reloadInstalled, loadInventory, inventory("1.0.0"), inventory("1.1.1"), () => state.inventory],
+    ["the projects", reloadProjects, loadProjects, projects("/work/a"), projects("/work/b"), () => state.projects],
+  ] as const)("answers nothing of %s where a later read of the environment was answered and the page has dropped it since", async (_, refresh, plain, older, newer, shown) => {
+    const first = refresh();
+    const second = plain();
+    held[1].answer(newer);
+    await second;
+    show("wsl:B");
+    show("local");
+    held[0].answer(older);
+    expect(await first).toBeNull();
+    expect(shown()).toBeNull();
+  });
+
+  // An Undo that goes on in the environment of its change reads it while the page shows another one, whose own is left alone.
+  it.each([
+    ["the inventory", reloadInstalledOf, inventory("1.1.1"), () => state.inventory, "/api/inventory?refresh=installed"],
+    ["the configuration", reloadConfigOf, inventory("1.1.1"), () => state.inventory, "/api/inventory?refresh=config"],
+    ["the projects", reloadProjectsOf, projects("/work/a"), () => state.projects, "/api/projects?refresh=true"],
+  ] as const)("is given of %s where the page shows another environment than the one that is named, and none of it is shown", async (_, read, value, shown, path) => {
+    const first = read("wsl:A");
+    held[0].answer(value);
+    expect(await first).toEqual(value);
+    expect(shown()).toBeNull();
+    expect(vi.mocked(apiIn).mock.calls).toEqual([["wsl:A", path]]);
+  });
+
+  it.each([
+    ["the inventory", reloadInstalledOf, loadInventory, inventory("1.0.0"), inventory("1.1.1")],
+    ["the projects", reloadProjectsOf, loadProjects, projects("/work/a"), projects("/work/b")],
+  ] as const)("answers nothing of %s of a named environment where a later read of it was answered and the page shows another by then", async (_, read, plain, older, newer) => {
+    show("wsl:A");
+    const first = read("wsl:A");
+    const second = plain();
+    held[1].answer(newer);
+    await second;
+    show("local");
+    held[0].answer(older);
+    expect(await first).toBeNull();
+  });
+
+  // The Undo of a change of a group reads the projects of the environment of the change, which failed where those of another one did meanwhile.
+  it("is none that failed of another environment: the projects of the one that is named are what was read", async () => {
+    const first = reloadProjectsOf("local");
+    show("wsl:B");
+    const other = loadProjects();
+    held[1].answer(new ApiError("connection lost", 0));
+    await other;
+    show("local");
+    held[0].answer(projects("/work/a"));
+    expect(await first).toEqual(projects("/work/a"));
+    expect(state.projects).toEqual(projects("/work/a"));
   });
 });
 
@@ -195,10 +289,11 @@ describe("what Undo goes by", () => {
 
   it("asks the computer to read the installed versions, the configuration and the projects anew, and the tasks", async () => {
     vi.mocked(api).mockResolvedValue({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, projects: [], suggestions: [] });
+    vi.mocked(apiIn).mockReset().mockImplementation((_environment: string, path: string) => api(path));
     await loadTasks();
-    await reloadInstalled();
-    await reloadConfig();
-    await reloadProjects();
+    await reloadInstalledOf("local");
+    await reloadConfigOf("local");
+    await reloadProjectsOf("local");
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks", "/api/inventory?refresh=installed", "/api/inventory?refresh=config", "/api/projects?refresh=true", "/api/groups"]);
   });
 });

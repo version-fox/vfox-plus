@@ -30,18 +30,23 @@ import { FakeDocument, node } from "./motion-fake";
 import { forgetRows } from "./row-memory";
 import type { DetailState } from "./sdk-data";
 import { navigate } from "./router";
-import { loadTasks, reloadInstalled } from "./data";
-import { state } from "./state";
+import { loadTasks, reloadInstalledOf } from "./data";
+import { forgetEnvironmentData, state } from "./state";
 import { queueTask, runTask } from "./tasks";
 import { swapped } from "./tab-motion";
 import { forgetToolchain } from "./toolchain-motion";
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(async () => []), confirmDlg: vi.fn(async () => true), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
+// An Undo reads the environment of its change (apiIn), which is the computer here, whose answers `api` gives.
+const toApi = vi.hoisted(() => (api: (path: string, opts?: RequestInit) => unknown) => (_: string, path: string, opts?: RequestInit) => (opts === undefined ? api(path) : api(path, opts)));
+vi.mock("./api", async (original) => {
+  const api = vi.fn(async () => []);
+  return { ...(await original<typeof import("./api")>()), api, apiIn: toApi(api), confirmDlg: vi.fn(async () => true), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() };
+});
 vi.mock("./tasks", async (original) => ({ ...(await original<typeof import("./tasks")>()), runTask: vi.fn(async () => true) }));
 vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goUp: vi.fn() }));
-vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => state.tasks), reloadInstalled: vi.fn(async () => state.inventory) }));
+vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadProjects: vi.fn(async () => {}), loadTasks: vi.fn(async () => state.tasks), reloadInstalledOf: vi.fn(async () => state.inventory) }));
 
 const detail0 = {
   name: "nodejs",
@@ -199,6 +204,9 @@ describe("the menus of the versions", () => {
   const labels = (items: MenuItem[]) => items.map((item) => item.label);
   const item = (items: MenuItem[], label: string) => items.find((entry) => entry.label === label)!;
 
+  /** The tasks that write which the computer was asked for. */
+  const written = () => vi.mocked(api).mock.calls.filter(([path, init]) => path === "/api/tasks" && init?.method === "POST");
+
   it("offers the version in use to be used in a project, to be given up and to be copied, besides what the others have", () => {
     expect(labels(menuOf("24.11.1"))).toEqual(["Use in a project…", "Stop using", "Copy installation path", "Copy vfox exec command", "Install a copy…", "Reinstall", "Name alias", "Uninstall"]);
   });
@@ -239,9 +247,9 @@ describe("the menus of the versions", () => {
     const [message, action, undo] = vi.mocked(snack).mock.lastCall!;
     expect([message, action]).toEqual(["nodejs has no global version now", "Undo"]);
     // The task ran: there is no global version, as the computer says it when Undo reads it.
-    vi.mocked(reloadInstalled).mockImplementationOnce(async () => (Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" }), state.inventory));
+    vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => (Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" }), state.inventory));
     undo!();
-    await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }) }));
   });
 
   // A terminal changed the global version before the task ran, while the page still showed the old one: the task took
@@ -256,11 +264,11 @@ describe("the menus of the versions", () => {
     await vi.waitFor(() => expect(snack).toHaveBeenCalled());
     const [, , undo] = vi.mocked(snack).mock.lastCall!;
     Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
-    vi.mocked(reloadInstalled).mockImplementationOnce(async () => state.inventory);
-    vi.mocked(runTask).mockClear();
+    vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => state.inventory);
+    vi.mocked(api).mockClear();
     undo!();
-    await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "26.13.0", scope: "global" }));
-    expect(runTask).not.toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" });
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "nodejs", version: "26.13.0", scope: "global" }) }));
+    expect(api).not.toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }) });
   });
 
   // Undo made the version global again over one that was chosen elsewhere meanwhile, or that waits to be.
@@ -269,12 +277,12 @@ describe("the menus of the versions", () => {
     await vi.waitFor(() => expect(snack).toHaveBeenCalled());
     const [, , undo] = vi.mocked(snack).mock.lastCall!;
     const skipped = async (meanwhile: () => void) => {
-      vi.mocked(reloadInstalled).mockImplementationOnce(async () => (meanwhile(), state.inventory));
-      vi.mocked(runTask).mockClear();
+      vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => (meanwhile(), state.inventory));
+      vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-      expect(runTask).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      expect(written()).toEqual([]);
     };
     await skipped(() => (state.inventory!.installed.value![0].Current = "26.13.0"));
     await skipped(() => {
@@ -293,16 +301,16 @@ describe("the menus of the versions", () => {
     const now = state.inventory!;
     for (const fail of [
       () => vi.mocked(loadTasks).mockResolvedValueOnce(null),
-      () => vi.mocked(reloadInstalled).mockResolvedValueOnce(null),
-      () => vi.mocked(reloadInstalled).mockResolvedValueOnce({ ...now, installed: { ...now.installed, loading: true } }),
-      () => vi.mocked(reloadInstalled).mockResolvedValueOnce({ ...now, installed: { ...now.installed, error: "vfox list failed" } }),
+      () => vi.mocked(reloadInstalledOf).mockResolvedValueOnce(null),
+      () => vi.mocked(reloadInstalledOf).mockResolvedValueOnce({ ...now, installed: { ...now.installed, loading: true } }),
+      () => vi.mocked(reloadInstalledOf).mockResolvedValueOnce({ ...now, installed: { ...now.installed, error: "vfox list failed" } }),
     ]) {
       fail();
-      vi.mocked(runTask).mockClear();
+      vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
-      expect(runTask).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+      expect(written()).toEqual([]);
     }
   });
 
@@ -322,16 +330,87 @@ describe("the menus of the versions", () => {
     try {
       vi.mocked(api).mockImplementation(async (path) => (path.startsWith("/api/inventory") ? computer : []));
       vi.mocked(loadTasks).mockImplementationOnce(real.loadTasks);
-      vi.mocked(reloadInstalled).mockImplementationOnce(real.reloadInstalled);
-      vi.mocked(runTask).mockClear();
+      vi.mocked(reloadInstalledOf).mockImplementationOnce(real.reloadInstalledOf);
+      vi.mocked(api).mockClear();
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
       expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/tasks", "/api/inventory?refresh=installed"]);
-      expect(runTask).not.toHaveBeenCalled();
+      expect(written()).toEqual([]);
     } finally {
       vi.mocked(api).mockImplementation(async () => []);
+    }
+  });
+
+  /** Gives the global version up, as the computer then says it, and gives the Undo that the snack bar offers. */
+  async function givenUp(): Promise<() => void> {
+    vi.mocked(snack).mockClear();
+    vi.mocked(api).mockResolvedValueOnce({ id: 3 });
+    item(menuOf("24.11.1"), "Stop using").onclick!();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalled());
+    const [, , undo] = vi.mocked(snack).mock.lastCall!;
+    Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
+    vi.mocked(api).mockClear();
+    vi.mocked(snack).mockClear();
+    return undo!;
+  }
+
+  // What Undo reads can be older than what the page shows by then, which a later read said, and Undo went by one of the two.
+  it.each([
+    ["it reads another global version, which the page does not show", { HasCurrent: true, Current: "26.13.0" }, {}],
+    ["the page shows another one by then, which a later read said", {}, { HasCurrent: true, Current: "26.13.0" }],
+    ["the plugin is listed no more where it reads it", null, {}],
+  ])("does not give the version back where %s", async (_, read, shown) => {
+    const undo = await givenUp();
+    const now = state.inventory!;
+    const saying = (plugin: object | null) => ({ ...now, installed: { value: plugin ? [{ ...now.installed.value![0], ...plugin }] : [] } });
+    vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => ((state.inventory = saying(shown)), saying(read)));
+    undo();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    expect(written()).toEqual([]);
+  });
+
+  // A page that had nothing of the environment took the plugin for one without a global version, and Undo wrote over what there was.
+  it("does not give the version back where the page has nothing of the environment to check against", async () => {
+    const undo = await givenUp();
+    vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => {
+      const read = state.inventory;
+      state.inventory = null;
+      return read;
+    });
+    undo();
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    expect(written()).toEqual([]);
+  });
+
+  // The reads were numbered across the environments: that of another one made the read of this one count as an older one, which the page did not
+  // take, and Undo, which found no plugin on the page, wrote over what a terminal had chosen.
+  it("does not give the version back over a newer choice where the environment is left and come back to while it is read", async () => {
+    const real = await vi.importActual<typeof import("./data")>("./data");
+    const undo = await givenUp();
+    const local = structuredClone(state.inventory!);
+    const chosen = structuredClone(local);
+    Object.assign(chosen.installed.value![0], { HasCurrent: true, Current: "26.13.0" });
+    const held: ((value: unknown) => void)[] = [];
+    vi.mocked(api).mockImplementation((path) => (path.startsWith("/api/inventory") ? new Promise((resolve) => held.push(resolve)) : Promise.resolve([])));
+    vi.mocked(reloadInstalledOf).mockImplementationOnce(real.reloadInstalledOf);
+    try {
+      undo();
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      state.environment = "wsl:Ubuntu";
+      forgetEnvironmentData();
+      const other = real.loadInventory();
+      held[1](local);
+      await other;
+      state.environment = "local";
+      forgetEnvironmentData();
+      held[0](chosen);
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      expect(written()).toEqual([]);
+    } finally {
+      vi.mocked(api).mockImplementation(async () => []);
+      state.environment = "local";
     }
   });
 
@@ -351,16 +430,16 @@ describe("the menus of the versions", () => {
     ]) {
       state.tasks = [since] as typeof state.tasks;
       Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
-      vi.mocked(runTask).mockClear();
+      vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-      expect(runTask).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      expect(written()).toEqual([]);
     }
     // A task that failed changed nothing.
     state.tasks = [{ id: 7, status: "failed", operation: "use", sdk: "nodejs", version: "26.13.0", environment: "local" }] as typeof state.tasks;
     undo!();
-    await vi.waitFor(() => expect(runTask).toHaveBeenCalled());
+    await vi.waitFor(() => expect(written()).not.toEqual([]));
     state.tasks = [];
   });
 
@@ -381,17 +460,17 @@ describe("the menus of the versions", () => {
       let answer!: (value: unknown) => void;
       vi.mocked(api).mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
       const asked = queueTask(request);
-      vi.mocked(runTask).mockClear();
+      vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
-      expect(runTask).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      expect(written()).toEqual([]);
       answer({ id: 4 });
       await asked;
     }
     // Once the computer has answered, the list of the tasks says what became of them, here that none is left.
     undo!();
-    await vi.waitFor(() => expect(runTask).toHaveBeenCalled());
+    await vi.waitFor(() => expect(written()).not.toEqual([]));
   });
 
   // The request that Undo takes back is none that was asked for since, while the tasks that it is in are still read.
@@ -404,9 +483,9 @@ describe("the menus of the versions", () => {
     await vi.waitFor(() => expect(snack).toHaveBeenCalled());
     const [, , undo] = vi.mocked(snack).mock.lastCall!;
     Object.assign(state.inventory!.installed.value![0], { HasCurrent: false, Current: "" });
-    vi.mocked(runTask).mockClear();
+    vi.mocked(api).mockClear();
     undo!();
-    await vi.waitFor(() => expect(runTask).toHaveBeenCalledWith({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }));
+    await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/tasks", { method: "POST", body: JSON.stringify({ operation: "use", sdk: "nodejs", version: "24.11.1", scope: "global" }) }));
     read(state.tasks);
   });
 

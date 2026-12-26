@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, openExternal, showError, snack, type Profile, type Task, type Variable, type VersionAlias } from "./api";
+import { apiIn, messageOf, openExternal, showError, type Profile, type Task, type Variable, type VersionAlias } from "./api";
 import { configValue, setConfig, STRATEGIES } from "./config";
 import { loadTasks } from "./data";
 import { aliasesOf, txt } from "./dom";
@@ -29,7 +29,7 @@ import { update } from "./render";
 import { readAliases, type DetailState } from "./sdk-data";
 import { confirmValue, openAliasSet, openVariable, setVariable } from "./sdk-dialogs";
 import { readOnly, state } from "./state";
-import { askedSince, isActive, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { askedSince, isActive, notUndone, putBack, runUndoable, type UndoTaken } from "./tasks";
 import { groupHeader, icon, named, spinner, tag } from "./ui";
 
 // Turns a variable on or off, which the switch shows at once, and takes back where the computer refuses it.
@@ -108,25 +108,26 @@ function removeAlias(sdk: string, alias: string, target: string): Promise<boolea
     .filter((task) => isActive(task) && (task.environment || "local") === state.environment && task.operation === "aliasSet" && task.sdk === sdk && task.alias === alias)
     .sort((a, b) => a.id - b.id);
   const waiting = naming[naming.length - 1] as Task | undefined;
-  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), (since, taken) => void nameAgain(sdk, alias, shown, waiting, since, taken));
+  const item = tf("undoItemAlias", { name: sdk, alias });
+  return runUndoable({ operation: "aliasUnset", sdk, alias }, tf("aliasRemoved", { alias }), item, (environment, since, taken) => void nameAgain(environment, item, sdk, alias, shown, waiting, since, taken));
 }
 
 // Names the version again, as Undo of removing the alias with the task `since` does, unless anything was asked for since that
 // changes the alias or removes the version, or the alias was given to another one elsewhere meanwhile, or waits to be. The
-// computer is asked first, as it is of every alias that the page lists.
-async function nameAgain(sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined, taken: UndoTaken): Promise<void> {
-  const environment = state.environment;
+// computer is asked first, as it is of every alias that the page lists. Every request is about `environment`, that of the
+// change, whatever the page shows by then; `item` names what is left as it is.
+async function nameAgain(environment: string, item: string, sdk: string, alias: string, shown: string, waiting: Task | undefined, since: number | undefined, taken: UndoTaken): Promise<void> {
   let named: VersionAlias[];
   let tasks: Task[] | null;
   try {
-    [named, tasks] = await Promise.all([api("/api/sdks/" + encodeURIComponent(sdk) + "/aliases") as Promise<VersionAlias[]>, loadTasks()]);
+    [named, tasks] = await Promise.all([apiIn(environment, "/api/sdks/" + encodeURIComponent(sdk) + "/aliases") as Promise<VersionAlias[]>, loadTasks()]);
   } catch (error) {
     showError(messageOf(error));
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
-  if (environment !== state.environment) return;
   if (!tasks) {
-    snack(t("undoUnchecked"));
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
   // What was waiting chose nothing where it failed or was cancelled.
@@ -146,9 +147,10 @@ async function nameAgain(sdk: string, alias: string, shown: string, waiting: Tas
       (task.operation === "removePlugin" ||
         (task.operation === "uninstall" && task.version === version) ||
         (task.alias === alias && (task.operation === "aliasUnset" || (task.operation === "aliasSet" && task.version !== version)))),
+    environment,
   );
-  if (changed || elsewhere) snack(t("undoChangedSince"));
-  else await runTask({ operation: "aliasSet", sdk, alias, version });
+  if (changed || elsewhere) notUndone(environment, item, t("undoChangedSince"));
+  else await putBack(environment, item, { operation: "aliasSet", sdk, alias, version });
 }
 
 // Asks vfox for the aliases again: what it said before stays meanwhile, unless nothing came.

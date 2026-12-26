@@ -22,7 +22,7 @@ import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { confirmDlg, openExternal, showError, snack, type InstalledSdk } from "./api";
 import { countedText } from "./count-text";
-import { loadTasks, readNow, reloadInstalled } from "./data";
+import { knownNow, loadTasks, reloadInstalledOf } from "./data";
 import { adjacent, quoted, rovingKeys } from "./dom";
 import { openFinding, severityText, shadowing, versionFindings } from "./findings";
 import { getLang, t, tf, type Key } from "./i18n";
@@ -37,7 +37,7 @@ import { downloadView } from "./sdk-download";
 import { chooseFolderButton, detectedList, openLinkDetected, othersOf } from "./sdk-found";
 import { optionsTab } from "./sdk-options";
 import { readOnly, serverHas, state } from "./state";
-import { askedSince, installingAll, installVersions, runTask, runUndoable, type UndoTaken } from "./tasks";
+import { askedSince, installingAll, installVersions, notUndone, putBack, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
 import { swapped } from "./tab-motion";
 import { arrives, becameGlobal, heldGlobal, holdUse, isFilling, stamped } from "./toolchain-motion";
@@ -64,22 +64,27 @@ export async function uninstallVersion(sdk: InstalledSdk, version: string): Prom
 
 // Makes a version the global one again, as Undo of giving it up with the task `since` does, unless anything was asked for
 // since that chooses or removes a version, or another one was chosen elsewhere meanwhile, or waits to be. The computer is
-// asked first: the page may not have heard of it, as of what a terminal did.
-async function makeGlobalAgain(name: string, version: string, since: number | undefined, taken: UndoTaken): Promise<void> {
+// asked first: the page may not have heard of it, as of what a terminal did. Every request is about `environment`, that of
+// the change, whatever the page shows by then; `item` names what is left as it is.
+async function makeGlobalAgain(environment: string, item: string, name: string, version: string, since: number | undefined, taken: UndoTaken): Promise<void> {
   // The computer read what the task took as it ran. Use it even where the page showed an older version because a
   // terminal changed it before the task. Newer servers decline an undo if they could not read it; the legacy variant falls back.
   if (taken.kind === "known") version = taken.version;
-  const environment = state.environment;
   // The tasks first: what one that ends meanwhile did shows in the versions that are read after.
   const tasks = await loadTasks();
-  const read = tasks && (await reloadInstalled());
-  if (environment !== state.environment) return;
-  if (!readNow(read, "installed")) {
-    snack(t("undoUnchecked"));
+  const read = tasks && (await reloadInstalledOf(environment));
+  const known = knownNow(read, "installed", environment);
+  if (!known) {
+    notUndone(environment, item, t("undoUnchecked"));
     return;
   }
-  const installed = installedSdk(name);
-  const chosen = installed && withPendingGlobal(installed, state.tasks, state.environment);
+  // A plugin that is not listed was removed; and another version may be the global one, or a task may be making it so.
+  const elsewhere = known.some((inventory) => {
+    const installed = inventory.installed.value?.find((sdk) => sdk.Name === name);
+    if (!installed) return true;
+    const chosen = withPendingGlobal(installed, state.tasks, environment);
+    return chosen.HasCurrent && chosen.Current !== version;
+  });
   const changed = askedSince(
     since,
     (task) =>
@@ -89,9 +94,10 @@ async function makeGlobalAgain(name: string, version: string, since: number | un
         task.operation === "removePlugin" ||
         (task.operation === "uninstall" && task.version === version) ||
         ((task.operation === "use" || task.operation === "installUse") && task.version !== version)),
+    environment,
   );
-  if (changed || (chosen?.HasCurrent && chosen.Current !== version)) snack(t("undoChangedSince"));
-  else await runTask({ operation: "use", sdk: name, version, scope: "global" });
+  if (changed || elsewhere) notUndone(environment, item, t("undoChangedSince"));
+  else await putBack(environment, item, { operation: "use", sdk: name, version, scope: "global" });
 }
 
 function download(detail: DetailState): void {
@@ -282,8 +288,10 @@ function versionRow(detail: DetailState, sdk: InstalledSdk, version: string, bec
             {
               icon: "close",
               label: t("versionUnuse"),
-              onclick: () =>
-                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), (since, taken) => void makeGlobalAgain(sdk.Name, version, since, taken)),
+              onclick: () => {
+                const item = tf("undoItemGlobal", { name: sdk.Name });
+                void runUndoable({ operation: "unuse", sdk: sdk.Name, scope: "global" }, tf("versionUnused", { name: sdk.Name }), item, (environment, since, taken) => void makeGlobalAgain(environment, item, sdk.Name, version, since, taken));
+              },
             },
           ]
         : []),

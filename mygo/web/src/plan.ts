@@ -142,6 +142,9 @@ function skippedReason(one: PlanSkipped): string {
   if (one.reason === "unknown") return t("planUndoSkipUnknown");
   if (one.reason === "unwritable") return t("planUndoSkipUnwritable");
   if (one.reason === "ambiguous") return t("planUndoSkipAmbiguous");
+  if (one.reason === "changed") return t("planUndoSkipChanged");
+  if (one.reason === "unread") return t("planUndoSkipUnread");
+  if (one.reason === "inUse") return t("planUndoSkipInUse");
   const message = (one.message ?? "").split(/\s+/).filter(Boolean).join(" ");
   return message || t("planUndoSkipUnknown");
 }
@@ -301,7 +304,10 @@ export function planBody(plan: Plan) {
           plan.uses.map((one, i) =>
             one.same
               ? line("use" + i, tf("planUseSame", { sdk: one.sdk, where: where(one), version: one.version }), "muted")
-              : line("use" + i, tf("planUseChange", { sdk: one.sdk, where: where(one), was: one.was || "–", now: one.version })),
+              : // A version that is named already and not in effect, such as one that is not installed, is used, and does not change into itself.
+                one.was === one.version
+                ? line("use" + i, tf("planUseWrite", { sdk: one.sdk, where: where(one), version: one.version }))
+                : line("use" + i, tf("planUseChange", { sdk: one.sdk, where: where(one), was: one.was || "–", now: one.version })),
           ),
         )
       : nothing}
