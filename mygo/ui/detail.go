@@ -282,6 +282,8 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 		}
 		return many
 	}, nil)
+	// leave are the rows of the versions that collapse as the tab goes, where they are rows of the list.
+	leave := newVersionsLeaving(k)
 	rows := mui.NewMemoFunc(func() []detailRow {
 		view := d.view.Get()
 		// Read in every case, so that it sees the tabs swap and the versions to download come.
@@ -309,6 +311,12 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			list = append(list, detailRow{kind: rowAdd})
 			if view.HasEffective {
 				list = append(list, detailRow{kind: rowTabs})
+			}
+			// The rows of the versions that leave are above the row of the tab, where the options grow in under them.
+			if leave.shows(d.tab.Get()) {
+				for _, version := range leave.versions {
+					list = append(list, detailRow{kind: rowInstalled, key: version})
+				}
 			}
 			list = append(list, detailRow{kind: rowTab})
 			if rowsOfTheList && d.tab.Get() != tabOptions {
@@ -423,9 +431,32 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 		list.Reveal(i, at.off, list.LayoutBounds().H)
 		return true
 	}
+	// inView are the rows of the versions in view, from the first: none where the view starts further down, past the tabs.
+	inView := func() (rows []leavingRow) {
+		top := list.LayoutBounds().Y
+		bottom := top + list.LayoutBounds().H
+		for i, version := range a.sdkOf(d).Versions {
+			row, ok := made[version]
+			if !ok || !row.el.Valid() {
+				break
+			}
+			bounds := row.el.LayoutBounds()
+			if bounds.Y >= bottom || i == 0 && bounds.Y+bounds.H <= top {
+				break
+			}
+			rows = append(rows, leavingRow{version: version, el: row.el})
+		}
+		return rows
+	}
 	mui.Watch(mode, func(now, before string) {
 		if before == "" {
 			return
+		}
+		// The rows of the versions in view collapse as the options come in their place; any other change of the view ends that.
+		if before == tabInstalled && now == tabOptions {
+			leave.start(inView())
+		} else {
+			leave.stop()
 		}
 		side = 1
 		if modeOrder[now] < modeOrder[before] {
@@ -464,6 +495,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			case rowInstalled:
 				// The element is taken now: what a row's handle gives later is the element that has its place by then.
 				made[row.key] = madeRow{el: lr.Element(), lr: lr}
+				leave.clip(lr.Element(), row.key)
 				a.installedRow(k, d, &arrival, mode, func() float32 { return side }, row.key)
 				// The row is of the list, and says its place among the versions, not among all the rows of the list.
 				a.saysItsPlace(d, lr.Element(), row.key)
@@ -506,8 +538,8 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 // its room, as the tab that comes grows in, the rows after them following, so that the page does not jump as the tabs swap
 // (kit.CollapseRoom). The list drops a row that goes at once, as it does a row of the versions to download, whatever the row says
 // of its exit, which is why each tab is not a row of its own; the rows of the tab come in on their turns, from the side that the tab
-// is on (pages.Arrival). Where the versions are rows of the list (versionsInTheTab) the tab of the versions is empty, and they go at
-// once as the tab swaps.
+// is on (pages.Arrival). Where the versions are rows of the list (versionsInTheTab) the tab of the versions is empty, and the rows in
+// view collapse above it in the same way as the options come (versionsLeaving).
 func (a *App) detailTab(k kit.Ctx, d *detailState, arrival *pages.Arrival, mode func() string, side func() float32, inList func() bool) {
 	mui.Column().Children(func() {
 		mui.Show(func() bool { return d.tab.Get() != tabOptions }, func() {
@@ -560,7 +592,8 @@ func (a *App) installedRow(k kit.Ctx, d *detailState, arrival *pages.Arrival, mo
 		list := a.sdkOf(d).Versions
 		return kit.PositionOf(max(slices.Index(list, version), 0), len(list))
 	}
-	mui.Column().Style(s.Padding(0, gapXL, hairline, gapXL)).Children(func() {
+	// The row is laid out at its height, whatever is left of it as it leaves, which its row of the list clips (versionsLeaving).
+	mui.Column().Style(s.Padding(0, gapXL, hairline, gapXL), s.NoShrink(true)).Children(func() {
 		arrival.Hold(k, mui.Untrack(mode), side(), func() {
 			item = a.installedVersionRow(k, d, version, position, func() bool { return !arrival.Open() })
 		})
