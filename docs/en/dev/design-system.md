@@ -93,7 +93,7 @@ give the interface its character:
   the SVG `clipPath` of the shape, which `mygo/gateway/webapp.html` holds. The
   test `TestTheAvatarsOfThePageAreTheShapesOfTheDesktop` in `mygo/gateway` fails,
   printing the line to paste, when one of them is not the shape of `ui/shapes`.
-- **Empty and error states** show their icon on a large shape.
+- **Empty and error states** show their icon on a large shape, and their parts come in one after another: the shape, the title, the body, the extra part and each of the actions rise into their places, each on a turn of its own, 30 ms after the one before it, so that the ways out of a message come in one after another as the items of a group do; a part that is not there takes no turn, and a part after the eighth turn is in its place from the start (the same on the web interface, `stateBlock`). A rise is a pose: it makes no layer and asks for frames only while it moves.
 - **Colour swatches** morph from a circle into a flower, turning slightly, when
   selected.
 - The **loading indicator** morphs through soft burst, 9-sided cookie, pentagon,
@@ -563,11 +563,9 @@ no spring of their own. They take the same numbers on the desktop (`mygo/ui/over
 | The refresh button | Its icon turns, a turn a second, linearly, while the page loads. When the loading ends it goes on to the next whole turn that is at least 45° ahead, with the speed that it had, and comes to rest upright, going a few degrees past (9.5 % of the way and back). Where nothing moves it does not turn | fast spatial |
 | The mark of what has nothing to do | A shape of the library, the sunny one (8 rays), with the icon on it, breathes while it is awake: beside the title of *Needs attention* where nothing needs it (32 dp, an icon of 16 dp), as the leading mark of the row that says it in the phone app (40 dp, 24 dp), and as the badge of the empty page of the notices (112 dp, an icon of 48 dp). It is awake as it comes (the entrance of 0.6 s, which has no tail after it), while the pointer is over it or moves over it, and for the tail of its platform after that; then it is exactly the shape that was drawn. A window that is hidden or has lost the focus stops it at once. It adds no words | breath, awake clock |
 
-The counts that the page says in words (`New · 12`, `Show all 12 new`, `10 more queued`) do not roll, since the tests, the census and the
-end-to-end scenarios read them whole and the counter of the kit takes a whole number and no text; the count on the badge of the
-destination is the navigation's and not the page's. The dock of the tasks, and the numbers of the toolchain and the projects that are said in words ([the system, the navigation and the palette in
-motion](#the-system-the-navigation-and-the-palette-in-motion)), are the exceptions that the rule has: such a line is made of words and counters and is named by the
-whole of it, so that what reads it reads it whole ([the tasks and the dock](#the-tasks-and-the-dock)).
+The counts that the page says in words roll: that of the title of a group (`New · 12`), of the button that lists every notice (`Show all 12 new`) and of the line of the tasks
+that wait (`10 more queued`). What reads the page still reads each of them whole, as one text. Which numbers of the pages roll, and which do not, is in [the system, the
+navigation and the palette in motion](#the-system-the-navigation-and-the-palette-in-motion); the count on the badge of the destination is the navigation's and not the page's.
 
 Each has a test that steps the clock a frame at a time (`overview_motion_test.go` in `mygo/ui` and in `mygo/phone/screens`;
 `overview-motion.test.ts`, `icon-turn.test.ts`, `calm.test.ts` and `overview-wake.test.ts` in the web interface, on a fake clock): the parts set off a step
@@ -577,7 +575,7 @@ window is hidden, and (on the desktop and the phone) allocates nothing at rest a
 place in the first frame, and the window asks for no frame. The frames that these parts cost are held to the budgets of the
 [surfaces](#surfaces): 5 ms at the median and 9 to 12 ms at the 95th percentile for the parts coming in with the pictures awake, 7 to 8 ms
 and 9 to 11 ms for the view that rises (budgets: 8 and 16). Where the machine has other work, the test widens the budgets by as
-many times as a frame of the page at rest costs more than 5 ms, so that what the machine takes is not counted against the parts.
+many times as a frame of the page at rest costs more than 5 ms, three times at the most, so that what the machine takes is not counted against the parts.
 The first 42 frames of a page that is shown are not among them: the shell moves the page into its place as a whole, which costs the
 software renderer 22 ms a frame, with the parts that come in one after another and without them.
 
@@ -626,9 +624,9 @@ and a pulse, whose hold is the one timer that it sets, is over in half a second.
 | What moves | How | Spring | Where |
 | --- | --- | --- | --- |
 | The groups of the page, as it is shown | The first 8 groups (the title of a section and its list; on the phone a section of the tab) rise 12 dp into their places one after another, 30 ms apart, and do not fade; the rest are in their places from the start. The group of the paired devices of the phone takes no turn, since the computer names the devices later: it grows in where it is, as a row does, and the sections after it come in as they do without it | default spatial | the desktop and the phone app. The web interface has the entrance of all its pages (`enterPage`, [the motion of the frame](#the-motion-of-the-frame)), whose first 8 units are the head of the page, the titles of the groups and the rows of their lists |
-| A setting that changed | The icon of its row swells to 1.12 (`kit.PulseScale`) and goes back 120 ms later (`kit.PulseHold`), once, a little past its size each way: the row says that what it holds was changed, and by what, without a word. A change that the person makes pulses as the row shows it, before the computer has answered; one that the computer makes (another device, or the computer itself) pulses once the page has read it. The value that a row is made with, the first thing that the computer says, and a value that is read again as it was are no change. A change that comes while the icon pulses takes over from where its scale is (the desktop and the phone) or is left to finish (the web interface). The pulse is the scale of the icon alone, which makes no layer, and it moves no word: an icon is a path | fast spatial | all three. A row pulses where an icon leads it: on the phone the rows *Other devices*, *Port* and *Lightweight mode* and the cards of the language, of the language of the screens, of the executable and of the variables; a row without an icon does not |
+| A setting that changed | The icon of its row swells to 1.12 (`kit.PulseScale`) and goes back 120 ms later (`kit.PulseHold`), once, a little past its size each way: the row says that what it holds was changed, and by what, without a word. A change that the person makes pulses as the row shows it, before the computer has answered; one that the computer makes (another device, or the computer itself) pulses once the page has read it. The value that a row is made with, the first thing that the computer says, and a value that is read again as it was are no change. A change that comes while the icon pulses takes over from where its scale is (the desktop and the phone) or is left to finish (the web interface). The pulse is the scale of the icon alone, which makes no layer, and it moves no word: an icon is a path | fast spatial | all three. Every row that holds a setting says so, those of the configuration, of `github.baseUrl` and of `storage.sdkPath` among them: its icon swells and the row with it, and the rows of the configuration of the phone app, which have no icon, swell as a whole |
 | The colour swatches | Each of the 8 pops in from half of its size, past its size and back, as it fades in, 30 ms after the one before it. The one that is chosen pops again, and a ring of its own colour grows out of its edge (from 20 to 24 dp from its middle, 2 dp thick, 2 dp of the page between the two), which goes back into the swatch as another is chosen. The ring is drawn beyond the box of the swatch, as the layer of a press is, and takes no room | fast spatial (the pop and the ring), default effects (the fade) | the desktop, which is the one that has swatches |
-| The theme | The colours of the page go from those of the old theme to those of the new one. The colour of every role (`--m3-*`, 48 of them) is made a `<color>` that the browser knows (`CSS.registerProperty`, once), and the root takes a `transition` of all of them for the length of the fade, so that each element goes from its old colour to its new one, and what the page draws with them follows. It is no page transition: no picture of the old page is blended with the new, which would make a layer of the page. One timer, 50 ms after the spring has settled, takes the `transition` away and has the canvases, which read the colours of the page, draw them again as the fade ends. Nothing is left running, and a person who asks for less motion, and a browser without `CSS.registerProperty`, get the new colours at once | slow effects (367 ms) | the web interface (the desktop and the phone change colours at once; see the end of this section) |
+| The theme | The colours of the page go from those of the old theme to those of the new one. The colour of every role (`--m3-*`, 48 of them) is made a `<color>` that the browser knows (`CSS.registerProperty`, once), and the root takes a `transition` of all of them for the length of the fade, so that each element goes from its old colour to its new one, and what the page draws with them follows. It is no page transition: no picture of the old page is blended with the new, which would make a layer of the page. One timer, 50 ms after the spring has settled, takes the `transition` away and has the canvases, which read the colours of the page, draw them again as the fade ends. Nothing is left running, and a person who asks for less motion, and a browser without `CSS.registerProperty`, get the new colours at once. On the desktop and in the phone app the colours of the theme that the window shows flow into those of the chosen one on the same spring (`Env.choose`, `mygo/ui/kit/themeflow.go`): the palette and the layers go colour by colour through OKLab (`Palette.Mix`, `Layers.Mix`), so that a light surface does not pass through a muddy middle on its way to a dark one, in about 22 frames at 60 Hz, and the window asks for frames only while they flow. The rest of the theme (`Dark`, the springs, the text scale, the fonts) is the chosen one's from the first frame of the flow. The colours change at once for the first theme that the application chooses, for a window that has painted no frame, for a theme that moves nothing (`Theme.Still`) or where the desktop asks for less motion, and for two themes that look the same; a theme that is chosen while a flow runs goes on from the colours that are shown. It makes no layer and sets no timer, and asks for no frame at rest; a frame of the flow costs what a frame of an at-once change costs (2.6 against 2.2 ms rasterised, on a page of 24 rows with buttons and chips), for about 22 frames. What the engine draws itself (the text inside a field, the scroll bars, the tooltips, the focus ring) takes the colours of the chosen theme at once, as the flow starts, and the pictures that are keyed on `Dark` change at once too | slow effects (367 ms) | the web interface, the desktop and the phone |
 | The links of *About* | They lift 2 dp, with their shadow, while the pointer is over them or the keyboard has them, as a card does ([Lift](#the-primitives-of-motion)); a finger lifts nothing | fast spatial (the rise), fast effects (the shadow) | the desktop and the web interface; the phone has no such links |
 | The notes of a release, and the preview of a backup | The dialog (on the web, the sheet) opens from the control that asked for it, as every dialog does ([surfaces](#surfaces)), and its lines come in one after another, the first 8, 30 ms apart, each from 12 dp below its place. The notes stay the dialog and the sheet that they were, with the keys that the end-to-end scenarios find them by | default spatial, default effects | the desktop and the web interface |
 | The bar that undoes a backup | It comes up from 64 dp below its place and goes a few dp past it and back, and its *Undo* pulses once: the snack bar of the kit and of the web interface, which the settings use as it is | fast spatial | the desktop and the web interface |
@@ -687,14 +685,6 @@ to draw an icon that is scaled, and none on the phone. The web interface draws n
 theme starts 37 transitions and one animation of the pulse, the colours go on the 367 ms of the slow effects spring at 60 frames a
 second, and nothing is left running once the transition has been taken away.
 
-**What is not done.** The desktop and the phone change colours at once when the theme changes: a colour that moves needs the kit to
-blend the two schemes it draws with (`kit/env.go`) and the application to ask for the frames, which this part does not own; the nearest
-primitive, the pulse of the icon of the row, plays beside it. The pulse is on the icon that leads a row, since a list item has no pose
-for its row (`ListItemSpec`): a row that has no icon, among them the rows of `github.baseUrl` and `storage.sdkPath`, which are made in
-files of their own (`github.go`, `storage.go`), and every row of the configuration on the phone, does not pulse. The pulse and the rise are written three times, in `mygo/ui`, in `mygo/phone/screens` and in
-the web interface, as the overview has its own `rise`: a `kit.Pulse` and a `kit.Rise` would be written once. The phone's sections use the
-`arrivals` of the overview, and would use the kit's.
-
 ### The tasks and the dock
 
 The [list of the tasks](ui-spec.md#tasks) and the [dock](ui-spec.md#task-dock) are made of the primitives above and add no spring of their own. The desktop and
@@ -735,18 +725,31 @@ task ends. Awake, the parts draw at the rate of the awake regions (30 frames a s
 moves and a state shows as it is reached: the wave is a still line in the shape of its progress, the stages are filled to where the task has come, and the mark shows its face,
 the check drawn and no ring.
 
-**The counts of the dock roll.** The line under the title of the dock (`Downloading 42% · 1 more running · 2 queued`) is a row of words and counters (`kit.Counter`, the
-[primitives](#the-primitives-of-motion)): the number of the other tasks that run and of those that wait roll their digits as they change, as one task ends and another begins,
-and the whole line is the name of the row, so that assistive technology, the tests and the census read it as the text that it was. The words are split around their number
-(`around` in `dockline.go`), so that a language that says it inside its sentence (`另有 1 个运行中`) reads right. A count that goes from nothing to one, or from one to nothing, is a part of the line
-that comes or goes, and does so at once; only a number that stays and changes rolls. The number of versions of a plugin in its row, the number of the projects that are ready and the number of the tools that a project misses roll the same way (`pages.Counted`, [below](#the-system-the-navigation-and-the-palette-in-motion)); the rule of [the overview](#the-overview-and-the-page-of-the-notices)
-holds for the rest. The web interface does the same with `count` of `motion.ts`.
+**The counts of the dock roll.** The line under the title of the dock (`Downloading 42% · 1 more running · 2 queued`) wraps between its parts, and each part that says a number
+is a `kit.Counted` line: the numbers of the other tasks that run and of those that wait roll their digits as they change, as one task ends and another begins, written with the
+separators of thousands (`1,234`), and the whole line is the name of the row, so that assistive technology, the tests and the census read it as the text that it is. Each part is cut
+at the number that its message writes (`kit.SplitNumber`), so that a language that says the number inside its sentence (`另有 1 个运行中`) reads right. A count that goes from
+nothing to one, or from one to nothing, is a part of the line that comes or goes, and does so at once; only a number that stays and changes rolls. The web interface does the same
+with `count` of `motion.ts`. Which other numbers of the pages roll is in [the system, the navigation and the palette in
+motion](#the-system-the-navigation-and-the-palette-in-motion).
 
-**What it does not do.** The rows below a row that comes do not give way to it: the list of the tasks is a virtual list, whose rows cannot take room as they grow in
-(`kit.CollapseRoom` does nothing in it), so they move at once, and the new row rises from below its place and not from the control that queued the task, which the
-lists of the projects do (`Rows`). The row fades in, which makes a layer as large as the row for some 14 frames, as the rows of the notices do; a test keeps it to 24 layers in the
-first 30 frames of a row that comes and none after (`TestARowQueuedAfterTheListWasShownRisesIntoItsPlaceAndFadesIn`); the dock makes none as it comes and goes, as the desktop draws
-no transition.
+**The rows give way.** The rows below a row that comes slide down to give way to it, those below a row that goes slide up into the room that it leaves, and a row that
+moves in the order, as a task begins or ends, glides to its new place. It is the list's own glide (`ui.List(...).MoveAnimation(pages.RowGlide(k))`, on the default spatial
+spring): a pose of the rows that are in view, which makes no layer and asks for no frame once they are in their places. A scroll is not glided, and where less motion is asked
+for they are in their places at once. The list is virtual, so its rows cannot take room as they grow in (`kit.CollapseRoom`, which is how the
+lists of the projects give way, does nothing in it), so they glide (`tasks_glide_test.go`). The web interface has the same move (`flip` of `motion.ts`). The list of the
+phone app begins with an empty row, which assistive technology does not read, so that a task that is queued at the top has a row above it and rises as the others do
+(`taskListHead`).
+
+**The end of the row of a tool of a project turns into the next one.** Where the task of a tool ends, its bar shrinks to nothing toward its start, without overshooting, as what takes
+its place (the check of a version in effect, or the button that puts the tool right) pops in from nothing on the fast spatial spring, both poses with no layer, while the room of the
+end narrows on the default effects spring (`endMotion` and `endRoom` of `pages/tools.go`, `end-motion.ts` on the web). A task that begins shows its bar at once, and where less motion
+is asked for the end changes at once. In the phone app the end of a row is under its text while the task works and beside it after, so the bar goes in the same frame as the task
+and only what takes its place pops in (`pages.EndsAtOnce`).
+
+**What it does not do.** The new row rises from below its place and not from the control that queued the task, which the lists of the projects do (`Rows`). The row fades in, which
+makes a layer as large as the row for some 14 frames; a test keeps it to 24 layers in the first 30 frames of a row that comes and none after
+(`TestARowQueuedAfterTheListWasShownRisesIntoItsPlaceAndFadesIn`); the dock makes none as it comes and goes, as the desktop draws no transition.
 
 **The budgets** of [awake on touch](#awake-on-touch) hold, each by a test, in a window of 1280 by 800 dp on the software renderer: the frame of eight running tasks costs
 3.7 to 3.9 ms at the median and 5.6 to 6.2 ms at the 95th percentile (budgets: 8 and 16), against 3.1 to 3.5 and 3.9 to 6.3 ms for the loading indicator and the wavy bar that
@@ -786,17 +789,17 @@ first to the digit (`TestTheNumbersOfTheMotionOfTheProjectsAreTheWebInterfaces`)
 | A project is removed | Its row collapses out, and the rows after it follow the room that closes; the snack bar with *Undo* comes in under the page | default spatial |
 | The ready projects are folded or unfolded (desktop) | The room that the row of *N ready* folds opens and closes, its rows coming in one after the other as it opens | default spatial |
 | A group is shown, a member joins or leaves it, a version is set (desktop and web) | The lists of the groups, of the members of a group and of the versions that it holds are rows of the same kind: they come in, grow, drop and collapse as above, and a member that joins drops from the button that opened the menu that added it. On the web the rows that the change puts in other places glide to them (`flip` of `motion.ts`) | default spatial |
-| The version of a tool changes (web) | Only the digits that change roll (`rolled`, the `count` of `motion.ts`), and the others stay | the counter's |
+| The version of a tool changes | Only the digits that change roll, and the others stay: `rolled` (the `count` of `motion.ts`) on the web, and in the desktop application and the phone app the version in the title of the row rolls beside the plugin (`rollingTitle` of `pages/tools.go`, `kit.RollText`), where the version and the plugin are short tokens that each fit a line of their own (`rolls`); elsewhere the title is the plain one. Assistive technology reads the whole title once | the counter's |
 
-**Awake.** The tiles are awake on touch ([above](#awake-on-touch)): for the entrance as their row is shown (`AvatarEntrance`, 0.6 s), while the pointer is over the row, a finger is on it or the keyboard is within
-it, and for the tail after a touch: 2 s on the desktop, 3 s in the phone app and 8 s in the web interface; the entrance has no tail after it. The shake is an event of its own that begins when the row has settled and is over before the entrance burst of 1.4 s ends. When the entrance or the tail is over the tiles draw no frame, set no timer
+**Awake.** The tiles are awake on touch ([above](#awake-on-touch)): for the entrance as their row is shown (`AvatarEntrance`, 0.6 s), for a moment as the pointer comes onto the row, a finger is put on it or the keyboard comes within
+it (in the web interface also at each movement of the pointer over it), and for the tail after a touch: 2 s on the desktop, 3 s in the phone app and 8 s in the web interface; the entrance has no tail after it, and a pointer that stays does not hold the tiles awake: they rest after the tail and ask for no frame with the pointer still over the row. The shake is an event of its own that begins when the row has settled and is over before the entrance burst of 1.4 s ends. When the entrance or the tail is over the tiles draw no frame, set no timer
 and ask for no tick; a window that is hidden or has lost the focus stops them at once, and with less motion nothing moves and every row is as it ends. Every tile has its own clock and its own springs, and
 the phase of its breath is ahead of the clock by what its name makes it, so that tiles side by side are not in step.
 
-**What it does not do.** The pointer wakes a tile as it comes onto a row, and not as it moves over it, in the desktop and in the phone app (the innermost handler of a movement is the one that is called), and a scroll
-wakes none there that is at rest; in the web interface a scroll wakes the tiles that are awake. The version chips of the tools of a project (`pages.ToolList`) do not roll on the desktop and in the phone app, since
-`kit.Counter` takes a number and a version is not one. The tiles at the head of the details (the desktop's pane, the web's head, the phone's header) stand still, since `projectTile` is shared with pages that
-do not move. The web interface forgets what its lists drew each time that its route changes (`forgetRows`), and a project that is added is opened and one that is removed leaves its page, so the page's own lists draw both
+**What it does not do.** The pointer wakes a tile as it comes onto a row and not again as it moves over it, on the desktop and in the phone app: the engine gives a movement of the pointer to the innermost element that follows it, which in a row is the control that the pointer is on and not the row, while it gives a hover to every element on the way, so that the coming is heard and the moving is not; and a scroll
+wakes none there that is at rest. In the web interface each movement wakes the tile, and a scroll wakes the tiles that are awake. The tile at the head of the details (the desktop's pane, `pages.Tile`; the phone's header, `pages.TileTail`; the
+web's `headTile`) is alive by itself, as the tiles of the rows are: it is awake for its entrance and as the pointer comes onto it or moves over it, leans out while the pointer is over it, and rests once the tail of its
+platform is over; it is not pressed and does not shake. The web interface forgets what its lists drew each time that its route changes (`forgetRows`), and a project that is added is opened and one that is removed leaves its page, so the page's own lists draw both
 as no change (the row neither arrives nor folds away); `installProjects` sees the rows as they are made in the document instead: a row that comes to the list of the projects when it held others arrives, and one that goes from
 it while it keeps others folds away (a copy of the row, which the style sheet folds as it folds the rows that leave a list that remembers them).
 The style sheet also clips a row to the room that it grows into (`.nclip`), which would show a row that flies from a button as a strip that grows; `dropRow` lifts the clip for as long as the flight lasts.
@@ -840,7 +843,7 @@ system asks for less motion nothing moves, and every state is in its place at on
 | What moves | How | Spring | Where |
 | --- | --- | --- | --- |
 | The plugins of the list, the versions to download, the cards of the registry | The first 8 rows of a list that is listed rise 12 dp into their places one after another, 30 ms apart, as they are made, and do not fade; each holds where it starts until its turn. A row that is made more than 200 ms after the first of its list (`pages.ArrivalWindow`), as one that is scrolled to is, and every row after the eighth, is in its place at once. The cards of the registry are as wide as the page and three rows high: where the processor draws the desktop's window (`Env.Software`) they are in their places at once, as the groups of the settings are, and where a GPU draws it, and on the phone, they rise | default spatial | all three; the web interface plays the rise of `enter` (`motion.ts`) once for each row (`riseIn`) |
-| The versions and the options | The rows of the tab that the person chose come in from the side that the tab is on, 24 dp from their places (`pages.SideFrom`): the options, which are after the versions, from the end, and the versions, which are before them, from the start; the first 8, 30 ms apart. The versions of a plugin that is opened come from the end, where its page comes from. The rows of the tab that goes leave at once | default spatial (the slide), default effects (the fade, on the web) | all three |
+| The versions and the options | The rows of the tab that the person chose come in from the side that the tab is on, 24 dp from their places (`pages.SideFrom`): the options, which are after the versions, from the end, and the versions, which are before them, from the start; the first 8, 30 ms apart. The versions of a plugin that is opened come from the end, where its page comes from. The tab that goes does not go at once: on the desktop and in the phone app it collapses out of its room, drawn as it was and clipped to what is left of it (`kit.CollapseRoom`), as the tab that comes grows in (desktop) or rises into the room under it (phone); on the web the first 8 rows that were on the screen leave to the other side at the same turns as those that come, as a copy over the box that the tab had, which takes no input and is not read (`tab-motion.ts`). On the desktop a tab comes back to the place where the person left it (`detail_place.go`): while its room grows the list is asked for that place in each frame, a wheel, a key or a press takes it from the restore, and no frame is asked for once it is there | default spatial (the slide), default effects (the fade, on the web) | all three |
 | The mark of the version in use | The *Global* tag and the check that a version has as it becomes the global one are stamped on: they start at half of their size (`pages.StampFrom`) and transparent, settle at their size on the fast spatial spring, which goes a little past it, and fade in on the fast effects spring. A mark that the page is made with is in its place | fast spatial, fast effects | all three. On the web the page marks a version as global as its task is queued, so it goes on showing the version that was global until the fill below has crossed (`heldGlobal`), and the stamp plays once the fill is gone |
 | The button that uses a version | It is *Use* on the desktop and *Use globally* on the phone and the web. The button is filled across as it is pressed: a pill of the primary colour, with a check in `on-primary`, is shown from the start of the button to its end by a clip whose leading edge is 20 dp round (`pages.WipeEdge`), in the 267 ms that the spring takes to settle. The row swaps the button for the progress once the fill has crossed (`Wipe.Holding`; `isFilling` on the web), so that the fill is the last that the button shows. The clip does not overshoot: a clip that went past the button would show nothing more | default effects | all three |
 | An installation | The wavy progress that takes the place of the button comes in from the end, and the check that the row ends in, where the version is listed as installed within 5 s of the end of its work (`pages.CheckWindow`), is stamped on where the progress was. A version that is listed as installed at another time (the page opened, another device) gets no check | default spatial, fast spatial, fast effects | all three |
@@ -863,16 +866,16 @@ what the same frames cost without the rows, the best of five tries since a frame
 rest draws no frame and allocates nothing; in the frames in which the rows move, the lines of the code of the motion allocate nothing:
 the tests ask the profile of the runtime where each object of those frames was allocated, and none is in `toolchain_motion.go` or
 `dialog_steps.go` (`TestTheMotionOfThePagesOfThePluginsAllocatesNothingOfItsOwnInAFrame` and its phone and plan counterparts; a line that
-allocates makes them fail, as it was tried). What a frame allocates is the toolkit's: 11 to 131 objects on the desktop, the same with the rows
+allocates makes them fail, as it was tried). What a frame allocates is the toolkit's: 11 to 136 objects on the desktop, the same with the rows
 and without them, and, on the phone, up to 12 more with them, which is the toolkit painting again what a row holds, inside the page that the
 router slides in (an avatar hashes its name and fills its shape each time it is painted). The clip of the fill allocates nothing at any place of
 its spring (`TestTheClipOfAFillAllocatesNothing`).
 
-**What is not done.** The progress does not turn into the check: the progress comes in, and the check is stamped where it was, since a morph
-needs the kit to keep the wavy progress until the check has taken its place. The rows of a tab that goes leave at once; only those that come
-move. A row after the eighth, and one that is scrolled to, are in their places at once, as the rows of a virtual list are made when they are
-scrolled to. On the web the buttons of the plan are drawn inside the body of the step, so the cross-fade is made by an observer of the sheet with
-a copy of the old row.
+**What is not done.** The progress of a version does not turn into its check: the progress comes in, and the check is stamped where it was, since a
+morph needs the kit to keep the wavy progress until the check has taken its place (the end of the row of a tool of a project turns into the
+next, [the tasks and the dock](#the-tasks-and-the-dock)). A row after the eighth, and one that is scrolled to, are in their places at once, as
+the rows of a virtual list are made when they are scrolled to. On the web the buttons of the plan are drawn inside the body of the step, so the
+cross-fade is made by an observer of the sheet with a copy of the old row.
 
 The frames of every motion were looked at, as PNG, on the desktop (the Go harness of the tests), in the phone app and in the web interface (Chrome,
 with the Web Animations frozen at each moment), in the light and the dark theme (the desktop in a tinted one too), at 1280 by 800 dp (the desktop and
@@ -883,7 +886,7 @@ the web interface) and at 360 by 800 dp (the phone app and the web interface), a
 The page of the [SDKs of the system](ui-spec.md#sdks-of-the-system), the page of the [notices](ui-spec.md#notices), the badge and the icons of the navigation, the results of
 the command palette, a pull on a tab of the phone app, a setting that changed and the numbers that change while a page is watched are made of the primitives above and
 add no spring of their own. The desktop and the phone app take their parts from `mygo/ui/pages/toolchain_motion.go` (`Arrival`, and its `Rise` for a row of a list),
-`mygo/ui/pages/counted.go` and `mygo/ui/kit` (`rise.go`, `pulse.go`, `nav_motion.go`, `counter_cap.go`); the web interface takes the same from `page-motion.ts`,
+`mygo/ui/kit` (`counted.go`, `rise.go`, `pulse.go`, `nav_motion.go`, `counter_cap.go`); the web interface takes the same from `page-motion.ts`,
 `nav-motion.ts`, `palette-motion.ts`, `settings-motion.ts` and `motion.ts`, on the same numbers (tests of `mygo/ui/kit` read the web modules and fail where one differs). Each is
 awake only while it moves ([awake on touch](#awake-on-touch)); where the system asks for less motion nothing moves, and every state is in its place at once.
 
@@ -894,8 +897,8 @@ awake only while it moves ([awake on touch](#awake-on-touch)); where the system 
 | The icon of the destination that opens | It starts at 0.7 of its size (`kit.NavBounceFrom`) and settles in its size, going a little past it, as the destination is selected: on the rail of the desktop, on the bar of the phone and on the bar and the rail of the web interface. It does not bounce as the bar is first shown | fast spatial |
 | The results of the palette | As the palette opens and as its results change, the first 8 rows that are made rise 12 dp into their places and fade in, 30 ms apart; the first of them wait 90 ms (`kit.PaletteResultsAfter`, `RESULTS_AFTER`) for the panel, which is still growing. A row that stays as the results change stays: the rows are kept by the command, the heading and the avatar that they are made of, where each update made them all anew | default spatial, default effects |
 | A tab of the phone app that is pulled down | The four tabs (the overview, the projects, the toolchain, the settings) take a pull down at their top, also where what they hold fits the window (`refreshable`, `AlwaysBounce`), and read again what they show: the indicator spins for as long as that is read, for 600 ms at the least, and a pull while it is read asks for nothing. The window of a test has no overscroll to pull with, so the tests make the pull that a tab made (`pullsMade`) do what a pull far enough does | the indicator's own |
-| A setting that changed | The whole row swells with its icon: to 1.02 of its size (`kit.PulseRowScale`; the icon to 1.12, `kit.PulseScale`), held for 120 ms (`kit.PulseHold`) and back, once, on the fast spatial spring. A row is as wide as the page, and 12 per cent of it would be tens of dp over the rows around it; 2 per cent is 3.6 dp at 360 dp. A change that comes while it pulses takes over from where it is, on the desktop and in the phone app (the web interface lets the pulse that runs finish). A row without an icon does not swell as a whole, since it has no icon to swell beside | fast spatial |
-| The number of versions of a plugin, the number of the projects that are ready, the number of the tools that a project misses | While a page is watched the number rolls as a version is installed or removed, as a project comes to miss nothing and as a tool of a project is installed (`pages.Counted` on the desktop and in the phone app, `countedText` of `count-text.ts` on the web, both on the counter of the primitives above). It is so in the row of a plugin of the toolchain (the three interfaces), in the fold of the ready projects (the desktop), in the line of a project that says how many tools it misses (the phone app and the web interface; the tile of a project on the desktop has had it) and, on the web interface alone, in the tab *Versions (N)* of a plugin and in the count of the versions to download. The line is named by the whole of it, so that what reads it reads it whole; a line that says no number (`No version installed`) and one that says how many tools a file names (*4 tools*) are texts | fast spatial, fast effects |
+| A setting that changed | The whole row swells with its icon: to 1.02 of its size (`kit.PulseRowScale`; the icon to 1.12, `kit.PulseScale`), held for 120 ms (`kit.PulseHold`) and back, once, on the fast spatial spring. A row is as wide as the page, and 12 per cent of it would be tens of dp over the rows around it; 2 per cent is 3.6 dp at 360 dp. A change that comes while it pulses takes over from where it is, on the desktop and in the phone app (the web interface lets the pulse that runs finish). A row without an icon, as those of the configuration of the phone app are, swells as a whole alone | fast spatial |
+| A number in a label | While a page is watched the number rolls where it can change, to the label's new text: what reads the page reads the whole label as one text, and a window that asks for less motion has it in its place at once. Which numbers roll is in the [table below](#the-numbers-that-roll) | fast spatial, fast effects |
 
 **What it costs.** Every one is a pose, a scale or a number: none makes a layer (the tests count them). A window at rest draws no frame and allocates nothing. On the desktop,
 in a window of 1280 × 800 dp that the processor draws, a frame of the page of the SDKs of the system costs 4.6 ms at the median with the blocks coming in, and 4.0 ms without
@@ -905,12 +908,41 @@ to 11.2 ms at the 95th percentile with the row swelling beside its icon (3.9 to 
 16 ms, or to 2.5 times what the same frames cost without the motion (`TestTheFramesOfThePagesOfThePluginsAreWithinTheBudgets` has the two pages among its cases,
 `TestTheFramesOfTheSettingsAreWithinTheBudgets` the pulse).
 
-**What is not done.** The labels of the button of the plan (*Plan (N)*) and of *Install missing (N)* are strings of the kit's buttons, so their numbers do not roll, on the web
-interface either. The label of the tab *Versions (N)* and the count of the versions to download roll on the web interface, where each is a span of its own; on the desktop and in the
-phone app the tab is a string of the kit's tabs, and the count, which can be over a thousand, says its number once, as the list is read. The badge does not roll a number that is over
-999 (it says `999+`). The sections of the settings after the eighth, a row after the eighth of the notices and a block that a page adds after
-it was shown are in their places at once, as the rows of a virtual list are made when they are scrolled to. The pull to refresh cannot be seen where there is no overscroll (Linux), and is
-held there by the state that it makes.
+**What is not done.** The badge does not roll a number that is over 999 (it says `999+`). The sections of the settings after the eighth, a row after
+the eighth of the notices and a block that a page adds after it was shown are in their places at once, as the rows of a virtual list are made
+when they are scrolled to. The pull to refresh cannot be seen where there is no overscroll (Linux), and is held there by the state that it makes.
+
+### The numbers that roll
+
+A number in a label rolls when it can change while the label is watched, the label is a control, a heading, a tab, a chip, the title of a row or a line
+of a page, and it is the one number that the label says apart from names that a person gave. A number of a thousand and more is written with the
+separators of its groups in both languages (`1,234`) and rolls place by place with the separators staying. What reads the label reads it whole, as one
+text (`Count`, `TitleCount`, `SubtitleCount` and `kit.Counted` in `mygo/ui/kit`; `countedText` of `count-text.ts` on the web). A label whose words hold the same
+digits as its count twice over (`jdk21 (21)`) has no number that can be told apart from the others, so it is plain while it does. Nothing rolls a
+progress (`Downloading 42%` of a task has a picture of its own), a time, a text inside a picture, a name that only assistive technology reads, a message
+or a dialog, or a label that holds a name beside its count (`overviewMissing`, `projectGroupUsing`, `projectGroupUsed`, `noticesNothingNew`).
+
+| The label | Desktop | Phone app | Web |
+| --- | --- | --- | --- |
+| The line of the dock that says how many other tasks run and wait | yes | yes | yes |
+| How many more tasks wait, after those that are listed | yes | yes | yes |
+| The titles of the groups of notices (new, read, resolved) | yes | yes | yes |
+| The button that lists every new notice (*Show all N new*) | yes | yes | yes |
+| The title of the notice of the SDKs that vfox does not manage, and of the global versions that are not installed | yes | yes | yes |
+| The button of the ignored findings | yes | yes | yes |
+| The chip of a source of SDKs (*SDKMAN! 7*) | yes | yes | yes |
+| The button that shows the sources that are folded away | yes | yes | yes |
+| The button that links the SDKs that are picked, or all of them | yes (those picked) | yes | yes |
+| The button that shows more of a long list (*Show 20 more*) | – (the lists are virtual) | yes | yes |
+| The button of the plan (*Plan (N)*) | yes | yes | yes |
+| The tab of the versions of a plugin, and the heading where a plugin has no options | yes (the tab) | yes | yes (the tab) |
+| How many versions there are to download | yes | yes | yes |
+| How many versions a plugin has, in its row | – (the row says the version in use) | yes | yes |
+| The fold of the projects that are ready (*N ready*) | yes | – | – |
+| How many tools a project misses | yes (the chip of the tile) | yes (the line) | yes (the line) |
+| How many tools a project's file names | – | yes | yes |
+| The button that installs what a project misses | yes | yes | yes |
+| How many projects a group has, under its name | yes | – | yes |
 
 ### Awake on touch
 
@@ -924,7 +956,7 @@ all the time keeps the window drawing 30 frames a second, and with them the proc
 | Touch | What it is | How long it holds the region awake |
 | --- | --- | --- |
 | Entrance | the page that holds the region is shown | a burst of full energy and the quick release that ends it, 0.6 s by default and 1.4 s at the most, with no tail after it |
-| Pointer | the pointer is over the region, moves over it or presses it; a finger that presses it | for as long as it is over it |
+| Pointer | the pointer is over the region, moves over it or presses it; a finger that presses it | where the region shows what runs (a picture, the rows of the tasks, the water of the map), for as long as it is over it; everywhere else a moment at each event of the pointer, so that the region rests after its tail with the pointer still over it |
 | Key | the keyboard comes to the region, or a key is pressed on it | a moment (200 ms) |
 | Scroll | the wheel, or the fingers that scroll over the region | a moment |
 | State | what the region shows changes: the event of a task, a notice, a version that is set; and while an installation runs | a moment, and for as long as the installation runs, which is the one thing that holds a region awake with nothing touching it |
@@ -966,7 +998,7 @@ while the person waits for it, and the tail begins when it ends.
   `focus` in the web interface, where a window is away only once it has lost the focus: a tab that was opened beside the one in use,
   and a browser that a check drives, never had it, and show their pictures all the same). A touch made while they are stopped (a task that
   ends in a window that is hidden) lasts from the time that the window is back, as long as a touch does, whatever the length of the pause
-  (`TestATouchInAPauseLastsFromTheTimeThatTheWindowIsBack`, and its twin in `awake.test.ts`).
+  (`TestATouchInAPauseLastsFromTheTimeThatTheWindowIsBack`, and its twin in `awake.test.ts`). The age of an entrance does not count the time that the clock was stopped, either (a stop shifts the time of the first frame as it does the others): a window that loses the focus in the middle of the entrance of the map comes back where its water was, and not at the end of the reveal (`TestThePauseIsNotCountedInTheAgeOfTheEntrance`, and its twin in `awake.test.ts`).
 - **With less motion nothing moves** (`Theme.Still`, `prefers-reduced-motion`): the clock is never awake, no frame is asked for, and a
   state is shown as it is reached.
 - **The map of every plugin on the processor of a computer** (a crowded map, whose frame takes 26 to 28 ms there) is awake only as it
@@ -989,9 +1021,11 @@ while the person waits for it, and the tail begins when it ends.
 A frame is measured as the time of the draw of the picture plus what the software renderer takes to paint the window above an
 empty window, with the pointer over the picture so that it is awake; a measure tries up to three times, as the tests of a
 repository run side by side. The budgets are those of the machine that they were set on, a processor of 2023 with nothing else running
-on it, where the empty window takes 2.2 ms and the work of the shapes (`cpuWork`: the curves of a shape turned and scaled 30 000 times,
-the least of five tries, which a load of 12 hardly moves) 5.6 ms. A machine that takes longer at either is slower at what a picture asks of it,
-and is held to the budgets stretched by as much, 3 times at the most (`stretch` in `budget_test.go`), so that a runner of CI and a machine
+on it, where the empty window takes 2.2 ms and the work of the shapes (the curves of a shape turned and swollen 30 000 times, the least of
+five tries, which a load of 12 hardly moves; `mygo/internal/testsupport/frametime` does it, with the arithmetic of `kit.BreathPath` written
+out, so that the code that it measures the machine for does not move it) 5.6 ms. A machine that takes longer at either is slower at what a
+picture asks of it, and is held to the budgets stretched by as much, 3 times at the most (`Machine.Stretch` of the same package, whose
+`Measure` measures the machine for `budget_test.go` and the other tests of the frames), so that a runner of CI and a machine
 that other work keeps busy are held to what the pictures cost them and not to what they cost a faster one. Both are measured because the
 empty window is the painting of the renderer, memory more than anything, and says little of the code that a picture draws with: a runner
 of CI paints it 1.2 to 1.5 times slower than the machine of the budgets and draws the pictures 1.6 to 2 times slower (a frame of the map
@@ -1001,8 +1035,26 @@ budgets, 97 % of the 8 ms in the dark, so that a machine on which it is a thirti
 budget at the median is 10 ms (the 95th percentile is the others').
 The unit tests of CI count the coverage, and the counters slow down the code of the pictures, which they count, and not the work that
 the machine is measured with, which they do not, so that the budgets cannot stretch for them: the tests that hold a frame to a time skip
-under the counters, and `shared/scripts/test-mygo.sh` runs them a third time without the counters and without the race detector
-(`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` fails when one is missing from its list). A change that adds motion measures the frame before it does, and does not end above 2.5 times that
+under the counters and under the race detector (`frametime.Skip`), and `shared/scripts/test-mygo.sh` runs them a third time without either, one package
+after another (`TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage` fails when one is missing from its list, or does not skip first). The tests of the
+pages of the desktop and of the screens of the phone that hold a frame to the same 8 and 16 ms are held the same way, and stretch for the machine as the
+pictures do, by the empty window and the work of the shapes that each test measures in each of its attempts (the best of them where it keeps the best
+of its attempts), up to three times; the tests that stretched by a rule of their own keep it, and none stretches for the speed by more: the overview of the desktop by
+how much more than 5 ms a frame of the page at rest costs (it was not capped before), and the projects tab of the phone by what a frame of the same tab with
+its tiles asleep costs. The frames in which a page is drawn for the first time or a dialog opens cost more on fewer processors, which neither
+measure of the machine sees: the 95th percentile of the page of the projects as it is shown is 13 ms with 16 processors, 15 to 17 with 4, 26 to 28 with 2 and
+45 to 59 with 1, and that of the notes of a release opening 12, 15 to 17, 21 to 24 and 30 to 32 ms, against the 16 ms of their budgets. The application
+keeps the Go scheduler to four processors (`limitProcessors` of `main.go`), so the budgets are held with four (`ProcessorsReference`, which
+`TestTheProcessorsOfTheBudgetsAreThoseThatTheApplicationIsKeptTo` keeps equal to that cap): a test that times frames keeps its process to
+four at the most while it runs, so that a runner with more does not time them faster than the application draws them, and on fewer the
+budgets stretch by how many times fewer the process has, as they do by the speed of the machine: 4/3 with three and 2 with two. That covers
+what the frames cost on two (1.4 to 1.7 times as much as on four). With one processor (`MinProcessors`) the tests skip and say why:
+painting, the collector and the goroutines of the program take turns on it, a frame costs 2 to 3.3 times what it does on four, and a budget
+stretched that far would hold nothing. The stretch for the speed is held to three times and the one for the processors is not, and the two
+multiply, to six times at the most for a test that runs. The tests that stretch by a rule of their own (the overview of the desktop, the projects
+tab and the pages of the plugins of the phone) stretch for the processors in the same way, their budgets and their ratios to the frames that
+they are drawn beside (`frametime.ProcessorsNow`).
+With four processors the two frames sit at their budgets on the machine that the budgets were set on. A change that adds motion measures the frame before it does, and does not end above 2.5 times that
 without a reason written down here. An image that a motion needs is kept only while the region is awake, 1 MB at the most; the
 clock keeps none, and the pictures cache none of their own. The screen census is untouched: no motion adds a word to the interface.
 
@@ -2019,8 +2071,7 @@ and who is in the picture are the same numbers on both sides: `TestTheNumbersOfT
 each state at five moments of its life (as it appears, awake, later, under the pointer, as the pointer leaves it), in the light, the dark and a tinted theme,
 wide and narrow (`VFOX_PLUS_ORBIT_FULL=1` at 1280 × 800); `VFOX_PLUS_ORBIT_ONLY=idle,done` and `VFOX_PLUS_ORBIT_MOMENTS=awake,touched` choose the cells, which
 are larger to the eye the fewer they are. `VFOX_PLUS_ORBIT_SHEETS=DIR VFOX_PLUS_ORBIT_EVENTS=use,project,unuse,failed,cancelled go test ./ui/picture -run TestOrbitContactSheetOfTheEvents`
-writes what happens once, moment by moment. `VFOX_PLUS_ORBIT_PROBE=1 go test ./ui/picture -run TestOrbitProbe -v` prints what each kind costs. A test of the
-orbit that fails on a picture writes the pictures that it compared to the same directory.
+writes what happens once, moment by moment. A test of the orbit that fails on a picture writes the pictures that it compared to the same directory.
 
 ## Components
 

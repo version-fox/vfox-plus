@@ -95,7 +95,7 @@ flowchart LR
 
 ## SSH 主机
 
-用户在桌面应用的设置中添加电脑经 SSH 访问的机器（[`sshHosts`](architecture.md#设置)）：目标（`~/.ssh/config` 里的名字、主机名或 `user@host`）、名称（默认取目标中的主机名），以及可选的端口和身份文件。支持 Linux 和 macOS 主机，不支持 Windows 等其他系统。只有电脑上能添加、编辑和移除主机，[网页端和手机应用](remote-protocol.md#运行环境)只能列出并连接它们。添加主机的对话框会推荐 `~/.ssh/config` 及其 `Include` 的文件中 `Host` 行里的名字，不含通配符和否定模式（`env.SSHConfigAliases`）；不读取系统的配置。
+用户在桌面应用的设置中添加电脑经 SSH 访问的机器（[`sshHosts`](architecture.md#设置)）：目标（`~/.ssh/config` 里的名字、主机名或 `user@host`）、名称（默认取目标中的主机名），以及可选的端口和身份文件。支持 Linux 和 macOS 主机，不支持 Windows 等其他系统。只有电脑上能添加、编辑和移除主机，[网页端和手机端应用](remote-protocol.md#运行环境)只能列出并连接它们。添加主机的对话框会推荐 `~/.ssh/config` 及其 `Include` 的文件中 `Host` 行里的名字，不含通配符和否定模式（`env.SSHConfigAliases`）；不读取系统的配置。
 
 发现不会查找 SSH 主机，用户要求（*连接*）之前不会连接任何主机，在此之前主机处于 `stopped` 状态。连接过的主机一直保持连接直到应用退出，改名后也一样，除非它拒绝让应用重新登录（见[共享连接](#共享连接)）。移除主机或改动它的目标、端口或身份文件会忘掉这个连接（`env.ErrForgotten`）；移除主机时它的设置也一并删除。
 

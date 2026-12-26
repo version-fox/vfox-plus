@@ -32,7 +32,7 @@
 
 1. 大改动先开 issue 或在已有 issue 下留言。
 2. 从 `main` 建分支，Pull Request 保持聚焦。
-3. 像 CI 的 `lint`、`unit` 与 `screens` 任务那样跑 Go 代码的检查（网页界面有它自己的，见 [Web 界面](#web-界面)），列表见
+3. 像 CI 的 `lint`、`unit` 与 `screens` 任务那样跑 Go 代码的检查（网页界面有它自己的，见 [网页界面](#网页界面)），列表见
   [mygo 实现](implementation-mygo.md#日常命令)：
 
     ```sh
@@ -45,8 +45,18 @@
     ```
 
     [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) 像 CI 那样跑单元测试：带竞态检测，
-    但不启动协程的包（`ui/picture` 与 `phone/screens`）不带，两次运行各有半小时。第三遍把卡图画一帧耗时的测试单独再跑，不带覆盖率计数器（带计数器时它们跳过，因为计数器会拖慢图画的代码，
-    而预算是按不带计数器的代码定的）。直接跑
+    但不启动协程的包（`ui/picture` 与 `phone/screens`）不带，两次运行各有半小时。第三遍把卡一帧耗时的测试单独再跑（图画、桌面的页面与控件、手机端应用的屏幕：脚本里的 `timed` 清单），
+    不带竞态检测，也不带覆盖率计数器（带它们时这些测试跳过，因为两者都会拖慢预算所守的代码），并且一次一个包，免得有测试与别的测试并排计时；结果从不取自测试缓存（`-count=1`），否则会把上一次运行量到的时间重放一遍。预算是定它那台机器的数，
+    测试按跑它的机器来放宽，最多 3 倍：看这台机器画空窗口、做一份固定的绘制所需的处理器计算（`mygo/internal/testsupport/frametime`；`go test -v` 会打印机器与由它得出的预算）慢多少。
+    于是 CI 的运行器、被别的工作占着的电脑，守的是一帧在它们那里的花费，而不是在更快的机器上的花费；一帧花得超过预算的 3 倍，就是超了。
+    页面第一次绘制、对话框打开的那几帧，处理器越少花得越多，这两项测量看不到：在同一台机器上，项目页显示时的第 95 百分位，16 个处理器是 13 ms，4 个是 15 到 17 ms，
+    2 个是 26 到 28 ms，1 个是 45 到 59 ms；版本说明打开时的则依次是 12、15 到 17、21 到 24、30 到 32 ms，预算都是 16 ms。应用默认最多用四个处理器
+    （`main.go` 的 `limitProcessors`），所以给帧计时的测试在运行期间也最多让进程用四个，否则处理器更多的运行器会量得比应用画得还快；处理器比四个少几倍，
+    预算就放宽几倍：三个放宽 4/3，两个放宽 2。只有一个处理器时这些测试跳过并说明原因：绘制、垃圾回收和程序的协程要轮流用这一个处理器，
+    放宽到那种程度的预算什么也守不住。两个倍数相乘，只有速度的那个封顶 3 倍，所以跑得起来的测试最多放宽 6 倍；
+    有自己放宽规则的测试（桌面的总览、手机端应用的项目标签页与插件页）也这样按处理器放宽，与并排绘制的帧之比也一样；
+    每次测量的日志两个都说，也说进程有几个处理器（`GOMAXPROCS`）。像沙箱那样只有两个处理器的容器、或只有三个处理器的运行器，
+    守的是一帧在它们那里的花费，而不是在四个处理器上的花费。预算按的四个与应用的上限不一致时，`TestTheProcessorsOfTheBudgetsAreThoseThatTheApplicationIsKeptTo` 失败。直接跑
     `go test -race ./...` 会让这两个包也带上竞态检测，慢好几倍，而且每个包只有 `go test` 默认的十分钟：
     桌面的屏幕（`ui`）的测试带竞态检测时在 CI 的运行器上就超过过这个时间。
 
@@ -75,7 +85,7 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 
 | 工作流 | 触发 | 检查 |
 | --- | --- | --- |
-| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、vfxtool（`gofmt`、`go vet`、`go test`）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
+| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、`shared/scripts` 里的 shell 脚本（ShellCheck，用钉住的发行版：`shellcheck -S warning shared/scripts/*.sh`）、vfxtool（`gofmt`、`go vet`、`go test`；它里面驱动 Chrome 的测试在没有 Chrome 时失败，因为那里设了 `VFOX_PLUS_REQUIRE_CHROME=1`，在没有 Chrome 的个人电脑上则跳过）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | `mygo` 或 `phone` 工作流结束、Pull Request | 在 Pull Request 下评论应用内存及与 `main` 的差异（见[内存评论](memory.md#pull-request-中的内存)） |
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试，以及 Windows 与 macOS 的 SSH 客户端的登录、从已安装的 Windows 包里安装 vfox，以及在 Linux、macOS 与 Windows 的运行器上安装 GitHub 上最新的 vfox 并找出其他工具装的 SDK、在 Linux、macOS 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像（另在一台 ARM 机器上构建）、在无头 Chrome 里对着应用与网关驱动的网页界面（它的流程，以及它各页面的普查，见[审查界面](#审查界面)）、内存测量、Windows 上对着假 vfox 运行的应用及其托盘图标（GNOME 上的托盘图标也测）、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux、Windows 和 macOS 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |
@@ -223,15 +233,16 @@ curl -fsS "https://registry.npmjs.org/@iconify-json%2fmaterial-symbols/$version"
   grep -o '"integrity":"sha512-[^"]*"' | cut -d- -f2 | tr -d '"' | base64 -d | od -An -v -tx1 | tr -d ' \n'
 ```
 
-### Web 界面
+### 网页界面
 
-Web 界面是 TypeScript 加 Vite，源码在 [`mygo/web`](../../../mygo/web)。
+网页界面是 TypeScript 加 Vite，源码在 [`mygo/web`](../../../mygo/web)。
 构建把它打成 `mygo/gateway/webapp.html` 这单个文件供网关嵌入：改源码，在那里跑
 `npm run build`，页面与源码一起提交。`npm test` 跑页面的单元测试；`npm run dev`
-对着运行中的应用以热重载供页面（见[Node 与 Web 界面](environment.md#node-与-web-界面)）。
+对着运行中的应用以热重载供页面（见[Node 与网页界面](environment.md#node-与网页界面)）。
 `mygo/gateway` 的 Go 测试继续守构建产物的契约：设计 token 与弹簧（主题动了它们会失败），
 以及 favicon 占位符。页面的文案放在它自己的 i18n catalog（`mygo/web/src/i18n-*`），按语言做类型检查，
-不在 `shared/i18n` 里。
+不在 `shared/i18n` 里；测试守着它与桌面端共用的那些词保持一致（[i18n](i18n.md#目录的使用)）。需要检出里未必有的东西（`vfxtool prepare` 切出的图标，
+或 Unix 的 shell）的测试，在你的机器上跳过，在设了 `CI` 的地方失败（`mygo/web/src/needing.ts`）：跳过是什么也没检查的绿色运行。
 
 ### vfox 输出
 
@@ -329,14 +340,15 @@ CI 不拍这些图，而各场景要等页面上写着的东西：通知列表�
 空文件表示用户关掉了选择器，拿到答案后把两个文件都删掉；`VFOX_PLUS_E2E_UPDATE_API` 指定它去问最新版本的地址，该地址像 GitHub
 的 API 那样应答，而其他构建问的是 GitHub（窗口用 [`mygo/ui/e2e.go`](../../../mygo/ui/e2e.go) 与
 [`mygo/ui/update_e2e.go`](../../../mygo/ui/update_e2e.go)，应用提供的网页界面用
-[`mygo/updates_e2e.go`](../../../mygo/updates_e2e.go)，`vfxtool web-check` 给它一个 GitHub 替身）。应用在这台电脑上启动的程序同样是 `vfxtool` 的副本：以
+[`mygo/updates_e2e.go`](../../../mygo/updates_e2e.go)，`vfxtool web-check` 给它一个 GitHub 替身，它也不保留替身的回答，所以每个流程得到的都是替身此刻提供的）。应用在这台电脑上启动的程序同样是 `vfxtool` 的副本：以
 `vfxtool` 之外的任何名字运行，且 `VFOX_PLUS_FAKE_LAUNCH_LOG` 指定了文件时，它把自己被启动时用的名字、参数和所在文件夹作为
 一行 JSON 追加到该文件，然后以 0 结束，场景就是这样看到*在此打开终端*启动的终端（Linux 上应用最先尝试的
 `x-terminal-emulator`）和设置里的编辑器的；`VFOX_PLUS_FAKE_LOG` 指定的文件则由[假 vfox](fixtures.md#假-vfox)
-为每条被问到的命令追加一行，记着命令与它运行的文件夹。需要这些的场景给 `appsession.Config` 一个 `Stage`
+为每条被问到的命令追加一行，记着命令与它运行的文件夹；`VFOX_PLUS_FAKE_STATE` 指定的文件里，它记着自己安装、卸载、添加、
+移除过什么，`vfox list` 随后就照着说（撤销计划只拿掉它看到计划多出来的东西）。需要这些的场景给 `appsession.Config` 一个 `Stage`
 （[`shared/tooling/internal/appsession/stage.go`](../../../shared/tooling/internal/appsession/stage.go)），它在会话的沙箱里
-做好替身与文件、设好这些变量，并读出里面记的东西（`s.Calls()`、`s.Launches()`、`s.Clipboard()`、`s.AwaitChooser()` 与
-`s.Answer(path)`）；场景失败时的报告会列出它们记的东西。`e2e-run fake` 的 `features` 场景用到它们。
+做好替身与文件、设好这些变量，并读出里面记的东西（`s.Calls()`、`s.Launches()`、`s.Clipboard()`、`s.AwaitChooser()`、
+`s.Answer(path)` 与 `s.Listed()`，后者是假 vfox 此刻列出的 `vfox list`）；场景失败时的报告会列出它们记的东西。`e2e-run fake` 的 `features` 场景用到它们。
 
 要多拍一张，就在 `shared/tooling/internal/screenshots/screenshots.go` 里该运行的函数
 （`toolchainPages`、`settingsPages`、`installing`、`projects`、`findings`、`installingVfox`、`environments`、`profiles`、`pythonPages`、`compactPages`、`compactProfiles` 或 `webInterface`）加一句
@@ -357,7 +369,7 @@ README 与[用户指南](../user/index.md)引用 `overview`（简体中文是 `z
 [安卓 App 指南](../user/android.md)引用 App 的十一张图，[网关指南](../user/gateway.md)引用网关的图（见下）。其余的图
 是改界面时用来看的，没有文档引用它们。
 
-**Web 界面。** 用应用的端到端构建（在虚拟显示里）与 headless Chrome 渲染，语言为截图固定，区域设置为 `C.UTF-8`
+**网页界面。** 用应用的端到端构建（在虚拟显示里）与 headless Chrome 渲染，语言为截图固定，区域设置为 `C.UTF-8`
 （`export LC_ALL=C.UTF-8`），与 CI 运行 Web 检查时相同：页面最后落到 `system-ui` 与 `monospace`，Chrome 按区域设置的语言向
 fontconfig 要这两种字体，所以在中文区域设置下，连英文页面也会用中文字体绘制。`vfxtool webheap`
 可以拍 `--tab` 打开的页面（`overview`、`projects`、`toolchain`、`registry`、`tasks`、`settings`），或 `--scene` 演出的场景：
@@ -458,7 +470,7 @@ rm -rf $demo /tmp/shot-home /tmp/shot-gateway /tmp/shot.txt /tmp/demo-settings.j
 `--idle 0` 跳过堆诊断用的、在打开页面上停 20 秒的等待（堆数字只做本地诊断，不进 CI 报告）；
 `--dark` 用深色主题拍；
 `--chrome` 接受任何讲 CDP 的 Chrome，不传则工具在 `$CHROME_BIN` 和 `PATH`
-上自动找。）上传前看一眼图的尺寸
+上自动找；vfxtool 里驱动 Chrome 的测试找不到时会跳过，除非 `VFOX_PLUS_REQUIRE_CHROME=1` 说明这台机器有 Chrome（CI 的那个任务就是这样），那时它们失败，这样丢了 Chrome 的运行器就不会变成什么也没测的绿色运行。）上传前看一眼图的尺寸
 （`file webapp-en.png`）：不是每个 Chrome 都保持这么小的窗口。Chrome for
 Testing 156 把 `--window 412,915` 拍成了 500×715 的图，同版本的
 `chrome-headless-shell` 恰好是 412×915，尺寸不对时用 `--chrome` 传它。
@@ -492,7 +504,7 @@ LC_ALL=C.UTF-8 unshare -rn sh -c 'ip link set lo up && ip addr add 192.168.1.20/
 ```
 
 （应用的构建就是上面那个；要在仓库根目录运行，命令靠它找假 vfox 的夹具；`--chrome` 和 `webheap` 一样指定 Chrome，
-`--no-sandbox` 也和那里一样让它不带沙箱运行。区域设置与 Web 界面的截图相同，原因也一样。）
+`--no-sandbox` 也和那里一样让它不带沙箱运行。区域设置与网页界面的截图相同，原因也一样。）
 
 **Android。** [手机端 App 指南](../user/android.md)用的图来自手动触发的 [`phone.yml`](../../../.github/workflows/phone.yml) `emulator` 任务（在它的页面点 *Run workflow*，或 `gh workflow run phone.yml --ref BRANCH`）；Pull Request 与推送不拍图：它们曾在第二次运行里对着一台小机器拍图，把应用再走一遍同样的标签页，占了任务 25 分钟里的 12 分钟。任务驱动应用，重新安装、对着它自己的电脑：桌面应用对着假 vfox 的端到端构建，由 [`shared/scripts/phone-desktop.sh`](../../../shared/scripts/phone-desktop.sh) 按拍桌面图的做法启动：独立的家目录，一份名为 `vfox` 的 `vfxtool` 副本排在 `PATH` 最前，设 `VFOX_PLUS_FIXTURES`、`VFOX_PLUS_FAKE_INVENTORY`，以及该机器的项目（`vfxtool demo-projects` 创建它们，并写进该家目录的设置）。`VFOX_PLUS_E2E_ADDRESSES=10.0.2.2` 是模拟器访问运行器用的地址。这次运行对着 `profiles`（装了 Node.js、Java 与 Flutter 的机器，两个项目）测量应用的内存（见[手机端应用](memory.md#手机端应用)），所以无论图里拍什么，内存都对着同一台电脑测量。手动触发时随后拍图，对着 `official`（装满官方插件的机器及其五个项目，也就是桌面图里的那台），所以各标签页里有的与真人看到的一样，并使用单独的模拟器。测内存那次、流程里的计划会话（计划与命令面板）和拍指南用图的模拟器都用 `-gpu lavapipe` 启动，此时应用所用的 OpenGL ES 由 ANGLE 在 SwiftShader 的 Vulkan 上绘制，Vulkan 由 Mesa 的 lavapipe 绘制：用 SwiftShader 自带的 OpenGL ES 渲染器（`-gpu swiftshader_indirect`）时，屏幕上画着 20 个插件的地图，模拟器进程会退出或卡死，12 月 23 日测内存的会话九个里坏了六个（见[模拟器的渲染器](memory.md#模拟器的渲染器)）。只有以图片当作相机画面的相机会话仍用 SwiftShader，相机是用它读出来的。测内存的那次运行、或流程的某个会话若因模拟器坏掉而失败（[`shared/scripts/phone-broken.sh`](../../../shared/scripts/phone-broken.sh)），就换一台新模拟器再跑一次：滚动带地图的概览时，模拟器进程退出过，System UI 也曾连续几分钟不响应；启动后处理器被抢光的模拟器上，安卓曾因 `system_server` 结束而带着所有应用一起重启；还有一台移动网络始终没有起来、WiFi 又时断时续的模拟器，最后没有任何网络能连上电脑。拍指南用图的模拟器运行 AOSP 的系统镜像（`default`），其中没有 Google 应用在首次启动后与这种更慢的绘制争抢处理器，导航方式为手势。绘制仍然很慢，这样的运行可能因系统提示进程无响应而失败：重新触发即可。之前测内存的那次运行即使失败，指南的图仍照常拍。模拟器失败、或流程的某个会话说它的模拟器坏了时，任务会打印运行器的核心转储记录与内核日志里与它有关的内容，加上最近一次核心转储的详情（`coredumpctl info`），并在模拟器写下的崩溃数据库不到 20 MB 时把它放进构件。测内存的那次运行与拍图的那次运行都运行 `vfxtool measure-apk`，后者带 `--pictures DIR`。带 `--loopback-link-file` 与 `--link-host` 时，该工具先经回环服务器与那台电脑配对、允许其他设备，之后每打开一次配对链接，都向电脑要一个给 `10.0.2.2` 的新链接。带 `--mobile-network` 时，从配对会话起设备只用它的移动网络：某些模拟器上它模拟的 WiFi 每隔几秒就掉线，在两种网络之间每切换一次，应用的连接就断一次。切换网络的命令失败时会重新下达（系统重启模拟器的电话进程期间就失败过）；切换不了、或这样连不上电脑时，保留 WiFi。它安装 APK，冷启动应用，再经深链 `vfoxplus://pair?link=…` 与它配对：点按*信任并配对*，逐个访问四个标签页，并为每个标签页保存一张截图与一份无障碍树的导出。配对成功后，应用在日志里写一行 `vfoxplus: paired host=… fingerprint=…`，`measure-apk` 等的就是这一行。首屏是构件 `screenshot-android`；标签页的截图与导出、手动触发的那次运行拍图时的（在 `shots-of-the-pictures` 里）、需要相机或键盘的流程的（在 `shots-of-the-flows-scan` 里：经相机配对，附每次尝试交给相机的图片和预览显示它的截图；在 `shots-of-the-flows-plan` 里：计划与命令面板；这两个会话在测内存的运行与拍图之间各用单独的模拟器运行，模拟器坏了又在新模拟器上再运行时，各有一份 `-again` 的，见[持续集成](packaging-android.md#持续集成)）、桌面应用的日志、应用的日志，以及配对后的内存，是构件 `phone-e2e-android`。
 
@@ -553,7 +565,7 @@ CI 用 `vfxtool web-check` 让网页界面满足这些预算，在 `mygo.yml` �
 每个屏幕都从在它的窗口里重新加载的页面开始，一种语言加一种配色为一组，四组同时进行，每组在自己的浏览器上下文里。
 超出预算的屏幕会让任务失败，并写出超了什么；每个页面和每个场景都要满足每一项预算，中文的只要满足版面的预算。读数超预算的屏幕，
 会在页面静止一秒后再量一次，以第二次为准（正在淡入的行，文字和淡入一样淡），运行会写出因此放过了哪些屏幕。普查之前，
-它像人那样在网关页面上配对；安装一个 Node.js 版本，等任务列表里的任务完成；再用代理的 HTML 页面（nginx 的 502）
+它像人那样在网关页面上配对；安装一个 Node.js 版本（它的假 vfox 记得这件事，`VFOX_PLUS_FAKE_STATE`：此后这个版本就在机器上，后面的流程装的是另一个），等任务列表里的任务完成；再用代理的 HTML 页面（nginx 的 502）
 回应一次安装请求，英文和中文各一次，页面必须用自己的话说 *Request failed (502).*（中文为“请求失败（502）。”）。
 接着它像人那样驱动页面最近新增的功能，靠人读到的字和标签，而不是页面的结构，所以按钮改了名，按它的那一步会失败，并写出页面当时显示的东西
 （[`webflows.go`](../../../shared/tooling/internal/gatewaycheck/webflows.go)）：
@@ -585,7 +597,7 @@ CI 用 `vfxtool web-check` 让网页界面满足这些预算，在 `mygo.yml` �
   流程失败时，它会留下数帧的那个标签页的图 `pictures/flow-awake-tab.png`，上面是出问题的概览，和 `flow-awake.png`（其他流程所在的标签页）放在一起。
 - **项目分组**：先做一个什么都没有的分组，它排在最前，删除它再按“撤销”（它没有项目也没有版本可以说明“这是放回”，只靠位置：它仍排第一），然后彻底删掉它；再做两个分组，给其中一个加一个项目、设一个版本，删除它再按“撤销”；分组的项目、它的版本和它在列表里的位置都和之前一样，
   既在应用保存的数据里，也在页面的列表里。
-- **备份**：导出设置，改一个分组，再导入这份文件：预演指出那一处差异，应用之前什么都不变；应用后分组回来了，“撤销”又把改动带回来。
+- **备份**：导出设置，改主题、编辑器和一个分组，再导入这份文件：预览用设置页的词指出那三处差异（*Theme: Dark → System*、*Editor command: …*、*Groups backend: …*，界面是英文时），应用之前什么都不变；应用后它们都回来了，“撤销”又把改动带回来。
 
 这些留下的分组和版本，就是后面普查里场景 `group-sheet` 与 `release-notes` 打开的东西。普查之后，它在另一个标签页里让网关忘掉应用，正显示界面的
 页面必须在 20 秒内转到网关的页面。浏览器控制台里的错误也会让它失败：`console.error` 的调用、没人捕获的异常、浏览器为页面写下的

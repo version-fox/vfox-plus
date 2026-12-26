@@ -251,7 +251,8 @@ A `settings.json` that is a link, such as one to a file that a dotfile manager k
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
 The settings, the notices, the cache of the online directory of the profiles, what the gateway remembers, the records of the
-phone app, `cloudflared`, the vfox that the application installs and the files of an update are written the same
+phone app, `cloudflared`, the vfox that the application installs, the files of an update and the file that an export of
+the settings is written to (which keeps the mode of the file that it replaces, or is 0600 where it is new) are written the same
 way, by [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go): into a new file in the folder of
 the file, which is synced to the disk and then renamed over it, so that a crash leaves the old content or the new
 one and never a part of it. The links are followed, except to a vfox that the application installs, which replaces a

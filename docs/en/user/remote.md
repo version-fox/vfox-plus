@@ -188,7 +188,10 @@ in its settings, from the top:
 - **Backup**: **Export settings** (**Export**) saves the settings of the computer as `vfox-plus-settings.json` through the
   browser, and **Import settings** (**Import**) reads such a file, lists the changes in **Import these changes?** and applies
   them with **Apply**, with **Undo** afterwards. What the file holds, and what it leaves out, is as on the
-  [desktop](using.md#settings). The settings are the computer's, whichever environment is shown.
+  [desktop](using.md#settings), but an import from a browser changes only what a browser may change: the **Editor command** (the
+  computer runs it on **Open in editor**), the extra environment variables (every task of vfox runs with them) and the list of
+  projects stay as they are, and a group takes only projects that the computer lists already. **Import these changes?** lists
+  only what the import would do. The settings are the computer's, whichever environment is shown.
 - **About**: the version that the computer runs, with *Up to date* or *Update … available*, which opens **What's new in …** (the notes
   of the release as plain text, with **Open releases**; downloading the update is done on the computer), the license, **Source code**, **vfox documentation** and **Open-source licenses**, which opens the license
   file on GitHub in a tab of its own; the list of every library is in the desktop application and the phone app.

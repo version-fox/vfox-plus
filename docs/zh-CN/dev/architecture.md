@@ -154,7 +154,7 @@ Material 3 Expressive 组件在 `ui/kit`，基于 mygo 元素与无样式部件�
 vfox 对每个插件都用同样的方式列出、安装、选择与移除版本，但插件提供的更多，这些在 vfox 的输出里一点也看不出来：
 `vfox search java tem` 列出 Java 的一个发行版，而 `vfox search java` 只列出 OpenJDK；`nodejs@24` 安装最新的
 Node.js 24；插件还会读取把下载指向镜像的环境变量与 `.nvmrc` 之类的版本文件。不了解这些，界面只能提供所有插件共有的功能，
-第一版的 Web 界面就是这样只显示了 Java 的 OpenJDK 列表（[#43](https://github.com/version-fox/vfox-plus/issues/43)）。
+第一版的网页界面就是这样只显示了 Java 的 OpenJDK 列表（[#43](https://github.com/version-fox/vfox-plus/issues/43)）。
 
 *配置档案*把这些写成三个界面共用的数据：搜索的选项、安装的简写、变量、版本文件、筛选、版本名的读法，以及两种语言的说明、
 须知和链接。[插件配置档案](profiles.md)说明格式、来源（用户、插件自带的 `lib/vfox-plus.json`、在线目录、应用内置与推断）
@@ -172,7 +172,7 @@ Node.js 24；插件还会读取把下载指向镜像的环境变量与 `.nvmrc` 
   也一致。`EnvModel.SetPluginVariable` 按变量检查值，存入该运行环境的额外环境变量，那里的每个 vfox 进程都带着它运行；
   对应用没有内置的值，界面会先询问（`Variable.NeedsConfirmation`）。
 
-档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为 Web 界面通过 HTTP 获取它们，页面本身也不带翻译目录。
+档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为网页界面通过 HTTP 获取它们，页面本身也不带翻译目录。
 
 ## 与 vfox 对话
 
@@ -199,7 +199,7 @@ GUI 自身设置存为 JSON：
 以及供其他设备连接的服务器的证书和密钥（`serve-cert.pem` 与 `serve-key.pem`）都放在同一个文件夹，所以它们也不会写到那里。
 `settings.json` 如果是链接（例如指向 dotfile 管理工具保管的文件），会穿过链接写入：链接保持不变，被指向的文件被替换，并保留原来的权限模式。
 
-设置、配置档案在线目录的缓存、网关记住的内容、手机应用的记录、`cloudflared`、应用安装的 vfox 以及更新下载的文件都以同样的方式写入，
+设置、配置档案在线目录的缓存、网关记住的内容、手机端应用的记录、`cloudflared`、应用安装的 vfox、更新下载的文件，以及设置导出所写入的文件（它替换已有文件时保留原文件的权限模式，新建时是 0600）都以同样的方式写入，
 由 [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go) 完成：先写进该文件所在文件夹里的一个新文件，
 同步到磁盘，再改名覆盖原文件，因此崩溃只会留下旧内容或新内容，绝不会留下一部分。链接会被穿过，只有应用安装的 vfox 例外：
 它像在环境里安装时一样，用程序替换链接本身。在 Windows 上，另一个程序（例如病毒扫描程序）短暂打开文件时文件无法被替换，
@@ -232,7 +232,7 @@ GUI 自身设置存为 JSON：
 | `editor` | string | `""` | 打开项目文件夹的命令（仅桌面端）。 |
 | `lightweight` | boolean | `false` | 关闭窗口后应用不退出，在托盘里继续无窗口运行，无论其他设备能否连接。 |
 | `webRemote` | boolean | `false` | 允许网络中的其他设备通过 HTTPS 连接：Docker 网关、手机与其他电脑。 |
-| `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供 Web 界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
+| `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供网页界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
 | `webPort` | integer | 无 | 其他设备连接的端口，1024 到 65535；无表示 8369。 |
 | `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
 | `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
@@ -321,29 +321,29 @@ GTK 4、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 强 copyleft 代码；若有 B 类弱 copyleft 依赖，按其许可证发布。`shared/tooling`
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
 `nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包，以及 `vfxtool sign-msix` 对 osslsigncode 压缩包的下载与解压）、`chromedp`
-（启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与 Web 界面的截图，MIT）、`golang.org/x/image`
+（启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与网页界面的截图，MIT）、`golang.org/x/image`
 （绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`go.yaml.in/yaml/v3`（`vfxtool check-ci` 用它读取工作流关心的路径，MIT 与 Apache-2.0）、`golang.org/x/tools`（覆盖率文件的解析器，
 BSD-3-Clause）、`golang.org/x/sys`
 （`vfxtool sign-msix` 的 Windows 调用：提权用的令牌、证书库；BSD-3-Clause）与 `godbus/dbus`（会话总线，端到端测试用它做
 替身托盘宿主，以及向 GNOME Shell 提问；BSD-2-Clause），均为 A 类。`vfxtool profile lint` 运行的档案检查程序
 `core/profile/cmd/profilelint` 是 `mygo` 模块里的程序，所以它新增的唯一依赖声明在该模块中：`santhosh-tekuri/jsonschema`
 （按[档案的 schema](profiles.md#描述你的插件) 校验每份档案；Apache-2.0，A 类）。只有这个程序导入它，所以应用从不构建它，
-该程序的一个测试用桌面应用与手机应用的 `go list -deps` 检查这一点。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
+该程序的一个测试用桌面应用与手机端应用的 `go list -deps` 检查这一点。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
 `shared/icons.json` 锁定的 npm 包 `@iconify-json/material-symbols` 切出：该包在构建时下载并校验，
 不链接，只有所用符号的 SVG 被嵌入。
 Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件自包含，包自带徽标。
 优先用平台与技术官方库而非第三方包，依赖声明旁注明用途。
 
 许可证门禁是 `vfxtool golicenses`，由 `vfxtool prepare` 运行；遇到不能发布的模块，构建即失败。程序编进什么，
-取决于它为哪个系统构建（Windows 程序会用到 Linux 程序用不到的模块，手机应用则是另一个程序），
+取决于它为哪个系统构建（Windows 程序会用到 Linux 程序用不到的模块，手机端应用则是另一个程序），
 所以门禁列出每个发布构建的模块：Linux 与 Windows 的桌面应用（各有 amd64 与 arm64），以及 Android
-每个 ABI 的手机应用。对每个模块，它读取每个被构建引入的包所在目录、以及往上直到模块根的各级目录里的许可证文件。
+每个 ABI 的手机端应用。对每个模块，它读取每个被构建引入的包所在目录、以及往上直到模块根的各级目录里的许可证文件。
 接受的许可证是 Apache-2.0、MIT、BSD-2-Clause、BSD-3-Clause、ISC 与 Unlicense（A 类），以及 MPL-2.0 与
 EPL-2.0（B 类）。模块里只要有一个许可证文件含有分类器识别出的其他许可证（如 GPL 或 LGPL），即使它的另一个文件是
 MIT，构建也失败。某个许可证文件里分类器识别不出任何许可证（`NOTICE` 除外）时同样失败：除了许可证全文，门禁还读文件里的声明：
 把代码置于 GPL 系许可证之下的文件头或句子、GPL 系的 SPDX 标识，即使与可发布许可证的全文写在同一个文件里，模块也会失败。双重许可的模块，或这类文件已有人读过的模块，若应用按可发布的那个许可证使用，就在
 [`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go) 的 `allowed` 里按模块名列出，并写明使用的许可证；目前一个也没有。
-所有模块的许可证文本在同一个文件 `licenses.txt` 里，每个构建都嵌入它：Linux 包把它装进系统，桌面应用与手机应用展示它。
+所有模块的许可证文本在同一个文件 `licenses.txt` 里，每个构建都嵌入它：Linux 包把它装进系统，桌面应用与手机端应用展示它。
 
 ### 选择依赖
 
@@ -385,7 +385,7 @@ star、下载量与发布时间都不计。依赖声明旁的注释里说明它�
 
 应用是桌面应用，没有命令行：不接受任何参数，它还做什么由设置决定。其中之一是是否允许其他设备连接。
 `mygo/pair` 包放着给它们用的服务器，由 `Host` 按设置运行；窗口和已配对页面都会改写这些设置。应用不在它所在的电脑上提供
-Web 界面：Docker 网关把界面提供给浏览器；手机端应用则是同一 API 的原生客户端，有自己的界面。
+网页界面：Docker 网关把界面提供给浏览器；手机端应用则是同一 API 的原生客户端，有自己的界面。
 
 ```mermaid
 ---
@@ -635,7 +635,7 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
 它的包有 `remote`（API 的客户端）、`pairing`（配对链接与指纹）、`store`（保存的电脑及其会话）、`app`（连接与屏幕所示的数据）、
 `screens`（界面）与 `i18n`（屏幕的语言；它的中英两种文字就是桌面端也读取的[共享目录](i18n.md)中的消息）。
 
-Web 界面遵循[设计系统](design-system.md)（种子色、形状、动效），资源全部内联（favicon 也是），因为网关提供的是
+网页界面遵循[设计系统](design-system.md)（种子色、形状、动效），资源全部内联（favicon 也是），因为网关提供的是
 单个无外部请求的嵌入页面。网关在 `/manifest.webmanifest` 提供的 Web 应用清单让 Chromium 系浏览器能把该页面安装为应用，图标相同。
 
 ### 桌面端与手机端的页面

@@ -316,7 +316,10 @@ workflow itself:
   not know it would not start. It keeps the answer, and the version of the emulator, which it reads from the package
   of the emulator (`emulator -version` starts QEMU, which needs `libpulse`, and the runner has none). The plan session
   (`phone-flows.sh plan`, the computer `flows-plan`) runs `--check-plan` and `--check-palette`, with the phone paired
-  by the deep link as the memory run pairs it: the camera is not what they are for. Its emulator has the options of
+  by the deep link as the memory run pairs it: the camera is not what they are for. Its computer is started with
+  `phone-desktop.sh --remember`, so that the fake vfox remembers the plugin that the plan adds (`VFOX_PLUS_FAKE_STATE`): the undo
+  of a plan takes away only what it sees the plan add in the lists that it reads before and after, and a fake vfox that
+  keeps no state would show it none. Its emulator has the options of
   the one of the pictures, `-gpu lavapipe` and `-camera-back none` on the same system image, and waits for what the
   boot has queued, as that step does. Before, the emulator of the memory run and the one that drove the plan,
   both drawn by SwiftShader, ended with SIGSEGV of QEMU in their RenderThread, 63 seconds into the plan for the

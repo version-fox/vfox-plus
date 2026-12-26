@@ -16,9 +16,10 @@ Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-10. "Home" is the
 [overview](ui-spec.md#overview), which the application opens with, and "Versions" is
 the page of Node.js in the toolchain with its 877 versions to download listed.
 
-These numbers were read while the water of the overview map still flowed for 6 s. Since the water rests
-once it has flowed in, the Home page reads about 22 MB less of PSS (37 MB against 59 MB on main) in the
-reports that CI posts on the pull requests; the sandbox table below has not been measured again.
+These numbers were read while the water of the overview map still flowed for 6 s. The water now rests
+once it has flowed in, so the window rests, and frees its spare frame, sooner. The Home page reads 46 to 47 MB of PSS in the
+reports that CI posts on the pull request, against about 49 MB on main (identical runs vary by about 10 MB, so the samples
+overlap); the sandbox table below has not been measured again.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
@@ -68,7 +69,7 @@ about 4 MB), and `Surface.Idle` frees the spare once the window has drawn no fra
 setting, and the application cannot reach it (`Idle` is internal to mygo). On the Home page this read about 8 MB more
 PSS than with beta.12. The increase is accepted as the baseline of the application (tracked in
 [#277](https://github.com/version-fox/vfox-plus/issues/277); upstream egoist/mygo#4211, closed): the Home page reads
-46 MB in CI against 38 MB on main. The Home page is read 3 seconds after it appears, 0.3 to 0.4 s before the window rests, two seconds
+46 MB in CI against 41.5 MB on main (the medians of the samples below). The Home page is read 3 seconds after it appears, 0.3 to 0.4 s before the window rests, two seconds
 after its last frame ([the Home page at the reading point](#the-home-page-at-the-reading-point)), so the spare may not have been freed yet. egoist/mygo#4212, merged after beta.14 and not yet released,
 also frees a second spare that no frame took for 20 frames; re-measure when a release that has it is adopted.
 
@@ -272,7 +273,7 @@ frame of it makes at most 30 objects in any of its states, where its ceiling is 
 (`TestTheFramesOfTheRhythmAllocateNoMoreThanTheCeilingInEveryStateAndAtEveryEvent`).
 What the Home page that CI reads 3 seconds
 after it appears holds then depends on when the window draws its last frame: the entrance has no tail, and the window asks for its last
-frame when the longest entrance of the page, that of the water of the map, is over, about 1.5 s after the page is shown
+frame when the longest entrance of the page, that of the water of the map, is over, about 1.4 s after the page is shown
 ([the Home page at the reading point](#the-home-page-at-the-reading-point)). A scene that adds motion adds
 it behind the clock, with a budget for the frame and a ceiling for its allocations, each kept by a test, and with an image only for as
 long as the picture is awake, 1 MB at the most.

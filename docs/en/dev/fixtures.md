@@ -227,10 +227,15 @@ itself to a file named `vfox`: executed under that name, it answers vfox
 commands instead of running a subcommand (see `cmd/vfxtool`). It also checks
 what the CLI contract requires of the caller:
 `NO_COLOR=1`, no `__VFOX_PID` of an activated shell and the working directory
-`/` for commands that are not about a project. It keeps no state, so `VFOX_PLUS_FAKE_LOG` names a file that it
-appends a line of JSON to for each command it is asked for (`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`,
-see [`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)): that is how an end-to-end scenario sees what the
-application asked it to change, and in which folder, which nothing else records.
+`/` for commands that are not about a project. It keeps no state unless `VFOX_PLUS_FAKE_STATE` names a file: then what it
+is asked to `install`, `uninstall`, `add` and `remove` is in what `vfox list` says from then on, one line of JSON for each
+change (`{"op": "install", "sdk": "nodejs", "version": "26.15.0"}`, see
+[`state.go`](../../../shared/tooling/internal/fakevfox/state.go)), because the undo of a plan takes back only what it sees the
+plan add in the lists that it reads before and after. Without the variable `list` is the capture, as it always was. `use` and
+the other commands leave nothing in it, so `VFOX_PLUS_FAKE_LOG` names a file that it appends a line of JSON to for each
+command it is asked for (`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`, see
+[`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)): that is how an end-to-end scenario sees what the
+application asked it to change, and in which folder, which the state does not say.
 The end-to-end tests use it to try the application without touching a real vfox
 installation, in end-to-end tests and in
 `vfxtool measure`.

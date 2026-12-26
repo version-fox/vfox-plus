@@ -3,14 +3,14 @@
 > [English](../../en/dev/remote-protocol.md)
 
 本文规定给其他设备用的服务器（`mygo/pair`，应用在设置要求时运行）的 HTTP 接口：Docker 网关（`mygo/gateway`）
-与手机端应用（`mygo/phone`）都按它编程。这个服务器只提供 API；Web 界面是一个由网关提供的单页面
-（见[Web 界面](#web-界面)）。实现在 `mygo/pair/pair.go`（`Server`）、`host.go`（`Host`）、`web.go` 与 `webapi.go`。
+与手机端应用（`mygo/phone`）都按它编程。这个服务器只提供 API；网页界面是一个由网关提供的单页面
+（见[网页界面](#网页界面)）。实现在 `mygo/pair/pair.go`（`Server`）、`host.go`（`Host`）、`web.go` 与 `webapi.go`。
 
 ## 概念
 
 - **配对链接**是一次性 URL `/auth/connect/<token>`。令牌一次性有效，5 分钟后过期。
   持有链接的设备向它发 `POST` 来配对：服务器对 `POST` 返回 `204 No Content` 和 `Set-Cookie: vfox-plus-session=<session>`（`Secure`、
-  `HttpOnly`、`SameSite=Lax`），不再重定向，因为这个服务器并不提供可以前往的页面（见[Web 界面](#web-界面)）。
+  `HttpOnly`、`SameSite=Lax`），不再重定向，因为这个服务器并不提供可以前往的页面（见[网页界面](#网页界面)）。
   在浏览器里打开链接不会配对任何设备（见[配对](#配对)）。链接由应用生成：设置里的*配对手机*给网络中的设备，设备把链接交给网关，或扫描它的二维码。
 - **会话** cookie 认证除 `/auth/connect/*` 外的所有路由。会话自配对或自续期（`POST /api/session/renew`，见[设备](#设备)）起
   有效 24 小时；设备被撤销、其他设备被关闭或端口变化、应用退出或重新启动时，会话会提前结束。已结束的会话返回 401，需重新配对。
@@ -18,11 +18,11 @@
   `time.Now` 的读数，而 Linux 和 macOS 的单调时钟在睡眠时停止，所以服务器取时间时去掉了这个读数）。
 - 已配对的设备能以运行 vfox+ 的用户身份在电脑上运行程序：`POST /api/plugins` 从任意 URL 添加插件，而插件是 vfox 运行的
   Lua 程序；与网关配对的浏览器还能让网关连接它的容器能到达的任何地址（见[网关](#网关)）。配对一台设备就给了它这么多，桌面和
-  Web 界面的设置在允许其他设备之前的询问会说明这一点；已配对的设备添加插件时，电脑不会再询问。添加插件、安装插件带来的版本，
+  网页界面的设置在允许其他设备之前的询问会说明这一点；已配对的设备添加插件时，电脑不会再询问。添加插件、安装插件带来的版本，
   正是其他设备的用处，而插件无论怎样添加都是 vfox 运行的代码，所以电脑上再问一次，比配对之前的那次询问多不了什么。
 - 决定运行哪个程序的设置只在电脑上修改：运行环境的 `vfoxExecutable` 与 `extraEnvironment`，此后运行的每个任务都用它们启动
   vfox。`PUT /api/settings` 对改动其中任一项的请求回答 403 `changeOnComputer`（见[设置与 vfox 配置](#设置与-vfox-配置)），
-  Web 界面和手机端 App 显示这两项，但不提供修改的办法。电脑前的人在电脑自己的设置里修改它们；在电脑上先问一句再让其他设备
+  网页界面和手机端 App 显示这两项，但不提供修改的办法。电脑前的人在电脑自己的设置里修改它们；在电脑上先问一句再让其他设备
   修改，只是请这个人同意自己就能做的事，而且点一下就过去了。插件配置档案列出的变量（例如它的镜像）仍可从已配对的设备设置
   （`PUT /api/sdks/<name>/variables`，见 [SDK 详情](#sdk-详情)）：档案指明每个键，改变程序查找位置或加载内容的键（`PATH`、
   `LD_PRELOAD`、`NODE_OPTIONS`）不能由档案列出，值也按变量的类型检查：地址、它的某个取值，或一行短文本。从设备安装 vfox
@@ -36,7 +36,7 @@
 - **远端服务器**是发布的构建里唯一的服务器（端到端构建还会为工具启动一个回环服务器），它的应用状态只与应用共享（见[架构](architecture.md#远端前端)）。它在 `webRemote`
   开启时监听 `0.0.0.0` 和设置 `webPort`（默认 8369）的端口，仅 HTTPS。关闭该设置会关掉服务器和它持有的所有连接；
   会话随之结束，端口变化时也一样。重启应用后配对不保留。
-- Web 界面可以读取并修改其他设备如何连接、应用在没有窗口时是否继续运行，也可以退出应用
+- 网页界面可以读取并修改其他设备如何连接、应用在没有窗口时是否继续运行，也可以退出应用
   （`/api/web`、`/api/quit`）。
 
 ## 配对
@@ -45,7 +45,7 @@
 | --- | --- | --- |
 | `POST /auth/connect/<token>` | 令牌 | 消费令牌、种会话 cookie，应答 `204 No Content`（不重定向）。无效、已用或过期令牌返回 403。 |
 | `GET /auth/connect/<token>` | 无 | 一个说明这个链接是什么的页面：链接可用时 `200`，不可用时 `403`。它不用掉链接，也不种 cookie；`HEAD` 也一样。 |
-| `GET /api/token` | 会话 | 为第二个浏览器增发一次性配对链接：`{url}`，按调用方 host 渲染。用这个链接配对的设备会被记为由调用方邀请（见[设备](#设备)）。其他方法返回 `405`，不生成链接。 |
+| `GET /api/token` | 会话 | 为第二个浏览器增发一次性配对链接：`{url}`，按调用方 host 渲染。用这个链接配对的设备会被记为由调用方邀请（见[设备](#设备)）。来自其他站点的请求（`Sec-Fetch-Site` 既不是 `same-origin` 也不是 `none`，或 `Origin` 的主机不是本机）返回 `403` `crossSite`，也不生成链接：别的站点的页面用不掉开着的链接。其他方法返回 `405`，不生成链接。回答带 `Cache-Control: no-store`：缓存若留住它，下一个请求拿到的就是一个已经用掉的链接。 |
 
 只有 `POST` 会配对设备并用掉链接，客户端发的也正是它：手机端应用、网关和仓库里的工具。`GET` 或 `HEAD` 是在浏览器里打开链接时
 浏览器发的，也是链接预览机器人、邮件或聊天软件的扫描器发的：它们得到一个小页面，说明这是 vfox+ 的配对链接，粘贴到手机端应用或网关里
@@ -56,7 +56,7 @@ Content-Security-Policy 不允许加载、运行、提交或嵌入任何东西�
 不能让显示它的浏览器配对。其他方法返回 `405`，`Allow: GET, HEAD, POST`。
 
 设置里的配对二维码是远端服务器的配对链接，链接里带本机在某个网络上的地址（`Host.RemoteLink`），
-画成二维码（`mygo/pair.QRMatrix`；Web 界面的页面通过 `POST /api/web/pairing` 拿到 SVG 形式），
+画成二维码（`mygo/pair.QRMatrix`；网页界面的页面通过 `POST /api/web/pairing` 拿到 SVG 形式），
 供手机端应用从照片或图片中读取，免去输入。其他设备默认关闭：设置在把电脑开放给网络之前先要求确认。
 
 ## 设备
@@ -103,9 +103,9 @@ Content-Security-Policy 不允许加载、运行、提交或嵌入任何东西�
 撤销是提前结束会话的办法。桌面的设置会这样做（*已配对设备*里的*撤销*），任何已配对的设备也可以通过这条路由做到：已配对的设备
 本来就拥有这个界面，凭它就能在电脑上运行程序（见[概念](#概念)），撤销另一台设备并不会让它多得到什么。
 
-## Web 界面
+## 网页界面
 
-这个服务器不提供页面。Web 界面是一个单页面，无外部请求、资源全内联，由网关在 `GET /app` 提供
+这个服务器不提供页面。网页界面是一个单页面，无外部请求、资源全内联，由网关在 `GET /app` 提供
 （见[网关](#网关)）。它遵循[设计系统](design-system.md)（种子色、形状、动效），图标为内联 SVG，
 颜色取自应用的[配色](#配色)，并调用本文规定的路由。本服务器对 `/`、`/app` 与 `/manifest.webmanifest` 都返回 `404`。
 
@@ -113,7 +113,7 @@ Content-Security-Policy 不允许加载、运行、提交或嵌入任何东西�
 `application/manifest+json`，`Cache-Control: no-cache`：`name` 与 `short_name`
 为 `vfox+`，`id` 与 `start_url` 为 `/app`，`scope` 为 `/`，`display` 为
 `standalone`，颜色取自页面，图标只有一个：favicon，尺寸 `any` 的 SVG data URI。
-Chromium 系浏览器据此提示把 Web 界面安装为应用。它无需会话，因为只写明应用名
+Chromium 系浏览器据此提示把网页界面安装为应用。它无需会话，因为只写明应用名
 与起始页，而且浏览器可能不借助链接它的页面就处理清单（规范提到了从同步服务安装），
 那时没有会话 cookie。
 
@@ -526,7 +526,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | 方法与路径 | 含义 |
 | --- | --- |
 | `GET /api/projects` | 各项目与 vfox 对每个项目的回答，以及电脑建议的文件夹，见下。最多等 vfox 到加载超时；仍在询问、或在等 vfox 探测完成的项目带 `loading`。带 `?refresh=true` 时重新向 vfox 询问每个项目，因为它们的 `.vfox.toml` 也会被手工修改。 |
-| `POST /api/projects` | 添加建议的（或已列出的）文件夹 `{path}`（需同源），或刚刚移除的：被 `DELETE` 忘掉的、或被应用移除的项目会按墙上时钟记住十分钟，电脑睡眠的时间也算在内（最近二十个），设备就是这样**撤销移除**的，因为移除不问。其他文件夹回答 400 `projectNotSuggested`。回答列表。 |
+| `POST /api/projects` | 添加建议的（或已列出的）文件夹 `{path}`（需同源），或刚刚移除的：被 `DELETE` 忘掉的、或被应用移除的项目会按墙上时钟记住十分钟，电脑睡眠的时间也算在内（最近二十个），设备就是这样**撤销移除**的，因为移除不问；这段时间里不论谁再次添加它，包括手动输入这个文件夹的设备，都会发现它回到了原来所在的分组。其他文件夹回答 400 `projectNotSuggested`。回答列表。 |
 | `DELETE /api/projects?path=<path>` | 忘掉添加的项目，文件保留（需同源）。未列出的项目 404。回答列表。列表属于设置：这个请求或 `POST` 造成的、无法保存的改动回答 500 `settingsNotSaved`，改动照样生效。 |
 | `POST /api/projects/install` | 为已列出项目中只有安装能补上的每个版本排队 `vfox install`，`{path}`（需同源）：201 返回任务。未列出的项目 404，vfox 过旧 400。 |
 
@@ -546,7 +546,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 ## 场景
 
-`GET /api/scene`（会话）回答[总览](ui-spec.md#总览)里的图对某运行环境展示的内容，Web 界面与手机端应用按这份回答绘制，与桌面自己画的
+`GET /api/scene`（会话）回答[总览](ui-spec.md#总览)里的图对某运行环境展示的内容，网页界面与手机端应用按这份回答绘制，与桌面自己画的
 一样（`mygo/core/scene`，由 `mygo/state/scene` 布局）。
 它像项目接口一样等待 vfox。
 
@@ -587,7 +587,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 ## 配色
 
-`GET /api/theme`（会话）回答应用的配色方案，Web 界面用它覆盖样式表里的默认值：
+`GET /api/theme`（会话）回答应用的配色方案，网页界面用它覆盖样式表里的默认值：
 
 ```json
 {"seed": "#f28c1b",
@@ -642,7 +642,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 `error` 用英文说明原因。`code` 是原因的名字，`params` 是消息里提到的值，客户端用自己的语言说出来；只是转述另一个程序（如 vfox）
 原话的应答，两者都省略。客户端说出它认识的代码，对其他代码显示 `error`：代码的含义不会变，所以新增的代码不需要新的客户端，只读
-`error` 的客户端（有代码之前所有客户端都是这样）照样能用。Web 界面对下面的每个代码都有两种语言的文字，服务器的一项测试保证它的列表与
+`error` 的客户端（有代码之前所有客户端都是这样）照样能用。网页界面对下面的每个代码都有两种语言的文字，服务器的一项测试保证它的列表与
 这里的一致（`mygo/pair/refusal.go`）。手机端应用有同样的文字，它们是[共享目录](i18n.md)中的消息，键以 `refusal` 开头，只有两条用的是桌面端自己的消息（代码的表在
 `mygo/phone/i18n/refusals.go`），它的一项测试保证它的代码、
 以及这些文字提到的值，与服务器的一致。
@@ -651,7 +651,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 `notPaired`，与每条路由一样；[运行环境](#运行环境)的路由下也是如此。
 
 客户端和服务器之间可能隔着反向代理、隧道或网关，而代理自己给出的应答不是这种 JSON：一个错误页面、一行纯文本、在应该是 `200`
-的地方出现的要求登录的页面，或者根本没有应答。Web 界面用页面的语言说出这样的失败，不显示原始内容：不是这种 JSON 的应答只说它的状态码
+的地方出现的要求登录的页面，或者根本没有应答。网页界面用页面的语言说出这样的失败，不显示原始内容：不是这种 JSON 的应答只说它的状态码
 （*请求失败（502）。*）；例外是不超过 200 个字符的单行 `text/plain`，如代理的 `Too Many Requests`，原样显示；不是 JSON 的 `2xx`
 说成应答不是来自服务器；连接丢失，或应答到达时被切断，说成连接已中断。
 
@@ -714,6 +714,15 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `unknownLanguage` | 400 | | 应用没有这种语言。 |
 | `settingsNotSaved` | 500 | `reason` | 设置的更改在应用退出前仍然有效，但设置无法保存。 |
 | `changeOnComputer` | 403 | | vfox 可执行文件、环境变量和单独的 `storage.sdkPath` 只在电脑上修改；请求的任何部分都没有生效。 |
+| `notExport` | 400 | | 文件不是 vfox+ 设置的导出，或是这个版本读不了的（见 `POST /api/backup`）。 |
+| `nothingToUndo` | 409 | | 没有应用过导入，或设置在那之后又变了（见 `POST /api/backup/undo`）。 |
+| `groupNameEmpty` | 400 | | 分组需要一个名字。 |
+| `groupNameLong` | 400 | | 分组的名字太长。 |
+| `groupNameTaken` | 409 | | 别的分组已经用了这个名字。 |
+| `noSuchGroup` | 404 | | 没有这个分组。 |
+| `planEmpty` | 409 | | 预演无事可做。 |
+| `noSuchPlanRun` | 404 | | 没有这次已应用的预演：电脑保留最近二十次。 |
+| `planUndone` | 409 | | 这个预演已经撤销过了：撤销处理过它的任务，没有成功的任务剩下。 |
 | `gatewayNotPaired` | 401 | | 网关没有与任何 vfox+ 配对，或会话已结束（见[网关](#网关)）。 |
 | `instanceUnreachable` | 502 | `address`、`reason` | 网关连不上 vfox+。 |
 | `instanceCertificate` | 502 | `address`、`fingerprint`、`trusted` | vfox+ 的证书不是网关信任的那张。 |
@@ -740,7 +749,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 一个请求最多能占用服务器多少，避免停住不动或说谎的客户端把服务器拖住。
 
-- **请求体。** 请求体至多 1 MiB，插件文件（`POST /api/plugins`）除外，它可以到 33 MiB。更大的返回 413 `requestTooLarge`。
+- **请求体。** 请求体至多 1 MiB，插件文件（`POST /api/plugins`）除外，它可以到 33 MiB；导入备份（`POST /api/backup`）也除外，它可以到 2 MiB 加 4 KiB（2101248 字节）：导出文件至多 1 MiB，当作字符串发来时转义会让它翻倍。更大的返回 413 `requestTooLarge`；落在这个上限内却超过 1 MiB 的文件不是导出文件（400 `notExport`）。
 - **请求体的时间。** 已配对的设备有一分钟发完请求体，插件文件有十分钟；更晚的返回 408 `requestTooSlow`。未配对的请求，或在读请求体之前
   就被拒绝的请求，只有一秒：未配对的一方不会发送请求体，所以服务器不等它就直接应答（`401`、`403`、`404`……），HTTP/1 下应答的同时关闭连接。
 - **头与空闲连接。** 请求头有十秒送达，其中包括 TLS 握手。没有请求的连接两分钟后关闭。没有请求体的事件流不受这两者约束：
@@ -830,7 +839,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `GET /` | 网关 | 未配对的浏览器看到说明如何配对的页面；已配对的看到所配对的实例（或没有实例，或会话已结束）、下面的表单，以及与网关配对的浏览器，每个带*撤销*，发出请求的那个则是*退出登录*。页面的 body 说明它是哪一页（`data-page`，已配对浏览器的页面还有 `data-state`：`unpaired`、`ended` 或 `paired`）。 |
 | `GET /auth/connect/<token>` | 网关 | 询问是否把显示它的浏览器与网关配对的页面（`data-page="connect"`），带网关证书的指纹和一个按钮，即提交这个链接的表单。它不用掉链接，也不种 cookie，`HEAD` 也一样：链接预览机器人或邮件、聊天软件的扫描器在人之前取到分享出去的链接，链接对它要配对的浏览器仍然可用。链接无效、已用或过期时 `403`，是一个说明原因和该怎么办的页面。 |
 | `POST /auth/connect/<token>` | 网关 | 上面那个页面的按钮：配对浏览器，网关已与某个实例配对时 `303` 到 `/app`，否则到 `/`。其他站点的请求像网关的表单那样被拒绝（`403`），也不用掉链接；链接不可用时应答上面那个 `403` 页面。其他方法是 `405`，`Allow: GET, HEAD, POST`。 |
-| `GET /api/token` | 网关 | 网关的会话：`{"url": "https://<请求的主机>/auth/connect/<token>"}`，给第二个浏览器的链接。 |
+| `GET /api/token` | 网关 | 网关的会话：`{"url": "https://<请求的主机>/auth/connect/<token>"}`，给第二个浏览器的链接。来自其他站点的请求返回 `403` `crossSite`，不生成链接，与实例一样；回答带 `Cache-Control: no-store`。 |
 | `POST /gateway/connect` | 网关 | 已配对的浏览器从页面提交，表单字段 `link` 是某个实例的配对链接。网关与它配对成功时 `303` 到 `/app`；没人担保它的证书、且不是以前信任过的那个时，`200` 并显示要核对的指纹；不是配对链接时 `400`（地址不是主机名或 IP 地址、加上 1 到 65535 的端口或不带端口，也不是）；实例拒绝时 `403`；连不上时 `502`。出了什么问题，用网关页面上的一条横幅说明，输入框里保留着那个链接。 |
 | `POST /gateway/trust` | 网关 | `link` 和 `fingerprint`，来自显示指纹的页面：与指纹相符的证书配对（地址上的证书不是展示过的那个时 `409`）。 |
 | `POST /gateway/invite` | 网关 | 一个带有给另一个浏览器的链接的页面。 |
@@ -838,7 +847,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 | `POST /gateway/forget` | 网关 | 对询问的回答：忘记实例及在它那里的会话；`303` 到 `/`。 |
 | `POST /gateway/revoke` | 网关 | `id`，来自页面上已配对浏览器的列表：结束那个浏览器的会话，以及用它生成的链接配对的浏览器的会话，连同它们生成的链接。`303` 到 `/`；发出请求的浏览器结束的是自己的会话（*退出登录*）时，它的 cookie 也被拿掉。没有哪个浏览器有这个 ID 时，什么也不结束。 |
 | `POST /gateway/language` | 网关 | 让作为表单应答的页面按请求的 `?lang=` 所说的语言再显示一遍：`page`（`trust` 或 `invite`）与页面带着的字段（`link`，`trust` 还有 `fingerprint`）。它不与任何东西配对，也不生成链接；其他页面一律 `303` 到 `/`。 |
-| `GET /app` | 网关 | 界面的单页面，给与网关配对、且网关在某个实例上持有会话的浏览器：`200`、`Cache-Control: no-store`，不向实例发请求（页面自己调用 `/api/*`）。任何页面都不能把它放进框架（`Content-Security-Policy: frame-ancestors 'none'`：会话 cookie 的 `SameSite=Lax` 能挡住其他站点的框架，却挡不住同一站点的，比如同一主机的另一个端口），不嗅探它的类型（`X-Content-Type-Options: nosniff`），也不发送 `Referer`（`Referrer-Policy: no-referrer`）。其他浏览器重定向到 `/`（`302`）。接受 `GET` 与 `HEAD`；其他方法返回 `405`，`Allow: GET, HEAD`。 |
+| `GET /app` | 网关 | 界面的单页面，给与网关配对、且网关在某个实例上持有会话的浏览器：`200`、`Cache-Control: no-store`，不向实例发请求（页面自己调用 `/api/*`）。任何页面都不能把它放进框架（`Content-Security-Policy: frame-ancestors 'none'`：会话 cookie 的 `SameSite=Lax` 能挡住其他站点的框架，却挡不住同一站点的，比如同一主机的另一个端口），不嗅探它的类型（`X-Content-Type-Options: nosniff`），也不发送 `Referer`（`Referrer-Policy: no-referrer`）。`Accept-Encoding` 接受 gzip 的浏览器（按 RFC 9110：`gzip` 或 `x-gzip`，或 `*`，权重大于 0 且不低于原样页面的权重；读不出的权重算 0）收到压缩后的页面（`Content-Encoding: gzip`，`Content-Length` 是压缩后的长度），大小约为原来的三分之一，由测试保证在 400 KB 以内，因为页面是 `no-store`，手机每次访问都要经移动网络下载。其他浏览器收到原样的页面。两种回答都带 `Vary: Accept-Encoding`。压缩后的页面由第一个接受它的请求制作一次。没有配对的浏览器重定向到 `/`（`302`）。接受 `GET` 与 `HEAD`；其他方法返回 `405`，`Allow: GET, HEAD`。 |
 | `GET /manifest.webmanifest` | 网关 | 页面的 Web 应用清单，给任何浏览器，无需会话。只接受 `GET` 与 `HEAD`，其他方法返回 `405` 与 `Allow: GET, HEAD`。 |
 | `/api/session/renew` | 网关 | 对已配对的浏览器，不论什么方法，一律 `403` `gatewayRenews`。在实例那里的会话是网关的，网关自己续期（见下文）；浏览器续了，会话就从网关手里被拿走。 |
 | `/api/*` | 实例 | 带着网关的会话转发。 |
@@ -863,7 +872,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 实例若已处理了这个请求，就已把它换掉。网关保留这个会话继续用，五分钟后再续期一次：实例会把被换下的会话再接受十分钟，并用第一次续期
 所生成的会话应答第二次续期（见[设备](#设备)），网关因此保持配对。更旧的实例会让之前的会话立即结束，所以一个带着旧会话在路上的
 浏览器请求会被实例拒绝，网关同样不把它当成会话已结束：它用新会话把请求重发一遍。为此网关留着请求体，至多 1 MiB；请求体更大的
-（插件文件）返回 `503` `sessionRenewed`，由客户端重发。
+（插件文件，或这么大的备份导入）返回 `503` `sessionRenewed`，由客户端重发。
 
 **离开配对。** 网关转发的东西，随它为之转发的配对结束而结束。网关改与另一个实例配对、忘记了实例，或得知会话已结束（实例
 返回 `401`，或续期这么说）时，进行中的请求（包括事件流）都会结束，到实例的连接也关闭。当时进行中的请求，在网关现在有了另一个实例时
@@ -880,13 +889,13 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
 
 ## 分组、备份与预演
 
-- `GET /api/groups`、`POST /api/groups {name}`、`PUT /api/groups {name,newName}`、`DELETE /api/groups?name=`：环境的分组。`PUT /api/groups/members {name,path}` 把项目放入分组（会离开原分组），`DELETE /api/groups/members?path=` 将其移出。`POST /api/groups/use {name,sdk,version}` 返回 201 与 `{tasks,skipped,before}`：每个能接受该版本的项目一个 `vfox use --project` 任务、被跳过的项目及原因，以及各项目原先的版本（用于撤销）。
-- `GET /api/update` 返回 `{current,version,newer,page?,notes,truncated?}`：应用的最新发行版及其自述。`notes` 是桌面端所显示的行（HTML 注释和多余空行已去掉，超过 4000 个字符处截断，`truncated` 标明）：这是他人写的文本，客户端只当文本显示、从不当标记；`page` 仅当它是 https 地址时才有。电脑把结果保留十分钟（`?refresh=1` 重新向 GitHub 询问）；连不上 GitHub 时返回 200，`version` 为空、没有说明，不算错误：离线是正常状态，失败的请求会出现在浏览器的控制台里。
+- `GET /api/groups`、`POST /api/groups {name}`、`PUT /api/groups {name,newName}`、`DELETE /api/groups?name=`：环境的分组。`PUT /api/groups/members {name,path}` 把项目放入分组（会离开原分组），`DELETE /api/groups/members?path=` 将其移出。`POST /api/groups/use {name,sdk,version}` 返回 201 与 `{tasks,skipped,before,unlink?,remembered?}`：每个能接受该版本的项目一个 `vfox use --project` 任务、被跳过的项目及原因，以及撤销要用的信息。`before` 按路径列出任务涉及的每个项目原先要求的版本，原先什么也没要求的项目是空字符串（撤销时用 unuse）；不在其中的项目没有被读到，原先要求什么并不知道，撤销就让它保持原样，因为那里放回去的只是猜测，可能拿走本是用户的版本。`unlink` 按路径列出原先不带符号链接（`--unlink`）使用该版本的项目，放回时保留这个选项。`remembered` 是该分组原先为这个插件记着的版本，没有时省略。`PUT /api/groups/versions {name,versions}` 按插件名整体替换分组记着的版本（版本为空的插件被拿掉），撤销时就是用它放回 `remembered`；vfox 不接受的插件或版本会被拒绝（`invalidPluginName`、`invalidVersion`），超过一百个插件也是（`invalidRequest`），别的分组是 404 `noSuchGroup`；被拒绝时什么也不改。分组里的版本都是 vfox 接受的，至多一百个。撤销使用（桌面端和网页界面做法一样）只在项目的文件仍然要求这次使用设下的版本时才把项目放回：其后被改过、或文件读不了的项目保持原样并指明（`undoChangedProjects`，排在原先版本没读到的项目 `undoUnknown` 之后）；分组也只在它仍记着这次使用设下的版本时才取回原先的版本。
+- `GET /api/update` 返回 `{current,version,newer,page?,notes,truncated?}`：应用的最新发行版及其自述。`notes` 是桌面端所显示的行（HTML 注释和多余空行已去掉，超过 4000 个字符处截断，`truncated` 标明；第一行本身超长时在字符处截断，所以只写了一行的发行版说明留下它的开头，而不是什么也没有）：这是他人写的文本，客户端只当文本显示、从不当标记；`page` 仅当它是 https 地址时才有。电脑把结果保留十分钟，失败的一次查询保留一分钟；`?refresh=1` 重新向 GitHub 询问，但一分钟内至多一次（其余时候用保留的结果回答），GitHub 在被询问期间到来的请求等同一次查询，其中某个请求放弃，查询仍继续。端到端构建在 `VFOX_PLUS_E2E_UPDATE_API` 指向代替 GitHub 的地址时不做这些保留（`CheckReleaseEveryTime`）：每个请求都重新问那个地址（正在进行的查询仍被共用），所以会改变所提供内容的场景得到的就是它此刻提供的；别的构建都不这样。连不上 GitHub 时返回 200，`version` 为空、没有说明，不算错误：离线是正常状态，失败的请求会出现在浏览器的控制台里。
 - `POST /api/groups {name,projects,versions,index}` 带上后三项中的任何一项，就把被忘掉的分组原样放回：列出的项目（未列出的、以及现在在别的分组里的会被略去）按原顺序、它保存的版本、以及它在分组中的位置（`index`，从 0 数起，0 是第一位；超出末尾就是末尾）。没有项目也没有版本的分组，只有位置能说明这是放回，所以请求里带了 `index`（0 也算）就是放回分组，放回分组的客户端也总是带上它，排第一位时同样如此（网页界面就是这样做的）。三项都没有的请求，在最后建一个空分组（`index: null` 视为没带）；列出了项目或版本却没带 `index` 的请求，把分组放回到第一位。别的分组已用此名时返回 409 `groupNameTaken`。
-- `GET /api/backup` 返回设置的导出；`POST /api/backup {bundle,apply}` 返回差异，`apply` 为 true 时应用；`POST /api/backup/undo` 在设置未再变化时撤销上次导入。
+- `GET /api/backup` 返回设置的导出，其中没有带凭据的变量：名字里含有 `TOKEN`、`SECRET`、`PASSWORD`、`PASSWD`、`CREDENTIAL`、`PRIVATE`、`COOKIE`、`SESSION`、`AUTH`、`API_KEY` 或 `ACCESS_KEY`（下划线可有可无）的，或者以 `KEY`、`PAT` 为一个词（两侧是下划线，`PATH` 不算）的，或者值里在地址中写了用户的（`http://user:secret@proxy`）。`POST /api/backup {bundle,apply}` 返回 `{differences, applied}`：差异，以及设置是否真的改了，`apply` 为 true 时才会改（设置本来就与文件一致时 `applied` 为 false：什么也没改，也没有可撤销的）。设备用它改的，只是设备本来就能通过设置、网页界面与分组的路由改的东西（偏好、搜索、已忽略的发现、分组，以及设置会接受的更新镜像），电脑独有的一概不改：编辑器、vfox 的变量和项目保持原样（`settings.ImportFromDevice`），分组的成员只取已列出的项目。差异就是这个结果的差异，所以不会列出应用时不会做的改动。设置不可能有的值，等同于文件没提它；项目超过 5000、已忽略的发现超过 5000、变量超过 1000、搜索超过 1000、分组超过 200，或一个分组里的项目超过 5000 的文件不是导出（400 `notExport`）。文件里分组记着的版本要符合命令接受的写法（vfox 接受的插件名与版本，即 `core.IsValidPluginName` 与 `core.IsValidVersion`），至多一百个：分组已有同一插件时以文件里的为准，别的插件在分组记着的版本不到一百个时加进去，分组已有的一个也不会被拿掉。搜索的选择只在插件名有效、选择是命令的有效参数（`core.IsValidSearchArgument`：不为空、不以 `-` 开头、不含空白）时保留；它是不是插件列出的选择，导入时不检查（导入不知道插件配置档案），`PUT /api/sdks/<name>/search` 仍会拒绝它（`unknownSearch`）。导入在应用的那一刻按设置当时的样子进行，作为一次修改，撤销也是：别的设备其间所做的修改既不会被盖掉，也不会被撤回。`POST /api/backup/undo` 在设置未再变化时撤销上次导入，导入没能保存时也可以（500 `settingsNotSaved`，设置此后照常使用）；无论保存结果如何，只能撤销一次；没有应用过导入、或设置在那之后又变了时，返回 409 `nothingToUndo`。拒绝码：`notExport`、`nothingToUndo`。
 - 拒绝码：`groupNameEmpty`、`groupNameLong`、`groupNameTaken`、`noSuchGroup`。
 - **预演**（见[预演](ui-spec.md#分组预演备份与小工具)）。预演由电脑用它已知的信息算出（`state.ComputePlan`），与桌面端相同，所以各客户端说的一样。四个端点都是 `POST`，要会话和同源，每个环境在自己的路由下也有。
-  - `POST /api/plan {entries}` 返回 `{plugins,versions,uses,env,conflicts,problems,commands}`，这些列表一定存在：应用这些条目会做什么，按执行顺序，以及它排入的命令（`commands[].line`）。它什么也不运行。条目是 `{sdk, source?, version?, scope?, project?}`：`source` 是插件网址（电脑上的文件会被 `pluginSourceRefused` 拒绝），`scope` 是 `global` 或 `project`，`project` 是列表里的文件夹（别的文件夹是 `noSuchProject`）。一个预演接受一到一百个条目；vfox 不接受的条目、或没有注册表列出的插件，放在 `problems` 里，不会让预演失败。
+  - `POST /api/plan {entries}` 返回 `{plugins,versions,uses,env,conflicts,problems,commands}`，这些列表一定存在：应用这些条目会做什么，按执行顺序，以及它排入的命令（`commands[].line`）。它什么也不运行。它会等它所依据的信息：vfox 说出已装了什么、以及条目要在其中使用版本的项目要求什么，没读到的东西不会拿来做预演（vfox 问不到的项目，是使用版本的那个条目的问题，而不是“什么也不要求”的项目）；注册表、系统里的 SDK 和其他项目只等几秒，没有回答就略去。vfox 说不出已装了什么时返回 502，没有及时回答时返回 504。条目是 `{sdk, source?, version?, scope?, project?}`：`source` 是插件网址（电脑上的文件会被 `pluginSourceRefused` 拒绝），`scope` 是 `global` 或 `project`，`project` 是列表里的文件夹（别的文件夹是 `noSuchProject`）。一个预演接受一到一百个条目；vfox 不接受的条目、或没有注册表列出的插件，放在 `problems` 里，不会让预演失败。
   - `POST /api/plan/apply {entries}` 按电脑此刻已知的信息重新算一遍，返回 201 与 `{id, plan, tasks}`：每条命令一个任务，按顺序，合起来是一次运行。电脑保留最近二十次运行。无事可做时返回 409 `planEmpty`；vfox 太旧的环境与其他修改一样拒绝它。
-  - `POST /api/plan/cancel {id}` 取消这次运行里尚未结束的任务，返回 201 与它的任务。`POST /api/plan/undo {id}` 排入撤销这次运行中已成功任务所做之事的命令，后做的先撤（先前生效的版本、卸载装上的、移除添加的），返回 201 与这些任务；还没有任务成功时是 `[]`，等有任务成功后可以再问一次；一次运行已被撤销时返回 409 `planUndone`。电脑不再保留的运行是 404 `noSuchPlanRun`。
+  - `POST /api/plan/cancel {id}` 取消这次运行里尚未结束的任务，返回 201 与它的任务。`POST /api/plan/undo {id}` 排入撤销这次运行中已成功任务所做之事的命令，后做的先撤：先前生效的版本，连同它原先的 `--unlink` 一并放回；卸载一次安装所装上的那一个版本，电脑靠安装开始前和成功后各读一次已装的 SDK 得知它（所以 `latest`、`22` 撤掉的是它们变成的版本，发现版本早已在那里的安装不撤任何东西）；移除预演添加的插件。返回 201 与 `{tasks, undone?, skipped?}`：撤销用的任务、这次撤销处理过的运行任务的 id（`undone`），以及已成功却不撤回的任务及原因（`skipped`：`{task, line, reason, message?}`，`reason` 为 `unknown` 表示原先的状态没读到，`ambiguous` 表示这次安装装上的不止一个版本，`invalid` 表示 vfox 不接受这个名字：猜错会拿走用户已有的东西，所以不猜）。每个任务只处理一次，不论它何时结束：在还在运行的任务之后来的撤销会撤回那一个，还没有任务成功时 `tasks` 是 `[]`。撤销至少处理过这次运行的一个任务、且已没有成功而尚未处理的任务时，返回 409 `planUndone`；没有任何任务成功的运行没有可撤回的东西，每次撤销都返回 201 与 `tasks: []`。客户端在这次运行的任务都结束之后才提供撤销：来得更早的撤销会把命令排在仍在运行的任务之后，而撤销那个任务时，它的插件可能已经不在了，因而失败。电脑不再保留的运行是 404 `noSuchPlanRun`。
   - 拒绝码：`planEmpty`、`noSuchPlanRun`、`planUndone`。

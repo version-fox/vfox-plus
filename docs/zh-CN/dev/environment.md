@@ -161,15 +161,15 @@ GTK 4 与字体是应用启动时要加载的；它用处理器绘制，不需�
 `shared/sandbox/gnome.Dockerfile` 的容器里运行，所以需要 Docker。构建、测试与打包的命令见
 [mygo 指南](implementation-mygo.md#日常命令)。
 
-`vfxtool webheap` 给 Web 界面截图（拍一个页面，或 Java 发行版之类的场景），附带看一眼它的 JavaScript 堆做本地诊断，
+`vfxtool webheap` 给网页界面截图（拍一个页面，或 Java 发行版之类的场景），附带看一眼它的 JavaScript 堆做本地诊断，
 `vfxtool gateway-shots` 拍网关各页的截图，它们都驱动一个讲 DevTools Protocol 的 Chrome：用
 `--chrome` 指定，或让工具去找 `google-chrome`、`chromium` 之类（见[截图](contributing.md#截图)，
 那里还说明了哪种 Chrome 能给出你要的尺寸）。对真实 vfox 的端到端场景在沙箱里运行，沙箱自带固定版本的
 vfox，所以不会碰你的 `~/.vfox`。
 
-## Node 与 Web 界面
+## Node 与网页界面
 
-Web 界面是 TypeScript 加 Vite，源码在 `mygo/web`（Node 22.12 起；开发容器与 CI 装 Node 26）。
+网页界面是 TypeScript 加 Vite，源码在 `mygo/web`（Node 22.12 起；开发容器与 CI 装 Node 26）。
 它的构建把页面打成 `mygo/gateway/webapp.html` 这单个文件供网关嵌入，所以仓库里的页面是生成物：
 改源码，别改页面。
 

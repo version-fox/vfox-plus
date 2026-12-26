@@ -34,9 +34,11 @@ it has and changes nothing with it.
 - Validate user-provided values before passing them: the names of plugins, and
   the aliases that plugins are added as, match `^[a-z][a-z0-9_-]*$` and have 64
   bytes at most (`core.IsValidPluginName`, which the profiles, their schema and the
-  folders of the plugins that are read take too); versions must not start with `-`, must not
+  folders of the plugins that are read take too); versions (`core.IsValidVersion`, which the
+  versions that a group remembers are held to as well) must not start with `-`, must not
   contain white space of any script (the no-break space and the vertical tab
-  too), a control character (NUL, escape) or `@`, and must not be a path, that
+  too), a control character (NUL, escape), `@` or a character that a shell reads as more than
+  a name (``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``), and must not be a path, that
   is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
   dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.

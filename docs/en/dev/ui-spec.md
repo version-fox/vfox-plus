@@ -319,7 +319,7 @@ than the title of a group, which leads the eye down the page.
   and installed, with those that are over, the current one and the one that failed or was
   cancelled marked; a task of another kind has no stages and no chips), and, as rows of the [list of the tasks](#tasks) and in its order, the
   tasks that run and the first two that wait, then `tasksMoreQueued` for the others that
-  wait, which opens the list (a single one more is listed instead), with `tasksAll` at the
+  wait (its number rolls as it changes), which opens the list (a single one more is listed instead), with `tasksAll` at the
   header. Where no task has a picture there is none, and the rows of the tasks stand alone.
 - `overviewAttention`, in which what is wrong is told from the rest at a glance
   ([how bad](design-system.md#colour)): the row of an error is in the error colours and the avatar has the
@@ -722,6 +722,8 @@ The row stays while the list loads or fails, so that another choice can be made.
   chip of Material 3 (see [the design system](design-system.md#components)):
   chips of one facet are alternatives, facets narrow each other and so do the
   filter field and the button group.
+- A line that says how many versions the list shows (`availableCount`), in every frontend: the number rolls as the
+  filters narrow it, it says `0 versions` where nothing matches, and assistive technology reads it as a status.
 - A lazily built segmented list. Each version shows its note as a tag and the
   bundled tools (`npm 11.19.1`); for a search that lists several
   distributions, also a tag with the distribution. The trailing action is a split
@@ -802,7 +804,14 @@ same thing (the global version of a plugin, an alias, the version that a project
 it has succeeded, and a value of the configuration that is being saved. What was there before is what the action takes
 away: where a task that writes the same thing waited or ran when the action was taken, and succeeded, it is what that task
 wrote, also where the page still showed the older value. The Undo of an action that failed writes nothing, and one whose
-task has not run yet is queued after it.
+task has not run yet is queued after it. The Undo of the use of a version in a group follows the rule for each project
+(`state.UndoGroupUse`, on the desktop and the web interface alike): the file of a project is read again, and only a project
+that still asks for the version that the use set is put back; the others are left as they are and named, those whose earlier
+version was not read (`undoUnknown`), those that were changed since (`undoChangedProjects`) and those for which no
+command can be made, such as one whose file held `22.*` (`planUndoSkipped`, with the reason), one line each, in this
+order, each listing its first four and how many more (`groupUndoMore`). While the Undo reads the projects, `undoRunning`
+says so in its place. Where the Undo queued tasks, the page of the tasks opens before the message, and the message stays on
+it until it is dismissed.
 
 - Removing a plugin: `sdkRemoveTitle` / `sdkRemoveBody` (with the number of
   versions that will be deleted), destructive confirmation `sdkRemoveConfirm`.
@@ -1332,8 +1341,8 @@ in use, and `sdkRemoveBody` with the number of installed versions that go with t
 
 Settings holds the group *This phone*, a segmented list as the others are (*Connected to* the computer it
 is paired with, with *Disconnect*, and *Pair a new link*), the connections of other devices (*Connections*:
-*Other devices*; the *Port*, a field that is a row of its own, named by `webPort`, which says the range only
-when what it holds is not a port (`setPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
+*Other devices*; the *Port*, a field that is a row of its own, named by `settingsWebPort`, which says the range only
+when what it holds is not a port (`phoneSetPortRange`); *Pair a phone*, with the icon `qrCode`; the lightweight
 mode; and *Quit vfox+*, which quits the application on the computer, with a tonal button, since the
 confirmation that it asks is the one in the colour of errors), *Application* (*vfox executable*,
 *Application language*, *Interface language* and *Environment variables*) and *vfox config*, the
@@ -1345,10 +1354,10 @@ texts in it too. A choice of one in a card (the languages)
 gives its segments the width of the card where their labels fit it, and is a dropdown where they do not.
 
 Turning other devices off and another port end every session of the computer, this phone's too: both
-ask first (`setRemoteOffTitle`, `setPortTitle`) and say that this phone and every paired device must pair
+ask first (`phoneSetRemoteOffTitle`, `webPortConfirmTitle`) and say that this phone and every paired device must pair
 again. The port is asked about when Enter is pressed or the field is left with another port in it, and the
 field holds the computer's port again once the question is answered. A port that the computer cannot
-bind is answered with 409, nothing saved: the field says why in the computer's words (`setPortRefused`),
+bind is answered with 409, nothing saved: the field says why in the computer's words (`phoneSetPortRefused`),
 and the phone stays paired. Once the computer has changed the port or turned other devices off, the phone
 forgets its session and shows the pairing page (*This phone must pair again*).
 
@@ -1478,9 +1487,9 @@ the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with
 
 ## Groups, plan, backup and the smaller tools
 
-- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). The section grows in as the first group is made and collapses out as the last is deleted; a group of the list, and in the dialog a project that joins or leaves, a version that the group keeps and the line that says that it has no project, grow in and collapse out too, on the springs of the [motion](design-system.md#motion). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo.
-- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and the phone asks the computer every two seconds whether the run has ended to say *N commands done.* with Undo.
+- **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). The section grows in as the first group is made and collapses out as the last is deleted; a group of the list, and in the dialog a project that joins or leaves, a version that the group keeps and the line that says that it has no project, grow in and collapse out too, on the springs of the [motion](design-system.md#motion). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo, and so has removing a project from the list, which puts it back in its place and in its group. An Undo that is pressed late, after the project was moved again (here or on another device), does nothing and says that the setting changed since; the Undo of a delete says why it cannot put the group back (a group of the name was made since); the Undo of a use leaves the projects whose version was not read as they are, and says which, since putting back "nothing" would take away a version that may be there, and it leaves the projects that were changed since (their file no longer asks for the version that the use set, or cannot be read) as they are too, and says which (`undoChangedProjects`); the version that the group keeps is put back only while it still holds the one that the use set. The dialog of a group closes and says so when the group is gone. The icon buttons that every row has are named by what they do and the row (*Remove from group Alpha*), as a screen reader reads them one after another. Two projects of one name are told apart by the shortest part of their folders that differs (`app · a`, `app · b`; `state.NamesApart`, and `namesApart` in the web interface): in the menu that adds a project, in the messages that say that one joined, left or moved, in the list of those that a version change left out, and in the names of the buttons that take a project out, where a name that is alone in its group stays bare.
+- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and they say *N commands done.* with Undo once the tasks of the run have ended, which they see in the list of the tasks that they read anyway (the phone also where the app was away as the run ended, and then once), so that nothing more is asked of the computer. The Undo of a plan takes back what its commands that succeeded did, the last first, and leaves as they are the commands whose effect the computer cannot tell (what was there before was not read, an installation that added more than one version, a name that vfox does not take), since a wrong guess would take away what the person had: it names them with the reason (`planUndoSkipped`, `planUndoSkip`, `planUndoSkipUnknown` and `planUndoSkipAmbiguous`, and the words of vfox for the last), the first four of them and then *and N more* (`planUndoSkipMore`), so that the message is never taller than a window, in a snack bar that stays until it is dismissed, also where the others were taken back; an Undo that has nothing to take back says so (`planUndoneNothing`: the versions were there already, for one), and once an Undo has dealt with every command that succeeded, another is refused (`refusalPlanUndone`).
 - **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
-- **Backup** (Settings): Export writes the settings without secrets, devices or other environments; Import shows the changes first and adds, never removes, with an Undo.
+- **Backup** (Settings): Export writes the settings without secrets, devices or other environments, to a file that is replaced whole or not at all, so that an export over the last one is never left cut short. Import shows the changes first, in the words of the page of the settings (its titles, a colour as `#RRGGBB`, a switch as On or Off, a language by its own name), and adds, never removes. Apply imports onto the settings as they are at that moment, so that what another device changed while the dialog was open stays; the Undo is offered where the import could not be saved too, and does nothing, saying that the settings changed since, once they have.
 - **What's new** (Settings, update row; in the web interface the version row of *About*, which grows in where the answer of the computer comes after the page was shown) shows the notes of the release.
 - **Which**: where a shell would run another program than the version, the SDK page says which.

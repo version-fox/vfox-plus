@@ -64,7 +64,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | 运行 | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | 格式检查（CI 有差异即失败） | `golangci-lint fmt --diff` |
 | Lint（CI 有发现即失败） | `golangci-lint run` 与 `golangci-lint run --build-tags e2e`，以及 `go vet ./...` |
-| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时；再加第三遍，把卡图画一帧耗时的测试不带覆盖率计数器地跑一次 | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-count=1` 等参数会传给三次运行，第三遍无论 `-run` 写什么都跑它的清单） |
+| 单元测试，与 CI 的跑法相同：带竞态检测，但不启动协程的包不带，两次运行各有半小时；再加第三遍，把卡一帧耗时的测试（图画、桌面的页面与控件、手机端应用的屏幕）不带竞态检测与覆盖率计数器、一次一个包地跑一次，预算按机器的速度放宽，最多 3 倍，处理器不足四个时再按比例放宽（两个放宽 2 倍；只有一个时这些测试跳过；多于四个时按四个计时） | `../shared/scripts/test-mygo.sh`（它写出 `coverage.out`；`-count=1` 等参数会传给三次运行，第三遍无论 `-run` 写什么都跑它的清单） |
 | 屏幕普查（单元测试在 `-race` 下跳过它） | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | 覆盖率门禁 | `vfxtool coverage coverage.out` |
 | `.deb`、`.tar.gz`、`.msix`、`.msixbundle` | 见[打包](#打包) |
@@ -149,7 +149,7 @@ Go 模块与构建缓存。
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
-  `fake` 对夹具假 vfox，先在应用从未运行过的电脑上（主目录是空的，没有设置文件夹，vfox 在 `PATH` 里找）安装一个版本，再在已有设置的电脑上跑，最后（`features`）在有项目的电脑上跑应用伸到窗口之外的功能：建一个项目分组、给分组设一个版本（`vfox use --project` 在每个项目的文件夹里运行，假 vfox 的日志说明了这一点）并撤销；预览一份计划、应用它并撤销，最后一条命令先撤；复制 `vfox exec`，在 Linux 上打开终端，并用设置里的编辑器打开项目，这两者都是记下自己如何被启动的替身；把设置导出到场景选定的文件，改动之后再导入，并撤销；以及显示场景提供的新版本的发布说明。`fake` 的最后两个会话是图画的动效（`motion` 与 `motion-reduced`，
+  `fake` 对夹具假 vfox，先在应用从未运行过的电脑上（主目录是空的，没有设置文件夹，vfox 在 `PATH` 里找）安装一个版本，再在已有设置的电脑上跑，最后（`features`）在有项目的电脑上跑应用伸到窗口之外的功能：建一个项目分组、给分组设一个版本（`vfox use --project` 在每个项目的文件夹里运行，假 vfox 的日志说明了这一点；场景像 vfox 那样在撤销之前与之后写下项目的 `.vfox.toml`，因为撤销要重新读它们）并撤销；预览一份计划、应用它并撤销，最后一条命令先撤；复制 `vfox exec`，在 Linux 上打开终端，并用设置里的编辑器打开项目，这两者都是记下自己如何被启动的替身；把设置导出到场景选定的文件，改动之后再导入，并撤销；以及显示场景提供的新版本的发布说明。`fake` 的最后两个会话是图画的动效（`motion` 与 `motion-reduced`，
 [`motion.go`](../../../shared/tooling/internal/e2erun/motion.go)）：在已经装过一个版本的电脑上（概览因此有两幅图画），它们在页面显示后，于入场结束时归于静止，静止时 3 秒内
 一帧也不要，指针在上面时画帧，指针离开后再画一条尾巴的时间，键盘和滚轮也能唤醒它们；工具链的行没有帧数，就看窗口要不要帧；设置里把动效设为“减少”（以及一开始就是这个设置）时，什么都不动
 （数值见[触碰即醒](design-system.md#触碰即醒)）。`python` 对同一个假 vfox，但机器上装着 Python，`real` 对带离线测试插件及其服务器的真实 vfox。`tray` 是托盘图标：在 Linux 上对着一个
@@ -286,8 +286,8 @@ Linux 上，共享工具 `vfxtool build-deb` 为 amd64 与 arm64（`--goarch`，
 用 `g_set_prgname` 设置），与桌面入口对应。Go 模块、Go 标准库、移植代码与图标
 许可证装为 `/usr/share/doc/vfox-plus/THIRD-PARTY-LICENSES` 并在应用内展示
 （[`NOTICE.txt`](../../../mygo/NOTICE.txt) 存移植声明；其余由 `vfxtool golicenses` 为每个发布构建收集，
-Windows 包与手机应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
-手机应用在设置里展示同一个文件（[许可证](packaging-android.md#许可证)）。
+Windows 包与手机端应用也在其中，遇到不兼容 Apache License 2.0 的许可证即失败：见[依赖](architecture.md#依赖)）。
+手机端应用在设置里展示同一个文件（[许可证](packaging-android.md#许可证)）。
 
 包依赖 GTK 4.14 或更高，即 mygo 能运行的最早版本（`libgtk-4-1`，含 mygo 加载的 GLib、
 Pango、Cairo 等）、fontconfig 与字体（`fonts-ubuntu` 或 `fonts-noto-core`），推荐中文

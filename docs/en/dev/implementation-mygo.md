@@ -73,7 +73,7 @@ go -C ../shared/tooling build -o ~/.local/bin/vfxtool ./cmd/vfxtool
 | Run | `vfxtool build build/vfox-plus && build/vfox-plus` |
 | Format check (CI fails on a difference) | `golangci-lint fmt --diff` |
 | Lint (CI fails on any finding) | `golangci-lint run` and `golangci-lint run --build-tags e2e`, and `go vet ./...` |
-| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs, and a third run of the tests that hold a frame of a picture to a time, without the counters of the coverage | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-count=1` go to the three runs, and the third runs its list whatever `-run` says) |
+| Unit tests, as CI runs them: with the race detector, but for the packages that start no goroutine, and half an hour for each of the two runs, and a third run of the tests that hold the time of a frame to a budget (the pictures, the pages and the controls of the desktop, the screens of the phone), without the race detector and the counters of the coverage, one package at a time, with budgets that stretch for the speed of the machine, up to three times, and for the processors that are fewer than four (twice with two; with one the tests skip; a machine with more than four is timed with four) | `../shared/scripts/test-mygo.sh` (it writes `coverage.out`; flags such as `-count=1` go to the three runs, and the third runs its list whatever `-run` says) |
 | Census of the screens (the unit tests skip it under `-race`) | `go test ./ui -run TestTheScreensAreWithinTheBudgets` |
 | Coverage gates | `vfxtool coverage coverage.out` |
 | `.deb`, `.tar.gz`, `.msix`, `.msixbundle` | see [Packaging](#packaging) |
@@ -190,7 +190,7 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   `fake` runs against the fake vfox of the fixtures, first on a computer where the application has never run,
   whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, then on one that has its
   settings, and last (`features`) on one that has projects, where it does what reaches beyond its window: it makes a group of projects, sets a
-  version for the group (`vfox use --project` runs in the folder of each project, which the log of the fake vfox says) and undoes it; it previews a
+  version for the group (`vfox use --project` runs in the folder of each project, which the log of the fake vfox says; the scenario writes the `.vfox.toml` of the projects as vfox would, before the Undo and after it, since the Undo reads them again) and undoes it; it previews a
   plan, applies it and undoes it, the last command first; it copies `vfox exec` and opens a terminal on Linux, and opens a project in the editor of
   the settings, which are stand-ins that note how they were started; it exports its settings to the file that the scenario
   chooses, imports them after changes, and undoes that; and it shows the notes of a newer release, which the scenario serves. The last two

@@ -57,9 +57,28 @@ container, see [Development environment](environment.md).
 
    [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) runs the unit tests as CI does:
    with the race detector, but for the packages that start no goroutine (`ui/picture` and `phone/screens`),
-   which it runs without, and with half an hour for each of the two runs. A third run takes the tests that hold a frame of a picture to a time,
-   without the counters of the coverage, under which they skip, as the counters slow down the code of the pictures that their budgets
-   are held to. A plain `go test -race ./...` runs those
+   which it runs without, and with half an hour for each of the two runs. A third run takes the tests that hold the time of a frame to a
+   budget (the pictures, the pages and the controls of the desktop, the screens of the phone: the list `timed` of the script), without the
+   race detector and without the counters of the coverage, under which they skip, as both slow down the code that their budgets are held to,
+   and one package after another, so that no test is timed beside another; its results are never taken from the cache of the tests
+   (`-count=1`), which would replay the times of an earlier run. A budget is the number of the machine that it was set on, and a
+   test stretches it for the machine that it runs on, up to three times, by how much slower that machine paints an empty window and does a
+   fixed amount of the work that drawing asks of the processor (`mygo/internal/testsupport/frametime`; `go test -v` logs the machine and the
+   budgets that it gave): a runner of CI, or a computer that other work keeps busy, is held to what a frame costs it and not to what it
+   costs a faster one, and a frame that costs more than three times its budget is over it. The frames in which a page is drawn for the
+   first time or a dialog opens cost more on fewer processors, which that measure does not see: on one machine the 95th percentile of the
+   page of the projects as it is shown is 13 ms with 16 processors, 15 to 17 with 4, 26 to 28 with 2 and 45 to 59 with 1, and that of the
+   notes of a release opening 12, 15 to 17, 21 to 24 and 30 to 32 ms, against the 16 ms of their budgets. The application is kept to four
+   processors (`limitProcessors` of `main.go`), so a test that times frames keeps its process to four at the most while it runs, as a runner
+   with more would time them faster than the application draws them, and with fewer the budgets stretch by how many times fewer than four
+   the process has: 4/3 with three and 2 with two. With one, the tests skip and say why: painting, the collector and the goroutines of the
+   program take turns on it, and a budget stretched that far would hold nothing. The two stretches multiply, and only the speed's is held
+   to three times, so that a test that runs is stretched six times at the most; the tests that stretch by a rule of their own (the overview
+   of the desktop, the projects tab and the pages of the plugins of the phone) stretch for the processors in the same way, their ratios to
+   the frames that they are drawn beside too; the log of each measure says both, and how many processors the process had (`GOMAXPROCS`). A
+   container of two processors, such as the sandbox's, or a runner of three is held to what a frame costs it and not to what it costs four.
+   `TestTheProcessorsOfTheBudgetsAreThoseThatTheApplicationIsKeptTo` fails when the four of the budgets and the cap of the application
+   differ. A plain `go test -race ./...` runs those
    two under the detector as well, several times slower, and stops a package at the ten minutes that `go test`
    gives it by default, which the tests of the screens of the desktop (`ui`) ran past under the detector on the
    runners of CI.
@@ -103,7 +122,7 @@ emulator, which take a lot of a computer, can stay in CI.
 
 | Workflow | Runs on | Checks |
 | --- | --- | --- |
-| [`repository.yml`](../../../.github/workflows/repository.yml) | every change | No `Co-authored-by` trailer of an AI agent or tool, license headers (SkyWalking Eyes), workflows (actionlint), vfxtool (`gofmt`, `go vet`, `go test`), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files, and the [workflow that plugin repositories call](profiles.md) on a plugin of the repository |
+| [`repository.yml`](../../../.github/workflows/repository.yml) | every change | No `Co-authored-by` trailer of an AI agent or tool, license headers (SkyWalking Eyes), workflows (actionlint), the shell scripts of `shared/scripts` (ShellCheck, from the pinned release: `shellcheck -S warning shared/scripts/*.sh`), vfxtool (`gofmt`, `go vet`, `go test`; its tests that drive Chrome fail where there is none, as `VFOX_PLUS_REQUIRE_CHROME=1` is set there, and skip on a computer that has none), documentation languages and links (`vfxtool docs-check`), Markdown (markdownlint), shared JSON, no committed binary files, and the [workflow that plugin repositories call](profiles.md) on a plugin of the repository |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | the end of the `mygo` or `phone` workflow, on pull requests | One comment on the pull request with the memory of the application, and the difference from `main` (see [Memory in pull requests](memory.md#memory-in-pull-requests)) |
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`, `shared/`, `snap/`, `.github/actions/`, `.github/census-matrix.json`, and every night | Formatting and lint (golangci-lint, with and without the end-to-end build tag) and the web interface in one job, and the unit tests in another, with the race detector where code starts goroutines and without it where none does (`shared/scripts/test-mygo.sh`), and the coverage gates, the licenses of the Go modules, end-to-end scenarios that drive the built application against captured output and against the real vfox, the real vfox in [development containers, in a distribution of WSL and on hosts over SSH](environments.md#tests), and the sign-in of the SSH clients of Windows and macOS, the installation of vfox from the installed Windows package, and of the latest vfox from GitHub with the SDKs that other tools installed found on runners of Linux, macOS and Windows, the [activation of each shell](vfox-cli-contract.md#activating-a-shell) and the [health check](vfox-cli-contract.md#health-aliases-and-linked-versions) with the real vfox on Linux, macOS and Windows, the Docker image of the gateway built and run against the application, and built on an ARM machine, the web interface driven in a headless Chrome against the application and the gateway, through its flows and the census of its pages ([Auditing the interface](#auditing-the-interface)), the memory measurement, the application against the fake vfox on Windows and its icon in the tray there and on GNOME, the census of the screens of the desktop, on Linux in every run, and on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in a push to `main`, in the run of every night and in a run started by hand, while a pull request that changes what draws the screens takes a reduced set on Linux, Windows and macOS, and any other pull request none beside Linux ([Auditing the interface](#auditing-the-interface)), release build with a smoke test, `.deb` and `.tar.gz` for amd64 validated with lintian and installed into a clean Ubuntu container, the classic snap packed from that `.deb` on core26 and started, and the arm64 `.deb` and `.tar.gz` validated with lintian and by the machine type of their program, as no arm64 machine installs them, unsigned `.msix` and `.msixbundle` for Windows 11 (x64 and arm64) validated with `vfxtool validate-msix` on Linux, signed there by a real osslsigncode in the test of `vfxtool sign-msix`, and validated plus installed/uninstalled on Windows Server 2025 (x64) and Windows 11 on ARM (arm64) |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`, `mygo/versions.env`, `shared/sandbox/`, `shared/scripts/test-mygo.sh`, `shared/tooling/` | Builds the Docker sandbox and runs its parts in it (`vfxtool sandbox check`, `e2e` and `package`, and the four groups of the census), each in a job of its own |
@@ -418,7 +437,9 @@ with hot reload against a running application (see
 The Go tests in `mygo/gateway` still guard the contract of the built page: the
 design tokens and the springs, which fail when the theme moves without them,
 and the favicon placeholders. Copy of the page lives in its i18n catalogs
-(`mygo/web/src/i18n-*`), typed per language, not in `shared/i18n`.
+(`mygo/web/src/i18n-*`), typed per language, not in `shared/i18n`; tests keep the words
+that it shares with the desktop the same ([i18n](i18n.md#using-the-catalogues)). A test that needs what a checkout may not have (the icons that `vfxtool prepare` cuts,
+or a shell of Unix) skips on your machine and fails where `CI` is set (`mygo/web/src/needing.ts`): a skip is a green run that checked nothing.
 
 ### vfox output
 
@@ -548,16 +569,20 @@ has the answer; `VFOX_PLUS_E2E_UPDATE_API` names the address that it asks for th
 API of GitHub does, where the other builds ask GitHub ([`mygo/ui/e2e.go`](../../../mygo/ui/e2e.go) and
 [`mygo/ui/update_e2e.go`](../../../mygo/ui/update_e2e.go) for the window, and
 [`mygo/updates_e2e.go`](../../../mygo/updates_e2e.go) for the web interface that the application serves, which
-`vfxtool web-check` gives a stand-in of GitHub to). The programs that the application starts on the computer are
+`vfxtool web-check` gives a stand-in of GitHub to, and which keeps nothing of what the stand-in answers, so that each flow
+is answered with what the stand-in serves then). The programs that the application starts on the computer are
 copies of `vfxtool` as well: run under any name but its own with `VFOX_PLUS_FAKE_LAUNCH_LOG` naming a file, it appends
 the name it was started under, its arguments and its folder to that file as one line of JSON, and ends with 0, which is
 how a scenario sees the terminal that *Open terminal here* starts (`x-terminal-emulator`, the first that the application
 tries on Linux) and the editor of the settings; and `VFOX_PLUS_FAKE_LOG` names the file that the
-[fake vfox](fixtures.md#the-fake-vfox) appends each command it is asked for to, with the folder it ran in. A scenario
+[fake vfox](fixtures.md#the-fake-vfox) appends each command it is asked for to, with the folder it ran in, and
+`VFOX_PLUS_FAKE_STATE` the file in which it remembers what it installed, uninstalled, added and removed, which its `vfox list`
+then says (the undo of a plan takes back only what it sees the plan add). A scenario
 that needs them gives `appsession.Config` a `Stage`
 ([`shared/tooling/internal/appsession/stage.go`](../../../shared/tooling/internal/appsession/stage.go)), which makes
 the stand-ins and the files in the sandbox of the session, sets these variables, and reads what they hold
-(`s.Calls()`, `s.Launches()`, `s.Clipboard()`, `s.AwaitChooser()` and `s.Answer(path)`); the report of a failed
+(`s.Calls()`, `s.Launches()`, `s.Clipboard()`, `s.AwaitChooser()`, `s.Answer(path)` and `s.Listed()`, the `vfox list` that the
+fake says); the report of a failed
 scenario lists what they hold. The scenario `features` of `e2e-run fake` is the one that uses them.
 
 To take another picture, add a `c.shot(s, "name")` to the function of the run in
@@ -704,7 +729,7 @@ under what needs attention; `--idle 0` skips
 the twenty seconds on the open page that the local heap diagnosis waits (the
 heap numbers stay local, out of the CI report); `--dark`
 takes the picture in the dark theme; `--chrome` takes any Chrome that speaks CDP, and
-the tool looks for one in `$CHROME_BIN` and on `PATH` when it is left out.) Look at the
+the tool looks for one in `$CHROME_BIN` and on `PATH` when it is left out; the tests of vfxtool that drive Chrome skip where they find none, unless `VFOX_PLUS_REQUIRE_CHROME=1` says that this is a machine that has one, as the job of CI does, where they fail then, so that a runner that lost its Chrome is not a green run of nothing.) Look at the
 size of the picture before you upload it (`file webapp-en.png`): not every
 Chrome keeps a window that small. Chrome for Testing 156 answered
 `--window 412,915` with a picture of 500 by 715, and `chrome-headless-shell` of
@@ -934,7 +959,8 @@ its own. A screen over a budget fails the job, with what it is over; every page 
 budget, and in Chinese to those of the layout. A screen that reads as over a budget is measured once more after its
 page has stood still for a second, and the second measure counts (the text of a row that is still fading in is as
 faint as the fade); the run says which screens that let off. Before the census it pairs as a person does, on the pages of the
-gateway; installs a version of Node.js and waits for the task to be done in the list of the tasks; and answers the
+gateway; installs a version of Node.js, which its fake vfox remembers (`VFOX_PLUS_FAKE_STATE`: the version is on the machine
+afterwards, and what the later flows install is another one) and waits for the task to be done in the list of the tasks; and answers the
 request of an installation with the page of HTML of a proxy (a 502 of nginx), in English and in Chinese, where the page
 has to say *Request failed (502).* in its own words. It then drives what the pages got last, as a person does, by the
 words and the labels that a person reads and not by the structure of the page, so that a renamed button fails the
@@ -987,8 +1013,10 @@ step that presses it with what the page showed
   and removes it for good. Then it makes two groups, adds a project to one and sets a version, deletes it and presses
   *Undo*; the projects of the group, its version and its place in the list are those of before, in what the
   application keeps and in the list of the page.
-- **The backup.** It exports the settings, changes a group, and imports the file: the preview names the one difference
-  and nothing changes until it is applied; applying it brings the group back, and *Undo* brings the change back.
+- **The backup.** It exports the settings, changes the theme, the editor and a group, and imports the file: the preview
+  names the three differences in the words of the page of the settings (*Theme: Dark → System*, *Editor command: …*,
+  *Groups backend: …*) and nothing changes until it is applied; applying it brings them back, and *Undo* brings the changes
+  back.
 
 The groups and the release that these leave are what the scenes `group-sheet` and `release-notes` open in the census
 that follows. After the census, it makes the
