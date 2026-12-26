@@ -98,7 +98,8 @@ func (e *UndoUnwritableError) Is(target error) bool { return target == ErrUndoUn
 // UndoChangedError lists the projects that the undo of a change of a group left as they are, since the file of the project no
 // longer asks for the version that the change set: the project was changed since, by another change of the group, by another
 // device, or by hand, and putting back what it asked for before the change would overwrite that. A project whose file cannot be
-// read any more is one of them, for nothing says that it still asks for what the change set. It is an ErrUndoChanged.
+// read any more is one of them, for nothing says that it still asks for what the change set, and so is one that a use of the
+// plugin is queued or runs in, which is about to write its file. It is an ErrUndoChanged.
 type UndoChangedError struct {
 	// Folders are the folders of the projects, in the order of the change.
 	Folders []string
@@ -614,8 +615,9 @@ func (u *GroupUse) Succeeded() []string {
 //     the name of the change (see VfoxTask.Wrote): `22` is written as `22.21.0`, and an alias as what it names. The file is read
 //     anew, as a project changes by hand, on another device and by a later change of the group, which what is put back would
 //     overwrite; the reading asks vfox, which takes a while for a group, so run it off the main thread. A project whose file
-//     asks for another version (or none) is left as it is, and so is one that cannot be read any more: the error says which, as
-//     an ErrUndoChanged (an *UndoChangedError).
+//     asks for another version (or none) is left as it is, and so is one that cannot be read any more, and one that a use of
+//     the plugin is queued or runs in, which is about to write it: the error says which, as an ErrUndoChanged (an
+//     *UndoChangedError).
 //   - The group remembers its former version only while it remembers the version that the change gave it: a later change of the
 //     group is not undone with this one, and the group is not touched by the change that it is not the one of.
 //
@@ -645,8 +647,10 @@ func (m *EnvModel) UndoGroupUse(ctx context.Context, u *GroupUse) ([]*VfoxTask, 
 		if !now.Known && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		// The name of the change stands for itself where what vfox wrote for it was not read.
-		if !now.Known || now.Version != cmp.Or(task.Wrote(), u.Version) {
+		// The name of the change stands for itself where what vfox wrote for it was not read. A use of the plugin in the project
+		// that is queued or runs is about to write its file, so that what it says now is not what it will.
+		if !now.Known || now.Version != cmp.Or(task.Wrote(), u.Version) ||
+			m.aboutToBeSet(vfox.VfoxCommand{Sdk: u.Sdk, WorkingDirectory: folder}) {
 			changed = append(changed, folder)
 			continue
 		}

@@ -257,8 +257,9 @@ func environmentPath(environment, path string) string {
 	switch {
 	case environment == "":
 		return path
-	case path == "/api/inventory", path == "/api/doctor", path == "/api/tasks", path == "/api/tasks/finished",
-		path == "/api/plugins", path == "/api/settings", path == "/api/config", path == "/api/projects",
+	case path == "/api/inventory", path == "/api/doctor", path == "/api/doctor/ignore", path == "/api/tasks", path == "/api/tasks/finished",
+		path == "/api/plugins", path == "/api/settings", path == "/api/config", path == "/api/storage", path == "/api/projects",
+		path == "/api/groups", path == "/api/groups/members", path == "/api/groups/use", path == "/api/groups/versions",
 		path == "/api/projects/install", path == "/api/scene", path == "/api/system", path == "/api/shells",
 		path == "/api/vfox/installer", path == "/api/notices", path == "/api/plan", path == "/api/plan/apply",
 		path == "/api/plan/cancel", path == "/api/plan/undo",

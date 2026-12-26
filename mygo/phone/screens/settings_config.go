@@ -359,12 +359,13 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 
 // settingsResetConfig takes a key back to its default, and offers its value back, where it had one.
 func (r *Root) settingsResetConfig(key, value string) {
-	place := r.service.Place()
+	subject := r.subjectOf(key)
+	place := subject.place
 	// The changes of the key, the reset among them, which an Undo expects no more of: one that is asked for since stays,
 	// though the computer may not have made it yet.
 	writes := r.service.ConfigWrites(place, key) + 1
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.DeleteConfig(ctx, key); err != nil {
+		if err := r.service.DeleteConfigAt(ctx, place, key); err != nil {
 			return r.sayRefusal(err)
 		}
 		if value == "" {
@@ -378,17 +379,17 @@ func (r *Root) settingsResetConfig(key, value string) {
 			if unread == nil {
 				snack.Action = once("actionUndo")
 				snack.OnAction = func() {
-					r.Do(func(ctx context.Context) error {
+					r.service.DoUndo(func(ctx context.Context) error {
 						now, err := r.configAt(ctx, place, key)
 						if err != nil {
-							return r.unchecked(err)
+							return r.unchecked(subject, err)
 						}
 						if now != after || r.service.ConfigWrites(place, key) != writes {
-							r.sayNotUndone("undoChangedSince")
+							r.sayLeft(subject, once("undoChangedSince"))
 							return nil
 						}
-						return r.sayRefusal(r.service.PutConfigAt(ctx, place, key, value))
-					}, "")
+						return r.writeFailed(subject, r.service.PutConfigAt(ctx, place, key, value))
+					})
 				}
 			}
 			r.env.ShowSnackbar(snack)

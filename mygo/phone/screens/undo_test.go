@@ -27,11 +27,28 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
-// undoKept is what the phone says where it undoes nothing, and undoUnread what it says where it cannot read what it checks.
+// undoKept is why the phone says that it undoes nothing where what was done was changed since, and undoUnread where it cannot read
+// what it checks.
 const (
 	undoKept   = "Not undone: it was changed since"
 	undoUnread = "Could not check it, so it was not undone."
 )
+
+// The things that the actions of these tests take away, as the phone names them where an Undo leaves them.
+const (
+	globalGo  = "Global version of go"
+	aliasGo   = "Alias latest of go"
+	nodejsApp = "nodejs in app"
+	proxyURL  = "proxy.url"
+)
+
+// leftAs is what the phone says where an Undo leaves item, for reason.
+func leftAs(item, reason string) string { return item + " · " + reason }
+
+// saysLeft reports whether the frame says that an Undo leaves something for reason.
+func saysLeft(tt *ui.Tester, reason string) bool {
+	return slices.ContainsFunc(tt.Texts(), func(text string) bool { return strings.HasSuffix(text, leftAs("", reason)) })
+}
 
 // finishTasks ends every task of the computer, which succeeded, as the computer does with what it ran.
 func finishTasks(fake *sdkFake) {
@@ -60,7 +77,7 @@ func change(fake *sdkFake, edit func()) {
 // computer or from another device, stays, and the phone says that it undid nothing.
 func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 	// undoes presses Undo once the one task of the action has ended, and expects no other task.
-	undoes := func(t *testing.T, tt *ui.Tester, fake *sdkFake) {
+	undoes := func(t *testing.T, tt *ui.Tester, fake *sdkFake, item string) {
 		t.Helper()
 		// The snack bar of the end of the task comes in above the Undo, which has it move: let it get there.
 		tt.Advance(time.Second)
@@ -68,7 +85,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 		if err := tt.Click("Undo"); err != nil {
 			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 		}
-		sdkWaitText(t, tt, undoKept)
+		sdkWaitText(t, tt, leftAs(item, undoKept))
 		sdkSettle(tt)
 		if got := sdkTaskRequests(t, fake); len(got) != 1 {
 			t.Errorf("the undo wrote over what was changed since: %+v", got)
@@ -99,7 +116,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 		change(fake, func() {
 			fake.Inventory.Installed.Value[0].Current, fake.Inventory.Installed.Value[0].HasCurrent = "1.21.0", true
 		})
-		undoes(t, tt, fake)
+		undoes(t, tt, fake, globalGo)
 	})
 
 	t.Run("an alias", func(t *testing.T) {
@@ -122,7 +139,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 		sdkWaitText(t, tt, "Removed alias latest")
 		// Meanwhile the alias was named again, for another version.
 		change(fake, func() { fake.Aliases["go"] = []remote.VersionAlias{{Sdk: "go", Alias: "latest", Target: "go@1.21.0"}} })
-		undoes(t, tt, fake)
+		undoes(t, tt, fake, aliasGo)
 	})
 
 	t.Run("a tool of a project", func(t *testing.T) {
@@ -143,7 +160,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 		change(fake, func() {
 			fake.Projects.Projects[0].Tools[0] = remote.ProjectTool{Sdk: "nodejs", Required: "20.19.5", Current: "20.19.5", Plugin: true}
 		})
-		undoes(t, tt, fake)
+		undoes(t, tt, fake, nodejsApp)
 	})
 
 	t.Run("a value of the configuration", func(t *testing.T) {
@@ -163,7 +180,7 @@ func TestAnUndoKeepsWhatWasChangedSince(t *testing.T) {
 		if err := tt.Click("Undo"); err != nil {
 			t.Fatalf("Click(Undo): %v", err)
 		}
-		tsWaitText(t, tt, undoKept)
+		tsWaitText(t, tt, leftAs(proxyURL, undoKept))
 		tsSettle(tt)
 		for _, call := range configCalls(f) {
 			if call == `PUT /api/config {"key":"proxy.url","value":"http://proxy:3128"}` {
@@ -342,7 +359,7 @@ func TestAnUndoKeepsWhatATaskStartedSinceWrites(t *testing.T) {
 			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 		}
 		sdkWait(t, tt, "the Undo neither writes nor says that it does not", func() bool {
-			return len(sdkTaskRequests(t, fake)) > 1 || sdkHasText(tt, undoKept)
+			return len(sdkTaskRequests(t, fake)) > 1 || saysLeft(tt, undoKept)
 		})
 		sdkSettle(tt)
 		return len(sdkTaskRequests(t, fake)) > 1
@@ -523,7 +540,7 @@ func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
 			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 		}
 		sdkWait(t, tt, "the Undo neither writes nor says that it does not", func() bool {
-			return len(sdkTaskRequests(t, fake)) > 1 || sdkHasText(tt, undoKept)
+			return len(sdkTaskRequests(t, fake)) > 1 || saysLeft(tt, undoKept)
 		})
 		sdkSettle(tt)
 		if got := sdkTaskRequests(t, fake); len(got) != 1 {
@@ -586,7 +603,7 @@ func TestAnUndoReadsAnewWhatItChecks(t *testing.T) {
 			t.Fatalf("Click(Undo): %v", err)
 		}
 		tsWaitUntil(t, tt, "the Undo neither writes nor says that it does not", func() bool {
-			return len(configCalls(f)) > 1 || tsHas(tt, undoKept)
+			return len(configCalls(f)) > 1 || saysLeft(tt, undoKept)
 		})
 		tsSettle(tt)
 		if want := []string{"DELETE /api/config proxy.url"}; !slices.Equal(configCalls(f), want) {
@@ -603,7 +620,7 @@ func TestAnUndoWritesNothingWhereWhatItChecksCannotBeRead(t *testing.T) {
 			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 		}
 		sdkWait(t, tt, "the Undo neither writes nor says that it does not", func() bool {
-			return len(sdkTaskRequests(t, fake)) > 1 || sdkHasText(tt, undoUnread)
+			return len(sdkTaskRequests(t, fake)) > 1 || saysLeft(tt, undoUnread)
 		})
 		sdkSettle(tt)
 		if got := sdkTaskRequests(t, fake); len(got) != 1 {
@@ -714,7 +731,7 @@ func TestAnUndoDoesNotRestoreWhenTheComputerReadNoValue(t *testing.T) {
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 	}
-	sdkWaitText(t, tt, "There was no value to restore.")
+	sdkWaitText(t, tt, leftAs(globalGo, "There was no value to restore."))
 	sdkSettle(tt)
 	if got := sdkTaskRequests(t, fake); len(got) != 1 {
 		t.Errorf("the Undo restored a value that the computer said was not set: %+v", got[1:])
@@ -735,7 +752,7 @@ func TestAnUndoDoesNotUseTheShownValueWhenTheComputerCouldNotReadIt(t *testing.T
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 	}
-	sdkWaitText(t, tt, undoUnread)
+	sdkWaitText(t, tt, leftAs(globalGo, undoUnread))
 	sdkSettle(tt)
 	if got := sdkTaskRequests(t, fake); len(got) != 1 {
 		t.Errorf("the Undo restored a possibly stale value: %+v", got[1:])
@@ -755,7 +772,7 @@ func TestAnUndoDoesNotUseTheShownValueWhenANewerComputerHasForgottenTheTask(t *t
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
 	}
-	sdkWaitText(t, tt, undoUnread)
+	sdkWaitText(t, tt, leftAs(globalGo, undoUnread))
 	sdkSettle(tt)
 	if got := sdkTaskRequests(t, fake); len(got) != 1 {
 		t.Errorf("the Undo restored a value from a task the computer had forgotten: %+v", got[1:])
@@ -861,7 +878,7 @@ func TestAnUndoWritesBackWhatWasChosenBeforeTheAction(t *testing.T) {
 	t.Run("the version was to be given up already", func(t *testing.T) {
 		tt, fake := stopped(t, earlier(remote.OperationUnuse, "go", "", "", remote.TaskQueued, ""), done)
 		equal(t, wrote(t, tt, fake), nil)
-		sdkWaitText(t, tt, undoKept)
+		sdkWaitText(t, tt, leftAs(globalGo, undoKept))
 	})
 
 	t.Run("a version that an alias was to be given to", func(t *testing.T) {
@@ -931,6 +948,6 @@ func TestAnUndoWritesBackWhatWasChosenBeforeTheAction(t *testing.T) {
 		}
 		acted(t, tt, fake, func() { goGone(fake) })
 		equal(t, wrote(t, tt, fake), nil)
-		sdkWaitText(t, tt, undoKept)
+		sdkWaitText(t, tt, leftAs(globalGo, undoKept))
 	})
 }

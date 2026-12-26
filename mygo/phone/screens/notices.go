@@ -90,7 +90,13 @@ func snapshotOf(res func() app.Resource[notice.Snapshot]) func() notice.Snapshot
 // computer changed the other way. It never asks first. The mark, and its undo, are made at the place where the person was when
 // they pressed.
 func (r *Root) markNotices(place app.Place, read bool, ids []string, all bool) {
-	r.service.MarkNoticesAt(place, read, ids, all, func(changed []string) {
+	r.service.MarkNoticesAt(place, read, ids, all, r.saysMarked(place, read))
+}
+
+// saysMarked is what says which notices the computer changed as they were marked read, or new again, at place, with the Undo
+// that marks exactly those the other way.
+func (r *Root) saysMarked(place app.Place, read bool) func(changed []string) {
+	return func(changed []string) {
 		if len(changed) == 0 {
 			return
 		}
@@ -101,11 +107,11 @@ func (r *Root) markNotices(place app.Place, read bool, ids []string, all bool) {
 				// Of the marks, the last is the one that can be undone: it takes the place of the one before it.
 				Group: "notice-marks",
 				OnAction: func() {
-					r.markNotices(place, !read, changed, false)
+					r.service.UndoMarkNoticesAt(place, !read, changed, r.saysMarked(place, !read))
 				},
 			})
 		})
-	})
+	}
 }
 
 // focusHandle is a button that the keyboard focus can go to: the one that marks a notice, or the one of the header of the overview that opens

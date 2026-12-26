@@ -88,7 +88,7 @@ func (v *TaskView) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer func
 // EnqueueWithRemake queues command like Enqueue, with a finalizer and a way to make
 // the command again for a retry (see TaskQueue.EnqueueWithRemake).
 func (v *TaskView) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
-	return v.queue.enqueueTask(v.lane, command, finalizer, remake, nil, false)
+	return v.queue.enqueueTask(v.lane, command, finalizer, remake, nil, false, nil)
 }
 
 // EnqueueWatched queues command like Enqueue, and has the queue read the installed SDKs of the environment just before it
@@ -96,7 +96,15 @@ func (v *TaskView) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(),
 // plugin changed, which the undo of a plan takes back and nothing else. An identical command that is queued already stands
 // for this one, as for Enqueue, and has nothing read around it.
 func (v *TaskView) EnqueueWatched(command vfox.VfoxCommand) *VfoxTask {
-	return v.queue.enqueueTask(v.lane, command, nil, nil, nil, true)
+	return v.queue.enqueueTask(v.lane, command, nil, nil, nil, true, nil)
+}
+
+// EnqueueGated queues command like Enqueue, and has the queue ask gate just before the command starts, with its locks held: where
+// gate fails, the task fails with its error and nothing runs. A retry of the task asks again. An identical command that is queued
+// already stands for this one, as for Enqueue, and is not asked; and one that is queued with a gate, and is asked for again
+// without, is not asked either.
+func (v *TaskView) EnqueueGated(command vfox.VfoxCommand, gate func(context.Context) error) *VfoxTask {
+	return v.queue.enqueueTask(v.lane, command, nil, nil, nil, false, gate)
 }
 
 // ActiveTask returns the active task of the environment matching the given

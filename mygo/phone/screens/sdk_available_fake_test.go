@@ -77,8 +77,24 @@ type availComputer struct {
 	refusals map[string]availRefusal
 	// hold, when not nil, keeps every read waiting until it is closed, so that a test
 	// can show the loading (see holdReads).
-	hold  chan struct{}
-	calls []availCall
+	hold chan struct{}
+	// undoGate, when not nil, keeps the answer to the undo of a plan waiting until it is closed (see holdUndo).
+	undoGate chan struct{}
+	calls    []availCall
+}
+
+// holdUndo makes the computer keep its answer to the undo of a plan, which it has recorded, until the returned function is
+// called, or the test ends.
+func (f *availComputer) holdUndo(t *testing.T) func() {
+	t.Helper()
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.undoGate = gate
+	f.mu.Unlock()
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	return release
 }
 
 // availRefusal is how the computer answers a request that it refuses: its status, and the body that it writes, which is JSON with the
@@ -155,6 +171,11 @@ func (f *availComputer) serve(w http.ResponseWriter, req *http.Request) {
 	path := req.URL.Path
 	if req.Method != http.MethodGet {
 		f.calls = append(f.calls, availCall{Method: req.Method, Path: req.URL.RequestURI(), Body: string(body)})
+	}
+	if gate := f.undoGate; gate != nil && path == "/api/plan/undo" {
+		f.mu.Unlock()
+		<-gate
+		f.mu.Lock()
 	}
 	if refusal, refused := f.refusals[req.Method+" "+path]; refused {
 		w.Header().Set("Content-Type", "application/json")

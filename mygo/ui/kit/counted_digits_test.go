@@ -26,6 +26,7 @@ import (
 	"runtime"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -142,7 +143,48 @@ func TestTheDigitsOfTheFontAreAllAsWideOnTheRunnerOfCI(t *testing.T) {
 // narrowest of proportional figures, take the room of the 0: the system fonts of macOS and of Windows' Medium weight have proportional figures
 // where they are not asked for. And it gives each digit the room of the widest, which a font that was asked may still not have them all as wide:
 // Segoe UI Semibold, which Windows draws a Medium weight with, leaves its 7 narrower than its other digits.
+//
+// The fonts of the machines that run the tests cannot be counted on to show either, as the digits of the Linux fonts are all as wide
+// whether asked or not: the widths here are those of a font that has them only where they are asked for, and a 7 that is narrower
+// still.
 func TestACounterSetsEveryDigitInTheSameRoomOnEverySystem(t *testing.T) {
+	const zero, narrow, seven = 8, 5, 6
+	for _, scale := range []float32{1, 2} {
+		for _, style := range []TextStyle{Type(LabelLarge), Type(BodyLarge), Type(TitleSmall)} {
+			for d := '0'; d <= '9'; d++ {
+				if got := s.Resolve(counterAttrs(style, scale, d)).FontFeatures(); got != "tnum" {
+					t.Errorf("the %c of a counter is shaped with the features %q, and not the figures that are all as wide", d, got)
+				}
+			}
+			if got := s.Resolve(counterAttrs(style, scale, 'x')).FontFeatures(); got != "" {
+				t.Errorf("what is no digit is shaped with the features %q", got)
+			}
+			asked := map[string]string{}
+			c := &counting{widths: map[rune]float32{}, layouts: map[rune]*ui.TextLayout{}, measure: func(text string, attrs s.Attr) float32 {
+				asked[text] = s.Resolve(attrs).FontFeatures()
+				switch {
+				case text == "7":
+					return seven
+				case text == "1" && asked[text] != "tnum":
+					return narrow
+				}
+				return zero
+			}}
+			for d := '0'; d <= '9'; d++ {
+				if got := c.width(Ctx{}, style, scale, d); got != zero {
+					t.Errorf("a style of %v dp at a text scale of %v: the %c of a counter has %v dp of room, and the widest digit is %v dp", style.Size, scale, d, got, zero)
+				}
+				if asked[string(d)] != "tnum" {
+					t.Errorf("the %c of a counter is measured with the features %q, and drawn with others", d, asked[string(d)])
+				}
+			}
+		}
+	}
+}
+
+// The font that the windows draw in, as it is asked for the figures that are all as wide, sets the 1 and the 0 of a counter in one
+// room, where the font has such figures; on the runners of CI, whose fonts have them, it must.
+func TestTheFontSetsTheFiguresThatACounterAsksForAsWide(t *testing.T) {
 	for _, scale := range []float32{1, 2} {
 		w := newWrapWindow(t, wrapControls[0], "0", 0, scale, false, 300, 100)
 		k := Ctx{Env: w.env}
@@ -153,13 +195,6 @@ func TestACounterSetsEveryDigitInTheSameRoomOnEverySystem(t *testing.T) {
 					t.Skipf("the font that %q resolves to has no figures that are all as wide", UIFamilies)
 				}
 				t.Errorf("a style of %v dp at a text scale of %v: the 1 of a counter is %v dp wide and its 0 is %v dp on %s: the figures that are all as wide were not set", style.Size, scale, one, zero, runtime.GOOS)
-			}
-			c := &counting{widths: map[rune]float32{}, layouts: map[rune]*ui.TextLayout{}}
-			room := c.width(k, style, scale, '0')
-			for d := '0'; d <= '9'; d++ {
-				if got, wide := c.width(k, style, scale, d), glyph(d); got != room || wide > room {
-					t.Errorf("a style of %v dp at a text scale of %v on %s: the %c of a counter is %v dp wide and has %v dp of room, and the 0 has %v dp", style.Size, scale, runtime.GOOS, d, wide, got, room)
-				}
 			}
 		}
 	}

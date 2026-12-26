@@ -42,9 +42,15 @@ import (
 // the project of the test uses that Maven only.
 func projectRunner() *testsupport.FakeProcessRunner {
 	return testsupport.FixtureRunner().
-		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ └──22.21.0\n└─┬maven\n  └──3.9.16\n"}).
-		On("current", core.ProcessOutput{Stdout: "nodejs -> N/A \nmaven -> 3.9.16\n"})
+		On("list", core.ProcessOutput{Stdout: projectList}).
+		On("current", core.ProcessOutput{Stdout: projectCurrent})
 }
+
+// What `vfox list` says on the computer of the tests of the projects, and `vfox current` outside of a project.
+const (
+	projectList    = "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ └──22.21.0\n└─┬maven\n  └──3.9.16\n"
+	projectCurrent = "nodejs -> N/A \nmaven -> 3.9.16\n"
+)
 
 // projectFolder is a folder of a project called my-app, whose .vfox.toml holds
 // content.

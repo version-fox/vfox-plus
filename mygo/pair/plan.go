@@ -18,6 +18,7 @@
 package pair
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -136,7 +137,9 @@ type PlanTasksDTO struct {
 
 // PlanSkippedDTO is a task of a run that succeeded and that its undo does not take back. Reason is unknown where what was there
 // before the task is not known, unwritable where what a use replaced cannot be written back as it was, ambiguous for an
-// installation that did not add exactly one version, and invalid for a name that vfox does not take; Message says it in words.
+// installation that did not add exactly one version, invalid for a name that vfox does not take, changed where what a use set
+// is not there any more, unread where it cannot be read, and inUse for an installation, or the addition of a plugin, of what a
+// use that is not taken back may still point at; Message says it in words.
 type PlanSkippedDTO struct {
 	Task    int    `json:"task"`
 	Line    string `json:"line"`
@@ -364,7 +367,7 @@ var errPlanUndone = errors.New("this plan was taken back already")
 
 // servePlanCancel cancels the tasks of a run that have not ended (POST {id}), and answers them.
 func (s *Server) servePlanCancel(writer http.ResponseWriter, request *http.Request) {
-	s.planRunRequest(writer, request, func(model *state.EnvModel, run *planRun) (planOutcome, error) {
+	s.planRunRequest(writer, request, func(_ context.Context, model *state.EnvModel, run *planRun) (planOutcome, error) {
 		run.run.Cancel(model)
 		return planOutcome{tasks: run.run.Tasks}, nil
 	})
@@ -373,18 +376,20 @@ func (s *Server) servePlanCancel(writer http.ResponseWriter, request *http.Reque
 // servePlanUndo queues what takes back what the tasks of a run that succeeded did (POST {id}), the last first: 201 with the tasks
 // that take back, the tasks of the run that this undo dealt with (undone) and those that succeeded and are not taken back, with
 // why (skipped). A task is dealt with once, whenever it ended: an undo that comes after a task that was still running takes that
-// one back, and 409 says that the run was taken back only where it has no task left that succeeded and was not dealt with.
+// one back, and 409 says that the run was taken back only where it has no task left that succeeded and was not dealt with. What a
+// use set is read before it is put back, for no longer than the request may take: nothing is taken back where that runs out. It
+// goes on where the client is gone.
 func (s *Server) servePlanUndo(writer http.ResponseWriter, request *http.Request) {
-	s.planRunRequest(writer, request, func(model *state.EnvModel, run *planRun) (planOutcome, error) {
+	s.planRunRequest(writer, request, func(ctx context.Context, model *state.EnvModel, run *planRun) (planOutcome, error) {
 		if run.run.TakenBack() {
 			return planOutcome{}, errPlanUndone
 		}
-		undo, err := model.UndoPlanRun(run.run)
+		undo, err := model.UndoPlanRun(ctx, run.run)
 		return planOutcome{tasks: undo.Tasks, undone: undo.Undone, skipped: undo.Skipped}, err
 	})
 }
 
-func (s *Server) planRunRequest(writer http.ResponseWriter, request *http.Request, act func(*state.EnvModel, *planRun) (planOutcome, error)) {
+func (s *Server) planRunRequest(writer http.ResponseWriter, request *http.Request, act func(context.Context, *state.EnvModel, *planRun) (planOutcome, error)) {
 	if !s.requireSession(writer, request) {
 		return
 	}
@@ -408,14 +413,15 @@ func (s *Server) planRunRequest(writer http.ResponseWriter, request *http.Reques
 		refuse(writer, http.StatusNotFound, CodeNoSuchPlanRun, "No such plan.")
 		return
 	}
-	ctx, cancel := patience(request)
+	// A cancel or an undo is not given up with the request: an undo would take nothing back, and say nothing of it.
+	ctx, cancel := regardless(request)
 	defer cancel()
 	var outcome planOutcome
 	var err error
 	if !within(ctx, func() {
 		run.mu.Lock()
 		defer run.mu.Unlock()
-		outcome, err = act(model, run)
+		outcome, err = act(ctx, model, run)
 	}) {
 		refuseTimeout(writer, "The computer did not answer in time.")
 		return

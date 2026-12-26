@@ -362,6 +362,12 @@ func (a *App) undoSkippedText(skipped *state.UndoSkippedError) string {
 			reason = a.T("planUndoSkipUnwritable")
 		case skip.Reason == state.UndoAmbiguous:
 			reason = a.T("planUndoSkipAmbiguous")
+		case skip.Reason == state.UndoChanged:
+			reason = a.T("planUndoSkipChanged")
+		case skip.Reason == state.UndoUnread:
+			reason = a.T("planUndoSkipUnread")
+		case skip.Reason == state.UndoInUse:
+			reason = a.T("planUndoSkipInUse")
 		case skip.Err != nil:
 			reason = skip.Err.Error()
 		default:

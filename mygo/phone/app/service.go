@@ -379,6 +379,30 @@ func (s *Service) RefreshDetection(name string) {
 	s.touch(func() { s.detections.mark(func(key string) bool { return key == name }) })
 }
 
+// undoTimeout is how long the calls of an Undo have, all of them together: the computer gives any one of them two minutes.
+const undoTimeout = 5 * time.Minute
+
+// DoUndo is Do for an Undo, which goes on while the app is in the background, unlike the other calls: the person may leave as
+// soon as they have pressed it, and what was not written then would be left as it is, and what the computer did not take back
+// unsaid, without a word. Its context ends after undoTimeout. A computer that the phone has left is sent nothing all the same
+// (see callThere).
+func (s *Service) DoUndo(fn func(ctx context.Context) error) {
+	s.mu.Lock()
+	calls := s.reqCtx
+	s.mu.Unlock()
+	go func() {
+		ctx, cancel := undoContext(calls)
+		defer cancel()
+		s.report(fn(ctx))
+	}()
+}
+
+// undoContext is the context of an Undo that is made while calls is the one of the other calls: it is not cancelled with them,
+// as Suspend cancels them, and it is over after undoTimeout.
+func undoContext(calls context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(calls), undoTimeout)
+}
+
 // Do runs fn on a goroutine, with the request context of the service, and reports
 // its error to the window as a Notice. It is for the calls that change the
 // computer, which wait for the network. The error of a call that the app's
@@ -540,7 +564,7 @@ func (s *Service) stop() {
 }
 
 // Suspend is called when the app goes to the background. The event stream ends and
-// the calls in flight are cancelled; the loads that they were are read again after
+// the calls in flight are cancelled, but for those of an Undo (DoUndo); the loads that they were are read again after
 // Resume, when the resources are read next. A renewal of the session that is under
 // way goes on, as the computer has replaced the session already (see
 // service_renew.go).

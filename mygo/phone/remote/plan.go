@@ -146,6 +146,12 @@ const (
 	PlanSkipAmbiguous = "ambiguous"
 	// PlanSkipInvalid is a name that vfox does not take, which Message says in vfox's own words.
 	PlanSkipInvalid = "invalid"
+	// PlanSkipChanged is that what a use set is not there any more: it was changed since, here or elsewhere.
+	PlanSkipChanged = "changed"
+	// PlanSkipUnread is that what is there could not be read, so that nothing says that it is still what a use set.
+	PlanSkipUnread = "unread"
+	// PlanSkipInUse is an installation, or the addition of a plugin, of what a use that is not taken back may still point at.
+	PlanSkipInUse = "inUse"
 )
 
 // PlanSkipped is a task of a run that succeeded and that its undo does not take back, as a wrong guess of what to put back would

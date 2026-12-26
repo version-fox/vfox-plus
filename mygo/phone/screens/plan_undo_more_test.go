@@ -24,6 +24,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -104,10 +106,9 @@ func TestTheUndoOfAPlanNamesTheFirstFourCommandsItLeftAndCountsTheRest(t *testin
 }
 
 // The bar is the same where the computer answers a long list and the window shows it: the first four commands, how many more there are
-// where there are more, and nothing of the others. It is kept as a bar that offers an action is, which stays past the four seconds of one
-// that only says something and goes after the eight of the one that offers an action, however many commands it says: what it says is
-// what the person is not to lose, and a longer bar is no reason to take it away sooner.
-func TestTheBarThatSaysWhatTheUndoLeftNamesFourCommandsSaysHowManyMoreAndStaysKept(t *testing.T) {
+// where there are more, and nothing of the others. It stays until it is dismissed, however many commands it says: what it says is what the
+// person is not to lose.
+func TestTheBarThatSaysWhatTheUndoLeftNamesFourCommandsSaysHowManyMoreAndStaysUntilClosed(t *testing.T) {
 	for _, window := range planUndoWindows {
 		for _, n := range []int{4, 5, 9} {
 			t.Run(fmt.Sprintf("%s/%d", window.language, n), func(t *testing.T) {
@@ -124,29 +125,37 @@ func TestTheBarThatSaysWhatTheUndoLeftNamesFourCommandsSaysHowManyMoreAndStaysKe
 						}
 					}
 				}
-				// Kept: it is there where a bar that only says something is gone, and it goes in the end.
-				tt.Advance(5 * time.Second)
-				if !hasText(tt, said) {
-					t.Errorf("the bar is gone five seconds on; the frame shows %q", tt.Texts())
-				}
-				tt.Advance(5 * time.Second)
-				if hasText(tt, said) {
-					t.Errorf("the bar stays for good; the frame shows %q", tt.Texts())
-				}
+				closedByHand(t, tt, window, said)
 			})
 		}
 	}
 }
 
+// closedByHand checks that the bar that says said is there a minute on, and that the person closes it.
+func closedByHand(t *testing.T, tt *ui.Tester, window phoneWindow, said string) {
+	t.Helper()
+	tt.Advance(time.Minute)
+	if !hasText(tt, said) {
+		t.Fatalf("the bar went by itself; the frame shows %q", tt.Texts())
+	}
+	if err := tt.Click(i18n.TextIn(window.language, "actionClose")); err != nil {
+		t.Fatalf("closing the bar: %v; the frame shows %q", err, tt.Texts())
+	}
+	tt.Advance(time.Second)
+	if hasText(tt, said) {
+		t.Errorf("the bar is there after it was closed; the frame shows %q", tt.Texts())
+	}
+}
+
 // planSnackHeights are the heights of the bar, in dp as it is drawn, in the narrowest window at the largest text (360 by 780 dp, text at
 // 200 %), for four of the commands of planManySkips and for nine of them. A line of its text is 40 dp, the 20 dp of the body text of the
-// theme at that scale, and the bar is its lines and 6 dp above and below them (kit/snackbar.go). In English the four are 13 lines and
-// 532 dp, and the nine, which are the four and the line that counts the others, 14 lines and 572 dp, 73 % of the window; in Chinese the
-// four are 11 lines and 452 dp, and the nine 12 lines and 492 dp. The bar that named every command was 27 lines and 1092 dp at nine of
-// them in English, and 23 lines and 932 dp in Chinese: taller than the 780 dp of the window.
+// theme at that scale, and the bar is its lines and 6 dp above and below them (kit/snackbar.go). Beside its button that closes it, in English
+// the four are 15 lines and 612 dp, and the nine, which are the four and the line that counts the others, 16 lines and 652 dp, 84 % of the
+// window; in Chinese the four are 14 lines and 572 dp, and the nine 15 lines and 612 dp. A bar that named every command is taller than the
+// 780 dp of the window: without that button it was 27 lines and 1092 dp at nine of them in English, and 23 lines and 932 dp in Chinese.
 var planSnackHeights = map[i18n.Language]struct{ four, nine float32 }{
-	i18n.English: {four: 532, nine: 572},
-	i18n.Chinese: {four: 452, nine: 492},
+	i18n.English: {four: 612, nine: 652},
+	i18n.Chinese: {four: 572, nine: 612},
 }
 
 // The bar of nine commands is no taller than the bar of four and one line, in the narrowest window at the largest text, in either

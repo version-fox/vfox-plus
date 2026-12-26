@@ -17,6 +17,7 @@ package state_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -29,6 +30,7 @@ import (
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -38,10 +40,15 @@ func groupModel(t *testing.T) (*state.EnvModel, settings.SettingsStore) {
 	return groupModelOn(t, playsNodeProjects(projectRunner()))
 }
 
+// nodeProjectList is what `vfox list` says on the computer of the tests of the groups.
+const nodeProjectList = "All installed sdk versions\n├─┬nodejs\n│ ├──24.11.1\n│ ├──22.21.0 [alias: lts]\n│ └──16.20.2\n└─┬maven\n  └──3.9.16\n"
+
 // playsNodeProjects has runner write the file of a project where vfox is asked to use a version of Node.js there, or to take
-// it out, as vfox does before it ends.
+// it out, as vfox does before it ends, and put in effect in a project what its file asks for where that is installed.
 func playsNodeProjects(runner *testsupport.FakeProcessRunner) *testsupport.FakeProcessRunner {
-	return runner.PlayProjectUse("nodejs", map[string]string{"20": "20", "22.21.0": "22.21.0", "24.11.1": "24.11.1"})
+	return runner.On("list", core.ProcessOutput{Stdout: nodeProjectList}).
+		PlayProjectCurrent("nodejs -> N/A \nmaven -> 3.9.16\n", vfox.ParseInstalledTree(nodeProjectList)).
+		PlayProjectUse("nodejs", map[string]string{"16.20.2": "16.20.2", "22.21.0": "22.21.0", "24.11.1": "24.11.1"})
 }
 
 // groupModelOn is groupModel for a vfox that the test plays.
@@ -160,7 +167,7 @@ func TestRestoringAGroupKeepsItsVersionsOrderAndPlace(t *testing.T) {
 	_, _ = model.AddToGroup("b", x)
 	_, _ = model.AddToGroup("b", z)
 	model.UpdatePreference(func(current settings.EnvironmentSettings) settings.EnvironmentSettings {
-		current.Groups[1].Versions = map[string]string{"nodejs": "20.19.0"}
+		current.Groups[1].Versions = map[string]string{"nodejs": "16.20.2"}
 		return current
 	})
 	want := store.Load().Groups[1]
@@ -189,7 +196,7 @@ func TestARestoredGroupHoldsEachListedProjectOnceAndOnlyValidVersions(t *testing
 		// A folder that is named again later, not next to itself, is one project; the folder that is not listed is none of
 		// the projects of the person, and the one that another group has stays in that group.
 		Projects: []string{first, second, first, "/etc", taken, second},
-		Versions: map[string]string{"nodejs": "20.19.0", "--evil\nflag": "1", "java": "1 2;rm -rf /", "": "1", "maven": ""},
+		Versions: map[string]string{"nodejs": "16.20.2", "--evil\nflag": "1", "java": "1 2;rm -rf /", "": "1", "maven": ""},
 	}
 	if err := model.RestoreGroup(back, 0); err != nil {
 		t.Fatal(err)
@@ -198,7 +205,7 @@ func TestARestoredGroupHoldsEachListedProjectOnceAndOnlyValidVersions(t *testing
 	if len(got) != 2 || got[0].Name != "web" || !reflect.DeepEqual(got[0].Projects, []string{first, second}) || !reflect.DeepEqual(got[1].Projects, []string{taken}) {
 		t.Fatalf("%+v", got)
 	}
-	if !reflect.DeepEqual(got[0].Versions, map[string]string{"nodejs": "20.19.0"}) {
+	if !reflect.DeepEqual(got[0].Versions, map[string]string{"nodejs": "16.20.2"}) {
 		t.Errorf("what a group holds is what a command can be made of: %v", got[0].Versions)
 	}
 }
@@ -308,7 +315,7 @@ func TestAMemberWithoutAFolderOrAWritableOneIsSaid(t *testing.T) {
 func TestAVersionOfAGroupIsUsedInItsProjectsAndCanBeUndone(t *testing.T) {
 	model, store := groupModel(t)
 	_ = model.CreateGroup("g")
-	first := projectFolder(t, "[tools]\nnodejs = \"20\"\n")
+	first := projectFolder(t, "[tools]\nnodejs = \"16.20.2\"\n")
 	second := projectFolder(t, "")
 	gone := first + "-gone"
 	for _, folder := range []string{first, second, gone} {
@@ -326,7 +333,7 @@ func TestAVersionOfAGroupIsUsedInItsProjectsAndCanBeUndone(t *testing.T) {
 			t.Errorf("%d: %q in %q", i, line, use.Tasks[i].Command.WorkingDirectory)
 		}
 	}
-	if use.Before[first].Version != "20" || use.Before[second].Version != "" {
+	if use.Before[first].Version != "16.20.2" || use.Before[second].Version != "" {
 		t.Errorf("what they asked for before: %+v", use.Before)
 	}
 	if got := store.Load().Groups[0].Versions["nodejs"]; got != "22.21.0" {
@@ -342,7 +349,7 @@ func TestAVersionOfAGroupIsUsedInItsProjectsAndCanBeUndone(t *testing.T) {
 	}
 	for _, task := range undo {
 		<-task.Done()
-		want := "vfox use --project nodejs@20"
+		want := "vfox use --project nodejs@16.20.2"
 		if task.Command.WorkingDirectory == second {
 			want = "vfox unuse --project nodejs"
 		}
@@ -358,11 +365,11 @@ func TestAVersionOfAGroupIsUsedInItsProjectsAndCanBeUndone(t *testing.T) {
 func TestAProjectWhoseVersionWasNotReadIsLeftAsItIsByTheUndoOfAGroupUse(t *testing.T) {
 	model, store := groupModel(t)
 	_ = model.CreateGroup("g")
-	read := listedProject(t, model, "[tools]\nnodejs = { version = \"20\", unlink = true }\n")
+	read := listedProject(t, model, "[tools]\nnodejs = { version = \"16.20.2\", unlink = true }\n")
 	empty := listedProject(t, model, "")
-	// The file cannot be read, so that what it asks for is not known: it asks for 20, and an undo that took it for "nothing"
-	// would unuse the 20.
-	unread := listedProject(t, model, "[tools\nnodejs = \"20\"\n")
+	// The file cannot be read, so that what it asks for is not known: it asks for 16.20.2, and an undo that took it for "nothing"
+	// would unuse it.
+	unread := listedProject(t, model, "[tools\nnodejs = \"16.20.2\"\n")
 	for _, folder := range []string{read, empty, unread} {
 		if _, err := model.AddToGroup("g", folder); err != nil {
 			t.Fatal(err)
@@ -372,7 +379,7 @@ func TestAProjectWhoseVersionWasNotReadIsLeftAsItIsByTheUndoOfAGroupUse(t *testi
 	if err != nil || len(use.Tasks) != 3 {
 		t.Fatalf("%v %+v", err, use)
 	}
-	want := map[string]state.GroupBefore{read: {Version: "20", Unlink: true, Known: true}, empty: {Known: true}, unread: {}}
+	want := map[string]state.GroupBefore{read: {Version: "16.20.2", Unlink: true, Known: true}, empty: {Known: true}, unread: {}}
 	if !reflect.DeepEqual(use.Before, want) {
 		t.Fatalf("%+v", use.Before)
 	}
@@ -397,7 +404,7 @@ func TestAProjectWhoseVersionWasNotReadIsLeftAsItIsByTheUndoOfAGroupUse(t *testi
 	for _, task := range undo {
 		lines[task.Command.WorkingDirectory] = task.Command.CommandLine()
 	}
-	if len(undo) != 2 || lines[read] != "vfox use --project --unlink nodejs@20" || lines[empty] != "vfox unuse --project nodejs" {
+	if len(undo) != 2 || lines[read] != "vfox use --project --unlink nodejs@16.20.2" || lines[empty] != "vfox unuse --project nodejs" {
 		t.Errorf("only the projects that were read are put back: %q", lines)
 	}
 	if got := store.Load().Groups[0].Versions; len(got) != 0 {
@@ -442,25 +449,25 @@ func usedInGroup(t *testing.T, model *state.EnvModel, version string) *state.Gro
 	return use
 }
 
-// usedGroupOn is a group g that remembers nodejs 20, with two projects, a that asks for 20 and b that asks for nothing, in which 22.21.0
-// of nodejs was used just now: what the undo of that is to put back.
+// usedGroupOn is a group g that remembers nodejs 16.20.2, with two projects, a that asks for 16.20.2 and b that asks for nothing, in which
+// 22.21.0 of nodejs was used just now: what the undo of that is to put back.
 func usedGroupOn(t *testing.T, runner *testsupport.FakeProcessRunner) (model *state.EnvModel, store settings.SettingsStore, a, b string, use *state.GroupUse) {
 	t.Helper()
 	model, store = groupModelOn(t, playsNodeProjects(runner))
 	if err := model.CreateGroup("g"); err != nil {
 		t.Fatal(err)
 	}
-	a, b = listedProject(t, model, "[tools]\nnodejs = \"20\"\n"), listedProject(t, model, "")
+	a, b = listedProject(t, model, "[tools]\nnodejs = \"16.20.2\"\n"), listedProject(t, model, "")
 	for _, folder := range []string{a, b} {
 		if _, err := model.AddToGroup("g", folder); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := model.SetGroupVersions("g", map[string]string{"nodejs": "20"}); err != nil {
+	if err := model.SetGroupVersions("g", map[string]string{"nodejs": "16.20.2"}); err != nil {
 		t.Fatal(err)
 	}
 	use = usedInGroup(t, model, "22.21.0")
-	if use.Remembered != "20" || use.Before[a] != (state.GroupBefore{Version: "20", Known: true}) || use.Before[b] != (state.GroupBefore{Known: true}) {
+	if use.Remembered != "16.20.2" || use.Before[a] != (state.GroupBefore{Version: "16.20.2", Known: true}) || use.Before[b] != (state.GroupBefore{Known: true}) {
 		t.Fatalf("what the change keeps to undo it with: %+v", use)
 	}
 	return model, store, a, b, use
@@ -502,21 +509,21 @@ func TestTheUndoOfAGroupUseTakesBackWhatTheChangeDidAndNothingThatCameAfterIt(t 
 		group            string
 		gone             bool
 	}{
-		{name: "nothing came after it", since: func(*testing.T, *state.EnvModel, string, string) {}, putBack: []string{"a", "b"}, group: "20"},
+		{name: "nothing came after it", since: func(*testing.T, *state.EnvModel, string, string) {}, putBack: []string{"a", "b"}, group: "16.20.2"},
 		{
 			name:    "another run used another version in a project",
 			since:   func(t *testing.T, _ *state.EnvModel, a, _ string) { vfoxUses(t, a, "24.11.1") },
-			putBack: []string{"b"}, changed: []string{"a"}, group: "20",
+			putBack: []string{"b"}, changed: []string{"a"}, group: "16.20.2",
 		},
 		{
 			name:    "a project asks for nothing of the plugin by now",
 			since:   func(t *testing.T, _ *state.EnvModel, _, b string) { editProject(t, b, "[tools]\nmaven = \"3.9.16\"\n") },
-			putBack: []string{"a"}, changed: []string{"b"}, group: "20",
+			putBack: []string{"a"}, changed: []string{"b"}, group: "16.20.2",
 		},
 		{
 			name:    "a project file that was read cannot be read now",
 			since:   func(t *testing.T, _ *state.EnvModel, a, _ string) { editProject(t, a, "[tools\n") },
-			putBack: []string{"b"}, changed: []string{"a"}, group: "20",
+			putBack: []string{"b"}, changed: []string{"a"}, group: "16.20.2",
 		},
 		{name: "the group remembers another version", since: remember("24.11.1"), putBack: []string{"a", "b"}, group: "24.11.1"},
 		{name: "the group remembers none", since: remember(""), putBack: []string{"a", "b"}},
@@ -550,7 +557,7 @@ func TestTheUndoOfAGroupUseTakesBackWhatTheChangeDidAndNothingThatCameAfterIt(t 
 			}
 			wantLines := map[string]string{}
 			for _, name := range c.putBack {
-				wantLines[folders[name]] = map[string]string{"a": "vfox use --project nodejs@20", "b": "vfox unuse --project nodejs"}[name]
+				wantLines[folders[name]] = map[string]string{"a": "vfox use --project nodejs@16.20.2", "b": "vfox unuse --project nodejs"}[name]
 			}
 			if !reflect.DeepEqual(lines, wantLines) || len(tasks) != len(wantLines) {
 				t.Errorf("the projects that are put back, by what is run in them: %q, want %q", lines, wantLines)
@@ -616,8 +623,8 @@ func TestTheUndoOfAnOlderUseOfAGroupDoesNotOverwriteANewerOne(t *testing.T) {
 	for _, task := range tasks {
 		<-task.Done()
 	}
-	if got := remembered(store); got != "20" {
-		t.Errorf("the group remembers %q after both changes were undone, want 20", got)
+	if got := remembered(store); got != "16.20.2" {
+		t.Errorf("the group remembers %q after both changes were undone, want 16.20.2", got)
 	}
 }
 
@@ -626,9 +633,9 @@ func TestTheUndoOfAnOlderUseOfAGroupDoesNotOverwriteANewerOne(t *testing.T) {
 func TestTheUndoOfAGroupUseSaysEachProjectItLeftAsItIsForItsOwnReason(t *testing.T) {
 	model, store := groupModel(t)
 	_ = model.CreateGroup("g")
-	put := listedProject(t, model, "[tools]\nnodejs = \"20\"\n")
-	unread := listedProject(t, model, "[tools\nnodejs = \"20\"\n")
-	changed := listedProject(t, model, "[tools]\nnodejs = \"20\"\n")
+	put := listedProject(t, model, "[tools]\nnodejs = \"16.20.2\"\n")
+	unread := listedProject(t, model, "[tools\nnodejs = \"16.20.2\"\n")
+	changed := listedProject(t, model, "[tools]\nnodejs = \"16.20.2\"\n")
 	for _, folder := range []string{put, unread, changed} {
 		if _, err := model.AddToGroup("g", folder); err != nil {
 			t.Fatal(err)
@@ -667,7 +674,7 @@ func TestTheUndoOfAGroupUseSaysAVersionThatVfoxDoesNotTakeBesideTheProjectsItLef
 	model, store := groupModel(t)
 	_ = model.CreateGroup("g")
 	refused := listedProject(t, model, "[tools]\nnodejs = \"22.*\"\n")
-	changed := listedProject(t, model, "[tools]\nnodejs = \"20\"\n")
+	changed := listedProject(t, model, "[tools]\nnodejs = \"16.20.2\"\n")
 	put := listedProject(t, model, "")
 	for _, folder := range []string{refused, changed, put} {
 		if _, err := model.AddToGroup("g", folder); err != nil {
@@ -719,7 +726,11 @@ func TestAnUndoOfAGroupUseThatIsStoppedQueuesNothingAndLeavesTheGroup(t *testing
 				return core.ProcessOutput{}, err
 			}
 		}
-		return core.ProcessOutput{Stdout: `{"sdks":[]}`}, nil
+		asked := askedOf(t, options.WorkingDirectory)["nodejs"]
+		if asked == "" {
+			return core.ProcessOutput{Stdout: `{"sdks":[]}`}, nil
+		}
+		return core.ProcessOutput{Stdout: fmt.Sprintf(`{"sdks":[{"sdk":"nodejs","required":%q,"scope":"project","installed":true,"active":%q}]}`, asked, asked)}, nil
 	})
 	model, store, _, _, use := usedGroupOn(t, runner)
 	ctx, stop := context.WithCancel(context.Background())
@@ -736,8 +747,8 @@ func TestAnUndoOfAGroupUseThatIsStoppedQueuesNothingAndLeavesTheGroup(t *testing
 	}
 	// The tasks write in the folders of the projects, which the test removes: they end first.
 	finished(t, tasks...)
-	if got := remembered(store); got != "20" {
-		t.Errorf("the group remembers %q, want 20", got)
+	if got := remembered(store); got != "16.20.2" {
+		t.Errorf("the group remembers %q, want 16.20.2", got)
 	}
 }
 
@@ -792,10 +803,10 @@ func TestTheMessageOfAGroupThatIsFullSaysHowManyVersionsItHolds(t *testing.T) {
 func TestTheVersionsOfAGroupArePutBackAsTheyWere(t *testing.T) {
 	model, store := groupModel(t)
 	_ = model.CreateGroup("g")
-	if err := model.SetGroupVersions("g", map[string]string{"nodejs": "20.19.0", "java": "21.0.8-tem", "maven": ""}); err != nil {
+	if err := model.SetGroupVersions("g", map[string]string{"nodejs": "16.20.2", "java": "21.0.8-tem", "maven": ""}); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"nodejs": "20.19.0", "java": "21.0.8-tem"}
+	want := map[string]string{"nodejs": "16.20.2", "java": "21.0.8-tem"}
 	if got := store.Load().Groups[0].Versions; !reflect.DeepEqual(got, want) {
 		t.Fatalf("a plugin with no version is one that the group holds none of: %v", got)
 	}

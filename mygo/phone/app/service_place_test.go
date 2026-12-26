@@ -404,3 +404,67 @@ func TestAnAnswerOfTheComputerBeforeIsNotShownForTheNewOne(t *testing.T) {
 		})
 	}
 }
+
+// What an Undo reads and writes goes to the environment where the action was done, whichever the phone shows by then, but for the
+// tasks, which are the computer's. Once the phone shows another computer, nothing is sent.
+func TestWhatAnUndoReadsAndWritesGoesWhereTheActionWasDone(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	ctx := t.Context()
+	svc.SelectEnvironment(outdatedBox)
+	there := svc.Place()
+	svc.SelectEnvironment(remote.LocalEnvironment)
+
+	box := "/api/environments/" + outdatedBox
+	use := remote.TaskRequest{Operation: remote.RequestUse, Sdk: "nodejs", Version: "20.19.0", Scope: remote.ScopeGlobal}
+	calls := []struct {
+		name, method, path string
+		call               func() error
+	}{
+		{"InventoryAt", http.MethodGet, box + "/inventory", func() error { _, err := svc.InventoryAt(ctx, there); return err }},
+		{"AliasesAt", http.MethodGet, box + "/sdks/nodejs/aliases", func() error { _, err := svc.AliasesAt(ctx, there, "nodejs"); return err }},
+		{"ProjectsAt", http.MethodGet, box + "/projects", func() error { _, err := svc.ProjectsAt(ctx, there); return err }},
+		{"UndoTaskAt", http.MethodPost, box + "/tasks", func() error { _, err := svc.UndoTaskAt(ctx, there, use); return err }},
+		{"PutConfigAt", http.MethodPut, box + "/config", func() error { return svc.PutConfigAt(ctx, there, "proxy.url", "http://proxy.example") }},
+		{"AddProjectAt", http.MethodPost, box + "/projects", func() error { return svc.AddProjectAt(ctx, there, "/work/app") }},
+		{"RestoreFindingAt", http.MethodDelete, box + "/doctor/ignore", func() error { return svc.RestoreFindingAt(ctx, there, "sdk.drift:java@21") }},
+		{"UndoPlanAt", http.MethodPost, box + "/plan/undo", func() error { _, err := svc.UndoPlanAt(ctx, there, "1"); return err }},
+		{"TaskAt", http.MethodGet, "/api/tasks/1", func() error { _, err := svc.TaskAt(ctx, there, 1); return err }},
+		{"TaskAtAfterTaken", http.MethodGet, "/api/tasks/1", func() error { _, err := svc.TaskAtAfterTaken(ctx, there, 1); return err }},
+		{"TasksAt", http.MethodGet, "/api/tasks", func() error { _, err := svc.TasksAt(ctx, there); return err }},
+		{"RestoreClearedAt", http.MethodPost, "/api/tasks/finished/restore", func() error { _, err := svc.RestoreClearedAt(ctx, there, 1); return err }},
+	}
+	for _, c := range calls {
+		before := d.countOf(c.method, c.path)
+		// The computer of the test answers not every one of them, which is no matter: they are asked there.
+		if err := c.call(); errors.Is(err, ErrPlaceChanged) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got := d.countOf(c.method, c.path) - before; got != 1 {
+			t.Errorf("%s asked %s %s %d times, want once", c.name, c.method, c.path, got)
+		}
+	}
+
+	// The environment that the phone shows and knows to be outdated refuses a change itself.
+	svc.SelectEnvironment(outdatedBox)
+	loaded(t, svc.Inventory)
+	before := d.countOf(http.MethodPost, box+"/tasks")
+	if _, err := svc.UndoTaskAt(ctx, there, use); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("an undo where vfox is outdated: %v, want ErrReadOnly", err)
+	}
+	if got := d.countOf(http.MethodPost, box+"/tasks"); got != before {
+		t.Errorf("the computer was asked for a task %d times where vfox is outdated", got-before)
+	}
+
+	// Another computer: nothing goes anywhere.
+	pairedWith(t, svc, d)
+	for _, c := range calls {
+		before := d.countOf(c.method, c.path)
+		if err := c.call(); !errors.Is(err, ErrPlaceChanged) {
+			t.Errorf("%s once the phone shows another computer: %v, want ErrPlaceChanged", c.name, err)
+		}
+		if got := d.countOf(c.method, c.path) - before; got != 0 {
+			t.Errorf("%s asked the computer %d times once the phone shows another one", c.name, got)
+		}
+	}
+}

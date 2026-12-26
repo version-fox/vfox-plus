@@ -76,7 +76,12 @@ func (r *Root) ignoreFinding(finding remote.DoctorFinding) {
 	title := pages.FindingTitle(once, vfoxFinding(finding))
 	r.Do(func(ctx context.Context) error {
 		rule, err := r.service.IgnoreFindingAt(ctx, place, finding)
-		if err != nil {
+		switch {
+		case app.Unsaved(err):
+			// The computer hides it until vfox+ ends there, so the Undo is offered; its answer holds no rule, which is the one that the computer
+			// makes of a finding.
+			rule = vfox.RuleOf(vfoxFinding(finding)).String()
+		case err != nil:
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
@@ -85,7 +90,7 @@ func (r *Root) ignoreFinding(finding remote.DoctorFinding) {
 				OnAction: func() { r.restoreFinding(place, rule) },
 			})
 		})
-		return nil
+		return err
 	}, "")
 }
 
@@ -95,21 +100,22 @@ func (r *Root) stopIgnoring(finding remote.DoctorFinding) {
 	place := r.service.Place()
 	title := pages.FindingTitle(once, vfoxFinding(finding))
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.RestoreFindingAt(ctx, place, finding.Rule); err != nil {
+		err := r.service.RestoreFindingAt(ctx, place, finding.Rule)
+		if err != nil && !app.Unsaved(err) {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
 			r.env.ShowSnackbar(kit.Snack{Text: once("findingRestored", "title", title), Group: undoGroup(place, "ignore", finding.Rule)})
 		})
-		return nil
+		return err
 	}, "")
 }
 
-// restoreFinding has the computer show again what rule ignored, in the place where it was ignored.
+// restoreFinding is the Undo of ignoring: it has the computer show again what rule ignored, in the place where it was ignored.
 func (r *Root) restoreFinding(place app.Place, rule string) {
-	r.Do(func(ctx context.Context) error {
+	r.service.DoUndo(func(ctx context.Context) error {
 		return r.sayRefusal(r.service.RestoreFindingAt(ctx, place, rule))
-	}, "")
+	})
 }
 
 // ignoreButton is the icon button at the end of the row of a finding that ignores it; before runs first, as to give the

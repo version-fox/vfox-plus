@@ -15,7 +15,8 @@
 package screens
 
 // What an Undo checks before it writes: it writes back what was there before only while what the action wrote is still
-// there, so that a change made since, on the computer or from another device, stays (docs/en/dev/ui-spec.md#undo).
+// there, so that a change made since, on the computer or from another device, stays (docs/en/dev/ui-spec.md#undo). It reads
+// and writes where the action was done, whatever the phone shows by then, and says of what it leaves as it is what that is.
 
 import (
 	"cmp"
@@ -37,12 +38,27 @@ type unchanged func(ctx context.Context, place app.Place) (bool, error)
 // errUnread is that the computer is reading what an Undo checks, or could not read it.
 var errUnread = errors.New("what the Undo checks cannot be read")
 
-// undoTask queues undo, which takes back the task with id that was started at place. A task that failed or was stopped
-// changed nothing that undo should write back. undo writes the version that was chosen before the task (chosenBefore).
-// Where what it writes was changed since, or the version is to be taken away (overtaken), or, once the task has ended, the
-// computer has something else by now, nothing is written, and where that cannot be read, nothing either; the person is
-// told which. A task that has not ended has written nothing yet, and undo runs after it.
-func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remote.TaskRequest, still unchanged) error {
+// undoSubject is what an Undo puts back: what was taken away, which item names, at place, whose environment where names.
+type undoSubject struct {
+	place       app.Place
+	item, where string
+}
+
+// subjectOf is what an Undo puts back of what is taken away now, at the place that the phone shows, which item names. It is called
+// on the main thread, as the action is asked for: by the time that the Undo says what it leaves, the phone may show another place.
+func (r *Root) subjectOf(item string) undoSubject {
+	place := r.service.Place()
+	listed, _ := r.service.Environments().Value()
+	return undoSubject{place: place, item: item, where: taskPlaceIn(once, listed, remote.Task{Environment: place.Environment})}
+}
+
+// undoTask queues undo, which takes back the task with id that was started to take subject away, where it was. A task that failed
+// or was stopped changed nothing that undo should write back. undo writes the version that was chosen before the task
+// (chosenBefore). Where what it writes was changed since, or the version is to be taken away (overtaken), or, once the task has
+// ended, the computer has something else by now, nothing is written, and where that cannot be read, or the computer refuses the
+// write, nothing either; the person is told which. A task that has not ended has written nothing yet, and undo runs after it.
+func (r *Root) undoTask(ctx context.Context, subject undoSubject, id int, undo remote.TaskRequest, still unchanged) error {
+	place := subject.place
 	// What the phone has asked for and the computer has not answered may not be in its list of tasks. It is read before the
 	// list, which has it once it is answered.
 	asked := r.service.Asking(place)
@@ -55,13 +71,13 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 		// task is no longer available, do not fall back to a possibly stale phone value.
 		inventory, readErr := r.service.InventoryAt(ctx, place)
 		if readErr != nil {
-			return r.unchecked(readErr)
+			return r.unchecked(subject, readErr)
 		}
 		if inventory.Supports(remote.FeatureTaskTaken) {
-			return r.unchecked(errUnread)
+			return r.unchecked(subject, errUnread)
 		}
 	case err != nil:
-		return r.unchecked(err)
+		return r.unchecked(subject, err)
 	case taskActive(task.Status):
 		ended = false
 	case task.Status != remote.TaskSucceeded:
@@ -69,7 +85,7 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 	}
 	tasks, err := r.service.TasksAt(ctx, place)
 	if err != nil {
-		return r.unchecked(err)
+		return r.unchecked(subject, err)
 	}
 	// The computer read what the task took under its locks before it ran. Write that back even where the phone still showed
 	// an older version because a terminal changed it before the action. Newer servers explicitly say when the read failed;
@@ -77,10 +93,10 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 	undo.Version = chosenBefore(undo, place.Environment, task, tasks)
 	if task.TakenReady != nil {
 		if !*task.TakenReady || task.TakenKnown == nil || !*task.TakenKnown {
-			return r.unchecked(errUnread)
+			return r.unchecked(subject, errUnread)
 		}
 		if task.Taken == "" {
-			r.sayNotUndone("undoNothingToRestore")
+			r.sayLeft(subject, once("undoNothingToRestore"))
 			return nil
 		}
 		undo.Version, undo.Unlink = task.Taken, task.TakenUnlink
@@ -88,25 +104,51 @@ func (r *Root) undoTask(ctx context.Context, place app.Place, id int, undo remot
 	same := undo.Version != "" && !overtaken(undo, place.Environment, id, tasks, asked)
 	if same && ended {
 		if same, err = still(ctx, place); err != nil {
-			return r.unchecked(err)
+			return r.unchecked(subject, err)
 		}
 	}
 	if !same {
-		r.sayNotUndone("undoChangedSince")
+		r.sayLeft(subject, once("undoChangedSince"))
 		return nil
 	}
-	_, err = r.service.StartTaskAt(ctx, place, undo)
-	return err
+	_, err = r.service.UndoTaskAt(ctx, place, undo)
+	return r.writeFailed(subject, err)
 }
 
-// unchecked says that an Undo wrote nothing, as what it checks could not be read, and returns nil. It returns the error that
-// is said as it is: that the phone shows another place, or that the app went to the background.
-func (r *Root) unchecked(err error) error {
-	if kind := app.KindOf(err); kind == app.KindPlaceChanged || kind == app.KindCanceled {
+// unchecked says that an Undo of subject wrote nothing, as what it checks could not be read, as where the phone shows another
+// computer by now, and returns nil. It returns the error that says that the app went to the background as it is.
+func (r *Root) unchecked(subject undoSubject, err error) error {
+	if app.KindOf(err) == app.KindCanceled {
 		return err
 	}
-	r.sayNotUndone("undoUnchecked")
+	r.sayLeft(subject, once("undoUnchecked"))
 	return nil
+}
+
+// writeFailed says why the write of an Undo of subject was not made, in the words of the computer where it refused it and else in
+// those of the kind of the failure, and returns nil. It returns as they are no failure, one that says that the app went to the
+// background, and one that says that the change was made all the same (app.Unsaved).
+func (r *Root) writeFailed(subject undoSubject, err error) error {
+	switch {
+	case err == nil || app.KindOf(err) == app.KindCanceled || app.Unsaved(err):
+		return err
+	case errors.Is(err, app.ErrPlaceChanged):
+		return r.unchecked(subject, err)
+	}
+	r.sayLeft(subject, sdkErrorTextBy(once, err))
+	return nil
+}
+
+// sayLeft says why an Undo leaves subject as it is, with the name of its environment where the phone shows another place by then. It
+// stays until it is dismissed, as what was not taken back would pass for what was. It is called from any goroutine.
+func (r *Root) sayLeft(subject undoSubject, reason string) {
+	r.later(func() {
+		text := once("undoAbout", "name", subject.item, "reason", reason)
+		if subject.where != "" && r.service.Place() != subject.place {
+			text = subject.where + ": " + text
+		}
+		r.env.ShowSnackbar(staying(text))
+	})
 }
 
 // chosenBefore is the version that undo writes back after action: the one that the page showed, which is undo.Version,
@@ -211,6 +253,11 @@ func takesAway(task remote.Task, request remote.TaskRequest) bool {
 // is of.
 func undoGroup(place app.Place, thing ...string) string {
 	return "undo:" + strconv.Itoa(place.Computer) + "/" + place.Environment + "/" + strings.Join(thing, "/")
+}
+
+// staying is the snack bar of text, which is said already (once), that stays until it is dismissed.
+func staying(text string) kit.Snack {
+	return kit.Snack{Text: text, Persist: true, Closable: true, CloseLabel: once("actionClose")}
 }
 
 // sayNotUndone says, with the message of key, why an Undo wrote nothing, in a snack bar that what comes after it, such as

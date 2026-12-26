@@ -88,7 +88,7 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 		return a.T("findingUnsetAlias"), func() {
 			alias := finding.AliasName()
 			command, err := model.Cli.FixCommand(finding)
-			a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", alias), "", aliasTarget(model, finding.Sdk, alias))
+			a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", alias), "", a.T("undoItemAlias", "name", finding.Sdk, "alias", alias), aliasTarget(model, finding.Sdk, alias))
 		}
 	}
 	return "", nil

@@ -168,7 +168,7 @@ func TestAUseOverWhatWasNotReadIsNotTakenBack(t *testing.T) {
 		t.Fatalf("%v %v", run, err)
 	}
 	finished(t, run.Tasks...)
-	undo, err := model.UndoPlanRun(run)
+	undo, err := model.UndoPlanRun(context.Background(), run)
 	if err != nil || len(undo.Tasks) != 0 || len(undo.Skipped) != 1 || undo.Skipped[0].Reason != state.UndoUnknown || undo.Skipped[0].Line != "vfox use --global nodejs@24.11.1" {
 		t.Fatalf("%+v %v", undo, err)
 	}
@@ -176,7 +176,7 @@ func TestAUseOverWhatWasNotReadIsNotTakenBack(t *testing.T) {
 		t.Errorf("%+v", calls)
 	}
 	// The wrapper that the desktop calls says it too.
-	if _, err := model.UndoPlan(&state.PlanRun{Plan: plan}); err != nil {
+	if _, err := model.UndoPlan(context.Background(), &state.PlanRun{Plan: plan}); err != nil {
 		t.Errorf("a run that did nothing has nothing to say: %v", err)
 	}
 	// A project whose file was not read has no "nothing" in it either: the use in it is not planned.
@@ -208,7 +208,7 @@ func TestTheUndoOfAnInstallationTakesAwayTheVersionThatItAdded(t *testing.T) {
 				t.Fatalf("%v %v", run, err)
 			}
 			finished(t, run.Tasks...)
-			undo, err := model.UndoPlanRun(run)
+			undo, err := model.UndoPlanRun(context.Background(), run)
 			if err != nil || len(undo.Skipped) != 0 || !reflect.DeepEqual(commandLines(undo.Tasks), []string{c.want}) {
 				t.Fatalf("%q %+v %v", commandLines(undo.Tasks), undo.Skipped, err)
 			}
@@ -252,7 +252,7 @@ func TestTheUndoOfWhatChangedNothingTakesAwayNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		finished(t, run.Tasks...)
-		undo, err := model.UndoPlanRun(run)
+		undo, err := model.UndoPlanRun(context.Background(), run)
 		if err != nil || len(undo.Tasks) != 0 || len(undo.Skipped) != 0 || len(undo.Undone) != 2 {
 			t.Fatalf("%+v %v", undo, err)
 		}
@@ -281,7 +281,7 @@ func TestTheUndoOfWhatChangedNothingTakesAwayNothing(t *testing.T) {
 		if _, ok := world.versions("java"); !ok {
 			t.Fatal("the plugin is added")
 		}
-		undo, err := model.UndoPlanRun(run)
+		undo, err := model.UndoPlanRun(context.Background(), run)
 		want := []string{"vfox uninstall java@21.0.8", "vfox remove --yes java"}
 		if err != nil || !reflect.DeepEqual(commandLines(undo.Tasks), want) {
 			t.Fatalf("%q %v", commandLines(undo.Tasks), err)
@@ -306,7 +306,7 @@ func TestTheUndoOfAnInstallationThatCannotBeToldIsSaidAndNotMade(t *testing.T) {
 			t.Fatal(err)
 		}
 		finished(t, run.Tasks...)
-		tasks, err := model.UndoPlan(run)
+		tasks, err := model.UndoPlan(context.Background(), run)
 		if len(tasks) != 0 || !errors.Is(err, state.ErrUndoSkipped) || !strings.Contains(err.Error(), "vfox install --yes nodejs@latest") {
 			t.Fatalf("%q %v", commandLines(tasks), err)
 		}
@@ -314,7 +314,7 @@ func TestTheUndoOfAnInstallationThatCannotBeToldIsSaidAndNotMade(t *testing.T) {
 			t.Errorf("%+v", calls)
 		}
 		// It is dealt with: the next undo does not say it again.
-		if again, err := model.UndoPlan(run); len(again) != 0 || err != nil {
+		if again, err := model.UndoPlan(context.Background(), run); len(again) != 0 || err != nil {
 			t.Errorf("%q %v", commandLines(again), err)
 		}
 	})
@@ -333,7 +333,7 @@ func TestTheUndoOfAnInstallationThatCannotBeToldIsSaidAndNotMade(t *testing.T) {
 			t.Fatal(err)
 		}
 		finished(t, run.Tasks...)
-		undo, err := model.UndoPlanRun(run)
+		undo, err := model.UndoPlanRun(context.Background(), run)
 		if err != nil || len(undo.Tasks) != 0 || len(undo.Skipped) != 1 || undo.Skipped[0].Reason != state.UndoUnknown {
 			t.Fatalf("%+v %v", undo, err)
 		}
@@ -359,7 +359,7 @@ func TestTheUndoOfAUseInAProjectKeepsTheUnlinkOptionItHad(t *testing.T) {
 		t.Fatalf("%v %v", run, err)
 	}
 	finished(t, run.Tasks...)
-	undo, err := model.UndoPlanRun(run)
+	undo, err := model.UndoPlanRun(context.Background(), run)
 	// The project asked for the version without a symlink, and it asks for it so again.
 	want := []string{"vfox use --project --unlink nodejs@22.21.0", "vfox uninstall nodejs@20.19.0"}
 	if err != nil || !reflect.DeepEqual(commandLines(undo.Tasks), want) {
@@ -382,12 +382,14 @@ func TestAPlanIsTakenBackTaskByTask(t *testing.T) {
 			close(hold)
 		}
 	})
-	world.runner.OnDynamic("use --global nodejs@20.19.0", func() core.ProcessOutput {
+	world.runner.OnDynamic("use --global nodejs@24.11.1", func() core.ProcessOutput {
 		<-hold
+		world.setCurrent("nodejs", "24.11.1")
 		return core.ProcessOutput{}
 	})
 	model := planModel(t, world.runner)
-	plan := model.PlanFor([]state.PlanEntry{{Sdk: "nodejs", Version: "20.19.0", Scope: core.UseScopeGlobal}})
+	// The plan installs one version and uses another, which the installation is not for.
+	plan := model.PlanFor([]state.PlanEntry{{Sdk: "nodejs", Version: "20.19.0"}, {Sdk: "nodejs", Version: "24.11.1", Scope: core.UseScopeGlobal}})
 	run, err := model.ApplyPlan(plan)
 	if err != nil || len(run.Tasks) != 2 {
 		t.Fatalf("%v %v", run, err)
@@ -399,7 +401,7 @@ func TestAPlanIsTakenBackTaskByTask(t *testing.T) {
 	}
 	// The installation succeeded and the use has not ended: the first undo takes back the installation, and the run is not
 	// taken back, for the use may yet succeed.
-	first, err := model.UndoPlanRun(run)
+	first, err := model.UndoPlanRun(context.Background(), run)
 	if err != nil || !reflect.DeepEqual(commandLines(first.Tasks), []string{"vfox uninstall nodejs@20.19.0"}) || !reflect.DeepEqual(first.Undone, []*state.VfoxTask{install}) {
 		t.Fatalf("%q %+v %v", commandLines(first.Tasks), first.Undone, err)
 	}
@@ -409,14 +411,14 @@ func TestAPlanIsTakenBackTaskByTask(t *testing.T) {
 	close(hold)
 	finished(t, use)
 	// The task that ended since is taken back by the next undo, and the first one is not taken back again.
-	second, err := model.UndoPlanRun(run)
+	second, err := model.UndoPlanRun(context.Background(), run)
 	if err != nil || !reflect.DeepEqual(commandLines(second.Tasks), []string{"vfox use --global nodejs@22.21.0"}) || !reflect.DeepEqual(second.Undone, []*state.VfoxTask{use}) {
 		t.Fatalf("%q %+v %v", commandLines(second.Tasks), second.Undone, err)
 	}
 	if !run.TakenBack() {
 		t.Error("every task that succeeded is taken back")
 	}
-	if third, err := model.UndoPlanRun(run); err != nil || len(third.Tasks) != 0 || len(third.Undone) != 0 {
+	if third, err := model.UndoPlanRun(context.Background(), run); err != nil || len(third.Tasks) != 0 || len(third.Undone) != 0 {
 		t.Errorf("%+v %v", third, err)
 	}
 	finished(t, slices.Concat(first.Tasks, second.Tasks)...)

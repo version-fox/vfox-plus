@@ -263,7 +263,8 @@ func (r *Root) removeFromProject(path string, tool pages.Tool) {
 		list, _ := r.service.Projects().Value()
 		project, _ := list.Find(path)
 		r.queueUndoable(request, useInProjectRequest(path, tool.Sdk, tool.Required), r.noTool(path, tool.Sdk),
-			once("projectsToolRemoved", "name", tool.Sdk, "project", project.Name), "tool", path, tool.Sdk)
+			once("projectsToolRemoved", "name", tool.Sdk, "project", project.Name),
+			once("undoItemProject", "name", tool.Sdk, "project", projectNamed(list, path)), "tool", path, tool.Sdk)
 		return
 	}
 	r.confirmDialog(r.env, "removeTool/"+path+"/"+tool.Sdk, "removeProject", msg("projectsRemoveToolTitle", "name", tool.Sdk),

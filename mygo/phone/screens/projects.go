@@ -284,13 +284,23 @@ func projectBadge(k kit.Ctx, name string, size float32) {
 }
 
 // folderName is the name of a folder of any system: the last element of its path.
-func folderName(path string) string {
-	trimmed := strings.TrimRight(path, `/\`)
-	name := trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]
-	if name == "" {
-		return path
+func folderName(path string) string { return core.FolderName(path) }
+
+// projectNamed is the name of the project in folder where what is said of it has to tell it from the others of list, as two
+// folders of one name are (core.NamesApart).
+func projectNamed(list remote.Projects, folder string) string {
+	paths := make([]string, len(list.Projects))
+	at := -1
+	for i, project := range list.Projects {
+		paths[i] = project.Path
+		if project.Path == folder {
+			at = i
+		}
 	}
-	return name
+	if at < 0 {
+		return folderName(folder)
+	}
+	return core.NamesApart(paths)[at]
 }
 
 // openProject returns the click that shows the page of the project in a folder.

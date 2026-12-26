@@ -16,6 +16,7 @@ package pair_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,7 +32,9 @@ import (
 func TestWebPlanPreviewsAndAppliesAsOneRun(t *testing.T) {
 	runner := testsupport.FixtureRunner().
 		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬nodejs\n  └──20.19.0\n"}).
-		On("current", core.ProcessOutput{Stdout: "nodejs -> N/A \n"})
+		On("current", core.ProcessOutput{Stdout: "nodejs -> N/A \n"}).
+		// As vfox writes the project file, which the undo of the use reads before it puts anything back.
+		PlayProjectUse("nodejs", map[string]string{"20.19.0": "20.19.0"})
 	model := testModel(t, runner)
 	server := webServer(t, model)
 	session := webSession(t, server)
@@ -99,6 +102,8 @@ func TestWebPlanPreviewsAndAppliesAsOneRun(t *testing.T) {
 	if status != http.StatusCreated || run.ID == "" || len(run.Tasks) != 1 || run.Tasks[0].CommandLine != "vfox use --project nodejs@20.19.0" {
 		t.Fatalf("apply: %d %s", status, text)
 	}
+	// The use has succeeded before the run is cancelled: where the cancel comes first, nothing is left to take back below.
+	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
 	id, _ := json.Marshal(map[string]string{"id": run.ID})
 	if status, text = call(http.MethodPost, "/api/plan/cancel", string(id)); status != http.StatusCreated || !strings.Contains(text, `"tasks"`) {
 		t.Errorf("cancel: %d %s", status, text)

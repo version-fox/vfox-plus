@@ -834,10 +834,25 @@ func (a *App) resetConfig(model *state.EnvModel, key, previous string, failed fu
 			a.env.ShowSnackbar(kit.Snack{
 				Text: a.T("configWasReset", "key", key), Action: a.T("actionUndo"), Group: "config:" + key,
 				// A value that is being saved is not read yet, and counts as a change.
-				OnAction: a.unlessChanged(configValue(model, key), func() bool { return config.IsSaving(key) }, func() {
-					a.saveConfig(func() error { return config.Set(key, previous) }, nil)
-				}),
+				OnAction: a.unlessChanged(configValue(model, key), func() bool { return config.IsSaving(key) },
+					func(reason string) { a.notUndone(model, key, reason) },
+					func() { a.restoreConfig(model, key, previous) }),
 			})
+		})
+	}()
+}
+
+// restoreConfig sets previous, which the key had before its reset, again in the environment of model, in the background, and says
+// of the key why vfox did not take it.
+func (a *App) restoreConfig(model *state.EnvModel, key, previous string) {
+	go func() {
+		err := model.VfoxConfig.Set(key, previous)
+		a.post(func() {
+			if err != nil {
+				a.notUndone(model, key, a.describeError(err))
+				return
+			}
+			a.notify(a.T("settingsSaved"))
 		})
 	}()
 }

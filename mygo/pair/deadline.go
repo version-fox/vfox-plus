@@ -39,6 +39,12 @@ func patience(request *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(request.Context(), loadTimeout)
 }
 
+// regardless is patience for what is done whether the client waits for the answer or not, as an undo is: the same deadline, which
+// a client that goes away (a phone that goes to the background, a page that is reloaded) does not bring forward.
+func regardless(request *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(request.Context()), loadTimeout)
+}
+
 // await waits for done until ctx is done, and reports whether done was closed: also when both are.
 func await(ctx context.Context, done <-chan struct{}) bool {
 	select {

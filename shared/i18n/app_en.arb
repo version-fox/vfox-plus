@@ -56,6 +56,26 @@
   "@undoRunning": {
     "description": "Shown while the Undo of the use of a version in a group reads its projects again, which takes a while for a group, until it says what it did."
   },
+  "undoAbout": "{name} · {reason}",
+  "@undoAbout": {
+    "description": "An Undo that left something as it is, or could not put it back: which thing (undoItemGlobal, undoItemProject, undoItemAlias or the key of a setting) and why (undoUnchecked, undoChangedSince, undoNothingToRestore or what the computer said). It stays until the person closes it.",
+    "placeholders": {"name": {"type": "String", "example": "java in shop"}, "reason": {"type": "String"}}
+  },
+  "undoItemGlobal": "Global version of {name}",
+  "@undoItemGlobal": {
+    "description": "What an Undo names in undoAbout where it is the global version of a plugin.",
+    "placeholders": {"name": {"type": "String", "example": "nodejs"}}
+  },
+  "undoItemProject": "{name} in {project}",
+  "@undoItemProject": {
+    "description": "What an Undo names in undoAbout where it is the version of a plugin in a project; a project whose name another has too is told apart by its folder.",
+    "placeholders": {"name": {"type": "String", "example": "java"}, "project": {"type": "String", "example": "app · a"}}
+  },
+  "undoItemAlias": "Alias {alias} of {name}",
+  "@undoItemAlias": {
+    "description": "What an Undo names in undoAbout where it is an alias of a plugin.",
+    "placeholders": {"name": {"type": "String", "example": "nodejs"}, "alias": {"type": "String", "example": "lts"}}
+  },
   "planUndoSkipped": "Not undone: {list}",
   "@planUndoSkipped": {
     "description": "Undo of a plan, which leaves as they are the commands whose effect it cannot tell, since taking back the wrong thing takes away what the person had.",
@@ -77,6 +97,18 @@
   "planUndoSkipAmbiguous": "it added more than one version",
   "@planUndoSkipAmbiguous": {
     "description": "Why the undo of a plan leaves an installation as it is: it added more than one version, and which of them is the plan's is not known."
+  },
+  "planUndoSkipChanged": "it was changed since",
+  "@planUndoSkipChanged": {
+    "description": "Why the undo of a plan leaves a use as it is: what it set is not there any more, as it was changed since, here or elsewhere."
+  },
+  "planUndoSkipUnread": "it could not be checked",
+  "@planUndoSkipUnread": {
+    "description": "Why the undo of a plan leaves a use as it is: what is there now could not be read, so that it is not known whether it is still what the use set."
+  },
+  "planUndoSkipInUse": "it is still in use",
+  "@planUndoSkipInUse": {
+    "description": "Why the undo of a plan leaves an installation, or a plugin that the plan added: a use that is not taken back may still point at it, and taking it away would leave that asking for a version that is not there."
   },
   "planUndoSkipMore": "and {count} more",
   "@planUndoSkipMore": {
@@ -906,6 +938,8 @@
   "@planUseSame": {"description": "The plan changes nothing.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "version": {"type": "String"}}},
   "planUseChange": "{sdk} {where}: {was} → {now}",
   "@planUseChange": {"description": "The plan changes a version in effect.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "was": {"type": "String"}, "now": {"type": "String"}}},
+  "planUseWrite": "{sdk} {where}: use {version}",
+  "@planUseWrite": {"description": "The plan uses a version that the settings name already and that is not in effect, such as one that is not installed.", "placeholders": {"sdk": {"type": "String"}, "where": {"type": "String"}, "version": {"type": "String"}}},
   "planEnv": "{sdk}: {variables}",
   "@planEnv": {"description": "The variables that a version changes.", "placeholders": {"sdk": {"type": "String"}, "variables": {"type": "String"}}},
   "planConflictShadowed": "{path} runs before vfox's {sdk}.",

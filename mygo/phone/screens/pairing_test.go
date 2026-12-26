@@ -98,8 +98,10 @@ type pairDesktop struct {
 	holdTask  chan struct{}
 	// doctorReads counts the requests of GET /api/doctor.
 	doctorReads int
-	// ignores are the requests that ignored findings, or took that back (serveIgnore).
-	ignores []string
+	// ignores are the requests that ignored findings, or took that back (serveIgnore), and unsavedIgnores says that the computer does them
+	// and answers that it could not save the settings (writeUnsaved).
+	ignores        []string
+	unsavedIgnores bool
 	// environments are those of GET /api/environments, none for an older computer, and
 	// inventories their bodies of GET /api/environments/<id>/inventory.
 	environments []remote.Environment
@@ -381,8 +383,11 @@ func (fd *pairDesktop) serveIgnore(w http.ResponseWriter, r *http.Request) {
 	body, _ := json.Marshal(report)
 	fd.doctor = string(body)
 	fd.ignores = append(fd.ignores, r.Method+" "+rule)
+	unsaved := fd.unsavedIgnores
 	fd.mu.Unlock()
-	if r.Method == http.MethodPost {
+	if unsaved {
+		writeUnsaved(w)
+	} else if r.Method == http.MethodPost {
 		pairWriteJSONValue(w, map[string]string{"rule": rule})
 	} else {
 		w.WriteHeader(http.StatusNoContent)

@@ -1082,7 +1082,7 @@ func (a *App) aliasList(k kit.Ctx, d *detailState, aliases func() resource[[]vfo
 										target = version
 									}
 									command, err := model.Cli.AliasUnset(name, was)
-									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, aliasTarget(model, name, was))
+									a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", was), target, a.T("undoItemAlias", "name", name, "alias", was), aliasTarget(model, name, was))
 								},
 							}
 						})

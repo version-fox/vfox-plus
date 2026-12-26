@@ -13,7 +13,9 @@
 // limitations under the License.
 
 // What takes something away that putting back costs nothing, such as giving up a global version, asks no question: it is
-// done at once, and once it is, a snack bar says so with Undo (docs/en/dev/ui-spec.md#undo).
+// done at once, and once it is, a snack bar says so with Undo (docs/en/dev/ui-spec.md#undo). The Undo goes on in the
+// environment of the action, whatever the pages show by then, and what it leaves as it is is said with what it is
+// (notUndone).
 
 package ui
 
@@ -78,8 +80,9 @@ func (u undoable) changedBy(value undoValue) func(vfox.VfoxCommand) bool {
 // runUndoably queues the command in the environment of model, as runIn does, which takes of away, and once it has
 // succeeded says said, with the button that writes back what the command took away: shown, which the page says is there,
 // or what was asked for before it and had not run yet. It writes nothing where the value was set since (unlessChanged),
-// or a command that changes it was queued since.
-func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err error, said, shown string, of undoable) {
+// or a command that changes it was queued since. item names what the command takes away, for what is said where the Undo
+// leaves it (notUndone).
+func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err error, said, shown, item string, of undoable) {
 	// What waits or runs now writes before the command does; the newest is listed first.
 	var before []*state.VfoxTask
 	for _, task := range model.Tasks.Tasks() {
@@ -110,11 +113,11 @@ func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err e
 		if command.TakesAway() {
 			taken, ready, known := task.Taken()
 			if !ready || !known {
-				return kit.Snack{Text: a.T("undoUnchecked"), Keep: true}
+				return a.notUndoneSnack(model, item, a.T("undoUnchecked"))
 			}
 			value = undoValue{value: taken.Version, unlink: taken.Unlink}
 			if value.value == "" {
-				return kit.Snack{Text: a.T("undoNothingToRestore"), Keep: true}
+				return a.notUndoneSnack(model, item, a.T("undoNothingToRestore"))
 			}
 		}
 		// Where there was nothing, there is nothing to write back.
@@ -122,11 +125,47 @@ func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err e
 			return kit.Snack{Text: said}
 		}
 		changed := queuedSince(model, task, of.changedBy(value))
-		return kit.Snack{Text: said, Action: a.T("actionUndo"), OnAction: a.unlessChanged(of.read, changed, func() {
+		refused := func(reason string) { a.notUndone(model, item, reason) }
+		return kit.Snack{Text: said, Action: a.T("actionUndo"), OnAction: a.unlessChanged(of.read, changed, refused, func() {
 			again, err := of.restore(value.value, value.unlink)
-			a.runIn(model, again, err)
+			a.putBack(model, item, again, err)
 		})}
 	}
+}
+
+// putBack queues the command that an Undo writes with, in the environment of model, the one of the action, and says of item why it
+// could not.
+func (a *App) putBack(model *state.EnvModel, item string, command vfox.VfoxCommand, err error) {
+	switch {
+	case err != nil:
+		a.notUndone(model, item, a.describeError(err))
+	case model.Vfox.Availability() == state.VfoxOutdated:
+		a.notUndone(model, item, a.T("environmentReadOnly"))
+	default:
+		model.Run(command)
+	}
+}
+
+// notUndone says why an Undo leaves what item names, of the environment of model, as it is.
+func (a *App) notUndone(model *state.EnvModel, item, reason string) {
+	a.env.ShowSnackbar(a.notUndoneSnack(model, item, reason))
+}
+
+// notUndoneSnack is the message of notUndone: what is left and why, with the name of the environment where the pages show
+// another one by then. It stays until it is dismissed, as what was not taken back would pass for what was.
+func (a *App) notUndoneSnack(model *state.EnvModel, item, reason string) kit.Snack {
+	text := a.T("undoAbout", "name", item, "reason", reason)
+	if model.ID() != a.model().ID() {
+		if place := a.taskPlace(model.ID()); place != "" {
+			text = place + ": " + text
+		}
+	}
+	return a.staying(text)
+}
+
+// staying is the snack bar of text that stays until it is dismissed.
+func (a *App) staying(text string) kit.Snack {
+	return kit.Snack{Text: text, Persist: true, Closable: true, CloseLabel: a.T("actionClose")}
 }
 
 // queuedSince reports whether a task that was queued after task changes what it changed, as changes says of its command:
@@ -142,8 +181,8 @@ func queuedSince(model *state.EnvModel, task *state.VfoxTask, changes func(vfox.
 
 // unlessChanged is the Undo of what has just been done, which left what read reads: it reads it now, and again once
 // pressed, and runs restore only where both say the same and changed does not say that it was asked to change since. What
-// was set since, here or elsewhere, is left as it is, which is said.
-func (a *App) unlessChanged(read func() (undoValue, error), changed func() bool, restore func()) func() {
+// was set since, here or elsewhere, is left as it is, which refused says why of, as it does where it cannot be read.
+func (a *App) unlessChanged(read func() (undoValue, error), changed func() bool, refused func(reason string), restore func()) func() {
 	type answer struct {
 		value undoValue
 		err   error
@@ -159,12 +198,10 @@ func (a *App) unlessChanged(read func() (undoValue, error), changed func() bool,
 			value, err := read()
 			a.post(func() {
 				switch {
-				case done.err != nil:
-					a.mustSee(a.describeError(done.err))
-				case err != nil:
-					a.mustSee(a.describeError(err))
+				case done.err != nil || err != nil:
+					refused(a.T("undoUnchecked"))
 				case value != done.value || changed():
-					a.mustSee(a.T("undoChangedSince"))
+					refused(a.T("undoChangedSince"))
 				default:
 					restore()
 				}

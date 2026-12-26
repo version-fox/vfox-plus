@@ -52,7 +52,7 @@ func TestWebAGroupUseSaysWhatItReplacedAndWhatItDidNotRead(t *testing.T) {
 	model := testModel(t, testsupport.FixtureRunner())
 	server := webServer(t, model)
 	call := calling(t, server, webSession(t, server))
-	read := projectWith(t, model, "read", "[tools]\nnodejs = { version = \"20\", unlink = true }\n")
+	read := projectWith(t, model, "read", "[tools]\nnodejs = { version = \"24.11.1\", unlink = true }\n")
 	empty := projectWith(t, model, "empty", "")
 	// The file cannot be read, so that what it asks for is not known, and the version is used in it all the same.
 	unread := projectWith(t, model, "unread", "[tools\nnodejs = \"20\"\n")
@@ -86,7 +86,7 @@ func TestWebAGroupUseSaysWhatItReplacedAndWhatItDidNotRead(t *testing.T) {
 	}
 	// The project that asked for nothing is in it with no version, which is what an unuse puts back; the one that was not read
 	// is not in it, and no undo is made for it, nor for the one whose version cannot be written back, which is named apart.
-	if want := map[string]string{read: "20", empty: ""}; !reflect.DeepEqual(first.Before, want) {
+	if want := map[string]string{read: "24.11.1", empty: ""}; !reflect.DeepEqual(first.Before, want) {
 		t.Errorf("before: %v, want %v", first.Before, want)
 	}
 	if want := map[string]bool{partial: true}; !reflect.DeepEqual(first.Unwritable, want) {

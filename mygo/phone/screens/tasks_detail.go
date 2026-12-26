@@ -194,6 +194,8 @@ func (r *Root) taskClearFinished() {
 	// A computer with an older vfox+ cannot take the clearing back, and numbers none.
 	inventory, _ := r.service.Inventory().Value()
 	restorable := inventory.Supports(remote.FeatureRestoreClearedTasks)
+	// The computer whose tasks are cleared, which is where the Undo puts them back.
+	place := r.service.Place()
 	r.Do(func(ctx context.Context) error {
 		clearing, err := r.service.ClearFinished(ctx)
 		if err != nil {
@@ -210,13 +212,13 @@ func (r *Root) taskClearFinished() {
 			if restorable {
 				snack.Action = once("actionUndo")
 				snack.OnAction = func() {
-					r.Do(func(ctx context.Context) error {
-						restored, err := r.service.RestoreCleared(ctx, clearing)
+					r.service.DoUndo(func(ctx context.Context) error {
+						restored, err := r.service.RestoreClearedAt(ctx, place, clearing)
 						if err == nil && restored == 0 {
 							r.sayNotUndone("tasksNotRestored")
 						}
 						return err
-					}, "")
+					})
 				}
 			}
 			r.env.ShowSnackbar(snack)

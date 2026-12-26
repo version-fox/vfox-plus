@@ -488,7 +488,8 @@ func (r *Root) syncOnce() {
 	r.src.sync()
 	for _, notice := range r.service.TakeNotices() {
 		if text := failureText(notice); text != "" {
-			r.env.ShowSnackbar(kit.Snack{Text: text})
+			// A change that could not be saved is to be seen: what comes after it, as the offer to undo it, does not push it out.
+			r.env.ShowSnackbar(kit.Snack{Text: text, Keep: app.Unsaved(notice.Err)})
 		}
 	}
 	for _, key := range r.takeDone() {

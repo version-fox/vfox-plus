@@ -14,7 +14,11 @@
 
 package screens
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
+)
 
 // asked is a value that the person chose on a switch or among choices, which the control shows at once, until the computer says
 // what it makes of the choice: the control follows what the person did, and goes back where the computer does not take it.
@@ -50,7 +54,8 @@ func asking[T comparable](choice *ui.Signal[asked[T]], now, to T) {
 }
 
 // answered ends one of the changes that asking asked of the computer: took is the reading of the clock of the computer after
-// the change (app.Service.ConfigTook, WebTook or SettingsTook), and err why it was not taken, nil where it was. The control
+// the change (app.Service.ConfigTook, WebTook or SettingsTook), and err why it was not taken, nil where it was. One that the computer made
+// and could not save (app.Unsaved) was taken all the same. The control
 // goes back to what the computer says where it took none of the changes that the choices asked for, and shows the choice
 // where it took one, until the computer has answered after it. It is called on the main thread.
 func answered[T comparable](choice *ui.Signal[asked[T]], took uint64, err error) {
@@ -59,7 +64,7 @@ func answered[T comparable](choice *ui.Signal[asked[T]], took uint64, err error)
 		return
 	}
 	a.writing = max(0, a.writing-1)
-	if err == nil {
+	if err == nil || app.Unsaved(err) {
 		a.took, a.after = true, max(a.after, took)
 	}
 	if a.writing == 0 && !a.took {

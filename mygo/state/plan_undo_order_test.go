@@ -15,22 +15,21 @@
 package state_test
 
 import (
+	"context"
 	"reflect"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
-// A run is taken back as its tasks end (see UndoPlanRun), and what an undo queues stands in the queue behind whatever runs: a plan
-// that adds a plugin, installs a version of it and uses it, taken back while the use still runs, queues the removal of the version
-// and of the plugin behind the use, and the undo of the use, which a later undo queues, runs after both. It restores a version in a
-// plugin that is gone by then, which vfox may refuse (the person may see a task that failed): this is what happens today, and it
-// is what the protocol says of the undo of a run, so that the test holds it to what it is and not to what would be better.
-func TestAPlanTakenBackWhileItsLastTaskRunsRestoresTheUseOnlyAfterThePluginIsGone(t *testing.T) {
+// A run is taken back as its tasks end (see UndoPlanRun). What the use of a plan put in effect stands on the version and on the
+// plugin that the plan added, so that neither of them is taken away while the use is still to run: a plan that adds a plugin,
+// installs a version of it and uses it, taken back while the use still runs, takes back nothing of it yet. The undo that comes
+// when the use has ended takes back the use first, then the version and then the plugin.
+func TestAPlanTakenBackWhileItsUseRunsTakesAwayNothingThatTheUseStandsOn(t *testing.T) {
 	world := nodeWorld()
 	world.adds("java")
 	world.installs("java", "21.0.8")
@@ -39,27 +38,17 @@ func TestAPlanTakenBackWhileItsLastTaskRunsRestoresTheUseOnlyAfterThePluginIsGon
 	hold := make(chan struct{})
 	world.runner.OnDynamic("use --global java@21.0.8", func() core.ProcessOutput {
 		<-hold
+		world.setCurrent("java", "21.0.8")
 		return core.ProcessOutput{}
 	})
-	// What the undo of the use does is told where it runs: whether the plugin was still there.
-	var restores, restoredWhereThePluginIs atomic.Int32
 	world.runner.OnDynamic("unuse --global java", func() core.ProcessOutput {
-		restores.Add(1)
-		if _, there := world.versions("java"); there {
-			restoredWhereThePluginIs.Add(1)
-		}
+		world.setCurrent("java", "")
 		return core.ProcessOutput{}
 	})
 	model := planModel(t, world.runner)
 	// The use is let go when the test ends, before the model is closed, which waits for the task that runs: a test that fails with the
 	// use held would wait for it to time out.
-	t.Cleanup(func() {
-		select {
-		case <-hold:
-		default:
-			close(hold)
-		}
-	})
+	release := releaseAtEnd(t, hold)
 	plan := model.PlanFor([]state.PlanEntry{{Sdk: "java", Version: "21.0.8", Scope: core.UseScopeGlobal}})
 	if got := strings.Join(lines(plan), "|"); got != "vfox add java|vfox install --yes java@21.0.8|vfox use --global java@21.0.8" {
 		t.Fatalf("%s", got)
@@ -72,44 +61,22 @@ func TestAPlanTakenBackWhileItsLastTaskRunsRestoresTheUseOnlyAfterThePluginIsGon
 	finished(t, add, install)
 	waitFor(t, "the use to run", func() bool { return use.Status() == state.TaskRunning })
 
-	// The first undo takes back what ended: the installation, then the addition of the plugin, the last first. They are queued
-	// behind the use, which runs, and nothing of them has run when the undo answers.
-	first, err := model.UndoPlanRun(run)
-	if err != nil || len(first.Skipped) != 0 {
-		t.Fatalf("%+v %v", first, err)
-	}
-	if got, want := commandLines(first.Tasks), []string{"vfox uninstall java@21.0.8", "vfox remove --yes java"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("%q, want %q", got, want)
-	}
-	if !reflect.DeepEqual(first.Undone, []*state.VfoxTask{add, install}) {
-		t.Errorf("%+v", first.Undone)
+	first, err := model.UndoPlanRun(context.Background(), run)
+	if err != nil || len(first.Skipped) != 0 || len(first.Tasks) != 0 || len(first.Undone) != 0 {
+		t.Fatalf("%q %+v %v", commandLines(first.Tasks), first, err)
 	}
 	if run.TakenBack() {
-		t.Error("a task that has not ended is left to a later undo: the run is not taken back")
-	}
-	for _, task := range first.Tasks {
-		if task.Status() != state.TaskQueued {
-			t.Errorf("%s is %s, and not queued behind the use that runs", task.Command.CommandLine(), task.Status())
-		}
-	}
-	for _, prefix := range []string{"uninstall", "remove", "unuse"} {
-		if calls := world.runner.Calls(prefix); len(calls) != 0 {
-			t.Errorf("%s ran before the use ended: %+v", prefix, calls)
-		}
+		t.Error("nothing was taken back yet")
 	}
 
-	// The use ends, and the next undo takes it back: what it restores is queued after the removal of the plugin that it is of.
-	close(hold)
+	release()
 	finished(t, use)
-	finished(t, first.Tasks...)
-	second, err := model.UndoPlanRun(run)
-	if err != nil || len(second.Skipped) != 0 {
-		t.Fatalf("%+v %v", second, err)
+	second, err := model.UndoPlanRun(context.Background(), run)
+	want := []string{"vfox unuse --global java", "vfox uninstall java@21.0.8", "vfox remove --yes java"}
+	if err != nil || len(second.Skipped) != 0 || !reflect.DeepEqual(commandLines(second.Tasks), want) {
+		t.Fatalf("%q %+v %v, want %q", commandLines(second.Tasks), second.Skipped, err, want)
 	}
-	if got, want := commandLines(second.Tasks), []string{"vfox unuse --global java"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("%q, want %q", got, want)
-	}
-	if !reflect.DeepEqual(second.Undone, []*state.VfoxTask{use}) || !run.TakenBack() {
+	if !reflect.DeepEqual(second.Undone, []*state.VfoxTask{add, install, use}) || !run.TakenBack() {
 		t.Errorf("%+v, taken back: %v", second.Undone, run.TakenBack())
 	}
 	finished(t, second.Tasks...)
@@ -122,14 +89,8 @@ func TestAPlanTakenBackWhileItsLastTaskRunsRestoresTheUseOnlyAfterThePluginIsGon
 			ran = append(ran, line)
 		}
 	}
-	want := []string{"use --global java@21.0.8", "uninstall java@21.0.8", "remove --yes java", "unuse --global java"}
-	if !reflect.DeepEqual(ran, want) {
-		t.Errorf("vfox ran %q, want %q", ran, want)
-	}
-	if restores.Load() != 1 || restoredWhereThePluginIs.Load() != 0 {
-		t.Errorf("the use was restored %d times, %d of them where the plugin is still there: it is restored after the plugin is gone", restores.Load(), restoredWhereThePluginIs.Load())
-	}
-	if _, there := world.versions("java"); there {
-		t.Error("the plugin that the plan added is taken away")
+	order := []string{"use --global java@21.0.8", "unuse --global java", "uninstall java@21.0.8", "remove --yes java"}
+	if !reflect.DeepEqual(ran, order) {
+		t.Errorf("%q, want %q", ran, order)
 	}
 }

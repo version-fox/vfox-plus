@@ -111,6 +111,43 @@ func TestThePlanOfTheRegistryIsPreviewedAndAppliedAsOneRun(t *testing.T) {
 	availWaitText(t, tt, "Queued 3 commands.")
 }
 
+// A version that the settings name already and that is not in effect, such as `22` in a project file or one that is not installed, is
+// used by the plan: the preview says that it is used, and not that it changes into itself, as the desktop says it.
+func TestThePlanPreviewSaysThatAVersionThatIsNotInEffectIsUsed(t *testing.T) {
+	for _, c := range []struct {
+		language i18n.Language
+		line     string
+		unwanted string
+	}{
+		{i18n.English, "nodejs in shop: use 22", "nodejs in shop: 22 → 22"},
+		{i18n.Chinese, "nodejs 在 shop 中：使用 22", "nodejs 在 shop 中：22 → 22"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			f := availNewComputer(t)
+			f.inventory = pluginRegistry()
+			f.plan = planOfTheComputer()
+			f.plan.Uses = []remote.PlanUse{{Sdk: "nodejs", Version: "22", Scope: remote.PlanScopeProject, Project: "/work/shop", Was: "22", Command: "vfox use --project nodejs@22"}}
+			root := availRoot(t, f)
+			i18n.SetLanguage(c.language)
+			tt := newTester(t, root, 480, 900)
+			pluginOpenPage(t, root, tt)
+
+			if err := tt.Click(i18n.Text("planOpen")); err != nil {
+				t.Fatalf("Click(%q): %v; the frame shows %q", i18n.Text("planOpen"), err, tt.Texts())
+			}
+			availWaitText(t, tt, i18n.Text("planTitle"))
+			tt.Type("nodejs@22")
+			if err := tt.Click(i18n.Text("planPreview")); err != nil {
+				t.Fatalf("Click(%q): %v; the frame shows %q", i18n.Text("planPreview"), err, tt.Texts())
+			}
+			availWaitText(t, tt, i18n.Text("planCommands"))
+			if !hasText(tt, c.line) || hasText(tt, c.unwanted) {
+				t.Errorf("the preview does not show %q; it shows %q", c.line, tt.Texts())
+			}
+		})
+	}
+}
+
 // The preview of a plan names the projects that ask for a version joined as the list of the language is (listSeparator), as the desktop
 // does: "shop, api" in English and "shop、api" in Chinese, where the comma of English would be out of place.
 func TestThePlanPreviewNamesTheProjectsThatAskForAVersionAsTheListOfTheLanguageIs(t *testing.T) {

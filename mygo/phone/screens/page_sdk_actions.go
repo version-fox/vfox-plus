@@ -38,7 +38,7 @@ func (r *Root) sdkUnuse(name, version string) {
 	r.queueUndoable(
 		remote.TaskRequest{Operation: remote.RequestUnuse, Sdk: name, Scope: remote.ScopeGlobal},
 		remote.TaskRequest{Operation: remote.RequestUse, Sdk: name, Version: version, Scope: remote.ScopeGlobal},
-		r.noGlobalVersion(name), once("versionUnused", "name", name), "global", name)
+		r.noGlobalVersion(name), once("versionUnused", "name", name), once("undoItemGlobal", "name", name), "global", name)
 }
 
 // sdkCopyPath puts the folder that version of the plugin name is installed in on the clipboard. A version that vfox knows

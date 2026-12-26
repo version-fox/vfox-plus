@@ -104,26 +104,28 @@ func (r *Root) openAddProject() {
 }
 
 // removeProject forgets a project that was added, whose files stay, and closes its page. It asks nothing: a snack bar says that the project was
-// removed, with the button that puts it back (the computer remembers the project for a while, and adds it again where the undo was
-// started: see Service.AddProjectAt).
+// removed, with the button that puts it back (the computer remembers the project for a while, and adds it again in the environment of the
+// removal, whichever the phone shows by then: see Service.AddProjectAt).
 func (r *Root) removeProject(path string) {
 	// The project comes back by an undo and rises from below: it leaves no button that added it before.
 	projectDrops.Forget(path)
 	place := r.service.Place()
 	name := folderName(path)
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.RemoveProject(ctx, path); err != nil {
+		err := r.service.RemoveProjectAt(ctx, place, path)
+		if err != nil && !app.Unsaved(err) {
 			return err
 		}
+		// The computer forgot the project also where it could not save that, which is said: it can be put back all the same.
 		r.later(func() {
 			r.env.ShowSnackbar(kit.Snack{
 				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"), Group: undoGroup(place, "project", path),
 				OnAction: func() {
-					r.Do(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) }, "")
+					r.service.DoUndo(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) })
 				},
 			})
 		})
-		return nil
+		return err
 	}, "")
 	if top, ok := r.app.Top(); ok && top.Kind == app.PageProject && top.Name == path {
 		r.app.Pop()

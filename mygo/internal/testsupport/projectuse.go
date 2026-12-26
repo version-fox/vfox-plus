@@ -28,24 +28,46 @@ import (
 )
 
 // PlayProjectUse has the runner do in the folder of a project what vfox does there, which is to write the project file before
-// it ends: `use --project sdk@<name>` writes the version that versions says the name stands for, and `unuse --project sdk` takes
-// sdk out of the file, which stays even where nothing is left in it. A folder without a project file has its .tool-versions made
-// into a .vfox.toml first, as vfox does, and keeps the .tool-versions, which vfox reads no more. A project file that cannot be
-// parsed stays as it is.
+// it ends: `use --project sdk@<name>` writes the version that versions says the name stands for, with `unlink = true` where it has
+// `--unlink`, and `unuse --project sdk` takes sdk out of the file, which stays even where nothing is left in it. A folder without
+// a project file has its .tool-versions made into a .vfox.toml first, as vfox does, and keeps the .tool-versions, which vfox
+// reads no more. A project file that cannot be parsed stays as it is.
 func (r *FakeProcessRunner) PlayProjectUse(sdk string, versions map[string]string) *FakeProcessRunner {
 	for name, written := range versions {
 		r.OnDirectory("use --project "+sdk+"@"+name, func(folder string) core.ProcessOutput {
-			return writeProjectTool(folder, sdk, written)
+			return writeProjectTool(folder, sdk, written, false)
+		})
+		r.OnDirectory("use --project --unlink "+sdk+"@"+name, func(folder string) core.ProcessOutput {
+			return writeProjectTool(folder, sdk, written, true)
 		})
 	}
 	return r.OnDirectory("unuse --project "+sdk, func(folder string) core.ProcessOutput {
-		return writeProjectTool(folder, sdk, "")
+		return writeProjectTool(folder, sdk, "", false)
 	})
 }
 
-// writeProjectTool writes the project file of folder as vfox does once it has set version for sdk, or, where version is empty,
-// taken sdk out of it.
-func writeProjectTool(folder, sdk, version string) core.ProcessOutput {
+// PlayProjectCurrent has `vfox current` answer current, what vfox says outside of any project, and in a folder that has a
+// .vfox.toml, what that asks for where it is installed (see ProjectCurrent), as vfox does.
+func (r *FakeProcessRunner) PlayProjectCurrent(current string, installed []vfox.SdkVersions) *FakeProcessRunner {
+	return r.OnDirectory("current", func(folder string) core.ProcessOutput {
+		out := core.ProcessOutput{Stdout: current}
+		if folder == "" {
+			return out
+		}
+		content, err := os.ReadFile(filepath.Join(folder, vfox.ProjectFile)) //nolint:gosec // A folder of a test.
+		if err != nil {
+			return out
+		}
+		if requirements, err := vfox.ParseProjectFile(vfox.ProjectFile, content); err == nil {
+			out.Stdout = ProjectCurrent(current, installed, requirements)
+		}
+		return out
+	})
+}
+
+// writeProjectTool writes the project file of folder as vfox does once it has set version for sdk, without a symlink where
+// unlink is set, or, where version is empty, taken sdk out of it.
+func writeProjectTool(folder, sdk, version string, unlink bool) core.ProcessOutput {
 	failed := func(err error) core.ProcessOutput { return core.ProcessOutput{ExitCode: 1, Stderr: err.Error()} }
 	var file string
 	var tools []vfox.Requirement
@@ -76,10 +98,10 @@ func writeProjectTool(folder, sdk, version string) core.ProcessOutput {
 	case version == "" && index >= 0:
 		tools = slices.Delete(tools, index, index+1)
 	case version != "" && index >= 0:
-		// As vfox sets a version: the entry is the version alone, without the attributes that it had.
-		tools[index] = vfox.Requirement{Sdk: tools[index].Sdk, Version: version}
+		// As vfox sets a version: the entry is the version and the option of the use, without the attributes that it had.
+		tools[index] = vfox.Requirement{Sdk: tools[index].Sdk, Version: version, Unlink: unlink}
 	case version != "":
-		tools = append(tools, vfox.Requirement{Sdk: sdk, Version: version})
+		tools = append(tools, vfox.Requirement{Sdk: sdk, Version: version, Unlink: unlink})
 	}
 	var out strings.Builder
 	out.WriteString("[tools]\n")

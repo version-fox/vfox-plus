@@ -310,6 +310,11 @@ func (r *Root) planBody(k kit.Ctx, plan remote.Plan) {
 				if one.Same {
 					return tr("planUseSame", "sdk", one.Sdk, "where", where, "version", one.Version)
 				}
+				// A version that is named already and not in effect, such as one that is not installed, is used, and does not change into
+				// itself.
+				if one.Was == one.Version {
+					return tr("planUseWrite", "sdk", one.Sdk, "where", where, "version", one.Version)
+				}
 				was := one.Was
 				if was == "" {
 					was = "–"
@@ -472,10 +477,10 @@ func (r *Root) announcePlans(st taskState) {
 
 // undoPlan has the computer queue what takes back what the plan did, and says what it left as it is. A command that succeeded and
 // whose effect the computer cannot tell is not taken back, since a wrong guess would take away what the person had, and the person
-// is told which, and why, in a snack bar that stays (Keep): beside the page of the tasks that take the rest back, or alone where
+// is told which, and why, in a snack bar that stays until it is dismissed: beside the page of the tasks that take the rest back, or alone where
 // nothing could be taken back. Where there was nothing to take back and nothing left, it says that nothing was left to undo.
 func (r *Root) undoPlan(place app.Place, id string) {
-	r.Do(func(ctx context.Context) error {
+	r.service.DoUndo(func(ctx context.Context) error {
 		undo, err := r.service.UndoPlanAt(ctx, place, id)
 		if err != nil {
 			return r.sayRefusal(err)
@@ -485,14 +490,14 @@ func (r *Root) undoPlan(place app.Place, id string) {
 			case len(undo.Tasks) > 0:
 				r.app.Push(app.Page{Kind: app.PageTasks})
 			case len(undo.Skipped) == 0:
-				r.env.ShowSnackbar(kit.Snack{Text: once("planUndoneNothing"), Keep: true})
+				r.env.ShowSnackbar(staying(once("planUndoneNothing")))
 			}
 			if len(undo.Skipped) > 0 {
-				r.env.ShowSnackbar(kit.Snack{Text: planSkippedText(undo.Skipped), Keep: true})
+				r.env.ShowSnackbar(staying(planSkippedText(undo.Skipped)))
 			}
 		})
 		return nil
-	}, "")
+	})
 }
 
 // planSkipListed is how many of the commands that the undo of a plan left as they are the message names, the first ones. The rest are
@@ -529,6 +534,12 @@ func planSkippedReason(skip remote.PlanSkipped) string {
 		return once("planUndoSkipUnwritable")
 	case remote.PlanSkipAmbiguous:
 		return once("planUndoSkipAmbiguous")
+	case remote.PlanSkipChanged:
+		return once("planUndoSkipChanged")
+	case remote.PlanSkipUnread:
+		return once("planUndoSkipUnread")
+	case remote.PlanSkipInUse:
+		return once("planUndoSkipInUse")
 	}
 	if message := strings.Join(strings.Fields(skip.Message), " "); message != "" {
 		return message

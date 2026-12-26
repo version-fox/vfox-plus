@@ -61,12 +61,13 @@ func (s *Service) CancelPlanAt(ctx context.Context, place Place, id string) erro
 	return err
 }
 
-// UndoPlanAt queues what takes back what the tasks of the run of place did, and returns what the computer says of it: the tasks that
-// take back (Tasks), those of the run that it dealt with (Undone), and those that succeeded and are not taken back, with why
-// (Skipped), which the window says, as taking back what is not known would take away what the person had.
+// UndoPlanAt queues what takes back what the tasks of the run of place did, in the environment of place, whichever the phone shows by
+// then (see callThere), and returns what the computer says of it: the tasks that take back (Tasks), those of the run that it dealt
+// with (Undone), and those that succeeded and are not taken back, with why (Skipped), which the window says, as taking back what is
+// not known would take away what the person had.
 func (s *Service) UndoPlanAt(ctx context.Context, place Place, id string) (remote.PlanTasks, error) {
 	var undo remote.PlanTasks
-	err := s.changeIn(&place, func(c *remote.Client) (err error) {
+	err := s.changeThere(place, func(c *remote.Client) (err error) {
 		undo, err = c.UndoPlan(ctx, id)
 		return err
 	})

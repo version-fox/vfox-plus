@@ -15,6 +15,7 @@
 package pair_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -364,5 +365,125 @@ func TestWebAPlanSaysWhatItsUndoDoesNotTakeBack(t *testing.T) {
 	}
 	if status, text, _ := undoOnce(t, call, run.ID); status != http.StatusConflict || !strings.Contains(text, "planUndone") {
 		t.Errorf("%d %s", status, text)
+	}
+}
+
+// An undo of a plan goes on where the client that asked for it is gone, as a phone that went to the background or a page that was
+// reloaded is: reading what the uses set takes a while, and an undo that was given up with the request would take nothing back, and
+// say nothing.
+func TestWebTheUndoOfAPlanGoesOnWhereItsClientIsGone(t *testing.T) {
+	var current atomic.Value
+	current.Store("22.21.0")
+	var holding atomic.Bool
+	reading, release, gaveUp := make(chan struct{}, 1), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	runner := testsupport.FixtureRunner().
+		OnRun("list", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+			if holding.Load() {
+				select {
+				case reading <- struct{}{}:
+				default:
+				}
+				var done <-chan struct{}
+				if options.Context != nil {
+					done = options.Context.Done()
+				}
+				select {
+				case <-release:
+				case <-done:
+					once.Do(func() { close(gaveUp) })
+					return core.ProcessOutput{}, options.Context.Err()
+				}
+			}
+			return core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬nodejs\n  ├──24.11.1\n  └──22.21.0\n"}, nil
+		}).
+		OnDynamic("current", func() core.ProcessOutput {
+			return core.ProcessOutput{Stdout: "nodejs -> " + current.Load().(string) + "\n"}
+		})
+	for _, version := range []string{"24.11.1", "22.21.0"} {
+		runner.OnDynamic("use --global nodejs@"+version, func() core.ProcessOutput {
+			current.Store(version)
+			return core.ProcessOutput{}
+		})
+	}
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	run := runOfPlan(t, calling(t, server, session), pair.PlanEntryDTO{Sdk: "nodejs", Version: "24.11.1", Scope: "global"})
+	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
+
+	holding.Store(true)
+	asking, leave := context.WithCancel(context.Background())
+	defer leave()
+	left := make(chan struct{})
+	go func() {
+		defer close(left)
+		request, err := http.NewRequestWithContext(asking, http.MethodPost, server.BaseURL()+"/api/plan/undo", strings.NewReader(`{"id":"`+run.ID+`"}`))
+		if err != nil {
+			return
+		}
+		request.AddCookie(&http.Cookie{Name: "vfox-plus-session", Value: session, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
+		request.Header.Set("Content-Type", "application/json")
+		if response, err := http.DefaultClient.Do(request); err == nil {
+			_ = response.Body.Close()
+		}
+	}()
+	select {
+	case <-reading:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the undo did not read what the use set")
+	}
+	leave()
+	<-left
+	// The server hears of a client that left a moment after it did: what gives the reading up then shows within this.
+	select {
+	case <-gaveUp:
+		t.Error("the reading was given up as the client left")
+	case <-time.After(time.Second):
+	}
+	holding.Store(false)
+	close(release)
+	deadline := time.Now().Add(10 * time.Second)
+	for len(runner.Calls("use --global nodejs@22.21.0")) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the use was not taken back after its client left")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// The undo of a plan reads what is in effect again before it puts a use back: one that was changed since is left as it is, with the
+// reason by its name and in words, and nothing is run.
+func TestWebAPlanLeavesAUseThatWasChangedSinceAsItIs(t *testing.T) {
+	var current atomic.Value
+	current.Store("22.21.0")
+	runner := testsupport.FixtureRunner().
+		On("list", core.ProcessOutput{Stdout: "All installed sdk versions\n└─┬nodejs\n  ├──24.11.1\n  ├──22.21.0\n  └──20.19.0\n"}).
+		OnDynamic("current", func() core.ProcessOutput {
+			return core.ProcessOutput{Stdout: "nodejs -> " + current.Load().(string) + "\n"}
+		}).
+		OnDynamic("use --global nodejs@24.11.1", func() core.ProcessOutput {
+			current.Store("24.11.1")
+			return core.ProcessOutput{}
+		})
+	model := testModel(t, runner)
+	server := webServer(t, model)
+	session := webSession(t, server)
+	call := calling(t, server, session)
+	run := runOfPlan(t, call, pair.PlanEntryDTO{Sdk: "nodejs", Version: "24.11.1", Scope: "global"})
+	if len(run.Tasks) != 1 {
+		t.Fatalf("%+v", run.Tasks)
+	}
+	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
+	current.Store("20.19.0")
+	undo := undoUntil(t, call, run.ID)
+	if len(undo.Tasks) != 0 || !slices.Equal(undo.Undone, []int{run.Tasks[0].ID}) || len(undo.Skipped) != 1 {
+		t.Fatalf("%+v", undo)
+	}
+	if skip := undo.Skipped[0]; skip.Reason != "changed" || skip.Message != "it was changed since" || skip.Line != "vfox use --global nodejs@24.11.1" {
+		t.Errorf("%+v", skip)
+	}
+	if calls := runner.Calls("use --global nodejs@22.21.0"); len(calls) != 0 {
+		t.Errorf("what came after the plan is written over: %+v", calls)
 	}
 }

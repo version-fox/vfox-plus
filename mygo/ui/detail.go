@@ -312,14 +312,21 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			if view.HasEffective {
 				list = append(list, detailRow{kind: rowTabs})
 			}
-			// The rows of the versions that leave are above the row of the tab, where the options grow in under them.
-			if leave.shows(d.tab.Get()) {
+			// The rows of the versions that leave are above the row of the tab, where the options grow in under them; those that came back
+			// before they had gone stay above it, where the options collapse under them (versionsLeaving).
+			kept, all := leave.above(d.tab.Get())
+			switch {
+			case kept && rowsOfTheList:
 				for _, version := range leave.versions {
+					list = append(list, detailRow{kind: rowInstalled, key: version})
+				}
+			case all && rowsOfTheList:
+				for _, version := range a.sdkOf(d).Versions {
 					list = append(list, detailRow{kind: rowInstalled, key: version})
 				}
 			}
 			list = append(list, detailRow{kind: rowTab})
-			if rowsOfTheList && d.tab.Get() != tabOptions {
+			if rowsOfTheList && d.tab.Get() != tabOptions && !kept && !all {
 				for _, version := range a.sdkOf(d).Versions {
 					list = append(list, detailRow{kind: rowInstalled, key: version})
 				}
@@ -452,10 +459,22 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 		if before == "" {
 			return
 		}
-		// The rows of the versions in view collapse as the options come in their place; any other change of the view ends that.
-		if before == tabInstalled && now == tabOptions {
-			leave.start(inView())
-		} else {
+		// The rows of the versions in view collapse as the options come in their place, and grow back as the person comes back before
+		// they have gone; any other change of the view ends that.
+		switch {
+		case before == tabInstalled && now == tabOptions:
+			rows := inView()
+			// Where the options were left scrolled down past where the rows start, the rows go above the view as that place is put
+			// back. The list keeps what shows where it is as what is above it gets lower, so the options would be left off their
+			// place by what was there of the rows as it was reached: they do not collapse there.
+			if len(rows) > 0 && d.places[now] > rows[0].el.LayoutBounds().Y-list.LayoutBounds().Y+d.scroll.Y() {
+				leave.stop()
+				break
+			}
+			leave.start(rows)
+		case before == tabOptions && now == tabInstalled && leave.on.Peek():
+			leave.reverse()
+		default:
 			leave.stop()
 		}
 		side = 1
@@ -976,7 +995,7 @@ func (a *App) installedVersionRow(k kit.Ctx, d *detailState, version string, pos
 				kit.MenuItem{Label: a.T("versionUseInProject"), Icon: "projectScope", OnClick: func() { a.askProjectDirectory(name, version) }},
 				kit.MenuItem{Label: a.T("versionUnuse"), Icon: "unsetGlobal", OnClick: func() {
 					command, err := model.Cli.Unuse(name, core.UseScopeGlobal, "")
-					a.runUndoably(model, command, err, a.T("versionUnused", "name", name), version, globalVersion(model, name))
+					a.runUndoably(model, command, err, a.T("versionUnused", "name", name), version, a.T("undoItemGlobal", "name", name), globalVersion(model, name))
 				}},
 			)
 		}

@@ -110,6 +110,10 @@ type VfoxTask struct {
 	// with the locks held (see TaskView.EnqueueWatched), and around is what it read; the mutex of the task guards it.
 	watch  bool
 	around InstalledAround
+	// gate, where set, says whether the command may still run once its turn comes (see TaskView.EnqueueGated). It is set before
+	// the task is listed, and taken off by a request for the same command without one (see dropGate); the mutex of the task
+	// guards it.
+	gate func(context.Context) error
 	// wrote is the version that the project file asked for once a use in a project succeeded (see Wrote); the mutex of the
 	// task guards it.
 	wrote        string
@@ -209,6 +213,19 @@ func (t *VfoxTask) Around() InstalledAround {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.around
+}
+
+func (t *VfoxTask) gateNow() func(context.Context) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.gate
+}
+
+// dropGate has the command run without being asked, where its turn has not come yet.
+func (t *VfoxTask) dropGate() {
+	t.mu.Lock()
+	t.gate = nil
+	t.mu.Unlock()
 }
 
 func (t *VfoxTask) setBefore(installed []core.InstalledSdk, known bool) {
@@ -1047,19 +1064,22 @@ type Remake func() (vfox.VfoxCommand, func(), error)
 // EnqueueWithRemake queues command like EnqueueWithFinalizer, and keeps remake
 // for Retry, which makes the command again instead of running the same one.
 func (q *TaskQueue) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
-	return q.enqueueTask(q.local, command, finalizer, remake, nil, false)
+	return q.enqueueTask(q.local, command, finalizer, remake, nil, false, nil)
 }
 
 func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()) *VfoxTask {
-	return q.enqueueTask(in, command, finalizer, nil, nil, false)
+	return q.enqueueTask(in, command, finalizer, nil, nil, false, nil)
 }
 
 // enqueueTask queues command in a lane. origin is the first task of those that a
 // retry made of one another, nil for the first of them; watch has the queue read
 // the installed SDKs around the task (see VfoxTask.Around), which a task that an
 // identical one stands for does not have: that one was queued for another reason,
-// and what is read around it is not read for this one.
-func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask, watch bool) *VfoxTask {
+// and what is read around it is not read for this one. gate, where set, says whether the task may still run once its turn comes
+// (see TaskView.EnqueueGated).
+func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask, watch bool,
+	gate func(context.Context) error,
+) *VfoxTask {
 	q.mu.Lock()
 	// Nothing is pumped once the queue is disposed, so a task queued now would never run and never finish.
 	if q.IsDisposed() {
@@ -1074,10 +1094,14 @@ func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer fu
 		if finalizer != nil {
 			finalizer()
 		}
+		// A request without a gate is run as it asks, though the task that stands for it was queued with one.
+		if gate == nil {
+			task.dropGate()
+		}
 		return task
 	}
 	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
-	task.lane, task.Environment, task.watch = in, in.environment, watch
+	task.lane, task.Environment, task.watch, task.gate = in, in.environment, watch, gate
 	if finalizer != nil {
 		task.finalizer = finalizer
 	}
@@ -1132,7 +1156,7 @@ func (q *TaskQueue) lastTouching(in *lane, command vfox.VfoxCommand) *VfoxTask {
 // it cannot. A retry that is queued or runs already is not made twice.
 func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
 	if task.remake == nil {
-		return q.enqueue(task.lane, task.Command, nil)
+		return q.enqueueTask(task.lane, task.Command, nil, nil, nil, false, task.gateNow())
 	}
 	q.retryMu.Lock()
 	defer q.retryMu.Unlock()
@@ -1143,7 +1167,7 @@ func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
 	if err != nil {
 		return q.enqueueFailed(task.lane, task.Command, task.remake, task.origin, errorMessage(err))
 	}
-	return q.enqueueTask(task.lane, command, finalizer, task.remake, task.origin, false)
+	return q.enqueueTask(task.lane, command, finalizer, task.remake, task.origin, false, nil)
 }
 
 // activeFrom is the task, queued or running, that is the first one of origin or a
@@ -1434,6 +1458,18 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			return
 		}
 	}
+	// A command that has a gate runs only where the gate still allows it, asked under the same locks.
+	if gate := task.gateNow(); gate != nil {
+		err := askGate(task, gate)
+		if task.Status() == TaskCancelled || q.IsDisposed() {
+			task.abandon()
+			return
+		}
+		if err != nil {
+			task.fail(errorMessage(err))
+			return
+		}
+	}
 	// What a watched task changes is told by the SDKs that are there before it and after it, read under the same locks.
 	if task.watch {
 		before, known := readInstalled(task)
@@ -1485,6 +1521,18 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	if task.watch && task.Status() == TaskSucceeded {
 		after, known := readInstalled(task)
 		task.setAfter(after, known)
+	}
+}
+
+// askGate asks gate, the one of task, and gives up as soon as the task ends, as readTaken does.
+func askGate(task *VfoxTask, gate func(context.Context) error) error {
+	answered := make(chan error, 1)
+	go func() { answered <- gate(task.ctx) }()
+	select {
+	case err := <-answered:
+		return err
+	case <-task.ctx.Done():
+		return task.ctx.Err()
 	}
 }
 

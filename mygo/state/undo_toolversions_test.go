@@ -175,12 +175,12 @@ func TestTheUndoOfAGroupUsePutsBackWhatAToolVersionsAskedFor(t *testing.T) {
 // with what vfox wrote there: a project that nothing changed since is put back, and one that was changed since is not, one that asks
 // for the name by now among them.
 func TestTheUndoOfAGroupUseOfANameComparesWithWhatVfoxWrote(t *testing.T) {
-	runner := projectRunner().PlayProjectUse("nodejs", map[string]string{"lts": "22.21.0", "20": "20"})
+	runner := playsNodeProjects(projectRunner()).PlayProjectUse("nodejs", map[string]string{"lts": "22.21.0"})
 	model, store := groupModelOn(t, runner)
 	if err := model.CreateGroup("g"); err != nil {
 		t.Fatal(err)
 	}
-	asked := listedProject(t, model, "[tools]\nnodejs = \"20\"\n")
+	asked := listedProject(t, model, "[tools]\nnodejs = \"16.20.2\"\n")
 	nothing := listedProject(t, model, "")
 	edited := listedProject(t, model, "")
 	for _, folder := range []string{asked, nothing, edited} {
@@ -209,7 +209,7 @@ func TestTheUndoOfAGroupUseOfANameComparesWithWhatVfoxWrote(t *testing.T) {
 		<-task.Done()
 		lines[task.Command.WorkingDirectory] = task.Command.CommandLine()
 	}
-	want := map[string]string{asked: "vfox use --project nodejs@20", nothing: "vfox unuse --project nodejs"}
+	want := map[string]string{asked: "vfox use --project nodejs@16.20.2", nothing: "vfox unuse --project nodejs"}
 	if !reflect.DeepEqual(lines, want) || len(tasks) != len(want) {
 		t.Errorf("what is run to put them back: %q, want %q", lines, want)
 	}
@@ -252,7 +252,7 @@ func TestTheUndoOfAPlanUsePutsBackWhatAToolVersionsAskedFor(t *testing.T) {
 		t.Fatalf("%v %v", run, err)
 	}
 	finished(t, run.Tasks...)
-	undo, err := model.UndoPlanRun(run)
+	undo, err := model.UndoPlanRun(context.Background(), run)
 	if err != nil || !reflect.DeepEqual(commandLines(undo.Tasks), []string{"vfox use --project nodejs@22.21.0"}) || undo.Tasks[0].Command.WorkingDirectory != written {
 		t.Fatalf("what is run to put them back: %q %v", commandLines(undo.Tasks), err)
 	}
@@ -273,5 +273,42 @@ func TestTheUndoOfAPlanUsePutsBackWhatAToolVersionsAskedFor(t *testing.T) {
 	}
 	if got := askedOf(t, written); got["nodejs"] != "22.21.0" {
 		t.Errorf("the project file asks for %v after the undo", got)
+	}
+}
+
+// A .tool-versions that names something that is no installed version, such as a partial version or an alias, does not put what
+// it names in effect: vfox writes the installed version that the name stands for when it uses it, so the plan uses it even where
+// the name that is asked for is the one that the file says. Only the name of an installed version is in effect already.
+func TestThePlanUsesWhatAToolVersionsNamesWhereNoInstalledVersionIsCalledThat(t *testing.T) {
+	world := nodeWorld()
+	model := planModel(t, world.runner)
+	names := []string{"22", "lts", "latest", "24.11.1"}
+	var folders []string
+	var entries []state.PlanEntry
+	for _, name := range names {
+		folder := toolVersionsProject(t, model, "nodejs "+name+"\n")
+		folders = append(folders, folder)
+		entries = append(entries, state.PlanEntry{Sdk: "nodejs", Version: name, Scope: core.UseScopeProject, Project: folder})
+	}
+	awaitPlan(t, model, folders...)
+	plan := model.PlanFor(entries)
+	if len(plan.Uses) != len(names) {
+		t.Fatalf("%+v", plan)
+	}
+	var used []string
+	for _, command := range plan.Commands {
+		if command.Operation == vfox.OperationUse {
+			used = append(used, command.Line)
+		}
+	}
+	for i, name := range names {
+		installed := name == "24.11.1"
+		if use := plan.Uses[i]; use.Was != name || !use.WasKnown || use.Same != installed {
+			t.Errorf("nodejs %s, of which an installed version has the name: %v: %+v", name, installed, use)
+		}
+	}
+	want := []string{"vfox use --project nodejs@22", "vfox use --project nodejs@lts", "vfox use --project nodejs@latest"}
+	if !reflect.DeepEqual(used, want) {
+		t.Errorf("what is used: %q, want %q", used, want)
 	}
 }

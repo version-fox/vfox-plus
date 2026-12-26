@@ -53,69 +53,10 @@ type ProjectRef struct {
 }
 
 // Name is the last element of the folder of the project.
-func (r ProjectRef) Name() string {
-	trimmed := strings.TrimRight(r.Path, `/\`)
-	if name := trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]; name != "" {
-		return name
-	}
-	return r.Path
-}
+func (r ProjectRef) Name() string { return core.FolderName(r.Path) }
 
-// NamesApart are the names that tell the projects in the folders apart, in the order of the folders: the name of each (see
-// ProjectRef.Name) and, for projects of one name (`~/a/app` and `~/b/app`), the folders that hold it after the name, as few of them
-// as make the projects differ and all of them where no fewer do ("app · a", "app · x/a"). A list that shows the bare names of two such
-// projects shows one twice, which a menu that asks the person to pick one of them must not do. It reads no folder: the paths are all
-// that it knows. The web interface says the names the same way (namesApart of project-model.ts), and each keeps the cases of the other.
-func NamesApart(paths []string) []string {
-	names := make([]string, len(paths))
-	named := map[string][]int{}
-	for at, path := range paths {
-		names[at] = ProjectRef{Path: path}.Name()
-		named[names[at]] = append(named[names[at]], at)
-	}
-	// The projects of one name are told apart among themselves, and those of another name are no concern of theirs.
-	for _, same := range named {
-		if len(same) < 2 {
-			continue
-		}
-		holders := make([][]string, len(same))
-		deepest := 0
-		for one, at := range same {
-			holders[one] = foldersHolding(paths[at])
-			deepest = max(deepest, len(holders[one]))
-		}
-		for depth := 1; depth <= deepest; depth++ {
-			tails := make([]string, len(same))
-			distinct := map[string]struct{}{}
-			for one, held := range holders {
-				tails[one] = strings.Join(held[max(0, len(held)-depth):], "/")
-				distinct[tails[one]] = struct{}{}
-			}
-			// The folders that are nearest are enough where they differ in each project; where no number of them does, all are said,
-			// and the project that no folder holds says none.
-			if depth < deepest && len(distinct) < len(tails) {
-				continue
-			}
-			for one, at := range same {
-				if tails[one] != "" {
-					names[at] += " · " + tails[one]
-				}
-			}
-			break
-		}
-	}
-	return names
-}
-
-// foldersHolding are the folders that hold the folder at path, from the root: "/work/a/app" is held by "work" and "a". Either
-// separator divides a path, as a computer with Windows takes both, and a run of them, or one at the end, divides nothing more.
-func foldersHolding(path string) []string {
-	parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
-	if len(parts) == 0 {
-		return nil
-	}
-	return parts[:len(parts)-1]
-}
+// NamesApart are the names that tell the projects in the folders apart, in the order of the folders (core.NamesApart).
+func NamesApart(paths []string) []string { return core.NamesApart(paths) }
 
 // ProjectTool is a version that a project asks for, and how vfox answers it.
 type ProjectTool struct {
@@ -171,11 +112,11 @@ func (t ProjectTool) Installable() bool {
 // that a use writes, and it is in effect again once the plugin is taken out of the .vfox.toml.
 func (t ProjectTool) replacedByUse() bool { return !t.Legacy || t.FromToolVersions }
 
-// comesBack reports whether a use of Required writes it as it stands, which is all that puts back what a .tool-versions asked for: vfox writes the installed
-// version that a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds), and refuses a name that stands for none (such as
-// `system` or `ref:…` where nothing installed is called that), so only the name of an installed version comes back. What a project file asks for is put back
-// as it is written there.
-func (t ProjectTool) comesBack() bool { return !t.FromToolVersions || t.Current == t.Required }
+// comesBack reports whether a use of Required writes it as it stands, which is all that puts back what a project asked for, in its .vfox.toml or in its
+// .tool-versions: vfox writes the installed version that a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds), and
+// refuses a name that stands for none (such as `system` or `ref:…` where nothing installed is called that), so only the name of an installed version comes
+// back. That is also the name of a version that vfox puts in effect in the project: one that is written in part, as an alias, or that is not installed is not.
+func (t ProjectTool) comesBack() bool { return t.Current == t.Required }
 
 // Project is what vfox says of a project.
 type Project struct {

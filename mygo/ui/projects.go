@@ -698,7 +698,13 @@ func (r projectRows) Remove(folder string, tool pages.Tool) {
 		return
 	}
 	said := r.app.T("projectsToolRemoved", "name", tool.Sdk, "project", state.ProjectRef{Path: folder}.Name())
-	r.app.runUndoably(model, command, err, said, tool.Required, requiredVersion(model, folder, tool.Sdk))
+	// Named as the projects are listed now, two folders of one name told apart: by the time that the Undo says it, others may be listed.
+	var listed []string
+	for _, ref := range model.Projects.List() {
+		listed = append(listed, ref.Path)
+	}
+	item := r.app.T("undoItemProject", "name", tool.Sdk, "project", nameAmong(listed, folder))
+	r.app.runUndoably(model, command, err, said, tool.Required, item, requiredVersion(model, folder, tool.Sdk))
 }
 
 // Open shows the plugin of the tool in the toolchain.

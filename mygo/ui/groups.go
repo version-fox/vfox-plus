@@ -313,8 +313,29 @@ func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 	}()
 }
 
-// snackUndoing is the kind of the snack bar that says that an undo of a change of a group is reading the projects.
+// snackUndoing is the kind of the snack bar that says that an undo is reading what is there.
 const snackUndoing = "undoing"
+
+// undoInBackground runs undo off the main thread, as an undo reads what is there before it puts anything back, which asks vfox
+// and takes a while, and then runs what it returns on the main thread. The press has closed the message that held the button, so
+// that the window says at once that the undo goes on, until what it did is known. The count of the undos that go on is of the
+// window that they were asked in: one that was closed since, and opened again, has a count of its own.
+func (a *App) undoInBackground(undo func() (then func())) {
+	window := a.env
+	a.pages.undoing++
+	a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing, Persist: true})
+	go func() {
+		then := undo()
+		a.post(func() {
+			if a.env == window {
+				if a.pages.undoing--; a.pages.undoing <= 0 {
+					a.env.DismissSnackbars(snackUndoing)
+				}
+			}
+			then()
+		})
+	}()
+}
 
 // groupUsed says what a change of the group did, with the button that undoes it where something was done.
 func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
@@ -326,31 +347,21 @@ func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 		Text: a.T("projectGroupUsed", "sdk", use.Sdk, "version", use.Version, "count", done), Action: a.T("actionUndo"),
 		OnAction: func() {
 			// The undo reads the projects anew to put back only what the change did, which asks vfox, and takes a while for a group:
-			// it is not the main thread's, as the change is not. The press has closed the message that held the button, so that the
-			// window says at once that the undo goes on, until what it did is known. The count of the undos that go on is of the window that
-			// they were asked in: one that was closed since, and opened again, has a count of its own.
-			window := a.env
-			a.pages.undoing++
-			a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing, Persist: true})
-			go func() {
+			// it is not the main thread's, as the change is not.
+			a.undoInBackground(func() func() {
 				tasks, err := model.UndoGroupUse(context.Background(), use)
-				a.post(func() {
-					if a.env == window {
-						if a.pages.undoing--; a.pages.undoing <= 0 {
-							a.env.DismissSnackbars(snackUndoing)
-						}
-					}
+				return func() {
 					a.settingsSaved()
 					// The projects that were put back are on the page of the tasks, and those that were left as they are, as what they
-					// used before was not read or as they were changed since, are said after that, where it stays.
+					// used before was not read or as they were changed since, are said after that, where it stays until it is dismissed.
 					if len(tasks) > 0 {
 						a.navigate(destTasks)
 					}
 					if err != nil {
-						a.mustSee(a.describeError(err))
+						a.env.ShowSnackbar(a.staying(a.describeError(err)))
 					}
-				})
-			}()
+				}
+			})
 		},
 	})
 }

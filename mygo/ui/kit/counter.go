@@ -93,6 +93,27 @@ type counting struct {
 	widths  map[rune]float32
 	layouts map[rune]*ui.TextLayout
 	digit   float32
+	// measure is the width of a text shaped with attrs; where it is nil, the window shapes it. A test gives the widths of a font that
+	// it cannot count on finding, such as one whose digits are not all as wide.
+	measure func(text string, attrs s.Attr) float32
+}
+
+// counterAttrs are those that a character of a counter is shaped with, to measure it and to draw it: those of a digit
+// (digitAttrs) for a digit, and those of the text for any other.
+func counterAttrs(style TextStyle, scale float32, ch rune) s.Attr {
+	if ch >= '0' && ch <= '9' {
+		return digitAttrs(style, scale)
+	}
+	return textAttrs(style, scale, false)
+}
+
+// shaped is the width in dp of ch shaped as the counter shapes it.
+func (c *counting) shaped(k Ctx, style TextStyle, scale float32, ch rune) float32 {
+	if c.measure != nil {
+		return c.measure(string(ch), counterAttrs(style, scale, ch))
+	}
+	w, _ := k.shape(string(ch), counterAttrs(style, scale, ch), 0)
+	return w
 }
 
 // width is the width of a character in dp: that of the widest digit for any digit, so that the number keeps its width as its digits
@@ -109,15 +130,14 @@ func (c *counting) width(k Ctx, style TextStyle, scale float32, ch rune) float32
 	if ch >= '0' && ch <= '9' {
 		if c.digit == 0 {
 			for d := '0'; d <= '9'; d++ {
-				w, _ := k.shape(string(d), digitAttrs(style, scale), 0)
-				c.digit = max(c.digit, w)
+				c.digit = max(c.digit, c.shaped(k, style, scale, d))
 			}
 		}
 		return c.digit
 	}
 	w, ok := c.widths[ch]
 	if !ok {
-		w, _ = k.Measure(string(ch), style, scale, 0)
+		w = c.shaped(k, style, scale, ch)
 		c.widths[ch] = w
 	}
 	return w
@@ -144,11 +164,7 @@ func (c *counting) total(k Ctx, style TextStyle, scale float32, from, to []rune)
 func (c *counting) glyph(p *ui.Painter, style TextStyle, ch rune) *ui.TextLayout {
 	l, ok := c.layouts[ch]
 	if !ok {
-		attrs := textAttrs(style, c.scale, false)
-		if ch >= '0' && ch <= '9' {
-			attrs = digitAttrs(style, c.scale)
-		}
-		l = p.ShapeText(string(ch), attrs, 0)
+		l = p.ShapeText(string(ch), counterAttrs(style, c.scale, ch), 0)
 		c.layouts[ch] = l
 	}
 	return l

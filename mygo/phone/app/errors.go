@@ -85,6 +85,21 @@ const (
 	KindOther
 )
 
+// codeSettingsNotSaved is the code of the refusal of a change that the computer made, and uses until vfox+ ends there, but whose settings it
+// could not save (mygo/pair/refusal.go, CodeSettingsNotSaved; docs/en/dev/remote-protocol.md, "Errors").
+const codeSettingsNotSaved = "settingsNotSaved"
+
+// Unsaved reports whether err says that the computer made the change that a call asked for, and could not save the settings that keep it:
+// it is used until vfox+ ends. The phone goes on as for a change that was made, as the desktop and the web interface do, and says why it
+// was not saved. The calls that get such an answer return it, having marked what they change.
+func Unsaved(err error) bool {
+	var api *remote.APIError
+	return errors.As(err, &api) && api.Code == codeSettingsNotSaved
+}
+
+// made reports whether the computer made the change of a call that returned err.
+func made(err error) bool { return err == nil || Unsaved(err) }
+
 // KindOf returns the kind of err. The checks that match a sentinel come first: the
 // certificate error, for example, is also a network error.
 func KindOf(err error) Kind {

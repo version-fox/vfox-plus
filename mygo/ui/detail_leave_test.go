@@ -179,3 +179,117 @@ func TestTheRowsOfTheVersionsThatLeaveComeBackWholeWhereAPersonGoesBack(t *testi
 		quiet(t, ta, "the versions, "+back.what)
 	}
 }
+
+// leaveTurn presses the button of the name in the frame that the rows are read in, so that nothing moves between what is read and
+// the press, and returns the rows that show in it, with where the titles of the versions are.
+func leaveTurn(t *testing.T, ta *testApp, name string) (showing []*kit.Node, titles map[string]float32) {
+	t.Helper()
+	nodes := ta.nodes()
+	button, ok := ta.findIn(nodes, kit.RoleButton, name)
+	if !ok {
+		t.Fatalf("no button %q (%q)", name, ta.texts())
+	}
+	titles = map[string]float32{}
+	for _, n := range nodes {
+		if n.Role == kit.RoleListItem && strings.HasPrefix(n.Name, "24.") && n.Visible() {
+			title, ok := ta.tester.Find(n.Name)
+			if !ok {
+				t.Fatalf("the row of %q has no title", n.Name)
+			}
+			showing, titles[n.Name] = append(showing, n), title.Y
+		}
+	}
+	ta.tester.ClickAt(pressPoint(button))
+	return showing, titles
+}
+
+// A person who goes back to the versions in the middle of the collapse finds the rows that show where they are: none of them goes and
+// comes back, frame after frame they stay at their tops and only show more, the ones that were cut off growing back under them, and
+// at the end they are as they were.
+func TestGoingBackToTheVersionsWhileTheRowsCollapseKeepsTheRowsThatShowWhereTheyAre(t *testing.T) {
+	for _, wait := range []time.Duration{16 * time.Millisecond, 64 * time.Millisecond, 128 * time.Millisecond} {
+		t.Run(wait.String(), func(t *testing.T) {
+			ta, _ := leaveOptions(t, false)
+			names, rects := leaveShown(ta)
+			pressed(t, ta, kit.RoleButton, "Options")
+			ta.tester.Advance(wait)
+			showing, titles := leaveTurn(t, ta, fmt.Sprintf("Versions (%d)", leaveCount))
+			if len(showing) == 0 || len(showing) >= len(names) {
+				t.Fatalf("%v into the collapse %d rows of %d show: it is not in the middle of it", wait, len(showing), len(names))
+			}
+			for _, row := range showing {
+				if title, ok := ta.tester.Find(row.Name); !ok || title.Y != titles[row.Name] {
+					t.Errorf("the first frame after the press: %q is at %v (found %v), and was at %v", row.Name, title.Y, ok, titles[row.Name])
+				}
+			}
+			seen := map[string]float32{}
+			for _, row := range showing {
+				seen[row.Name] = row.Seen.H
+			}
+			for frame := range 40 {
+				_, now := rowsMade(ta)
+				at := map[string]*kit.Node{}
+				for _, row := range now {
+					at[row.Name] = row
+				}
+				for _, row := range showing {
+					switch again, ok := at[row.Name]; {
+					case !ok:
+						t.Errorf("frame %d: %q is gone, which showed as the person went back", frame, row.Name)
+					case again.Rect.Y != row.Rect.Y:
+						t.Errorf("frame %d: %q is at %v, and was at %v as the person went back", frame, row.Name, again.Rect.Y, row.Rect.Y)
+					case again.Seen.H < seen[row.Name]-0.5:
+						t.Errorf("frame %d: less of %q shows, from %v to %v", frame, row.Name, seen[row.Name], again.Seen.H)
+					default:
+						seen[row.Name] = again.Seen.H
+					}
+				}
+				if t.Failed() {
+					return
+				}
+			}
+			ta.tester.Advance(2 * time.Second)
+			if now, place := leaveShown(ta); !slices.Equal(now, names) || !slices.Equal(place, rects) {
+				t.Errorf("the rows are %q at %v, and were %q at %v", now, place, names, rects)
+			}
+			quiet(t, ta, "the versions, once the person is back")
+			// The options collapse the rows again from there.
+			pressed(t, ta, kit.RoleButton, "Options")
+			ta.tester.Advance(2 * time.Second)
+			if _, ok := ta.tester.Find(leaveFirst); ok {
+				t.Errorf("%q is still drawn on the options", leaveFirst)
+			}
+			quiet(t, ta, "the options, after the person went back and forth")
+		})
+	}
+}
+
+// Options left scrolled down are back where they were left, whichever way the person comes back to them: the rows of the versions that
+// collapse as the options come do so only where the place of the options shows them.
+func TestTheOptionsScrolledDownAreBackWhereTheyWereLeftAfterTheRowsOfTheVersionsWentBy(t *testing.T) {
+	for _, place := range []float32{100, 300} {
+		t.Run(fmt.Sprintf("%.0f", place), func(t *testing.T) {
+			ta, _ := leaveOptions(t, false)
+			pressed(t, ta, kit.RoleButton, "Options")
+			ta.tester.Advance(2 * time.Second)
+			scroll := ta.app.pages.detail.scroll
+			scroll.ScrollTo(0, place)
+			ta.tester.Advance(2 * time.Second)
+			left, ok := ta.tester.Find(tabsOptionsMark)
+			if !ok {
+				t.Fatalf("the options show no %q (%q)", tabsOptionsMark, ta.texts())
+			}
+			ta.app.showVersions("nodejs", "")
+			ta.tester.Advance(3 * time.Second)
+			pressed(t, ta, kit.RoleButton, "Versions")
+			ta.tester.Advance(3 * time.Second)
+			pressed(t, ta, kit.RoleButton, "Options")
+			ta.tester.Advance(3 * time.Second)
+			now, ok := ta.tester.Find(tabsOptionsMark)
+			if !ok || now.Y < left.Y-0.5 || now.Y > left.Y+0.5 || scroll.Y() < place-0.5 || scroll.Y() > place+0.5 {
+				t.Errorf("the options are at %.1f (scrolled %.1f), and were left at %.1f (scrolled %.1f)", now.Y, scroll.Y(), left.Y, place)
+			}
+			quiet(t, ta, "the options, back where they were left")
+		})
+	}
+}

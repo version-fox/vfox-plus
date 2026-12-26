@@ -225,8 +225,8 @@ func TestTheReasonThatTheUndoLeftACommandIsSaidInTheWordsOfThePhoneOrOfVfox(t *t
 	}
 }
 
-// What the person is told of the commands that were left has to be seen: it stays as long as a bar that offers an action does, past the four
-// seconds of one that only says something, and what comes after it, such as how a task that takes the rest back ended, does not push it out.
+// What the person is told of the commands that were left has to be seen: it stays until it is dismissed, and what comes after it, such as
+// how a task that takes the rest back ended, does not push it out.
 func TestTheSnackThatSaysWhatWasNotUndoneStaysWhereWhatComesAfterItDoesNotPushItOut(t *testing.T) {
 	f := availNewComputer(t)
 	f.undoes(remote.PlanTasks{Tasks: planTakenBack(), Undone: []int{1, 2, 3}, Skipped: planSkips()})
@@ -242,10 +242,7 @@ func TestTheSnackThatSaysWhatWasNotUndoneStaysWhereWhatComesAfterItDoesNotPushIt
 	if hasText(tt, "Update nodejs ended.") {
 		t.Errorf("the bar that only says something is still there five seconds on; the frame shows %q", tt.Texts())
 	}
-	tt.Advance(5 * time.Second)
-	if hasText(tt, said) {
-		t.Errorf("the bar that says what was left stays for good; the frame shows %q", tt.Texts())
-	}
+	closedByHand(t, tt, planUndoWindows[0], said)
 }
 
 // The computer says that the plan was taken back already, with 409: the person is told so in the words of the phone, in either
@@ -311,5 +308,44 @@ func TestTheSnackThatSaysWhatWasNotUndoneFitsTheNarrowestWindowAtLargeText(t *te
 				}
 			})
 		}
+	}
+}
+
+// A use that the computer leaves as it is because what it set was changed since is said in the words of the phone, in either language,
+// and not in the English of the computer's message.
+func TestTheUndoOfAPlanSaysThatAUseThatWasChangedSinceIsLeft(t *testing.T) {
+	want := map[i18n.Language]string{
+		i18n.English: "Not undone: vfox use --global nodejs@22: it was changed since",
+		i18n.Chinese: "未撤销：vfox use --global nodejs@22：这期间它又被改过",
+	}
+	for _, window := range planUndoWindows {
+		t.Run(string(window.language), func(t *testing.T) {
+			f := availNewComputer(t)
+			f.undoes(remote.PlanTasks{Tasks: []remote.Task{}, Undone: []int{3}, Skipped: []remote.PlanSkipped{
+				{Task: 3, Line: "vfox use --global nodejs@22", Reason: remote.PlanSkipChanged, Message: "it was changed since"},
+			}})
+			_, tt := planUndoWindow(t, f, window)
+			availWaitText(t, tt, want[window.language])
+		})
+	}
+}
+
+// Why a use that the computer could not check, and a version that a use may still point at, are left is said in the words of the
+// phone, in either language, and not in those of the computer's message.
+func TestTheUndoOfAPlanSaysThatAVersionThatIsStillInUseStays(t *testing.T) {
+	want := map[i18n.Language]string{
+		i18n.English: "Not undone: vfox use --global nodejs@22: it could not be checked, vfox install --yes nodejs@22: it is still in use",
+		i18n.Chinese: "未撤销：vfox use --global nodejs@22：无法核对、vfox install --yes nodejs@22：它还在被使用",
+	}
+	for _, window := range planUndoWindows {
+		t.Run(string(window.language), func(t *testing.T) {
+			f := availNewComputer(t)
+			f.undoes(remote.PlanTasks{Tasks: []remote.Task{}, Undone: []int{3, 2}, Skipped: []remote.PlanSkipped{
+				{Task: 3, Line: "vfox use --global nodejs@22", Reason: "unread", Message: "the computer's words"},
+				{Task: 2, Line: "vfox install --yes nodejs@22", Reason: "inUse", Message: "the computer's words"},
+			}})
+			_, tt := planUndoWindow(t, f, window)
+			availWaitText(t, tt, want[window.language])
+		})
 	}
 }

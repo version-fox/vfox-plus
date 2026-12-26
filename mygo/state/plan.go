@@ -117,12 +117,13 @@ type PlanCommand struct {
 	Line      string
 	Operation vfox.VfoxOperation
 	command   vfox.VfoxCommand
-	// restore puts back what a use replaced, and has no arguments where nothing is known to put back: the version that was in
-	// effect was not read, or cannot be written back (unwritable). The undo of the plan then leaves the use as it is, and says
-	// so.
+	// restore puts back what a use replaced, and has no arguments where nothing can make it: the version that was in effect was
+	// not read, or vfox takes no command of it. The undo of the plan then leaves the use as it is, and says so.
 	restore vfox.VfoxCommand
-	// unwritable says that what the use replaces was read and cannot be written back as it was: a version that vfox takes none
-	// of, or that of a .tool-versions that a use would not write back (see ProjectTool.comesBack).
+	// unwritable says that what the use replaces was read and that a use would not write it back as it was: a version that vfox
+	// takes none of, or one that a project asks for and that is not in effect under its name (see ProjectTool.comesBack). The
+	// restore of the latter is made only where the use of the plan wrote that very name, which shows that vfox writes it as it
+	// stands (see putBack).
 	unwritable bool
 }
 
@@ -280,7 +281,9 @@ func ComputePlan(input PlanInput, entries []PlanEntry) Plan {
 				use.Was = sdk.Current
 			}
 		}
-		use.Same = use.Was != "" && (use.Was == entry.Version || use.Was == target)
+		// What a project asks for that is no installed version is not in effect, whatever its name says: the use writes the
+		// installed version that the name stands for (see ProjectTool.comesBack).
+		use.Same = comesBack && use.Was != "" && (use.Was == entry.Version || use.Was == target)
 		command, err := input.Cli.Use(entry.Sdk, entry.Version, entry.Scope, entry.Project)
 		if err != nil {
 			plan.Problems = append(plan.Problems, PlanProblem{Entry: entry, Reason: err.Error()})
@@ -293,14 +296,12 @@ func ComputePlan(input PlanInput, entries []PlanEntry) Plan {
 		var unwritable bool
 		switch {
 		case !use.WasKnown:
-		case !comesBack:
-			unwritable = true
 		case use.Was == "":
 			restore, _ = input.Cli.Unuse(entry.Sdk, entry.Scope, entry.Project)
 		default:
 			var refused error
 			restore, refused = input.Cli.UseWithOptions(entry.Sdk, use.Was, entry.Scope, entry.Project, use.WasUnlink && entry.Scope == core.UseScopeProject)
-			unwritable = refused != nil
+			unwritable = !comesBack || refused != nil
 		}
 		use.Command = command.CommandLine()
 		plan.Uses = append(plan.Uses, use)
@@ -446,25 +447,29 @@ type PlanRun struct {
 	Tasks []*VfoxTask
 
 	// mu guards handled, which are the tasks of the run that an undo dealt with: a task that finishes after an undo is
-	// taken back by the next one, and none is taken back twice.
+	// taken back by the next one, and none is taken back twice. It guards kept too, what the uses that an undo did not take
+	// back may still point at, which no undo of the run takes away.
 	mu      sync.Mutex
 	handled map[*VfoxTask]bool
+	kept    pointedAt
 }
 
 // ErrEmptyPlan reports a plan that has nothing to do.
 var ErrEmptyPlan = errors.New("the plan has nothing to do")
 
-// ApplyPlan queues the commands of the plan, in their order. The installations and the additions of plugins are queued
-// watched: the queue reads the SDKs that are installed just before each one starts and just after it succeeded, which is what
-// its undo takes back (see UndoPlanRun).
+// ApplyPlan queues the commands of the plan, in their order. The installations, the additions of plugins and the global uses
+// are queued watched: the queue reads the SDKs that are installed just before each one starts and just after it succeeded, which
+// is what its undo takes back and compares with (see UndoPlanRun).
 func (m *EnvModel) ApplyPlan(plan Plan) (*PlanRun, error) {
 	if plan.Empty() {
 		return nil, ErrEmptyPlan
 	}
 	run := &PlanRun{Plan: plan, handled: map[*VfoxTask]bool{}}
 	for _, command := range plan.Commands {
-		switch command.command.Operation {
-		case vfox.OperationInstall, vfox.OperationAddPlugin:
+		switch {
+		case command.command.Operation == vfox.OperationInstall, command.command.Operation == vfox.OperationAddPlugin,
+			// What a project use wrote is read by the queue itself (see VfoxTask.Wrote).
+			command.command.Operation == vfox.OperationUse && command.command.WorkingDirectory == "":
 			run.Tasks = append(run.Tasks, m.Tasks.EnqueueWatched(command.command))
 		default:
 			run.Tasks = append(run.Tasks, m.Run(command.command))
@@ -515,6 +520,14 @@ const (
 	UndoAmbiguous UndoReason = "ambiguous"
 	// UndoInvalid: vfox does not take the name of what is to be taken away.
 	UndoInvalid UndoReason = "invalid"
+	// UndoChanged: what a use set is not there any more: it was changed since, by another use, by another device or by hand,
+	// and putting back what was there before would overwrite that.
+	UndoChanged UndoReason = "changed"
+	// UndoUnread: what is there now could not be read, so that nothing says that it is still what the use set.
+	UndoUnread UndoReason = "unread"
+	// UndoInUse: an installation, or the addition of a plugin, of what a use that is not taken back may still point at, which
+	// taking it away would leave asking for a version that is not there.
+	UndoInUse UndoReason = "inUse"
 )
 
 // UndoSkip is a task of a run that succeeded and is not taken back.
@@ -558,8 +571,42 @@ func (s UndoSkip) Message() string {
 			return s.Err.Error()
 		}
 		return "vfox does not take the name"
+	case UndoChanged:
+		return "it was changed since"
+	case UndoUnread:
+		return "it could not be checked"
+	case UndoInUse:
+		return "it is still in use"
 	}
 	return "what was there before is not known"
+}
+
+// pointedAt is what uses may point at, by the plugin in lower case: versions, and names that stand for them such as `latest`.
+type pointedAt map[string][]string
+
+func (p pointedAt) add(sdk string, values ...string) {
+	name := strings.ToLower(sdk)
+	for _, value := range values {
+		if value != "" {
+			p[name] = append(p[name], value)
+		}
+	}
+}
+
+// takenBy reports whether back, which takes away what planned installed or added, takes away what is pointed at: one of the
+// version that was installed, by its name or by the one that the plan gave, in full or in part (`24` is of `24.11.1`), or, for
+// the removal of a plugin, which takes every version of it, anything of the plugin.
+func (p pointedAt) takenBy(planned, back vfox.VfoxCommand) bool {
+	values := p[strings.ToLower(planned.Sdk)]
+	if planned.Operation == vfox.OperationAddPlugin {
+		return len(values) > 0
+	}
+	return slices.ContainsFunc(values, func(value string) bool {
+		return slices.ContainsFunc([]string{planned.Version, back.Version}, func(version string) bool {
+			rest, found := strings.CutPrefix(version, value)
+			return found && (rest == "" || strings.ContainsRune(".-+_", rune(rest[0])))
+		})
+	})
 }
 
 // PlanUndo is what taking back a run did.
@@ -575,8 +622,8 @@ type PlanUndo struct {
 
 // UndoPlan is UndoPlanRun for a caller that wants the tasks: the error says the commands that could not be made, and, as an
 // ErrUndoSkipped, the tasks that were not taken back.
-func (m *EnvModel) UndoPlan(run *PlanRun) ([]*VfoxTask, error) {
-	undo, err := m.UndoPlanRun(run)
+func (m *EnvModel) UndoPlan(ctx context.Context, run *PlanRun) ([]*VfoxTask, error) {
+	undo, err := m.UndoPlanRun(ctx, run)
 	if len(undo.Skipped) > 0 {
 		err = errors.Join(err, &UndoSkippedError{Skipped: undo.Skipped})
 	}
@@ -585,17 +632,35 @@ func (m *EnvModel) UndoPlan(run *PlanRun) ([]*VfoxTask, error) {
 
 // UndoPlanRun queues what puts back what the tasks of the run that succeeded did, the last first, for the tasks that no undo
 // dealt with yet: the versions in effect before (a use is put back as it was, with its `--unlink`), the versions that the
-// installations added, and the plugins that were added. A task that has not finished is left for a later undo.
+// installations added, and the plugins that were added. A task that has not finished is left for a later undo, and so are the
+// installation and the plugin that a use still to be taken back may point at.
 //
 // What is taken away is what is known to be the plan's own. A version is uninstalled when the SDKs that were read before its
 // installation started and after it succeeded differ by exactly it (`latest` and `22` are the names that vfox resolves, and
 // what it made of them is what is taken away), a plugin is removed when it was not there before its addition, and a use is
-// put back where what it replaced was read. Where that is not known, the task is not taken back, and it is in Skipped.
-func (m *EnvModel) UndoPlanRun(run *PlanRun) (PlanUndo, error) {
+// put back where what it replaced was read and what it set is still there. Where that is not known, the task is not taken back,
+// and it is in Skipped, as is what a use that is not taken back may still point at. What a use set is read again, and the uses
+// that set the same thing are taken back together (see putBackUses). What takes away an installation or a plugin goes behind
+// what puts the uses back, and does not run where it is in use once its turn comes (see takeAway).
+//
+// It reads what is in effect, which takes a while: not on the main thread. Where ctx is done before that is read, nothing is
+// queued or dealt with, and the error is its own.
+func (m *EnvModel) UndoPlanRun(ctx context.Context, run *PlanRun) (PlanUndo, error) {
 	run.mu.Lock()
 	defer run.mu.Unlock()
 	if run.handled == nil {
 		run.handled = map[*VfoxTask]bool{}
+	}
+	if run.kept == nil {
+		run.kept = pointedAt{}
+	}
+	// What the uses set is read before anything is queued or marked, so that nothing is where ctx ends the reading.
+	uses, waiting, err := m.putBackUses(ctx, run)
+	if err != nil {
+		return PlanUndo{}, err
+	}
+	for i, use := range uses {
+		run.kept.add(run.Plan.Commands[i].command.Sdk, use.at...)
 	}
 	var undo PlanUndo
 	var failures []error
@@ -605,16 +670,42 @@ func (m *EnvModel) UndoPlanRun(run *PlanRun) (PlanUndo, error) {
 		if task.Status() != TaskSucceeded || !task.finished() || run.handled[task] {
 			continue
 		}
+		var command vfox.VfoxCommand
+		var skip *UndoSkip
+		planned := run.Plan.Commands[i]
+		if planned.command.Operation == vfox.OperationUse {
+			use, decided := uses[i]
+			if !decided {
+				// A use that sets the same thing is still queued or runs: all of them are for a later undo.
+				continue
+			}
+			command = use.command
+			if use.skip != "" {
+				skip = &UndoSkip{Task: task, Line: planned.Line, Reason: use.skip}
+			}
+		} else {
+			command, skip = m.undoOf(run, i)
+			switch {
+			case skip != nil || len(command.Arguments) == 0:
+			case run.kept.takenBy(planned.command, command):
+				skip = &UndoSkip{Task: task, Line: planned.Line, Reason: UndoInUse}
+			case waiting.takenBy(planned.command, command):
+				// It goes after the use that points at it is taken back, which a later undo does.
+				continue
+			}
+		}
 		run.handled[task] = true
-		command, skip := m.undoOf(run, i)
 		switch {
 		case skip != nil:
 			undo.Skipped = append(undo.Skipped, *skip)
 			if skip.Err != nil {
 				failures = append(failures, skip.Err)
 			}
-		case len(command.Arguments) > 0:
+		case len(command.Arguments) == 0:
+		case planned.command.Operation == vfox.OperationUse:
 			undo.Tasks = append(undo.Tasks, m.Run(command))
+		default:
+			undo.Tasks = append(undo.Tasks, m.takeAway(run, planned.command, command))
 		}
 		undo.Undone = append(undo.Undone, task)
 	}
@@ -622,23 +713,261 @@ func (m *EnvModel) UndoPlanRun(run *PlanRun) (PlanUndo, error) {
 	return undo, errors.Join(failures...)
 }
 
-// undoOf is the command that takes back the task i of the run: none for a task that left nothing to take back, and the reason
-// that it is not for one that left something that is not known well enough.
+// takeAway queues back, which takes away what planned installed or added, and asks once its turn comes whether that is in use (see
+// checkNotInUse): what puts the uses back may fail or be cancelled by then, and the person may have put the version in use, or
+// installed others of the plugin, meanwhile.
+func (m *EnvModel) takeAway(run *PlanRun, planned, back vfox.VfoxCommand) *VfoxTask {
+	var uses []PlanCommand
+	for i, task := range run.Tasks {
+		use := run.Plan.Commands[i]
+		if use.command.Operation == vfox.OperationUse && run.handled[task] && strings.EqualFold(use.command.Sdk, planned.Sdk) {
+			uses = append(uses, use)
+		}
+	}
+	return m.Tasks.EnqueueGated(back, m.checkNotInUse(uses, planned, back))
+}
+
+// The errors of a task that would take away what may be in use, which does not run.
+var (
+	errStillInUse  = errors.New("not run: it is still in use")
+	errInUseUnread = errors.New("not run: it could not be checked")
+)
+
+// checkNotInUse fails where what back takes away is in use, or where that cannot be read. A plugin is not removed while any
+// version of it is installed, as `vfox remove` takes all of them, those that the person installed since the plan too; a version is
+// not uninstalled while it is the global one; and neither is taken away while one of uses, which were to be put back, still points
+// at it.
+func (m *EnvModel) checkNotInUse(uses []PlanCommand, planned, back vfox.VfoxCommand) func(context.Context) error {
+	return func(ctx context.Context) error {
+		globals := m.globalsOnce(ctx)
+		installed, err := globals()
+		switch {
+		case err != nil:
+			return errInUseUnread
+		case planned.Operation == vfox.OperationAddPlugin && hasVersions(installed, planned.Sdk),
+			planned.Operation != vfox.OperationAddPlugin && globalIn(installed, planned.Sdk) == back.Version:
+			return errStillInUse
+		}
+		held := pointedAt{}
+		for _, use := range uses {
+			now, err := m.there(ctx, use.command, globals)
+			if err != nil {
+				return errInUseUnread
+			}
+			// What the use replaced was there before the plan, and goes on as it did then.
+			if now.Version != use.restore.Version {
+				held.add(use.command.Sdk, now.Version)
+			}
+		}
+		if held.takenBy(planned, back) {
+			return errStillInUse
+		}
+		return nil
+	}
+}
+
+// hasVersions reports whether a version of the plugin called name is installed.
+func hasVersions(installed []core.InstalledSdk, name string) bool {
+	return slices.ContainsFunc(installed, func(sdk core.InstalledSdk) bool {
+		return strings.EqualFold(sdk.Name, name) && len(sdk.Versions) > 0
+	})
+}
+
+// globalsOnce reads the installed SDKs, which have their global versions, once for all who ask.
+func (m *EnvModel) globalsOnce(ctx context.Context) func() ([]core.InstalledSdk, error) {
+	return sync.OnceValues(func() ([]core.InstalledSdk, error) { return m.Cli.WithContext(ctx).InstalledSdks() })
+}
+
+// there is what is there of what command, a use, sets: the version in effect globally, or what the project file asks for.
+func (m *EnvModel) there(ctx context.Context, command vfox.VfoxCommand, globals func() ([]core.InstalledSdk, error)) (TakenValue, error) {
+	if command.WorkingDirectory != "" {
+		return m.WrittenBy(ctx, command)
+	}
+	installed, err := globals()
+	if err != nil {
+		return TakenValue{}, err
+	}
+	return TakenValue{Version: globalIn(installed, command.Sdk)}, nil
+}
+
+// useUndo is what is done about a use that succeeded: the command that puts back what was there, none where there is nothing
+// to put back, or why it is not put back, and then what it may still point at.
+type useUndo struct {
+	command vfox.VfoxCommand
+	skip    UndoReason
+	at      []string
+}
+
+// useTarget is what a use sets: the global version of a plugin, or the version of it in the project file of a folder.
+type useTarget struct{ sdk, folder string }
+
+func targetOf(command vfox.VfoxCommand) useTarget {
+	return useTarget{sdk: strings.ToLower(command.Sdk), folder: command.WorkingDirectory}
+}
+
+// putBackUses is what is done about the uses of the run that succeeded and that no undo dealt with, by their index. The uses that
+// set the same thing are decided together, by what the last of them set, once none of them is still queued or runs: what was there
+// before them is put back by one command, the last's, and the others have nothing left to do. Those that are not decided yet are
+// not in it, and waiting is what they may point at. It fails where ctx is done.
+func (m *EnvModel) putBackUses(ctx context.Context, run *PlanRun) (uses map[int]useUndo, waiting pointedAt, err error) {
+	succeeded := map[useTarget][]int{}
+	running := map[useTarget]bool{}
+	var targets []useTarget
+	for i, task := range run.Tasks {
+		command := run.Plan.Commands[i].command
+		if command.Operation != vfox.OperationUse {
+			continue
+		}
+		at := targetOf(command)
+		status := task.Status()
+		switch {
+		case status.IsActive() || status == TaskSucceeded && !task.finished():
+			running[at] = true
+		case status == TaskSucceeded:
+			if _, listed := succeeded[at]; !listed {
+				targets = append(targets, at)
+			}
+			succeeded[at] = append(succeeded[at], i)
+		}
+	}
+	waiting = pointedAt{}
+	for i, task := range run.Tasks {
+		planned := run.Plan.Commands[i]
+		if planned.command.Operation != vfox.OperationUse || !running[targetOf(planned.command)] {
+			continue
+		}
+		switch status := task.Status(); {
+		case status == TaskSucceeded && task.finished():
+			waiting.add(planned.command.Sdk, planned.command.Version, setBy(task, planned))
+		case status.IsActive() || status == TaskSucceeded:
+			waiting.add(planned.command.Sdk, planned.command.Version)
+		}
+	}
+	// The global versions are read once for all of them.
+	globals := m.globalsOnce(ctx)
+	uses = map[int]useUndo{}
+	for _, at := range targets {
+		var open []int
+		for _, i := range succeeded[at] {
+			if !run.handled[run.Tasks[i]] {
+				open = append(open, i)
+			}
+		}
+		if running[at] || len(open) == 0 {
+			continue
+		}
+		all := succeeded[at]
+		undo, err := m.putBack(ctx, run, all[len(all)-1], globals)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, i := range open {
+			uses[i] = useUndo{skip: undo.skip}
+		}
+		uses[open[len(open)-1]] = undo
+	}
+	return uses, waiting, nil
+}
+
+// putBack decides about the uses that set what the use at index last of the run did. It puts back what that use replaced only
+// where what it set is still there: the version in effect globally, or the one that the project file asks for, is read again, as
+// another use, device or person may have set it since. Where a use or an unuse of it is queued or runs, what that is to write
+// stands for what is there, and what puts back goes behind it. Where what is there is what putting it back would set, there is
+// nothing to do, and so there is where the use wrote what was there already, such as a version that a project asked for and that
+// was not installed: all that it changed is the option of the file that it leaves out (`--unlink`), which is put back where the
+// file had it.
+func (m *EnvModel) putBack(ctx context.Context, run *PlanRun, last int, globals func() ([]core.InstalledSdk, error)) (useUndo, error) {
+	task, planned := run.Tasks[last], run.Plan.Commands[last]
+	restore := planned.restore
+	// What is not taken back may point at what the use was given, or put in effect.
+	left := func(reason UndoReason) useUndo {
+		return useUndo{skip: reason, at: []string{planned.command.Version, setBy(task, planned)}}
+	}
+	wroteWhatWasThere := planned.unwritable && len(restore.Arguments) > 0 && task.Wrote() == restore.Version
+	switch {
+	case wroteWhatWasThere && !restore.Unlink:
+		return useUndo{}, nil
+	case wroteWhatWasThere:
+	case planned.unwritable:
+		return left(UndoUnwritable), nil
+	case len(restore.Arguments) == 0:
+		return left(UndoUnknown), nil
+	}
+	now, queued := m.toBeSet(planned.command)
+	var err error
+	if !queued {
+		now, err = m.there(ctx, planned.command, globals)
+	}
+	switch {
+	case ctx.Err() != nil:
+		return useUndo{}, ctx.Err()
+	case err != nil:
+		return left(UndoUnread), nil
+	case now.Version == setBy(task, planned):
+		return useUndo{command: restore}, nil
+	case now.Version == restore.Version && now.Unlink == restore.Unlink:
+		return useUndo{}, nil
+	}
+	return useUndo{skip: UndoChanged, at: []string{now.Version}}, nil
+}
+
+// toBeSet is what is about to be there of what command, a use, sets: the version of the plugin, globally or in the same project.
+// It is what the last of the uses and unuses of it that are queued or run is to write, as the tasks of an environment run one at
+// a time, in the order that they were queued. It reports false where none is queued or runs.
+func (m *EnvModel) toBeSet(command vfox.VfoxCommand) (TakenValue, bool) {
+	// The newest task is first.
+	for _, task := range m.Tasks.Tasks() {
+		other := task.Command
+		if !task.Status().IsActive() || !strings.EqualFold(other.Sdk, command.Sdk) || other.WorkingDirectory != command.WorkingDirectory {
+			continue
+		}
+		switch other.Operation {
+		case vfox.OperationUse, vfox.OperationInstallUse:
+			return TakenValue{Version: other.Version, Unlink: other.Unlink}, true
+		case vfox.OperationUnuse:
+			return TakenValue{}, true
+		}
+	}
+	return TakenValue{}, false
+}
+
+// aboutToBeSet reports whether a use or an unuse that is queued or runs sets what the use that command is does.
+func (m *EnvModel) aboutToBeSet(command vfox.VfoxCommand) bool {
+	_, queued := m.toBeSet(command)
+	return queued
+}
+
+// setBy is what the use of the task set: what the project file asked for once it succeeded (see VfoxTask.Wrote), or, for a global
+// use, the version that was in effect then; where neither was read, the name that it was given.
+func setBy(task *VfoxTask, planned PlanCommand) string {
+	if planned.command.WorkingDirectory != "" {
+		return cmp.Or(task.Wrote(), planned.command.Version)
+	}
+	var set string
+	if around := task.Around(); around.AfterKnown {
+		set = globalIn(around.After, planned.command.Sdk)
+	}
+	return cmp.Or(set, planned.command.Version)
+}
+
+// globalIn is the version in effect globally of the plugin called name among installed, empty for none.
+func globalIn(installed []core.InstalledSdk, name string) string {
+	for _, sdk := range installed {
+		if strings.EqualFold(sdk.Name, name) && sdk.HasCurrent {
+			return sdk.Current
+		}
+	}
+	return ""
+}
+
+// undoOf is the command that takes back the task i of the run, an installation or the addition of a plugin: none for a task that
+// left nothing to take back, and the reason that it is not for one that left something that is not known well enough.
 func (m *EnvModel) undoOf(run *PlanRun, i int) (vfox.VfoxCommand, *UndoSkip) {
 	task, planned := run.Tasks[i], run.Plan.Commands[i]
 	skip := func(reason UndoReason, err error) (vfox.VfoxCommand, *UndoSkip) {
 		return vfox.VfoxCommand{}, &UndoSkip{Task: task, Line: planned.Line, Reason: reason, Err: err}
 	}
 	switch planned.command.Operation {
-	case vfox.OperationUse:
-		if len(planned.restore.Arguments) == 0 {
-			reason := UndoUnknown
-			if planned.unwritable {
-				reason = UndoUnwritable
-			}
-			return skip(reason, nil)
-		}
-		return planned.restore, nil
 	case vfox.OperationInstall:
 		around := task.Around()
 		if !around.BeforeKnown || !around.AfterKnown {

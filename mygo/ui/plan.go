@@ -18,6 +18,7 @@
 package ui
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -267,6 +268,11 @@ func (a *App) planBody(k kit.Ctx, plan state.Plan) {
 				if one.Same {
 					return a.T("planUseSame", "sdk", one.Sdk, "where", where, "version", one.Version)
 				}
+				// A version that is named already and not in effect, such as one that is not installed, is used, and does not change into
+				// itself.
+				if one.Was == one.Version {
+					return a.T("planUseWrite", "sdk", one.Sdk, "where", where, "version", one.Version)
+				}
 				return a.T("planUseChange", "sdk", one.Sdk, "where", where, "was", dash(one.Was), "now", one.Version)
 			}, color)
 		}
@@ -353,21 +359,28 @@ func (a *App) applyPlan(model *state.EnvModel, plan state.Plan) {
 			if done == 0 {
 				return
 			}
-			a.env.ShowSnackbar(kit.Snack{Text: a.T("planDone", "count", done), Action: a.T("actionUndo"), OnAction: func() {
-				tasks, err := model.UndoPlan(run)
-				// An undo is not all or nothing: what it took back is on the page of the tasks all the same, and what it left as it is
-				// is said after that, where it stays. Where there was nothing to take back, such as after the installation of a version
-				// that was there already, it says so, for the press has closed the message that held the button.
-				if len(tasks) > 0 {
-					a.navigate(destTasks)
-				}
-				switch {
-				case err != nil:
-					a.mustSee(a.describeError(err))
-				case len(tasks) == 0:
-					a.mustSee(a.T("planUndoneNothing"))
-				}
-			}})
+			a.env.ShowSnackbar(kit.Snack{Text: a.T("planDone", "count", done), Action: a.T("actionUndo"), OnAction: func() { a.undoPlan(model, run) }})
 		})
 	}()
+}
+
+// undoPlan takes back run, which reads what is in effect first (see state.UndoPlanRun), and says what it did.
+func (a *App) undoPlan(model *state.EnvModel, run *state.PlanRun) {
+	a.undoInBackground(func() func() {
+		tasks, err := model.UndoPlan(context.Background(), run)
+		return func() {
+			// An undo is not all or nothing: what it took back is on the page of the tasks all the same, and what it left as it is
+			// is said after that, where it stays. Where there was nothing to take back, such as after the installation of a version
+			// that was there already, it says so, for the press has closed the message that held the button.
+			if len(tasks) > 0 {
+				a.navigate(destTasks)
+			}
+			switch {
+			case err != nil:
+				a.env.ShowSnackbar(a.staying(a.describeError(err)))
+			case len(tasks) == 0:
+				a.env.ShowSnackbar(a.staying(a.T("planUndoneNothing")))
+			}
+		}
+	})
 }

@@ -15,6 +15,8 @@
 package state_test
 
 import (
+	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -36,7 +38,10 @@ func planInput() state.PlanInput {
 		RegistryKnown:  true,
 		Shadows:        map[string]vfox.Shadow{"nodejs": {Version: "22.21.0", Winner: "/usr/bin/node"}},
 		Outside:        []state.OutsideSDK{{Plugin: "java", Commands: []vfox.CommandPath{{Name: "java", Path: "/usr/bin/java"}}}},
-		Projects:       []state.Project{{Path: "/work/app", Tools: []state.ProjectTool{{Sdk: "nodejs", Required: "lts"}}}},
+		Projects: []state.Project{
+			{Path: "/work/app", Tools: []state.ProjectTool{{Sdk: "nodejs", Required: "lts"}}},
+			{Path: "/work/same", Tools: []state.ProjectTool{{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0"}}},
+		},
 	}
 }
 
@@ -53,20 +58,25 @@ func TestAPlanListsWhatItWouldDoAndRunsNothing(t *testing.T) {
 		{Sdk: "java", Version: "21.0.8", Scope: core.UseScopeGlobal},
 		{Sdk: "nodejs", Version: "lts", Scope: core.UseScopeProject, Project: "/work/app"},
 		{Sdk: "nodejs", Version: "20.19.0"},
+		{Sdk: "nodejs", Version: "22.21.0", Scope: core.UseScopeProject, Project: "/work/same"},
 	})
-	want := "vfox add java|vfox install --yes java@21.0.8|vfox install --yes nodejs@20.19.0|vfox use --global java@21.0.8"
+	want := "vfox add java|vfox install --yes java@21.0.8|vfox install --yes nodejs@20.19.0|vfox use --global java@21.0.8|vfox use --project nodejs@lts"
 	if got := strings.Join(lines(plan), "|"); got != want {
 		t.Errorf("%s", got)
 	}
 	if len(plan.Plugins) != 2 || plan.Plugins[0].Added || plan.Plugins[0].Source != "https://github.com/version-fox/vfox-java" || !plan.Plugins[1].Added {
 		t.Errorf("%+v", plan.Plugins)
 	}
-	// An alias of an installed version is installed, and the project that asks for it is named.
-	if v := plan.Versions[1]; !v.Installed || v.Alias != "22.21.0" || len(v.UsedBy) != 1 || v.Command != "" {
+	// An alias of an installed version is installed, and the projects that ask for it, by either name, are named.
+	if v := plan.Versions[1]; !v.Installed || v.Alias != "22.21.0" || !reflect.DeepEqual(v.UsedBy, []string{"/work/app", "/work/same"}) || v.Command != "" {
 		t.Errorf("%+v", v)
 	}
-	// The project asks for it already: nothing is queued for it.
-	if use := plan.Uses[1]; !use.Same || use.Was != "lts" || use.Command == "" {
+	// A project that asks for it by its alias has nothing in effect, as vfox takes no project in use of an alias: the use is made. One that
+	// has it in effect already takes nothing.
+	if use := plan.Uses[1]; use.Same || use.Was != "lts" || use.Command == "" {
+		t.Errorf("%+v", use)
+	}
+	if use := plan.Uses[2]; !use.Same || use.Was != "22.21.0" || use.Command == "" {
 		t.Errorf("%+v", use)
 	}
 	if use := plan.Uses[0]; use.Same || use.Was != "" || use.Scope != core.UseScopeGlobal {
@@ -120,7 +130,7 @@ func TestAPlanThatIsAppliedCanBeCancelledAndUndone(t *testing.T) {
 	for _, task := range run.Tasks {
 		<-task.Done()
 	}
-	undo, err := model.UndoPlan(run)
+	undo, err := model.UndoPlan(context.Background(), run)
 	if err != nil || len(undo) != 2 {
 		t.Fatalf("%v %v", undo, err)
 	}

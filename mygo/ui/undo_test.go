@@ -154,11 +154,14 @@ func (ta *testApp) quiet(prefix string, before int) {
 	}
 }
 
-// undoRefused presses Undo and checks that nothing is put back: the value was changed since.
-func (ta *testApp) undoRefused(restore string) {
+// notChanged is what an Undo says of item where it was changed since: what it leaves and why.
+func notChanged(item string) string { return item + " · Not undone: it was changed since" }
+
+// undoRefused presses Undo and checks that nothing is put back: the value was changed since, which is said of item.
+func (ta *testApp) undoRefused(restore, item string) {
 	ta.t.Helper()
 	ta.button("Undo")
-	ta.until("why not", func() bool { return ta.text("Not undone: it was changed since") })
+	ta.until("why not", func() bool { return ta.text(notChanged(item)) })
 	if calls := ta.runner.Calls(restore); len(calls) != 0 {
 		ta.t.Errorf("Undo overwrites what was changed since: %v", calls)
 	}
@@ -185,7 +188,7 @@ func TestUndoLeavesAGlobalVersionThatWasSetSince(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.text("maven has no global version now") })
 	ta.quiet("current", before+1)
 	current.Store("maven -> 3.8.9\nnodejs -> 24.11.1\n")
-	ta.undoRefused("use --global")
+	ta.undoRefused("use --global", "Global version of maven")
 }
 
 // An alias that was set since it was removed is left as it is.
@@ -208,7 +211,7 @@ func TestUndoLeavesAnAliasThatWasSetSince(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.text("Removed alias lts") })
 	ta.quiet("alias list maven", before)
 	aliases.Store("maven@lts -> maven@3.9.16\n")
-	ta.undoRefused("alias set")
+	ta.undoRefused("alias set", "Alias lts of maven")
 }
 
 // A tool that its project asks for again since it was removed is left as it is.
@@ -234,7 +237,7 @@ func TestUndoLeavesAToolThatTheProjectAsksForAgain(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
 	ta.quiet("current", before)
 	write("[tools]\nmaven = \"3.8.9\"\n")
-	ta.undoRefused("use --project")
+	ta.undoRefused("use --project", "maven in my-app")
 }
 
 func TestUndoLeavesAProjectToolWithItsChangedUnlinkOption(t *testing.T) {
@@ -259,7 +262,7 @@ func TestUndoLeavesAProjectToolWithItsChangedUnlinkOption(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.shows("Removed maven from ") })
 	ta.quiet("current", before)
 	write("[tools]\nmaven = { version = \"3.9.16\", unlink = false }\n")
-	ta.undoRefused("use --project")
+	ta.undoRefused("use --project", "maven in my-app")
 }
 
 // A value of the configuration that was set since it was reset is left as it is.
@@ -292,7 +295,7 @@ func TestUndoLeavesAValueOfTheConfigurationThatWasSetSince(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
 	ta.quiet("config --list", before)
 	registry.Store("https://other.example")
-	ta.undoRefused("config registry.address")
+	ta.undoRefused("config registry.address", "registry.address")
 }
 
 // held is the answer of a vfox command that runs until the test lets it end, which it does at the latest as it ends.
@@ -354,7 +357,7 @@ func TestUndoLeavesAGlobalVersionThatWaitsToBeSet(t *testing.T) {
 	model := ta.app.model()
 	command, err := model.Cli.InstallWithOptions("maven", "3.8.9", vfox.InstallOptions{Use: true})
 	ta.app.runIn(model, command, err)
-	ta.undoRefused("use --global")
+	ta.undoRefused("use --global", "Global version of maven")
 	release()
 	ta.ended()
 	if calls := ta.runner.Calls("use --global"); len(calls) != 0 {
@@ -410,7 +413,7 @@ func TestUndoLeavesAnAliasThatWaitsToBeSet(t *testing.T) {
 	model := ta.app.model()
 	command, err := model.Cli.AliasSet("maven", "lts", "3.9.16")
 	ta.app.runIn(model, command, err)
-	ta.undoRefused("alias set maven lts 3.8.9")
+	ta.undoRefused("alias set maven lts 3.8.9", "Alias lts of maven")
 	release()
 	ta.ended()
 	if calls := ta.runner.Calls("alias set maven lts 3.8.9"); len(calls) != 0 {
@@ -444,7 +447,7 @@ func TestUndoLeavesAToolThatWaitsToBeAskedFor(t *testing.T) {
 	model := ta.app.model()
 	command, err := model.Cli.Use("maven", "3.8.9", core.UseScopeProject, folder)
 	ta.app.runIn(model, command, err)
-	ta.undoRefused("use --project maven@3.9.16")
+	ta.undoRefused("use --project maven@3.9.16", "maven in my-app")
 	release()
 	ta.ended()
 	if calls := ta.runner.Calls("use --project maven@3.9.16"); len(calls) != 0 {
@@ -486,7 +489,7 @@ func TestUndoLeavesAValueOfTheConfigurationThatIsBeingSaved(t *testing.T) {
 	config := ta.app.model().VfoxConfig
 	ta.app.saveConfig(func() error { return config.Set("registry.address", "https://other.example") }, nil)
 	ta.until("the value to be saved", func() bool { return config.IsSaving("registry.address") })
-	ta.undoRefused("config registry.address https://plugins.example")
+	ta.undoRefused("config registry.address https://plugins.example", "registry.address")
 	release()
 	ta.until("the value", func() bool { return !config.IsSaving("registry.address") })
 	if calls := ta.runner.Calls("config registry.address https://plugins.example"); len(calls) != 0 {
@@ -591,9 +594,9 @@ func TestTheUndoOfTheFirstOfTwoRemovalsPutsItsToolBack(t *testing.T) {
 	mu.Unlock()
 	ta.pressNode(undo)
 	ta.until("the outcome", func() bool {
-		return ta.text("Not undone: it was changed since") || len(ta.runner.Calls("use --project maven@3.9.16")) == 1
+		return ta.shows("Not undone: it was changed since") || len(ta.runner.Calls("use --project maven@3.9.16")) == 1
 	})
-	if ta.text("Not undone: it was changed since") {
+	if ta.shows("Not undone: it was changed since") {
 		t.Errorf("the first Undo is refused though nothing changed maven since")
 	}
 }

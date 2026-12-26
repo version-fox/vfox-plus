@@ -15,12 +15,15 @@
 package state_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
@@ -47,8 +50,32 @@ type planWorld struct {
 
 func newPlanWorld(sdks ...planSdk) *planWorld {
 	world := &planWorld{sdks: slices.Clone(sdks), runner: testsupport.FixtureRunner()}
-	world.runner.OnDynamic("list", world.list).OnDynamic("current", world.currentList)
+	world.runner.OnDynamic("list", world.list).OnDirectory("current", world.currentIn)
 	return world
+}
+
+// currentIn is `vfox current` in directory: what is in effect globally, and, in a project that has a .vfox.toml, what that asks
+// for where it is installed, and nothing where it is not (see testsupport.ProjectCurrent).
+func (w *planWorld) currentIn(directory string) core.ProcessOutput {
+	global := w.currentList()
+	if directory == "" {
+		return global
+	}
+	content, err := os.ReadFile(filepath.Join(directory, vfox.ProjectFile)) //nolint:gosec // A folder of a test.
+	if err != nil {
+		return global
+	}
+	requirements, err := vfox.ParseProjectFile(vfox.ProjectFile, content)
+	if err != nil {
+		return core.ProcessOutput{ExitCode: 1, Stderr: err.Error()}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var installed []vfox.SdkVersions
+	for _, sdk := range w.sdks {
+		installed = append(installed, vfox.SdkVersions{Name: sdk.name, Versions: slices.Clone(sdk.versions)})
+	}
+	return core.ProcessOutput{Stdout: testsupport.ProjectCurrent(global.Stdout, installed, requirements)}
 }
 
 // find is the plugin called name, which the caller of it holds the lock for.
@@ -134,6 +161,16 @@ func (w *planWorld) versions(name string) ([]string, bool) {
 		return nil, false
 	}
 	return slices.Clone(w.sdks[i].versions), true
+}
+
+// setCurrent is what a use or an unuse outside the application, or of it, does to what is in effect of the plugin: version, or
+// nothing where it is empty.
+func (w *planWorld) setCurrent(name, version string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if i := w.find(name); i >= 0 {
+		w.sdks[i].current = version
+	}
 }
 
 // installs plays `vfox install --yes sdk@version`, for the version as it is named: the versions that it resolves to are there
