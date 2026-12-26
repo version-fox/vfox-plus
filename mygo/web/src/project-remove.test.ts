@@ -48,11 +48,11 @@ describe("removing a project", () => {
     expect(vi.mocked(api).mock.calls).toEqual([["/api/projects?path=%2Fwork%2Fapp", { method: "DELETE" }]]);
     expect(state.projects?.projects.map((p) => p.name)).toEqual(["web"]);
     expect(vi.mocked(snack)).toHaveBeenCalledTimes(1);
-    const [message, action, , stays, ofEnvironment] = vi.mocked(snack).mock.calls[0];
+    const [message, action, , stays, environment] = vi.mocked(snack).mock.calls[0];
     expect(message).toBe("Removed app");
     expect(action).toBe("Undo");
-    // It goes by itself, and as another environment is shown, where its button would add the folder to that one.
-    expect([stays, ofEnvironment]).toEqual([false, true]);
+    // It goes by itself, and is of the environment that it was removed from, which its button adds the folder to again.
+    expect([stays, environment]).toEqual([false, "local"]);
   });
 
   // Two snack bars that read the same would not tell which folder each of them puts back.

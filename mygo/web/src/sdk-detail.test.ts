@@ -281,7 +281,7 @@ describe("the menus of the versions", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(written()).toEqual([]);
     };
     await skipped(() => (state.inventory!.installed.value![0].Current = "26.13.0"));
@@ -309,7 +309,7 @@ describe("the menus of the versions", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
       expect(written()).toEqual([]);
     }
   });
@@ -335,7 +335,7 @@ describe("the menus of the versions", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/tasks", "/api/inventory?refresh=installed"]);
       expect(written()).toEqual([]);
     } finally {
@@ -367,7 +367,7 @@ describe("the menus of the versions", () => {
     const saying = (plugin: object | null) => ({ ...now, installed: { value: plugin ? [{ ...now.installed.value![0], ...plugin }] : [] } });
     vi.mocked(reloadInstalledOf).mockImplementationOnce(async () => ((state.inventory = saying(shown)), saying(read)));
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(written()).toEqual([]);
   });
 
@@ -380,7 +380,7 @@ describe("the menus of the versions", () => {
       return read;
     });
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(written()).toEqual([]);
   });
 
@@ -406,7 +406,7 @@ describe("the menus of the versions", () => {
       state.environment = "local";
       forgetEnvironmentData();
       held[0](chosen);
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(written()).toEqual([]);
     } finally {
       vi.mocked(api).mockImplementation(async () => []);
@@ -433,7 +433,7 @@ describe("the menus of the versions", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(written()).toEqual([]);
     }
     // A task that failed changed nothing.
@@ -463,7 +463,7 @@ describe("the menus of the versions", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(written()).toEqual([]);
       answer({ id: 4 });
       await asked;

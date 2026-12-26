@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Finding, type RunRequest } from "./api";
+import { api, apiIn, confirmDlg, copyText, inEnvironment, messageOf, showError, snack, unsaved, type Finding, type RunRequest } from "./api";
 import { countedText } from "./count-text";
 import { loadDoctor, loadNotices } from "./data";
 import { findingSubject, findingTitle, severityText } from "./finding-text";
@@ -158,21 +158,25 @@ const sameFinding = (a: Finding, b: Finding) => findingNoticeId(a) === findingNo
 // where the finding is about them, as `vfox doctor --ignore` writes it.
 const ruleOf = (finding: Finding): string => finding.id + (finding.sdk ? ":" + finding.sdk + (finding.version ? "@" + finding.version : "") : "");
 
-// The snack bars whose Undo takes back a rule, by rule: they go once the rule is taken back by another way.
+// The snack bars whose Undo takes back a rule, by the environment of the rule and the rule: they go once that rule of that environment is
+// taken back by another way, and leave those of the same rule in another.
 const ignoreSnacks = new Map<string, () => void>();
+const ignoreSnack = (environment: string, rule: string): string => environment + "\n" + rule;
 
-// Takes back the rule that hides the findings that `matches` takes.
-async function restore(rule: string, matches: (finding: Finding) => boolean): Promise<void> {
-  const environment = state.environment;
+// Takes back the rule that hides the findings that `matches` takes, in `environment`, where it is, whatever the page shows.
+async function restore(environment: string, rule: string, matches: (finding: Finding) => boolean): Promise<void> {
+  const path = "/api/doctor/ignore?rule=" + encodeURIComponent(rule);
+  const send = { method: "DELETE" };
   try {
-    await api("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" });
+    await (environment === state.environment ? api(path, send) : apiIn(environment, path, send));
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     // Where the computer took it back and could not write the settings that say so, it is taken back all the same: the page goes on.
     if (!unsaved(error)) return;
   }
-  ignoreSnacks.get(rule)?.();
-  ignoreSnacks.delete(rule);
+  ignoreSnacks.get(ignoreSnack(environment, rule))?.();
+  ignoreSnacks.delete(ignoreSnack(environment, rule));
+  // The page that shows another environment has none of the report of this one.
   if (environment !== state.environment) return;
   markIgnored(matches, false);
   rereadHealth();
@@ -191,28 +195,30 @@ export async function ignoreFinding(finding: Finding): Promise<void> {
     rule = answer.rule;
   } catch (error) {
     if (!unsaved(error)) {
-      if (environment !== state.environment) return;
-      markIgnored((one) => sameFinding(one, finding), false);
-      showError(messageOf(error));
+      // The page that shows another environment has nothing of this one to put back: the refusal is said all the same, with its name.
+      if (environment === state.environment) markIgnored((one) => sameFinding(one, finding), false);
+      showError(inEnvironment(environment, messageOf(error)));
       return;
     }
     // The computer hides it and could not write the settings that say so: it stays hidden until vfox+ ends, and the Undo is offered, as on the
     // desktop (mygo/ui/ignore.go). The answer holds no rule, which is the one that the computer makes of a finding.
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     rule = ruleOf(finding);
   }
-  if (environment !== state.environment) return;
-  markIgnored((one) => sameFinding(one, finding), true, rule);
-  rereadHealth();
-  const undo = () => void restore(rule, (one) => one.rule === rule || sameFinding(one, finding));
-  ignoreSnacks.get(rule)?.();
-  ignoreSnacks.set(rule, snack(tf("findingIgnored", { title: findingTitle(finding) }), t("actionUndo"), undo, false, true));
+  // The page that shows another environment has none of the report of this one: the Undo is offered all the same.
+  if (environment === state.environment) {
+    markIgnored((one) => sameFinding(one, finding), true, rule);
+    rereadHealth();
+  }
+  const undo = () => void restore(environment, rule, (one) => one.rule === rule || sameFinding(one, finding));
+  ignoreSnacks.get(ignoreSnack(environment, rule))?.();
+  ignoreSnacks.set(ignoreSnack(environment, rule), snack(tf("findingIgnored", { title: findingTitle(finding) }), t("actionUndo"), undo, false, environment));
 }
 
 /** Takes back what the person ignores, which has the finding shown again. */
 export async function stopIgnoring(finding: Finding): Promise<void> {
   const rule = finding.rule;
-  if (rule) await restore(rule, (one) => one.rule === rule);
+  if (rule) await restore(state.environment, rule, (one) => one.rule === rule);
 }
 
 function ignoredRow(finding: Finding) {

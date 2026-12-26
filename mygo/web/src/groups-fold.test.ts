@@ -30,7 +30,11 @@ import { state } from "./state";
 
 const heard = vi.hoisted(() => ({ listener: (_tasks: never[], _read: number) => {} }));
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(() => () => {}), showError: vi.fn() }));
+vi.mock("./api", async (original) => {
+  const api = vi.fn();
+  // What is asked about an environment that is named is asked of `api` too, so that what the computer answers is told in one place.
+  return { ...(await original<typeof import("./api")>()), api, apiIn: vi.fn(async (_environment: string, path: string, opts?: RequestInit) => api(path, opts)), snack: vi.fn(() => () => {}), showError: vi.fn() };
+});
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadGroups: vi.fn(async () => null),

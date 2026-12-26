@@ -120,7 +120,7 @@ describe("the aliases of a plugin", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 
@@ -136,21 +136,21 @@ describe("the aliases of a plugin", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     // The plugin was removed since, which the computer names removePlugin, though the request for it says remove.
     state.tasks = [{ id: 6, status: "succeeded", operation: "removePlugin", sdk: "nodejs", version: "", environment: "local" }] as typeof state.tasks;
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     state.tasks = [];
     // Nothing is written where the tasks, which would show what waits, cannot be read.
     vi.mocked(loadTasks).mockResolvedValueOnce(null);
     vi.mocked(api).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 

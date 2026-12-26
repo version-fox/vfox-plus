@@ -432,7 +432,7 @@ describe("removing a tool from a project", () => {
   // Undo wrote the version of before over the one that was written into the project elsewhere meanwhile.
   it("is not undone where another version was written into the project meanwhile", async () => {
     await undone({ required: "17", current: "17" });
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
   });
 
@@ -448,7 +448,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
   });
 
@@ -483,7 +483,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(reloadProjectsOf).mockImplementationOnce(real.reloadProjectsOf);
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/3?wait=taken", "/api/projects?refresh=true", "/api/groups"]);
   });
 
@@ -504,7 +504,7 @@ describe("removing a tool from a project", () => {
     const { undo, read } = await offered();
     vi.mocked(reloadProjectsOf).mockImplementationOnce(async () => (show(project({ sdk: "java", required: "17", plugin: true, current: "17" })), read));
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
   });
 
@@ -512,7 +512,7 @@ describe("removing a tool from a project", () => {
     const { undo, read } = await offered();
     vi.mocked(reloadProjectsOf).mockImplementationOnce(async () => ((state.projects = null), read));
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
   });
 
@@ -539,7 +539,7 @@ describe("removing a tool from a project", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
       expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     }
   });
@@ -554,7 +554,7 @@ describe("removing a tool from a project", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     state.tasks = [];
   });
@@ -574,7 +574,7 @@ describe("removing a tool from a project", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("java in shop \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(api).not.toHaveBeenCalledWith("/api/tasks", expect.objectContaining({ method: "POST" }));
     }
     state.tasks = [];

@@ -23,7 +23,7 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Directories, type Project, type Variable, type VersionAlias } from "./api";
+import { api, confirmDlg, copyText, inEnvironment, messageOf, showError, snack, unsaved, type Directories, type Project, type Variable, type VersionAlias } from "./api";
 import { validAddress } from "./checks";
 import { loadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
@@ -421,10 +421,12 @@ export function openUseInProject(sdk: string, version: string): void {
   void loadProjects();
 }
 
-// Puts the text that the computer answers with on the clipboard, and says `none` where it answers with none. Safari lets a
-// page write the clipboard only during the press, not after the answer: the clipboard is given the promise of the text where it
-// takes one, and else the text once it is there.
-async function copyAnswer(answer: Promise<string>, none = ""): Promise<void> {
+// Puts the text that the computer answers `ask` with on the clipboard, and says `none` where it answers with none, with the name of
+// the environment that was asked where another one is shown by then. Safari lets a page write the clipboard only during the press,
+// not after the answer: the clipboard is given the promise of the text where it takes one, and else the text once it is there.
+async function copyAnswer(ask: () => Promise<string>, none = ""): Promise<void> {
+  const environment = state.environment;
+  const answer = ask();
   const asked = answer.then(
     (value) => ({ value }),
     (error: unknown) => ({ error }),
@@ -445,16 +447,16 @@ async function copyAnswer(answer: Promise<string>, none = ""): Promise<void> {
     }
   }
   const result = await asked;
-  if ("error" in result) showError(messageOf(result.error));
-  else if (!result.value) snack(none);
+  if ("error" in result) showError(inEnvironment(environment, messageOf(result.error)));
+  else if (!result.value) snack(inEnvironment(environment, none));
   else if (await written) snack(t("copied"));
   else await copyText(result.value);
 }
 
 /** Puts the directory that a version is installed in on the clipboard; the computer asks vfox for it. */
 export function copyInstallPath(sdk: string, version: string): Promise<void> {
-  const path = api("/api/sdks/" + encodeURIComponent(sdk) + "/path?version=" + encodeURIComponent(version));
-  return copyAnswer(path.then((answer) => (answer as { path: string }).path));
+  const url = "/api/sdks/" + encodeURIComponent(sdk) + "/path?version=" + encodeURIComponent(version);
+  return copyAnswer(() => api(url).then((answer) => (answer as { path: string }).path));
 }
 
 /**
@@ -462,11 +464,8 @@ export function copyInstallPath(sdk: string, version: string): Promise<void> {
  * (profile.capabilities.paths); a version for which it reports none says so.
  */
 export function copyDirectory(sdk: string, version: string, which: "include" | "lib"): Promise<void> {
-  const folders = api("/api/sdks/" + encodeURIComponent(sdk) + "/directories?version=" + encodeURIComponent(version));
-  return copyAnswer(
-    folders.then((answer) => (answer as Directories)[which] ?? ""),
-    t("versionNoDirectory"),
-  );
+  const url = "/api/sdks/" + encodeURIComponent(sdk) + "/directories?version=" + encodeURIComponent(version);
+  return copyAnswer(() => api(url).then((answer) => (answer as Directories)[which] ?? ""), t("versionNoDirectory"));
 }
 
 /** The dialog of the choices of what a search lists, such as the distributions of Java. */
@@ -486,8 +485,9 @@ export function openChooser(detail: DetailState): void {
         (c) => !q || [c.value, ...(c.aliases || []), c.name.en, c.name.zh, c.maker.en, c.maker.zh].some((x) => (x || "").toLowerCase().includes(q)),
       );
       // The dialog closes once the computer has taken the choice, and says why where it did not.
-      const choose = (value: string) =>
-        sendRequest(
+      const choose = (value: string) => {
+        const environment = state.environment;
+        return sendRequest(
           sending,
           async () => {
             try {
@@ -501,7 +501,7 @@ export function openChooser(detail: DetailState): void {
               // The computer made the choice and could not write the settings that say so, which is said: it is what the plugin lists until vfox+
               // ends, and the page goes on as for one that was saved, as the desktop does (`applySearch` of mygo/ui/profiles.go). The answer
               // holds no choice, which is the one that was sent.
-              showError(messageOf(error));
+              showError(inEnvironment(environment, messageOf(error)));
               search.current = value;
             }
             return null;
@@ -513,6 +513,7 @@ export function openChooser(detail: DetailState): void {
             void readVersions(detail);
           },
         );
+      };
       return html`<div class="search">
           ${icon("search", "sm muted")}
           <input id="chQuery" data-autofocus aria-label=${t("chooseHint")} placeholder=${t("chooseHint")} .value=${live(query)}
@@ -541,6 +542,7 @@ export function openChooser(detail: DetailState): void {
 
 /** Sets a variable of the plugin, or takes it away with an empty value, and shows the options with it. */
 export async function setVariable(detail: DetailState, variable: Variable, value: string): Promise<void> {
+  const environment = state.environment;
   const sent = value.trim();
   let answer: { value: string };
   try {
@@ -552,7 +554,7 @@ export async function setVariable(detail: DetailState, variable: Variable, value
     if (!unsaved(error)) throw error;
     // The computer set it and could not write the settings that say so, which is said: it holds until vfox+ ends, and the page goes on as for one
     // that was saved, as the desktop does (`setVariable` of mygo/ui/profiles.go). The answer holds no value, which is the one that was sent.
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     variable.value = sent;
     update();
     return;

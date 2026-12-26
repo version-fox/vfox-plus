@@ -26,6 +26,7 @@ import {
   api,
   ApiError,
   confirmDlg,
+  inEnvironment,
   messageOf,
   showError,
   snack,
@@ -127,12 +128,23 @@ function busy(sdk: Owner, install: OutsideInstall): boolean {
   return !!install.name && !!versionTask(state.tasks, state.environment, sdk.plugin, install.name);
 }
 
+// Says why a link that was asked for in `environment` was refused. What cannot be linked as it is (400) is asked about again in the dialog that
+// links by hand, which links in the environment that is shown: where that is another one by now, the refusal is only said, with the name.
+function refusedLink(environment: string, plugin: string, version: string, path: string, error: unknown): void {
+  if (error instanceof ApiError && error.status === 400 && environment === state.environment) {
+    openLinkManual(plugin, { version, path, problem: error.message, stay: true });
+  } else {
+    showError(inEnvironment(environment, messageOf(error)));
+  }
+}
+
 /**
  * Links an install of an added plugin as the version that the computer proposes, and asks for another name where it
  * refuses that one; `linked` is called once it took the link.
  */
 export async function linkInstall(plugin: string, install: OutsideInstall, linked: () => void = () => {}): Promise<void> {
-  const key = installKey(state.environment, plugin, install.path);
+  const environment = state.environment;
+  const key = installKey(environment, plugin, install.path);
   if (sending.has(key)) return;
   sending.add(key);
   update();
@@ -143,11 +155,7 @@ export async function linkInstall(plugin: string, install: OutsideInstall, linke
     snack(tn("systemLinkedOne", "systemLinked", 1));
     await loadTasks();
   } catch (error) {
-    if (error instanceof ApiError && error.status === 400) {
-      openLinkManual(plugin, { version: otherName(install), path: install.path, problem: error.message, stay: true });
-    } else {
-      showError(messageOf(error));
-    }
+    refusedLink(environment, plugin, otherName(install), install.path, error);
   } finally {
     sending.delete(key);
     update();
@@ -165,6 +173,7 @@ async function postAddAndLink(plugin: string, installs: OutsideInstall[]): Promi
 /** Adds a plugin, which then links the installs, and says so. */
 export async function addAndLink(plugin: string, installs: OutsideInstall[]): Promise<void> {
   if (adding(plugin)) return;
+  const environment = state.environment;
   const key = pluginKey(plugin);
   sending.add(key);
   update();
@@ -173,7 +182,7 @@ export async function addAndLink(plugin: string, installs: OutsideInstall[]): Pr
     snack(tf("systemAdding", { name: plugin }));
     await loadTasks();
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   } finally {
     sending.delete(key);
     update();
@@ -227,8 +236,13 @@ export async function linkSeveral(offers: Offer[]): Promise<void> {
   const said: string[] = [];
   const failures: string[] = [];
   let queued = 0;
+  // Whether another environment was chosen before all were asked for.
+  let left = false;
   for (const { sdk, install } of links) {
-    if (!here()) break;
+    if (!here()) {
+      left = true;
+      break;
+    }
     try {
       await post({ operation: "link", sdk: sdk.plugin, version: linkName(install), path: install.path });
       queued++;
@@ -239,7 +253,10 @@ export async function linkSeveral(offers: Offer[]): Promise<void> {
   }
   if (links.length) said.push(tn("systemLinkedOne", "systemLinked", queued));
   for (const [plugin, installs] of additions) {
-    if (!here()) break;
+    if (!here()) {
+      left = true;
+      break;
+    }
     try {
       await postAddAndLink(plugin, installs);
       said.push(tf("systemAdding", { name: plugin }));
@@ -247,7 +264,9 @@ export async function linkSeveral(offers: Offer[]): Promise<void> {
       failures.push(plugin + ": " + messageOf(error));
     }
   }
-  snack([...said, ...failures].join(" · "), undefined, undefined, failures.length > 0);
+  if (left) failures.push(t("errPlaceChanged"));
+  // What went wrong stays, and names the environment that was asked where another one is shown.
+  snack([...said, ...failures].join(" · "), undefined, undefined, failures.length > 0, failures.length ? environment : undefined);
   await loadTasks();
   for (const key of keys) sending.delete(key);
   update();
@@ -403,15 +422,12 @@ function sourceChips(counts: SourceCount[], chosen: string, all: boolean) {
 
 /** Links a found SDK as the version that its plugin names, and asks for another name where that one cannot be linked. */
 async function link(found: Found): Promise<void> {
+  const environment = state.environment;
   const key = keyOf(found);
   try {
     await post({ operation: "link", sdk: found.plugin, version: found.version, path: found.path });
   } catch (error) {
-    if (error instanceof ApiError && error.status === 400) {
-      openLinkManual(found.plugin, { version: found.version + "-system", path: found.path, problem: error.message, stay: true });
-    } else {
-      showError(messageOf(error));
-    }
+    refusedLink(environment, found.plugin, found.version + "-system", found.path, error);
     return;
   }
   selected.delete(key);
@@ -421,13 +437,20 @@ async function link(found: Found): Promise<void> {
 
 /** Asks whether the SDKs selected are to be linked, and links them one at a time. */
 async function linkSelected(list: Found[]): Promise<void> {
+  const environment = state.environment;
   const keys = list.map(keyOf);
   const lines = list.map((f) => f.plugin + "@" + f.version + " ← " + f.path);
   const title = tn("systemLinkTitleOne", "systemLinkTitle", list.length);
   if (!(await confirmDlg(title, t("systemLinkBody") + "\n\n" + lines.join("\n"), t("linkConfirm"), false))) return;
   let queued = 0;
+  let left = false;
   const failures: string[] = [];
   for (const [index, found] of list.entries()) {
+    // A request goes to the environment that is shown, so none is made once another one is.
+    if (environment !== state.environment) {
+      left = true;
+      break;
+    }
     try {
       await post({ operation: "link", sdk: found.plugin, version: found.version, path: found.path });
       queued++;
@@ -436,8 +459,9 @@ async function linkSelected(list: Found[]): Promise<void> {
       failures.push(found.plugin + "@" + found.version + ": " + messageOf(error));
     }
   }
+  if (left) failures.push(t("errPlaceChanged"));
   const said = [tn("systemLinkedOne", "systemLinked", queued), ...failures].join(" · ");
-  snack(said, undefined, undefined, failures.length > 0);
+  snack(said, undefined, undefined, failures.length > 0, failures.length ? environment : undefined);
   await loadTasks();
 }
 
@@ -489,10 +513,11 @@ const linkFolder = (plugin: string) =>
 
 // Looks again with one plugin, which the application keeps for the page.
 async function retry(plugin: string): Promise<void> {
+  const environment = state.environment;
   try {
     await api("/api/sdks/" + encodeURIComponent(plugin) + "/detect");
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   outdate("system");
 }

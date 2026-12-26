@@ -20,7 +20,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Pairing, type WebState } from "./api";
+import { api, confirmDlg, copyText, inEnvironment, messageOf, showError, snack, unsaved, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { backupSection } from "./backup";
 import { configSection, forgetKeys } from "./config";
@@ -453,11 +453,12 @@ export function setPageLang(mode: string): void {
 }
 
 function applicationLanguage(language: string, row: HTMLElement | null): void {
+  const environment = state.environment;
   fields.language = language;
   update();
   pulseRow(row);
   void api("/api/settings", { method: "PUT", body: JSON.stringify({ language }) })
-    .catch((error: unknown) => showError(messageOf(error)))
+    .catch((error: unknown) => showError(inEnvironment(environment, messageOf(error))))
     .finally(() => {
       stale = true;
       update();

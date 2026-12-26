@@ -273,14 +273,17 @@ export function isOldComputer(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404 && error.code !== "noSuchEnvironment";
 }
 
-// The environment that was shown when a request about the notices was asked is not the one that is shown by the time that it is its
-// turn: its answer is none of this page's, and the request is not made, as the route of the environment that is shown would take it.
+// The environment that was shown when a read of the notices was asked is not the one that is shown by the time that it is its turn: its
+// answer is none of this page's, and the request is not made.
 class Superseded extends Error {}
 
-/** Asks the computer for the notices of an environment, once the requests that were asked before it are over. */
-export function askNotices(environment: string, request: () => Promise<Notices>): Promise<Notices> {
+/**
+ * Asks the computer for the notices of an environment, once the requests that were asked before it are over. A read is not made where the page
+ * shows another environment by then. A mark (`marking`), which the person asked for, is made all the same: its request names its environment.
+ */
+export function askNotices(environment: string, request: () => Promise<Notices>, marking = false): Promise<Notices> {
   return inOrder(noticeLine(environment), async () => {
-    if (environment !== state.environment) throw new Superseded();
+    if (!marking && environment !== state.environment) throw new Superseded();
     return normalizeNotices(await request());
   });
 }

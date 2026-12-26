@@ -21,7 +21,7 @@
 // the address that it went to.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { showError, snack, type Project } from "./api";
+import { inEnvironment, showError, snack, type Project } from "./api";
 import { configSection } from "./config";
 import { allBound, bound } from "./fake-page";
 import { setLang } from "./i18n";
@@ -235,7 +235,9 @@ function switchAway(): void {
   state.groups = elsewhere as never;
 }
 
-const said = () => vi.mocked(snack).mock.calls.map((call) => call.slice(0, 4));
+// What the person reads of the messages, as the snack bar says them (api.ts: snack): named after the environment of the change where another one
+// is shown, with whether it stays, and the environment that it is of.
+const said = () => vi.mocked(snack).mock.calls.map(([message, , , stays, environment]) => [inEnvironment(environment!, message), stays, environment]);
 const writes = (requests: Sent[]) => requests.filter((request) => request.method !== "GET");
 
 describe.each(cases)("the Undo of $name, where the environment is switched while it goes on", (one) => {
@@ -260,7 +262,7 @@ describe.each(cases)("the Undo of $name, where the environment is switched while
       switchAway();
     });
     expect(writes(requests)).toEqual([]);
-    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 Not undone: it was changed since`, undefined, undefined, true]]);
+    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 Not undone: it was changed since`, true, ORIGINAL]]);
   });
 
   it("writes nothing where that environment cannot be read, and says so", async () => {
@@ -270,7 +272,7 @@ describe.each(cases)("the Undo of $name, where the environment is switched while
       switchAway();
     });
     expect(writes(requests)).toEqual([]);
-    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 Could not check it, so it was not undone.`, undefined, undefined, true]]);
+    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 Could not check it, so it was not undone.`, true, ORIGINAL]]);
   });
 
   it("says what the computer refused it with, with what it was about", async () => {
@@ -280,13 +282,13 @@ describe.each(cases)("the Undo of $name, where the environment is switched while
       switchAway();
     });
     expect(writes(requests)).toHaveLength(1);
-    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 That environment is busy.`, undefined, undefined, true]]);
+    expect(said()).toEqual([[`Ubuntu: ${one.item} \u00b7 That environment is busy.`, true, ORIGINAL]]);
   });
 
   it("names no environment where the page still shows that of the change", async () => {
     const requests = await undone(one, (request) => request.url === first && one.changed());
     expect(writes(requests)).toEqual([]);
-    expect(said()).toEqual([[`${one.item} \u00b7 Not undone: it was changed since`, undefined, undefined, true]]);
+    expect(said()).toEqual([[`${one.item} \u00b7 Not undone: it was changed since`, true, ORIGINAL]]);
   });
 
   it("says what the computer refused it with once, where the page still shows the environment of the change", async () => {
@@ -295,7 +297,7 @@ describe.each(cases)("the Undo of $name, where the environment is switched while
       if (request.url === first) computer.refuse = { url: one.write.url, method: one.write.method, words: "That environment is busy." };
     });
     expect(writes(requests)).toHaveLength(1);
-    expect(said()).toEqual([[`${one.item} \u00b7 That environment is busy.`, undefined, undefined, true]]);
+    expect(said()).toEqual([[`${one.item} \u00b7 That environment is busy.`, true, ORIGINAL]]);
     expect(showError).not.toHaveBeenCalled();
   });
 
@@ -303,5 +305,19 @@ describe.each(cases)("the Undo of $name, where the environment is switched while
     const requests = await undone(one);
     expect(writes(requests).map((request) => [request.method, request.url, request.body])).toEqual([[one.write.method, one.write.url, one.write.body]]);
     expect(said()).toEqual([]);
+  });
+});
+
+// The aliases of the plugin are read before one is named again: a read that fails is said with the environment that it was asked of.
+describe("the Undo of an alias, where the aliases cannot be read once another environment is shown", () => {
+  it("says why with the name of the environment of the change", async () => {
+    const read = UNDER + "/sdks/nodejs/aliases";
+    vi.mocked(showError).mockClear();
+    await undone(cases.find((one) => one.name === "an alias")!, (request) => {
+      if (request.url !== read) return;
+      computer.refuse = { url: read, method: "GET", words: "vfox did not answer." };
+      switchAway();
+    });
+    expect(vi.mocked(showError).mock.calls).toEqual([["Ubuntu: vfox did not answer."]]);
   });
 });

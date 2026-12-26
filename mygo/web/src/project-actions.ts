@@ -16,7 +16,7 @@
 
 // What the pages ask the application to do with the projects.
 
-import { api, ApiError, confirmDlg, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
+import { api, apiIn, ApiError, confirmDlg, inEnvironment, messageOf, showError, snack, type Project, type Projects, type ProjectTool, type RunRequest } from "./api";
 import { loadProjects, loadTasks, reloadProjects, reloadProjectsOf } from "./data";
 import { t, tf } from "./i18n";
 import { findProject, installableTools, namesApart, toolTask } from "./project-model";
@@ -54,10 +54,11 @@ export async function retryProject(path: string): Promise<void> {
 
 /** Queues the installation of every version of a project that only installing puts right. */
 export async function installMissing(path: string): Promise<void> {
+  const environment = state.environment;
   try {
     await api("/api/projects/install", { method: "POST", body: JSON.stringify({ path }) });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   await loadTasks();
 }
@@ -150,12 +151,15 @@ async function useAgain(environment: string, item: string, path: string, tool: P
   else await putBack(environment, item, useRequest(path, tool.sdk, required, unlink));
 }
 
-/** Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. */
-export async function requestProject(path: string): Promise<string | null> {
-  const environment = state.environment;
+/**
+ * Adds a folder that the computer suggests, and opens it; what the computer refused with, in its words, or null where it took it. It is added
+ * to `environment`, which the page may not show by now, as with the Undo of a removal: the page then shows nothing of it.
+ */
+export async function requestProject(path: string, environment = state.environment): Promise<string | null> {
+  const send = { method: "POST", body: JSON.stringify({ path }) };
   let projects: Projects;
   try {
-    projects = (await api("/api/projects", { method: "POST", body: JSON.stringify({ path }) })) as Projects;
+    projects = (await (environment === state.environment ? api("/api/projects", send) : apiIn(environment, "/api/projects", send))) as Projects;
   } catch (error) {
     await loadProjects();
     // The computer added it and could not write the settings that say so: it is there all the same, as the desktop says it, so
@@ -165,7 +169,7 @@ export async function requestProject(path: string): Promise<string | null> {
       forgetDrop("project:" + path);
       return messageOf(error);
     }
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     if (environment === state.environment) openProject(path);
     return null;
   }
@@ -177,10 +181,10 @@ export async function requestProject(path: string): Promise<string | null> {
   return null;
 }
 
-/** Adds a folder that the computer suggests, and opens it; whether the computer took it. A refusal is said in a message. */
-export async function addProject(path: string): Promise<boolean> {
-  const refusal = await requestProject(path);
-  if (refusal !== null) showError(refusal);
+/** Adds a folder that the computer suggests, and opens it; whether the computer took it. A refusal is said in a message. `environment` is as in `requestProject`. */
+export async function addProject(path: string, environment = state.environment): Promise<boolean> {
+  const refusal = await requestProject(path, environment);
+  if (refusal !== null) showError(inEnvironment(environment, refusal));
   return refusal === null;
 }
 
@@ -197,22 +201,24 @@ export async function removeProject(path: string): Promise<void> {
   const project = listed.find((one) => one.path === path);
   // Two folders of one name, whose snack bars would read the same, are told apart by where they are.
   const name = !project || listed.some((one) => one !== project && one.name === project.name) ? path : project.name;
-  // Once the computer has forgotten it: its own page is left for the list, and the snack bar offers to put it back.
+  // Once the computer has forgotten it: its own page is left for the list, and the snack bar offers to put it back, wherever the person is.
   const removed = () => {
-    if (state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
-    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path), false, true);
+    if (environment === state.environment && state.route.page === "projects" && state.route.project === path) navigate({ page: "projects", project: null }, { replace: true, back: true });
+    snack(tf("projectRemoved", { name }), t("actionUndo"), () => void addProject(path, environment), false, environment);
   };
   try {
     const projects = (await api("/api/projects?path=" + encodeURIComponent(path), { method: "DELETE" })) as Projects;
-    if (environment !== state.environment) return;
-    state.projects = projects;
-    update();
+    // The page that shows another environment by now has none of the projects of this one.
+    if (environment === state.environment) {
+      state.projects = projects;
+      update();
+    }
     removed();
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     await loadProjects();
     // The computer forgot the project and could not write the settings that say so: it is gone all the same, as the desktop says
     // it, and is put back the same.
-    if (error instanceof ApiError && error.code === "settingsNotSaved" && environment === state.environment) removed();
+    if (error instanceof ApiError && error.code === "settingsNotSaved") removed();
   }
 }

@@ -175,6 +175,30 @@ describe("the sheet of the plan where the computer refuses", () => {
     expect(shown).toContain(problem(words));
     expect(shown).toContain("vfox install nodejs@22");
   });
+
+  // The choice of another environment closes the sheet (overlay.ts: closeOverlays), so that the refusal is said in a message of the page,
+  // which would else be read as of the environment that is shown.
+  it("names the environment that the application was asked of, where another one is shown by then", async () => {
+    state.environment = "wsl:Ubuntu";
+    state.environments = { environments: [{ id: "local", kind: "local", name: "", running: true }, { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", running: true }], discovering: false };
+    try {
+      answering({
+        "/api/environments/wsl%3AUbuntu/plan": () => json(200, plan({ commands: [{ line: "vfox install nodejs@22", operation: "install" }] })),
+        "/api/environments/wsl%3AUbuntu/plan/apply": () => {
+          state.environment = "local";
+          (vi.mocked(openSheet).mock.lastCall![0] as Sheet).onClose!();
+          return json(502, { error: "vfox did not answer in time, and was stopped.", code: "vfoxTimedOut" });
+        },
+      });
+      openPlan();
+      typed("nodejs@22");
+      await previewed();
+      await applied();
+      expect(vi.mocked(showError).mock.calls).toEqual([["Ubuntu: vfox did not answer in time, and was stopped."]]);
+    } finally {
+      state.environments = null;
+    }
+  });
 });
 
 describe("the undo of a plan that was taken back already", () => {

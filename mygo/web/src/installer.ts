@@ -24,7 +24,7 @@
 import { html, nothing } from "lit-html";
 import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, ApiError, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type PackageCommand, type VfoxStatus } from "./api";
+import { api, ApiError, inEnvironment, messageOf, showError, type Environment, type Installer, type InstallPhase, type InstallPlan, type PackageCommand, type VfoxStatus } from "./api";
 import { commandBox } from "./findings";
 import { t, tf } from "./i18n";
 import { webAddress } from "./links";
@@ -208,7 +208,7 @@ async function install(open: Dialog, version: string, refused: () => void = read
     accepted++;
   } catch (error) {
     // 409: the computer plans another release by now, or none, which the dialog reads.
-    if (!(error instanceof ApiError && error.status === 409)) showError(messageOf(error));
+    if (!(error instanceof ApiError && error.status === 409)) showError(inEnvironment(environment, messageOf(error)));
   }
   open.posting = false;
   // Another environment is shown by then, or the dialog opened again.

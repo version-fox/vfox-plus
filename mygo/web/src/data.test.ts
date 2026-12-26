@@ -557,6 +557,14 @@ describe("a request about the notices", () => {
     expect(wasSuperseded(new Error("no"))).toBe(false);
   });
 
+  // A mark is what the person asked for: its request names its environment, so that it is made there.
+  it("is made for a mark also where its environment is not shown any more", async () => {
+    const request = vi.fn(async () => answerOf([project("a")]));
+    state.environment = "container:abc";
+    expect((await askNotices("local", request, true)).unread).toBe(1);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it("is said to be of the environment that it is for", () => {
     expect(noticeLine("local")).not.toBe(noticeLine("container:abc"));
   });

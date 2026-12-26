@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import "./tasks.css";
-import { api, ApiError, apiIn, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
+import { api, ApiError, apiIn, copyText, inEnvironment, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
 import { countedText } from "./count-text";
 import { loadTasks, taskReadsSoFar } from "./data";
 import { dockSays } from "./dock";
@@ -444,12 +444,11 @@ async function takenForUndo(task: Task | null): Promise<UndoTaken | null> {
 }
 
 /**
- * Says why an Undo leaves what `item` names as it is. The page may show another environment than `environment`, that of the change, which is
- * then named too. It stays until dismissed, as the desktop keeps it: what was not taken back would pass for what was.
+ * Says why an Undo leaves what `item` names as it is, of `environment`, that of the change, which is named where the page shows another one.
+ * It stays until dismissed, as the desktop keeps it: what was not taken back would pass for what was.
  */
 export function notUndone(environment: string, item: string, why: string): void {
-  const place = environment === state.environment ? "" : taskPlace(state.environments, environment);
-  snack((place ? place + ": " : "") + tf("undoAbout", { name: item, reason: why }), undefined, undefined, true);
+  snack(tf("undoAbout", { name: item, reason: why }), undefined, undefined, true, environment);
 }
 
 /** Queues the task that an Undo writes with, in the environment of the change; where the computer refuses it, says so of `item`. */
@@ -469,8 +468,7 @@ export async function runUndoable(request: RunRequest, said: string, item: strin
   const environment = state.environment;
   try {
     await ask(request, (task) => {
-      // Another environment is shown by now, whose snack bars are its own.
-      if (environment !== state.environment) return;
+      // It is offered wherever the person is by then: what takes it back goes on in the environment of the change.
       const dismiss = snack(said, t("actionUndo"), () => {
         // The computer answers this once the tasks before are done, and another environment may be shown by then: what takes the change back
         // goes on in that of the change, as the desktop does.
@@ -479,11 +477,11 @@ export async function runUndoable(request: RunRequest, said: string, item: strin
           else if (taken.kind === "known" && !taken.version) notUndone(environment, item, t("undoNothingToRestore"));
           else undo(environment, task?.id, taken);
         });
-      }, false, true);
+      }, false, environment);
       if (task?.id !== undefined) undoable.set(task.id, dismiss ?? (() => {}));
     });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     return false;
   }
   return true;
@@ -505,10 +503,14 @@ export function askedSince(since: number | undefined, concerns: (task: Written) 
   );
 }
 
-/** Queues a task; whether the application took it. A refusal is said in a message. The dock and the rows then show the task. */
+/**
+ * Queues a task; whether the application took it. A refusal is said in a message, with the name of the environment that was asked
+ * where another one is shown by then. The dock and the rows then show the task.
+ */
 export async function runTask(request: RunRequest): Promise<boolean> {
+  const environment = state.environment;
   const refusal = await queueTask(request);
-  if (refusal !== null) showError(refusal);
+  if (refusal !== null) showError(inEnvironment(environment, refusal));
   return refusal === null;
 }
 
@@ -535,28 +537,36 @@ export async function installVersions(versions: Missing[]): Promise<void> {
   const environment = state.environment;
   for (const one of notInstalling(versions)) {
     if (state.environment !== environment) {
-      showError(t("errPlaceChanged"));
+      showError(inEnvironment(environment, t("errPlaceChanged")));
       return;
     }
     if (!(await runTask({ operation: "install", sdk: one.sdk, version: one.required }))) return;
   }
 }
 
-async function change(path: string, method: "POST" | "DELETE"): Promise<void> {
+// The environment of a task of the list, and the one that is shown for a task that the list does not hold yet.
+function environmentOfTask(id: number): string {
+  const task = state.tasks.find((one) => one.id === id);
+  return task ? task.environment || "local" : state.environment;
+}
+
+// A refusal is said with the name of the environment of the task where another one is shown.
+async function change(path: string, environment: string): Promise<void> {
   try {
-    await api(path, { method });
+    await api(path, { method: "POST" });
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   await loadTasks();
 }
 
-export function cancelTask(id: number): Promise<void> {
-  return change("/api/tasks/" + id + "/cancel", "POST");
+/** Cancels a task; `environment` is that of the task, for a caller that knows it before the list holds the task. */
+export function cancelTask(id: number, environment = environmentOfTask(id)): Promise<void> {
+  return change("/api/tasks/" + id + "/cancel", environment);
 }
 
 export function retryTask(id: number): Promise<void> {
-  return change("/api/tasks/" + id + "/retry", "POST");
+  return change("/api/tasks/" + id + "/retry", environmentOfTask(id));
 }
 
 /**
@@ -629,11 +639,16 @@ export function watchTasks(tasks: Task[]): Task[] {
     if (task.status === "cancelled" || state.route.page === "tasks") continue;
     const failed = task.status === "failed";
     if (failed && dockSays(tasks, task)) continue;
-    const place = taskPlace(state.environments, task.environment);
     // What every interface says of a task that ended: what it was, as done or failed, and for a failure what vfox said, on the next line.
     const title = taskTitle(task);
     const message = failed ? [tf("taskFailedTitle", { title }), task.errorMessage].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
-    const dismiss = snack((place ? place + ": " : "") + message, t("view"), () => navigate({ page: "tasks" }), failed);
+    // Its environment is named on a computer with more than one. One that lists only its own names it where the page shows another all the
+    // same: as the message comes, and, on a failure, which stays, also as the page goes to another later. A success is soon gone, and takes
+    // the place of one that reads the same, which one that is renamed does not.
+    const environment = task.environment || "local";
+    const place = taskPlace(state.environments, environment);
+    const said = place ? place + ": " + message : failed ? message : inEnvironment(environment, message);
+    const dismiss = snack(said, t("view"), () => navigate({ page: "tasks" }), failed, failed && !place ? environment : undefined);
     if (dismiss) results.push(dismiss);
   }
   state.prevTasks = Object.fromEntries(tasks.map((task) => [task.id, task.status]));

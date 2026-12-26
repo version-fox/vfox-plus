@@ -20,7 +20,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, apiIn, messageOf, showError, snack, unsaved, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
+import { api, apiIn, inEnvironment, messageOf, showError, snack, unsaved, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
 import { countedText } from "./count-text";
 import { loadGroups, loadTasks, onTasks, reloadProjectsOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
@@ -74,14 +74,14 @@ const glidingRows = (): Iterable<HTMLElement> => globalThis.document?.querySelec
 
 /**
  * Asks for a change of the groups, which answers them as they are then; what the computer refused with, in its words, or null where it took it.
- * `of` is the environment of the groups where it is not the shown one, whose groups the page then does not show.
+ * `of` is the environment of the groups where it is not the shown one, whose groups the page then does not show. Every request of the change
+ * is about its environment, whatever the page shows by then.
  */
 async function change(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown, of?: string): Promise<string | null> {
   const environment = of ?? state.environment;
-  const send = (to: string, init?: RequestInit) => (of === undefined ? api(to, init) : apiIn(of, to, init));
   let answer: { groups?: Group[] } | undefined;
   try {
-    answer = (await send(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })) as { groups?: Group[] };
+    answer = (await apiIn(environment, path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })) as { groups?: Group[] };
   } catch (error) {
     if (!unsaved(error)) {
       void loadGroups();
@@ -89,8 +89,8 @@ async function change(path: string, method: "POST" | "PUT" | "DELETE", body?: un
     }
     // The computer made the change and could not write the settings that say so: it is said, and the page goes on as for a change that was saved,
     // with its Undo, as the desktop does (mygo/ui/groups.go). The answer holds no groups, which are read and shown as those of an answer are.
-    showError(messageOf(error));
-    answer = await (send("/api/groups") as Promise<{ groups?: Group[] }>).catch(() => undefined);
+    showError(inEnvironment(environment, messageOf(error)));
+    answer = await (apiIn(environment, "/api/groups") as Promise<{ groups?: Group[] }>).catch(() => undefined);
   }
   if (environment === state.environment && answer?.groups) {
     const groups = answer.groups;
@@ -133,14 +133,14 @@ function nameAmong(members: GroupMember[], path: string, fallback = projectName(
 /** The members of the group of that name, as the page has them now. */
 const membersOf = (group: string): GroupMember[] => groupsShown().find((one) => one.name === group)?.projects ?? [];
 
-/** Says what a refusal was, in a message. */
-function say(refusal: string | null): boolean {
-  if (refusal !== null) showError(refusal);
+/** Says what a refusal of a change of the groups of `environment` was, in a message. */
+function say(refusal: string | null, environment: string): boolean {
+  if (refusal !== null) showError(inEnvironment(environment, refusal));
   return refusal === null;
 }
 
-// A change of the groups is offered to be taken back on the page of the environment that it was made in, and the Undo asks that one: where another
-// one is shown by the time that the computer answers, whose snack bars are its own, nothing is offered (as with `runUndoable`).
+// A change of the groups is offered to be taken back, wherever the person is once the computer answers, and the Undo asks the environment that
+// it was made in (as with `runUndoable`).
 
 /** Takes the project out of its group, and says so with the button that puts it back. */
 export async function leaveGroup(path: string): Promise<void> {
@@ -148,28 +148,29 @@ export async function leaveGroup(path: string): Promise<void> {
   const from = groupOfProject(path);
   // The project is named among the projects of the group as they were, which it was one of: the groups that the computer answers with do not have it.
   const held = membersOf(from);
-  if (!from || !say(await removeMember(path)) || environment !== state.environment) return;
-  snack(tf("projectGroupLeft", { project: nameAmong(held, path), group: from }), t("actionUndo"), () => void addMember(from, path, environment).then(say), false, true);
+  if (!from || !say(await removeMember(path), environment)) return;
+  snack(tf("projectGroupLeft", { project: nameAmong(held, path), group: from }), t("actionUndo"), () => void addMember(from, path, environment).then((refusal) => say(refusal, environment)), false, environment);
 }
 
 /** Puts the project in the group, and says so with the button that puts it back where it was. */
 export async function joinGroup(name: string, path: string): Promise<void> {
   const environment = state.environment;
   const from = groupOfProject(path);
-  if (!say(await addMember(name, path))) {
+  // As it would be named among the projects of the group as they are, for where the page shows another environment once the computer answers.
+  const joining = nameAmong([...membersOf(name), { path, name: projectName(path) }], path);
+  if (!say(await addMember(name, path), environment)) {
     // The row that the menu would have flown in does not come: the place of its button is none of a row that comes later.
     forgetDrop("member:" + path);
     return;
   }
-  if (environment !== state.environment) return;
   // The project is named among the projects of the group as the computer answered them, which has it.
-  const project = nameAmong(membersOf(name), path);
+  const project = environment === state.environment ? nameAmong(membersOf(name), path) : joining;
   snack(
     from ? tf("projectGroupMoved", { project, from, group: name }) : tf("projectGroupJoined", { project, group: name }),
     t("actionUndo"),
-    () => void (from ? addMember(from, path, environment) : removeMember(path, environment)).then(say),
+    () => void (from ? addMember(from, path, environment) : removeMember(path, environment)).then((refusal) => say(refusal, environment)),
     false,
-    true,
+    environment,
   );
 }
 
@@ -183,14 +184,14 @@ export async function deleteGroup(name: string): Promise<void> {
   // version has nothing else to tell the computer that this puts a group back, and the place is what does. A group that this page
   // did not know has no place to go back to: it goes last, as one that is made does, and not first.
   const place = index >= 0 ? index : shown.length;
-  if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE")) || environment !== state.environment) return;
+  if (!say(await change("/api/groups?name=" + encodeURIComponent(name), "DELETE"), environment)) return;
   snack(
     tf("projectGroupDeleted", { name }),
     t("actionUndo"),
     // One request puts it back whole: its projects in their order, the versions that it held, and its place.
-    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: place }, environment).then(say),
+    () => void change("/api/groups", "POST", { name, projects: (group?.projects ?? []).map((member) => member.path), versions: group?.versions ?? {}, index: place }, environment).then((refusal) => say(refusal, environment)),
     false,
-    true,
+    environment,
   );
 }
 
@@ -241,6 +242,8 @@ export async function useInGroup(group: string, sdk: string, version: string): P
 }
 
 async function queueUse(environment: string, group: string, sdk: string, version: string): Promise<string | null> {
+  // The projects of the group as it is asked, which name those that it leaves out: the page may show another environment once the computer answers.
+  const held = membersOf(group);
   let use: GroupUse;
   try {
     use = (await api("/api/groups/use", { method: "POST", body: JSON.stringify({ name: group, sdk, version }) })) as GroupUse;
@@ -250,15 +253,13 @@ async function queueUse(environment: string, group: string, sdk: string, version
   // The change is noted as it stands when the computer answered it: a list of the tasks that is asked for from now on is asked for after they exist.
   const change = queued((use.tasks ?? []).map((task) => task.id));
   void loadGroups();
-  if (environment !== state.environment) return null;
   if (use.skipped?.length) {
     // Each is named among the projects of the group, which has them all: two of one name are told apart by where they are. The reasons
     // are sentences, which the separator of the language follows: they lose their full stop in a list (as on the desktop).
-    const held = membersOf(group);
     const left = use.skipped
       .map((one) => tf("projectGroupSkip", { name: nameAmong(held, one.path, one.name), reason: problemText(one).replace(/[.。]+$/, "") }))
       .join(t("listSeparator"));
-    showError(tf("projectGroupSkipped", { list: left }));
+    showError(inEnvironment(environment, tf("projectGroupSkipped", { list: left })));
   }
   const tasks = use.tasks ?? [];
   if (!tasks.length) return null;
@@ -279,9 +280,9 @@ async function queueUse(environment: string, group: string, sdk: string, version
   snack(
     tn("projectGroupUsingOne", "projectGroupUsingMany", tasks.length, { sdk, version }),
     t("cancel"),
-    () => void Promise.all(tasks.map((task) => cancelTask(task.id))),
+    () => void Promise.all(tasks.map((task) => cancelTask(task.id, environment))),
     false,
-    true,
+    environment,
   );
   return null;
 }
@@ -294,7 +295,7 @@ onTasks((tasks, read) => {
     if (!mine) continue;
     pending.splice(at, 1);
     const done = mine.filter((task) => task.status === "succeeded" && task.path);
-    if (!done.length || one.environment !== state.environment) continue;
+    if (!done.length) continue;
     const paths = done.map((task) => task.path!);
     // What vfox wrote in the file of each, which is the installed version that the name of the change stands for (`22` as `22.21.0`): the name itself
     // where the computer does not say.
@@ -304,7 +305,7 @@ onTasks((tasks, read) => {
       t("actionUndo"),
       () => void undoGroupUse(one, paths, wrote),
       false,
-      true,
+      one.environment,
     );
   }
 });
@@ -401,14 +402,14 @@ interface Ending {
 // that environment, whatever the page shows by then, and what is read there is not shown on the page of another. "Undoing…" stays, and so is what
 // it ends with said; the page of the tasks is not gone to where another environment is shown.
 async function undoGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<void> {
-  const running = snack(t("undoRunning"), undefined, undefined, true);
+  const running = snack(t("undoRunning"), undefined, undefined, true, one.environment);
   let ending: Ending | null = null;
   try {
     ending = await putBackGroupUse(one, paths, wrote);
   } finally {
     running();
   }
-  if (ending) snack(ending.text, undefined, undefined, ending.stays);
+  if (ending) snack(ending.text, undefined, undefined, ending.stays, one.environment);
 }
 
 async function putBackGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<Ending | null> {
@@ -478,12 +479,12 @@ async function restoreVersion(one: Pending): Promise<void> {
   try {
     groups = ((await apiIn(one.environment, "/api/groups")) as { groups?: Group[] }).groups ?? [];
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(one.environment, messageOf(error)));
     return;
   }
   const group = groups.find((entry) => entry.name === one.group);
   if (group && group.versions[one.sdk] === one.version) {
-    say(await change("/api/groups/versions", "PUT", { name: one.group, versions: { ...group.versions, [one.sdk]: one.remembered } }, one.environment));
+    say(await change("/api/groups/versions", "PUT", { name: one.group, versions: { ...group.versions, [one.sdk]: one.remembered } }, one.environment), one.environment);
   }
 }
 
@@ -709,7 +710,8 @@ function versionRow(group: Group, sdk: string) {
     <span class="grow"><b>${sdk}</b><span class="muted t-body">${group.versions[sdk] ?? ""}</span></span>
     <button type="button" class="iconbtn sm" data-again=${sdk} aria-label=${named(t("projectGroupUseAgain"), sdk)} title=${t("projectGroupUseAgain")} ?disabled=${!group.projects.length || changing(group.name)}
       @click=${() => {
-        if (!changing(group.name)) void useInGroup(group.name, sdk, group.versions[sdk]).then(say);
+        const environment = state.environment;
+        if (!changing(group.name)) void useInGroup(group.name, sdk, group.versions[sdk]).then((refusal) => say(refusal, environment));
       }}>${icon("refresh", "sm")}</button>
   </div>`;
 }

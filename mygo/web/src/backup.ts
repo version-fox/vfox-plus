@@ -208,14 +208,15 @@ export async function importSettings(file: File, changed: () => void): Promise<v
               // What the file says is so already, as another device imported it while the sheet was open: nothing was changed, and nothing is taken back.
               snack(t("backupNothing"));
             } else {
-              // The settings are the computer's, whichever environment is shown: a change of the environment within the seconds that the
-              // snack bar stays must not take away the button that undoes the import (`ofEnvironment` would, dismissEnvironmentSnacks).
-              snack(t("backupApplied"), t("actionUndo"), () => void undoImport(changed), false, false);
+              // The settings are the computer's, whichever environment is shown: the snack bar is of none, and names none.
+              snack(t("backupApplied"), t("actionUndo"), () => void undoImport(changed));
             }
             if (notKept !== null) showError(notKept);
             return null;
           },
           close,
+          // The settings are of no environment: what refuses them names none.
+          null,
         );
       // The lines of what would change come in one after another as the sheet opens, the first eight (settings-motion.ts), as they do on the desktop.
       return html`${differences.length

@@ -286,14 +286,13 @@ describe("changing the groups", () => {
     ["a group is forgotten", () => deleteGroup("web")],
   ] as const;
 
-  // The snack bars of an environment go as it is switched. One that came with the answer after that was on the page of the other, and its Undo asked
-  // that one.
-  it.each(changes)("offers no Undo where the environment is switched while %s", async (_, change) => {
+  // An answer that comes after the person switched to another environment is offered to be taken back all the same, of the environment of the change.
+  it.each(changes)("offers the Undo all the same where the environment is switched while %s", async (_, change) => {
     const shown = state.environment;
     vi.mocked(api).mockImplementationOnce(async () => ((state.environment = "elsewhere"), { groups: [] }));
     try {
       await change();
-      expect(snack).not.toHaveBeenCalled();
+      expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([t("actionUndo"), expect.any(Function), false, shown]);
     } finally {
       state.environment = shown;
     }
@@ -682,7 +681,7 @@ describe("using a version in a group", () => {
     expect(vi.mocked(queueTask).mock.calls.map(([request]) => request.path)).toEqual(["/work/a"]);
     expect(said()).toEqual(["Not undone for c: what was used before was not read"]);
     // The person has to see which, as on the desktop, which keeps it: it stays until it is dismissed.
-    expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([undefined, undefined, true]);
+    expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([undefined, undefined, true, state.environment]);
   });
 
   it.each([
@@ -717,7 +716,7 @@ describe("using a version in a group", () => {
   // When the Undo said what it ends with: the last that the snack bar was asked for, as the first was that it is going on.
   const spokeAt = () => Math.max(...vi.mocked(snack).mock.invocationCallOrder);
   // The person has to see which projects were left as they are, as on the desktop, which keeps the message: it stays until it is dismissed.
-  const stays = () => expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([undefined, undefined, true]);
+  const stays = (environment = state.environment) => expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([undefined, undefined, true, environment]);
 
   it.each([
     ["en", "Not undone for a, c, e: changed since then\nNot undone for d: removed from the list since then"],
@@ -986,7 +985,7 @@ describe("using a version in a group", () => {
     // At the press, with the projects asked for and not answered: all that is said is that it is going on, which stays until it is taken away,
     // also where the environment that is shown is switched, as the undo goes on there.
     expect(held.asked).toBe(true);
-    expect(vi.mocked(snack).mock.calls).toEqual([[going, undefined, undefined, true]]);
+    expect(vi.mocked(snack).mock.calls).toEqual([[going, undefined, undefined, true, state.environment]]);
     const [dismissed] = taking();
     expect(dismissed).not.toHaveBeenCalled();
     held.answer();
@@ -1108,7 +1107,7 @@ describe("using a version in a group", () => {
       await tick();
       expect(where().tasks).toEqual([["/work/a", ORIGINAL]]);
       expect(said()).toEqual([message]);
-      stays();
+      stays(ORIGINAL);
     });
   });
 

@@ -25,7 +25,7 @@ import { becameGlobal, forgetToolchain, globalsKept, keepGlobals } from "./toolc
 // What lies over the pages, and the bars that say what was done, are none of these tests', and nothing is asked of the computer: the one
 // answer that a test wants is given.
 vi.mock("./overlay", () => ({ closeOverlays: vi.fn(), openSheet: vi.fn() }));
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn(), dismissEnvironmentSnacks: vi.fn() }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn(), renameEnvironmentSnacks: vi.fn() }));
 
 // The versions that the pages remember as the global one of each plugin (toolchain-motion.ts, becameGlobal), to tell which became it since
 // the page drew the plugin last: a plugin that is gone has none that can become it, a page that is left for another environment has none

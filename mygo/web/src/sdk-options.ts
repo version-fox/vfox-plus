@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { apiIn, messageOf, openExternal, showError, type Profile, type Task, type Variable, type VersionAlias } from "./api";
+import { apiIn, inEnvironment, messageOf, openExternal, showError, type Profile, type Task, type Variable, type VersionAlias } from "./api";
 import { configValue, setConfig, STRATEGIES } from "./config";
 import { loadTasks } from "./data";
 import { aliasesOf, txt } from "./dom";
@@ -40,6 +40,7 @@ const turning = new WeakSet<Variable>();
 async function toggle(detail: DetailState, variable: Variable): Promise<void> {
   if (turning.has(variable)) return;
   turning.add(variable);
+  const environment = state.environment;
   const before = variable.value;
   const next = before === variable.on ? variable.off || "" : variable.on || "";
   try {
@@ -50,7 +51,7 @@ async function toggle(detail: DetailState, variable: Variable): Promise<void> {
   } catch (error) {
     variable.value = before;
     update();
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   } finally {
     turning.delete(variable);
   }
@@ -122,7 +123,7 @@ async function nameAgain(environment: string, item: string, sdk: string, alias: 
   try {
     [named, tasks] = await Promise.all([apiIn(environment, "/api/sdks/" + encodeURIComponent(sdk) + "/aliases") as Promise<VersionAlias[]>, loadTasks()]);
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
     notUndone(environment, item, t("undoUnchecked"));
     return;
   }

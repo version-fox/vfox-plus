@@ -543,8 +543,8 @@ describe("a task that can be taken back", () => {
   // says what it left, with the environment and what it was about.
   it.each([
     ["goes on in the environment of the task", { id: 9, taken: "21", takenReady: true, takenKnown: true }, []],
-    ["says that it was not checked", { id: 9, takenReady: true, takenKnown: false }, [["This computer: Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true]]],
-    ["says that there was nothing to restore", { id: 9, taken: "", takenReady: true, takenKnown: true }, [["This computer: Global version of java \u00b7 There was no value to restore.", undefined, undefined, true]]],
+    ["says that it was not checked", { id: 9, takenReady: true, takenKnown: false }, [["Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"]]],
+    ["says that there was nothing to restore", { id: 9, taken: "", takenReady: true, takenKnown: true }, [["Global version of java \u00b7 There was no value to restore.", undefined, undefined, true, "local"]]],
   ])("%s where the environment is switched while the computer reads what the task took", async (_, taken, said) => {
     let read!: (task: unknown) => void;
     vi.mocked(api).mockReset().mockResolvedValueOnce({ id: 9, takenReady: false }).mockImplementationOnce(() => new Promise((resolve) => (read = resolve)));
@@ -576,7 +576,7 @@ describe("a task that can be taken back", () => {
     await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
     onUndo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(undo).not.toHaveBeenCalled();
   });
 
@@ -589,7 +589,7 @@ describe("a task that can be taken back", () => {
     await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     const [, , onUndo] = vi.mocked(snack).mock.lastCall!;
     onUndo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 There was no value to restore.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 There was no value to restore.", undefined, undefined, true, "local"));
     expect(undo).not.toHaveBeenCalled();
   });
 
@@ -608,7 +608,7 @@ describe("a task that can be taken back", () => {
     const undo = vi.fn();
     await runUndoable({ operation: "unuse", sdk: "java" }, "java has no global version now", "Global version of java", undo);
     vi.mocked(snack).mock.lastCall![2]!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Global version of java \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(undo).not.toHaveBeenCalled();
   });
 });
@@ -714,7 +714,8 @@ describe("installing the versions that are missing", () => {
     await installVersions(missing);
     expect(posted()).toEqual(["java"]);
     expect(showError).toHaveBeenCalledTimes(1);
-    expect(showError).toHaveBeenCalledWith("You switched to another environment meanwhile, so the rest of this was left undone.");
+    // It names the environment that was left undone, the computer's own, also where the page has no list of others to tell it from.
+    expect(showError).toHaveBeenCalledWith("This computer: You switched to another environment meanwhile, so the rest of this was left undone.");
   });
 
   it("stops at the first that the application refuses, and says its reason once", async () => {

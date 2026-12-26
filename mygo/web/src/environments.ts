@@ -21,7 +21,7 @@
 
 import { html, nothing, render } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, dismissEnvironmentSnacks, messageOf, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
+import { api, inEnvironment, messageOf, renameEnvironmentSnacks, showError, snack, type Environment, type Environments, type SshFailure, type VfoxStatus } from "./api";
 import { loadInventory } from "./data";
 import { el } from "./dom";
 import {
@@ -31,6 +31,7 @@ import {
   environmentName,
   environmentState,
   findEnvironment,
+  rememberNames,
   sshCommandHelps,
   sshFailureText,
   sshShortFailure,
@@ -87,6 +88,12 @@ export function restoreEnvironment(): void {
   }
 }
 
+/** Takes a list of the environments that the computer sent, whose names are kept for those that a later list does not have. */
+function take(list: Environments): void {
+  rememberNames(list);
+  state.environments = list;
+}
+
 export async function loadEnvironments(): Promise<void> {
   let list: Environments;
   try {
@@ -96,7 +103,7 @@ export async function loadEnvironments(): Promise<void> {
     showError(messageOf(error));
     return;
   }
-  state.environments = list;
+  take(list);
   // An environment that the computer found no longer, once it has looked, leaves the computer.
   if (state.environment !== LOCAL && !list.discovering && !list.environments.some((e) => e.id === state.environment)) {
     snack(t("envGone"));
@@ -115,12 +122,12 @@ function forgetEnvironment(): void {
 
 export function selectEnvironment(id: string): void {
   if (id === state.environment) return;
-  // What is over the pages is about the environment that they showed: it would change the next one, as the button of a
-  // snack bar that undoes what was done there would.
+  // What is over the pages is about the environment that they showed: it would change the next one.
   closeOverlays();
-  dismissEnvironmentSnacks();
   arrival.choose(slideOf((state.environments?.environments ?? []).map((e) => e.id), state.environment, id), now());
   state.environment = id;
+  // The snack bars stay, as what they offer to take back is asked of the environment of the change: they say which where it is not this one.
+  renameEnvironmentSnacks();
   try {
     localStorage.setItem(STORED, id);
   } catch {
@@ -298,7 +305,7 @@ function readAgain(): void {
 /** Has the computer look for the environments again, which checks vfox again where it did not work. */
 export async function discover(): Promise<void> {
   try {
-    state.environments = (await api("/api/environments/refresh", { method: "POST" })) as Environments;
+    take((await api("/api/environments/refresh", { method: "POST" })) as Environments);
   } catch (error) {
     showError(messageOf(error));
   }
@@ -310,14 +317,14 @@ export async function startEnvironment(id: string): Promise<void> {
   starting.add(id);
   update();
   try {
-    state.environments = (await api("/api/environments/" + encodeURIComponent(id) + "/start", { method: "POST" })) as Environments;
+    take((await api("/api/environments/" + encodeURIComponent(id) + "/start", { method: "POST" })) as Environments);
     if (id === state.environment) {
       forgetEnvironment();
       changed();
     }
   } catch (error) {
     if (findEnvironment(state.environments, id).kind === "ssh") await announceConnectFailure(id, messageOf(error));
-    else showError(messageOf(error));
+    else showError(inEnvironment(id, messageOf(error)));
   } finally {
     starting.delete(id);
     update();
@@ -332,7 +339,7 @@ async function announceConnectFailure(id: string, message: string): Promise<void
   const page = document.body.dataset.page;
   if (id === state.environment && page !== "settings" && page !== "tasks" && e.failure) return;
   if (e.failure) snack(tf("envConnectFailed", { name: environmentName(e), reason: sshShortFailure(e.failure.reason) }));
-  else showError(message);
+  else showError(inEnvironment(id, message));
 }
 
 function choice(e: Environment, close: () => void) {

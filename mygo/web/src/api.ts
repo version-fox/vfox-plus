@@ -15,6 +15,7 @@
  */
 
 import type { VersionAlias } from "./dom";
+import { environmentName, findEnvironment } from "./environment-text";
 import { t, tf } from "./i18n";
 import { webAddress } from "./links";
 import { closeOnScrim, syncModality } from "./modal";
@@ -844,11 +845,22 @@ export async function apiIn(environment: string, path: string, opts?: RequestIni
 }
 
 /**
- * Takes away the snack bars whose action is about the environment that is shown (`snack` with `ofEnvironment`), which would act
- * on the one that is shown next.
+ * What is said of `environment`, as the page says it: with the name of the environment before it where the page shows another one, of
+ * which it would else be read. The computer's own is named too where the computer lists only its own, as the page may show one that it
+ * lists no longer, or not yet.
  */
-export function dismissEnvironmentSnacks(): void {
-  for (const bar of document.getElementById("snacks")?.querySelectorAll(".snack[data-environment]") ?? []) bar.remove();
+export function inEnvironment(environment: string, said: string): string {
+  return environment === state.environment ? said : environmentName(findEnvironment(state.environments, environment)) + ": " + said;
+}
+
+/** Says the snack bars of an environment (`snack` with `environment`) again, with its name or without it, as another environment is shown. */
+export function renameEnvironmentSnacks(): void {
+  for (const bar of document.getElementById("snacks")?.querySelectorAll<HTMLElement>(".snack[data-environment]:not(.leaving)") ?? []) {
+    const text = bar.querySelector("span");
+    const said = inEnvironment(bar.dataset.environment!, bar.dataset.said!);
+    // A bar is a live region, which a screen reader reads again as it is written: it is left as it is where the words are the same.
+    if (text && text.textContent !== said) text.textContent = said;
+  }
 }
 
 /**
@@ -904,17 +916,20 @@ export async function copyText(s: string): Promise<void> {
   }
 }
 
-// The most snack bars that offer something or stay until they are dismissed; the oldest of more go, as on the desktop.
+// The most snack bars that offer something or stay until they are dismissed. Where there would be more, the oldest of those that go by
+// themselves goes, and the oldest of those that stay only where all the others stay, as what stays is what nobody has closed yet; never
+// the newest. The desktop keeps the same.
 const KEPT_SNACKS = 3;
 
 // The snackbar of the page. One that stays does so until the person dismisses it, with a button of its own, or takes its
 // action; the others go by themselves, and one that says what one of them that is shown says takes its place, so that the
 // many tasks of one action, such as links, do not fill the window. No newer one takes the place of one that offers something
-// or stays, but the oldest of more than three of them goes. One whose action is about the environment that is shown
-// (`ofEnvironment`), which undoes what was done there, is not taken away so: two that read the same undo two things. What it
-// answers takes the snack bar away, for a page that has a newer one to say in its place (the last mark of the notices is the
-// one that can be undone).
-export function snack(msg: string, action?: string, onclick?: () => void, stays = false, ofEnvironment = false): () => void {
+// or stays, but one of more than three of them goes (KEPT_SNACKS). One about a change of an environment (`environment`), whose action
+// undoes or cancels what was done there and asks that environment, is not taken away so: two that read the same undo two things.
+// It stays as the page goes to another environment, which names it after its own (`inEnvironment`, `renameEnvironmentSnacks`).
+// What it answers takes the snack bar away, for a page that has a newer one to say in its place (the last mark of the notices
+// of an environment is the one that can be undone).
+export function snack(msg: string, action?: string, onclick?: () => void, stays = false, environment?: string): () => void {
   const box = document.getElementById("snacks");
   if (!box) return () => {};
   if (!stays) {
@@ -926,7 +941,7 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   d.className = "snack";
   d.setAttribute("role", "status");
   const text = document.createElement("span");
-  text.textContent = msg;
+  text.textContent = environment === undefined ? msg : inEnvironment(environment, msg);
   d.appendChild(text);
   if (action || stays) d.dataset.kept = "";
   let button: HTMLButtonElement | null = null;
@@ -950,7 +965,10 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
       d.remove();
     }
   };
-  if (ofEnvironment) d.dataset.environment = "";
+  if (environment !== undefined) {
+    d.dataset.environment = environment;
+    d.dataset.said = msg;
+  }
   if (stays) {
     d.dataset.stays = "";
     const close = document.createElement("button");
@@ -966,8 +984,11 @@ export function snack(msg: string, action?: string, onclick?: () => void, stays 
   arrive(d, button);
   if (action || stays) {
     // Not the copy that plays the leaving of one that was closed (depart), which is none of those that are shown.
-    const kept = box.querySelectorAll(".snack[data-kept]:not(.leaving)");
-    for (let i = 0; i < kept.length - KEPT_SNACKS; i++) kept[i].remove();
+    const older = Array.from(box.querySelectorAll<HTMLElement>(".snack[data-kept]:not(.leaving)")).filter((bar) => bar !== d);
+    while (older.length >= KEPT_SNACKS) {
+      const goes = older.findIndex((bar) => bar.dataset.stays === undefined);
+      older.splice(Math.max(goes, 0), 1)[0].remove();
+    }
   }
   if (!stays) window.setTimeout(dismiss, action ? 8000 : 4000);
   return dismiss;

@@ -21,6 +21,7 @@ import { allBound, drawn } from "./fake-page";
 import { setLang, tf } from "./i18n";
 import { openSheet, type Sheet } from "./overlay";
 import { update } from "./render";
+import { state } from "./state";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(() => () => {}), showError: vi.fn() }));
 vi.mock("./overlay", () => ({ openSheet: vi.fn() }));
@@ -196,10 +197,9 @@ describe("the backup of the settings", () => {
     expect(close).toHaveBeenCalled();
     expect(changed).toHaveBeenCalled();
     expect(vi.mocked(snack).mock.lastCall![0]).toBe("Settings imported.");
-    // The settings belong to the computer, not to the environment that is shown: a change of the environment (dismissEnvironmentSnacks)
-    // does not take the button away, and the snack bar goes by itself, as it does not stay.
-    const [stays, ofEnvironment] = vi.mocked(snack).mock.lastCall!.slice(3);
-    expect([stays, ofEnvironment]).toEqual([false, false]);
+    // The settings belong to the computer, not to the environment that is shown: the snack bar is of no environment, and names none, and it
+    // goes by itself, as it does not stay.
+    expect(vi.mocked(snack).mock.lastCall!.slice(3)).toEqual([]);
     vi.mocked(api).mockClear().mockResolvedValue({});
     (vi.mocked(snack).mock.lastCall![2] as () => void)();
     await vi.waitFor(() => expect(api).toHaveBeenCalledWith("/api/backup/undo", { method: "POST" }));
@@ -259,8 +259,8 @@ describe("applying an import", () => {
     // It was applied: the sheet is closed, the page reads the settings that the computer uses, and the Undo that takes it back is offered.
     expect(close).toHaveBeenCalledTimes(1);
     expect(changed).toHaveBeenCalledTimes(1);
-    const [text, action, onclick, stays, ofEnvironment] = vi.mocked(snack).mock.lastCall!;
-    expect([text, action, typeof onclick, stays, ofEnvironment]).toEqual([language === "en" ? "Settings imported." : "设置已导入。", language === "en" ? "Undo" : "撤销", "function", false, false]);
+    const [text, action, onclick, ...more] = vi.mocked(snack).mock.lastCall!;
+    expect([text, action, typeof onclick, more]).toEqual([language === "en" ? "Settings imported." : "设置已导入。", language === "en" ? "Undo" : "撤销", "function", []]);
     // What failed is said, in the words of the computer for it, and the sheet shows no refusal: the import was not refused.
     expect(showError).toHaveBeenCalledTimes(1);
     expect(showError).toHaveBeenCalledWith(refusal.message);
@@ -312,6 +312,28 @@ describe("applying an import", () => {
     expect(close).not.toHaveBeenCalled();
     expect(changed).toHaveBeenCalledTimes(1);
     expect(vi.mocked(snack).mock.lastCall![0]).toBe("Settings imported.");
+  });
+});
+
+// The settings are the computer's, whichever environment is shown: what is said of an import names none.
+describe("an import that is refused once another environment is shown", () => {
+  it("is said as it is, as it is of no environment", async () => {
+    vi.mocked(api).mockResolvedValue({ differences: [{ field: "theme", was: "light", now: "dark" }], applied: false });
+    await importSettings(file("{}"), vi.fn());
+    const body = sheet().body(() => {});
+    state.environments = { environments: [{ id: "local", kind: "local", name: "", running: true }, { id: "wsl:Ubuntu", kind: "wsl", name: "Ubuntu", running: true }], discovering: false };
+    try {
+      vi.mocked(api).mockImplementation(async () => {
+        state.environment = "wsl:Ubuntu";
+        sheet().onClose!();
+        throw new ApiError("The file is not an export.", 400);
+      });
+      await (allBound(body, 'id="backupApply"', "@click=")[0] as () => Promise<void>)();
+      expect(vi.mocked(showError).mock.calls).toEqual([["The file is not an export."]]);
+    } finally {
+      state.environment = "local";
+      state.environments = null;
+    }
   });
 });
 

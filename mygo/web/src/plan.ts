@@ -21,7 +21,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, showError, snack, type Plan, type PlanEntry, type PlanRun, type PlanSkipped, type PlanUndo } from "./api";
+import { api, apiIn, inEnvironment, messageOf, showError, snack, type Plan, type PlanEntry, type PlanRun, type PlanSkipped, type PlanUndo } from "./api";
 import { loadTasks, onTasks } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn, type Key } from "./i18n";
@@ -116,19 +116,28 @@ export async function applyPlan(entries: PlanEntry[]): Promise<string | null> {
   // The change is noted as it stands when the computer answered it, before the page asks for the list that follows.
   const change = queued(tasks.map((task) => task.id));
   void loadTasks();
-  if (environment !== state.environment) return null;
   pending.push({ environment, id: run.id, ...change });
-  picked = [];
-  navigate({ page: "tasks" });
-  snack(tn("planQueuedOne", "planQueuedMany", tasks.length), t("cancel"), () => void cancelRun(run.id), false, true);
+  // What was picked, and the page, are those of the environment that is shown: another one is left as it is, and told of all the same.
+  if (environment === state.environment) {
+    picked = [];
+    navigate({ page: "tasks" });
+  }
+  snack(tn("planQueuedOne", "planQueuedMany", tasks.length), t("cancel"), () => void cancelRun(environment, run.id), false, environment);
   return null;
 }
 
-async function cancelRun(id: string): Promise<void> {
+/** Asks `environment`, that of a run, to cancel or to undo it, whatever the page shows. */
+function askOfRun(environment: string, action: "cancel" | "undo", id: string): Promise<unknown> {
+  const path = "/api/plan/" + action;
+  const send = { method: "POST", body: JSON.stringify({ id }) };
+  return environment === state.environment ? api(path, send) : apiIn(environment, path, send);
+}
+
+async function cancelRun(environment: string, id: string): Promise<void> {
   try {
-    await api("/api/plan/cancel", { method: "POST", body: JSON.stringify({ id }) });
+    await askOfRun(environment, "cancel", id);
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   void loadTasks();
 }
@@ -156,9 +165,9 @@ function skippedReason(one: PlanSkipped): string {
  */
 const MAX_SKIPPED_LISTED = 4;
 
-async function undoRun(id: string): Promise<void> {
+async function undoRun(environment: string, id: string): Promise<void> {
   try {
-    const undone = (await api("/api/plan/undo", { method: "POST", body: JSON.stringify({ id }) })) as PlanUndo;
+    const undone = (await askOfRun(environment, "undo", id)) as PlanUndo;
     const skipped = undone.skipped ?? [];
     if (skipped.length) {
       // What the computer cannot tell it leaves as it is, as a wrong guess would take away what the person had; the person has to see
@@ -167,13 +176,13 @@ async function undoRun(id: string): Promise<void> {
       const listed = skipped.slice(0, MAX_SKIPPED_LISTED).map((one) => tf("planUndoSkip", { line: one.line, reason: skippedReason(one) }));
       if (skipped.length > MAX_SKIPPED_LISTED) listed.push(tf("planUndoSkipMore", { count: skipped.length - MAX_SKIPPED_LISTED }));
       const list = listed.join(t("listSeparator"));
-      snack(tf("planUndoSkipped", { list }), undefined, undefined, true);
+      snack(tf("planUndoSkipped", { list }), undefined, undefined, true, environment);
     } else if (!undone.tasks?.length) {
       // The person has to see that nothing was taken back, so that it stays until it is dismissed, as on the desktop and the phone.
-      snack(t("planUndoneNothing"), undefined, undefined, true);
+      snack(t("planUndoneNothing"), undefined, undefined, true, environment);
     }
   } catch (error) {
-    showError(messageOf(error));
+    showError(inEnvironment(environment, messageOf(error)));
   }
   void loadTasks();
 }
@@ -186,8 +195,8 @@ onTasks((tasks, read) => {
     if (!mine) continue;
     pending.splice(at, 1);
     const done = mine.filter((task) => task.status === "succeeded").length;
-    if (!done || one.environment !== state.environment) continue;
-    snack(tn("planDoneOne", "planDoneMany", done), t("actionUndo"), () => void undoRun(one.id), false, true);
+    if (!done) continue;
+    snack(tn("planDoneOne", "planDoneMany", done), t("actionUndo"), () => void undoRun(one.environment, one.id), false, one.environment);
   }
 });
 

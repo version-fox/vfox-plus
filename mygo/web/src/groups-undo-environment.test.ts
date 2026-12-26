@@ -157,8 +157,8 @@ describe("the Undo of a version that a group used, where the environment is swit
   });
 });
 
-// Taking a project out of a group, putting one in and forgetting a group are offered to be taken back where they were made. The answer of the
-// computer can come after the person has switched to another environment, whose groups are others.
+// Taking a project out of a group, putting one in and forgetting a group are offered to be taken back in the environment where they were made,
+// wherever the person is: the answer of the computer can come after the person has switched to another environment, whose groups are others.
 describe("the Undo of a change of the groups, where the environment is switched", () => {
   const OTHER = "wsl:Debian";
   const changes = [
@@ -167,12 +167,18 @@ describe("the Undo of a change of the groups, where the environment is switched"
     ["a group is forgotten", () => deleteGroup("web"), { method: "POST", url: UNDER + "/groups", body: { name: "web", projects: ["/p/a", "/p/c"], versions: { node: "20" }, index: 0 } }],
   ] as const;
 
-  it.each(changes)("offers nothing where it is switched while %s", async (_, change) => {
+  it.each(changes)("is offered all the same where it is switched while %s, and asks the environment of the change", async (_, change, back) => {
     state.groups = [group];
     asked = () => (state.environment = OTHER);
     await change();
-    expect(snack).not.toHaveBeenCalled();
+    expect(snack).toHaveBeenCalledTimes(1);
+    const [, , undo, , environment] = vi.mocked(snack).mock.lastCall!;
+    expect(environment).toBe(ORIGINAL);
     expect(sent.map((one) => one.url.startsWith(UNDER + "/groups"))).toEqual([true]);
+    sent.length = 0;
+    (undo as () => void)();
+    for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sent).toEqual([back]);
   });
 
   it.each(changes)("is asked of the environment of the change, whatever the page shows as it is pressed, where %s", async (_, change, back) => {

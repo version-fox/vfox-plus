@@ -22,7 +22,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, apiIn, confirmDlg, messageOf, showError, snack, type ConfigEntry, type Inventory } from "./api";
+import { api, apiIn, confirmDlg, inEnvironment, messageOf, showError, snack, type ConfigEntry, type Inventory } from "./api";
 import { validAddress } from "./checks";
 import { knownNow, loadInventory, loadProjects, loadStorage, reloadConfigOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
@@ -168,9 +168,11 @@ async function storeConfig(key: string, value: string): Promise<void> {
 
 /**
  * Sets a key of the configuration of vfox, or takes it back to its default with null: the page shows the new value at once,
- * and the old one again where vfox refuses it, which a message says (`refused`, where the caller says it itself). Whether vfox took it.
+ * and the old one again where vfox refuses it, which a message says, with the name of its environment where another one is
+ * shown by then (`refused`, where the caller says it itself). Whether vfox took it.
  */
-export async function setConfig(key: string, value: string | null, refused: (message: string) => void = showError): Promise<boolean> {
+export async function setConfig(key: string, value: string | null, refused?: (message: string) => void): Promise<boolean> {
+  const environment = state.environment;
   const at = pendingKey(key);
   pulseChangedKeys();
   wrote(at);
@@ -186,9 +188,12 @@ export async function setConfig(key: string, value: string | null, refused: (mes
     else await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   } catch (error) {
     taken = false;
-    refused(messageOf(error));
+    if (refused) refused(messageOf(error));
+    else showError(inEnvironment(environment, messageOf(error)));
   }
-  await loadInventory();
+  // A page that shows another environment by now has nothing of this one to read, and what waits for the change goes on at once: the
+  // inventory that would be read is that of the other, which may take long.
+  if (environment === state.environment) await loadInventory();
   // A newer change of the key waits for its own answer.
   if (pending.get(at) === value) pending.delete(at);
   update();
@@ -223,9 +228,10 @@ async function resetConfig(key: string): Promise<void> {
   const resetting = setConfig(key, null);
   // The write that Undo takes back: any later one of the key stays.
   const reset = writes.get(at);
-  if (!(await resetting) || !before || environment !== state.environment) return;
-  // What the reset left, which Undo writes over only while it is there: null where the page has no inventory that says it.
-  const left = state.inventory ? configValue(key) : null;
+  if (!(await resetting) || !before) return;
+  // What the reset left, which Undo writes over only while it is there: null where the page has no inventory that says it. A page that shows
+  // another environment by now has none of this one, whose configuration is read for it.
+  const left = environment === state.environment ? (state.inventory ? configValue(key) : null) : await readValue(environment, key);
   const undo = async () => {
     const read = await reloadConfigOf(environment);
     const known = knownNow(read, "config", environment);
@@ -233,7 +239,13 @@ async function resetConfig(key: string): Promise<void> {
     else if (writes.get(at) !== reset || known.some((inventory) => valueIn(inventory, key) !== left)) notUndone(environment, key, t("undoChangedSince"));
     else await giveBack(environment, key, before);
   };
-  snack(tf("configWasReset", { key }), t("actionUndo"), () => void undo(), false, true);
+  snack(tf("configWasReset", { key }), t("actionUndo"), () => void undo(), false, environment);
+}
+
+/** The value of a key as a read of the configuration of `environment` says it, null where it does not say. */
+async function readValue(environment: string, key: string): Promise<string | null> {
+  const known = knownNow(await reloadConfigOf(environment), "config", environment);
+  return known ? valueIn(known[0], key) : null;
 }
 
 // A list of the configuration cannot be written again with `vfox config`: taking it away is asked first.
@@ -244,24 +256,22 @@ async function resetList(key: string, value: string): Promise<void> {
 /** The dialog that edits a key of the configuration of vfox, which stays open with what the computer says where it refuses the value. */
 export function openConfigEditor(entry: ConfigEntry, title = entry.Key): void {
   let value = entry.Value;
-  let problem = "";
-  let saving = false;
+  const sending = notSending();
   openSheet({
     title: () => title,
     icon: "tune",
+    onClose: () => (sending.closed = true),
     body: (close) => {
-      const submit = async (event: Event) => {
+      const submit = (event: Event) => {
         event.preventDefault();
-        if (saving) return;
-        saving = true;
-        try {
-          await storeConfig(entry.Key, value.trim());
-          close();
-        } catch (error) {
-          problem = messageOf(error);
-        }
-        saving = false;
-        update();
+        return sendRequest(
+          sending,
+          async () => {
+            await storeConfig(entry.Key, value.trim());
+            return null;
+          },
+          close,
+        );
       };
       return html`<form @submit=${submit} novalidate>
         <div class="field">
@@ -270,10 +280,10 @@ export function openConfigEditor(entry: ConfigEntry, title = entry.Key): void {
             placeholder=${t("unset")} aria-describedby="configProblem" .value=${live(value)}
             @input=${(event: Event) => {
               value = (event.target as HTMLInputElement).value;
-              problem = "";
+              sending.refusal = "";
               update();
             }}>
-          <div class="t-label bad" id="configProblem" role="status">${problem}</div>
+          <div class="t-label bad" id="configProblem" role="status">${sending.refusal}</div>
         </div>
         <div class="actions">
           <button type="button" class="btn text" id="configCancel" @click=${close}>${t("cancel")}</button>

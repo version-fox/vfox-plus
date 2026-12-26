@@ -130,7 +130,7 @@ describe("the settings of the configuration of vfox", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -150,7 +150,7 @@ describe("the settings of the configuration of vfox", () => {
       vi.mocked(api).mockClear();
       vi.mocked(snack).mockClear();
       undo!();
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
       expect(api).not.toHaveBeenCalled();
     }
   });
@@ -177,7 +177,7 @@ describe("the settings of the configuration of vfox", () => {
     read.config.value!.find((entry) => entry.Key === "registry.address")!.Value = "https://other.example";
     vi.mocked(reloadConfigOf).mockResolvedValueOnce(read);
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -190,7 +190,7 @@ describe("the settings of the configuration of vfox", () => {
       return read;
     });
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -201,7 +201,7 @@ describe("the settings of the configuration of vfox", () => {
     state.inventory = now;
     now.config.value!.find((entry) => entry.Key === "registry.address")!.Value = "";
     undo();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalled();
   });
 
@@ -227,7 +227,7 @@ describe("the settings of the configuration of vfox", () => {
       state.environment = "local";
       forgetEnvironmentData();
       held[0](chosen);
-      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+      await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
       expect(api).not.toHaveBeenCalledWith("/api/config", expect.anything());
     } finally {
       state.environment = "local";
@@ -252,7 +252,7 @@ describe("the settings of the configuration of vfox", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("registry.address \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(api).not.toHaveBeenCalled();
   });
 
