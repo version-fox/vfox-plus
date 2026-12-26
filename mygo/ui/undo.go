@@ -15,7 +15,7 @@
 // What takes something away that putting back costs nothing, such as giving up a global version, asks no question: it is
 // done at once, and once it is, a snack bar says so with Undo (docs/en/dev/ui-spec.md#undo). The Undo goes on in the
 // environment of the action, whatever the pages show by then, and what it leaves as it is is said with what it is
-// (notUndone).
+// (notUndone). The bar stays as the pages show another environment, and names the one of the action then (elsewhere).
 
 package ui
 
@@ -122,11 +122,11 @@ func (a *App) runUndoably(model *state.EnvModel, command vfox.VfoxCommand, err e
 		}
 		// Where there was nothing, there is nothing to write back.
 		if value.value == "" {
-			return kit.Snack{Text: said}
+			return kit.Snack{Text: said, Where: a.elsewhere(model)}
 		}
 		changed := queuedSince(model, task, of.changedBy(value))
 		refused := func(reason string) { a.notUndone(model, item, reason) }
-		return kit.Snack{Text: said, Action: a.T("actionUndo"), OnAction: a.unlessChanged(of.read, changed, refused, func() {
+		return kit.Snack{Text: said, Action: a.T("actionUndo"), Where: a.elsewhere(model), OnAction: a.unlessChanged(of.read, changed, refused, func() {
 			again, err := of.restore(value.value, value.unlink)
 			a.putBack(model, item, again, err)
 		})}
@@ -151,21 +151,16 @@ func (a *App) notUndone(model *state.EnvModel, item, reason string) {
 	a.env.ShowSnackbar(a.notUndoneSnack(model, item, reason))
 }
 
-// notUndoneSnack is the message of notUndone: what is left and why, with the name of the environment where the pages show
-// another one by then. It stays until it is dismissed, as what was not taken back would pass for what was.
+// notUndoneSnack is the message of notUndone: what is left and why, with the name of the environment while the pages show
+// another one. It stays until it is dismissed, as what was not taken back would pass for what was.
 func (a *App) notUndoneSnack(model *state.EnvModel, item, reason string) kit.Snack {
-	text := a.T("undoAbout", "name", item, "reason", reason)
-	if model.ID() != a.model().ID() {
-		if place := a.taskPlace(model.ID()); place != "" {
-			text = place + ": " + text
-		}
-	}
-	return a.staying(text)
+	return a.stayingOf(model, a.T("undoAbout", "name", item, "reason", reason))
 }
 
-// staying is the snack bar of text that stays until it is dismissed.
-func (a *App) staying(text string) kit.Snack {
-	return kit.Snack{Text: text, Persist: true, Closable: true, CloseLabel: a.T("actionClose")}
+// stayingOf is the snack bar of text about what was done in the environment of model, which is named while the pages show
+// another one, that stays until it is dismissed.
+func (a *App) stayingOf(model *state.EnvModel, text string) kit.Snack {
+	return kit.Snack{Text: text, Persist: true, Closable: true, CloseLabel: a.T("actionClose"), Where: a.elsewhere(model)}
 }
 
 // queuedSince reports whether a task that was queued after task changes what it changed, as changes says of its command:

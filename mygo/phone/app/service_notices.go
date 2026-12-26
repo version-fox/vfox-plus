@@ -100,7 +100,7 @@ func (s *Service) MarkNotices(read bool, ids []string, all bool, done func(chang
 // MarkNoticesAt is MarkNotices for a mark that was offered at place, the computer and the environment that the phone showed
 // then, which the person may make once the phone shows another: it is made in the environment of place all the same (see
 // callThere), and shown as that environment's notices are read. Where the phone shows another computer by then, it makes none,
-// and reports ErrPlaceChanged.
+// and reports ErrPlaceChanged, or, with no computer, why it has none (unsentLocked).
 func (s *Service) MarkNoticesAt(place Place, read bool, ids []string, all bool, done func(changed []string)) {
 	s.markNotices(&place, &noticeMark{read: read, ids: ids, all: all, done: done})
 }
@@ -126,13 +126,16 @@ func (s *Service) markNotices(place *Place, mark *noticeMark) {
 	client := s.client
 	mark.calls = s.reqCtx
 	switch {
-	case client == nil:
+	case client == nil || place != nil && place.Computer != s.computer:
+		err := ErrPlaceChanged
+		if client == nil {
+			err = s.unsentLocked(place)
+		}
+		if place != nil && place.Computer != s.computer {
+			err = leftBehind(*place, err)
+		}
 		s.mu.Unlock()
-		s.report(remote.ErrUnpaired)
-		return
-	case place != nil && place.Computer != s.computer:
-		s.mu.Unlock()
-		s.report(ErrPlaceChanged)
+		s.report(err)
 		return
 	case place != nil && place.Environment != s.selectedLocked():
 		// The notices that the phone shows are those of another environment, so that nothing shows the mark before it is made.
@@ -155,11 +158,11 @@ func (s *Service) markNotices(place *Place, mark *noticeMark) {
 	s.showNoticesLocked(shown, book)
 	start := !book.sending
 	book.sending = true
-	scoped := s.scopedLocked()
+	computer, scoped := s.computer, s.scopedLocked()
 	s.mu.Unlock()
 	s.notify()
 	if start {
-		go s.sendMarks(client, scoped, shown, book)
+		go s.sendMarks(computer, client, scoped, shown, book)
 	}
 }
 
@@ -179,8 +182,8 @@ func (s *Service) showNoticesLocked(e *entry[notice.Snapshot], book *noticeBook)
 }
 
 // sendMarks has the computer make the marks of book, one at a time and in the order in which they were made, until none waits.
-// client is the connection of the service that made them, and scoped the one of their environment.
-func (s *Service) sendMarks(client, scoped *remote.Client, e *entry[notice.Snapshot], book *noticeBook) {
+// client is the connection to computer that made them, and scoped the one of their environment.
+func (s *Service) sendMarks(computer int, client, scoped *remote.Client, e *entry[notice.Snapshot], book *noticeBook) {
 	for {
 		s.mu.Lock()
 		if len(book.marks) == 0 {
@@ -208,6 +211,7 @@ func (s *Service) sendMarks(client, scoped *remote.Client, e *entry[notice.Snaps
 			// The mark is no longer shown, and the notices are asked for again: what the computer did with it is not known.
 			e.dirty = true
 			s.observeLocked(client, err)
+			err = s.tagLocked(computer, err)
 		}
 		s.showNoticesLocked(e, book)
 		s.mu.Unlock()

@@ -501,13 +501,14 @@ func (r *Root) startEnvironment(e remote.Environment) {
 		return
 	}
 	r.starting.Add(id)
+	asked := r.computerItself()
 	r.Do(func(ctx context.Context) error {
 		err := r.service.StartEnvironment(ctx, id)
 		// Why a host could not be connected to is told apart from the other failures.
 		unconnected := isSSH(e) && errors.Is(err, remote.ErrUnavailable)
 		if unconnected {
 			r.mu.Lock()
-			r.unconnected = append(r.unconnected, e)
+			r.unconnected = append(r.unconnected, unconnectedHost{host: e, of: asked})
 			r.mu.Unlock()
 		}
 		r.later(func() { r.starting.Delete(id) })
@@ -543,12 +544,25 @@ func (r *Root) refreshEnvironments() {
 	r.Do(r.service.RefreshEnvironments, "")
 }
 
+// rememberEnvironments keeps the environments of the computer as they are listed, so that one that is listed no longer is still
+// named as it was, as the desktop keeps its name; followComputer forgets those of a computer that the phone left. sync calls it.
+func (r *Root) rememberEnvironments() {
+	list, _ := r.service.Environments().Value()
+	for _, e := range list.Environments {
+		r.known[e.ID] = e
+	}
+}
+
 // taskPlaceIn names the environment of a task among those of list, for a computer with
-// more than one; it is empty for a computer with only its own (pages.TaskPlace, as the desktop names it).
-func taskPlaceIn(say sayer, list remote.Environments, task remote.Task) string {
+// more than one; it is empty for a computer with only its own (pages.TaskPlace, as the desktop names it). One that list holds no
+// longer is named as it was last listed (rememberEnvironments).
+func (r *Root) taskPlaceIn(say sayer, list remote.Environments, task remote.Task) string {
 	listed := make([]pages.Environment, len(list.Environments))
 	for i, e := range list.Environments {
 		listed[i] = pageEnvironment(e, false, nil)
+	}
+	if e, known := r.known[task.Environment]; known && !slices.ContainsFunc(listed, func(l pages.Environment) bool { return l.ID == e.ID }) {
+		listed = append(listed, pageEnvironment(e, false, nil))
 	}
 	return pages.TaskPlace(say, listed, task.Environment)
 }
@@ -557,7 +571,7 @@ func taskPlaceIn(say sayer, list remote.Environments, task remote.Task) string {
 // runs outside a binding, as the messages of the tasks that end.
 func (r *Root) taskPlace(task remote.Task) string {
 	list, _ := r.service.Environments().Value()
-	return taskPlaceIn(once, list, task)
+	return r.taskPlaceIn(once, list, task)
 }
 
 // taskPlaces returns the name of the environment of a task (taskPlaceIn), which a
@@ -566,6 +580,6 @@ func (r *Root) taskPlaces(k kit.Ctx) func(remote.Task) string {
 	list := r.src.environments.use(k, one{})
 	return func(task remote.Task) string {
 		listed, _ := list.Get().Value()
-		return taskPlaceIn(tr, listed, task)
+		return r.taskPlaceIn(tr, listed, task)
 	}
 }

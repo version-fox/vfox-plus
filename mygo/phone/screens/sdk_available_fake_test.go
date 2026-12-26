@@ -72,6 +72,8 @@ type availComputer struct {
 	// undo, when not nil, is what the computer answers to the undo of a plan with: the tasks that take it back, the tasks of the run that
 	// it dealt with, and those that it leaves as they are.
 	undo *remote.PlanTasks
+	// environments are those of GET /api/environments, none for an older computer.
+	environments []remote.Environment
 	// refusals are the changes that the computer refuses, by method and path, as one whose vfox does not answer, or that took the plan
 	// back already, does: the status and the body that it writes (see refuse).
 	refusals map[string]availRefusal
@@ -186,6 +188,8 @@ func (f *availComputer) serve(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case req.Method == http.MethodGet && path == "/api/inventory":
 		availWriteJSON(w, f.inventory)
+	case req.Method == http.MethodGet && path == "/api/environments" && f.environments != nil:
+		availWriteJSON(w, remote.Environments{Environments: f.environments})
 	case req.Method == http.MethodPost && path == "/api/plan":
 		availWriteJSON(w, f.plan)
 	case req.Method == http.MethodPost && path == "/api/plan/apply":

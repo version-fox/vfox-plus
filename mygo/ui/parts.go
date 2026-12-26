@@ -150,9 +150,9 @@ const snackTask = "task"
 func (a *App) queueTask(model *state.EnvModel, command vfox.VfoxCommand, err error) (*state.VfoxTask, bool) {
 	switch {
 	case err != nil:
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 	case model.Vfox.Availability() == state.VfoxOutdated:
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 	default:
 		return model.Run(command), true
 	}

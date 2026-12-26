@@ -312,6 +312,10 @@ func (f *tsFake) respond(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	readAnew(f.outside, r)
 	path := r.URL.Path
+	// The language of the application is set through the environment that the phone shows.
+	if r.Method == http.MethodPut && strings.HasPrefix(path, "/api/environments/") && strings.HasSuffix(path, "/settings") {
+		path = "/api/settings"
+	}
 	if r.Method == http.MethodGet {
 		if f.reads == nil {
 			f.reads = map[string]int{}

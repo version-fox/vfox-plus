@@ -56,6 +56,10 @@ func (fd *pairDesktop) serveEnvironment(w http.ResponseWriter, r *http.Request) 
 	}
 	if fd.holdStart != nil && strings.HasSuffix(r.URL.Path, "/start") {
 		select {
+		case fd.startHeld <- struct{}{}:
+		default:
+		}
+		select {
 		case <-fd.holdStart:
 		case <-r.Context().Done():
 			return

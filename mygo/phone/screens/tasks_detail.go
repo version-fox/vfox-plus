@@ -17,6 +17,7 @@ package screens
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -175,16 +176,24 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 }
 
 // taskCancel cancels a task, which the computer runs or waits to run.
-func (r *Root) taskCancel(id int) {
-	r.Do(func(ctx context.Context) error {
-		return r.service.CancelTask(ctx, id)
-	}, "")
-}
+func (r *Root) taskCancel(id int) { r.doTask(id, r.service.CancelTask) }
 
 // taskRetry runs a task that failed or was cancelled again.
-func (r *Root) taskRetry(id int) {
+func (r *Root) taskRetry(id int) { r.doTask(id, r.service.RetryTask) }
+
+// doTask asks the computer for do on the task with id, in the background. The routes of the tasks are of the computer, so that the
+// task says which environment a failure was about, which the snack bar names while the phone shows another one.
+func (r *Root) doTask(id int, do func(ctx context.Context, id int) error) {
+	computer, environment := r.service.Place().Computer, ""
+	if at := slices.IndexFunc(r.tasks.Peek().Tasks, func(task remote.Task) bool { return task.ID == id }); at >= 0 {
+		environment = taskEnvironment(r.tasks.Peek().Tasks[at])
+	}
 	r.Do(func(ctx context.Context) error {
-		return r.service.RetryTask(ctx, id)
+		err := do(ctx, id)
+		if err != nil && environment != "" {
+			return &remote.EnvironmentError{Environment: environment, Computer: computer, Err: err}
+		}
+		return err
 	}, "")
 }
 
@@ -208,14 +217,18 @@ func (r *Root) taskClearFinished() {
 		}
 		// The clearing is taken back until the next one: the offer of an earlier one gives way to it.
 		r.later(func() {
-			snack := kit.Snack{Text: once("tasksCleared", "count", count), Group: "tasks-cleared"}
+			// The clearing is of every environment of the computer, and goes with it.
+			if r.service.Place().Computer != place.Computer {
+				return
+			}
+			snack := kit.Snack{Text: once("tasksCleared", "count", count), Group: "tasks-cleared", Kind: computerKind(place.Computer)}
 			if restorable {
 				snack.Action = once("actionUndo")
 				snack.OnAction = func() {
 					r.service.DoUndo(func(ctx context.Context) error {
 						restored, err := r.service.RestoreClearedAt(ctx, place, clearing)
 						if err == nil && restored == 0 {
-							r.sayNotUndone("tasksNotRestored")
+							r.sayNotUndone(place, "tasksNotRestored")
 						}
 						return err
 					})

@@ -314,7 +314,7 @@ func (a *App) askCustomPlugin() {
 				a.post(func() {
 					switch {
 					case err != nil && closed:
-						a.notify(a.describeError(err))
+						a.notifyOf(model, a.describeError(err))
 					case closed:
 						// How the task ended is said as of any task.
 					case err != nil:

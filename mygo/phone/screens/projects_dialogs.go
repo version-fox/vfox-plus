@@ -118,10 +118,13 @@ func (r *Root) removeProject(path string) {
 		}
 		// The computer forgot the project also where it could not save that, which is said: it can be put back all the same.
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"), Group: undoGroup(place, "project", path),
 				OnAction: func() {
-					r.service.DoUndo(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) })
+					subject := r.subjectAt(place, name)
+					r.service.DoUndo(func(ctx context.Context) error {
+						return r.sayRefusalOf(subject, r.service.AddProjectAt(ctx, place, path))
+					})
 				},
 			})
 		})

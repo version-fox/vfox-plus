@@ -92,9 +92,9 @@ type pageStates struct {
 	opens  map[string]mui.Element
 	wanted *opening
 
-	// undoing is how many undos are reading what is there (see undoInBackground): the message that says so stays while one is.
-	// It is the main thread's.
-	undoing int
+	// undoing is how many undos of each environment, by its ID, are reading what is there (see undoInBackground): the message
+	// that says so of an environment stays while one of it is. It is the main thread's.
+	undoing map[string]int
 
 	// systemSelected are the SDKs of the system that are selected, by their key.
 	systemSelected *mui.Signal[map[string]bool]
@@ -169,7 +169,7 @@ func newPageStates() pageStates {
 		noticesList: mui.NewScrollState(), resolvedOpen: mui.NewSignal(false), ignoredOpen: mui.NewSignal(false),
 		storage: mui.NewSignalFunc(storageState{}, nil), overviewScroll: mui.NewScrollState(), chosen: mui.NewStore(map[string]string{}),
 		advancedOpen: mui.NewSignal(false),
-		markButtons:  map[string]mui.Element{}, opens: map[string]mui.Element{},
+		markButtons:  map[string]mui.Element{}, opens: map[string]mui.Element{}, undoing: map[string]int{},
 		openShell: mui.NewSignal(""), moreShells: mui.NewSignal(false), allNotices: mui.NewSignal(false),
 		systemSelected: mui.NewSignalFunc[map[string]bool](nil, maps.Equal), systemSource: mui.NewSignal(""),
 		systemAllSources: mui.NewSignal(false),

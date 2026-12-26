@@ -104,7 +104,10 @@ type Service struct {
 	environment string
 	// computer counts the computers that the phone has shown, so that Place tells
 	// one from the next.
-	computer     int
+	computer int
+	// lostComputer is the computer (Place.Computer) that the phone had last, 0 before it lost one: the person left it (Disconnect), or it
+	// let the phone go (dropLocked). While the phone has none, what is asked of it says which of the two (unsentLocked).
+	lostComputer int
 	environments *entry[remote.Environments]
 	inventory    *entry[remote.Inventory]
 	tasks        *entry[[]remote.Task]
@@ -625,6 +628,7 @@ func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
 	s.stopRenewalLocked()
 	s.client = nil
+	s.lostComputer = s.computer
 	s.computer++
 	s.state, s.cause = state, cause
 	s.kickLocked()

@@ -46,8 +46,9 @@ const (
 )
 
 // markNotices marks notices of the environment of model, and says so in a snack bar with Undo, which marks the notices that
-// changed the other way: it never asks first, as the marks are put back by it. A newer snack bar replaces the older one, so
-// that Undo takes back what was done last. It runs on the main thread, as the handler of a button does.
+// changed the other way: it never asks first, as the marks are put back by it. A newer snack bar of the environment replaces
+// the older one, so that Undo takes back what was done there last. It runs on the main thread, as the handler of a button
+// does.
 func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string) {
 	var changed []string
 	switch mark {
@@ -67,7 +68,8 @@ func (a *App) markNotices(model *state.EnvModel, mark noticeMark, ids ...string)
 	read := mark != markUnread
 	// A newer mark takes the place of the one before it: the last is the one that can be undone.
 	a.env.ShowSnackbar(kit.Snack{
-		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"), Group: "notice-marks",
+		Text: pages.Marked(a.T, read, len(changed)), Action: a.T("actionUndo"), Group: "notice-marks:" + model.ID(),
+		Where: a.elsewhere(model),
 		OnAction: func() {
 			if read {
 				model.Notices.Unread(changed...)

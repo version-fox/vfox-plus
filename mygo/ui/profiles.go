@@ -484,7 +484,7 @@ func (a *App) chooseSearch(d *detailState) {
 // is kept in the settings, so it is the search of the plugin from now on.
 func (a *App) applySearch(d *detailState, value string) {
 	if err := d.controller.ChooseSearch(value); err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(d.model, a.describeError(err))
 		return
 	}
 	a.settingsSaved()
@@ -690,7 +690,7 @@ func (a *App) askLink(model *state.EnvModel, name, version, path, problem string
 				return
 			}
 			if model.Vfox.Availability() == state.VfoxOutdated {
-				a.notify(a.T("environmentReadOnly"))
+				a.notifyOf(model, a.T("environmentReadOnly"))
 				return
 			}
 			// vfox is asked whether the name can be linked, in the background.
@@ -896,7 +896,7 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 func (a *App) setVariable(model *state.EnvModel, p profile.Profile, variable profile.Variable, value string) {
 	apply := func() {
 		if err := model.SetPluginVariable(p, variable.Key, value); err != nil {
-			a.notify(a.describeError(err))
+			a.notifyOf(model, a.describeError(err))
 			return
 		}
 		// The variable is set either way; whether its file holds it is the other half.

@@ -161,7 +161,8 @@ func newcomers(ids func() []int) func(id int) bool {
 // statuses. sync calls it each time the window comes up to the service, so the message
 // of a task that ends is shown once, on whatever page is shown. The list of the tasks
 // and its pages say a success themselves, and a page whose dock shows a failure says
-// that one; a failure stays until it is dismissed. It also says what a plan that the phone applied did once its tasks have
+// that one; a failure stays until it is dismissed. Each goes with the computer of its task, as its View shows the tasks of
+// the one that the phone has (followComputer). It also says what a plan that the phone applied did once its tasks have
 // ended (announcePlans). It does nothing until the tasks of every environment of the computer have loaded.
 func (r *Root) announceTasks() {
 	st := r.tasks.Peek()
@@ -178,9 +179,15 @@ func (r *Root) announceTasks() {
 		if failed && r.dockSays(ended.task) || ended.task.Status == remote.TaskSucceeded && onTasks {
 			continue
 		}
-		snack := kit.Snack{Text: ended.text, Action: once("taskView"), OnAction: r.openTasks}
+		snack := kit.Snack{Text: ended.text, Action: once("taskView"), OnAction: r.openTasks, Kind: computerKind(st.Computer)}
 		if failed {
 			snack.Persist, snack.Closable, snack.CloseLabel = true, true, once("actionClose")
+		}
+		// A computer that lists only its own environment names none in the message, over which the phone may show another one later:
+		// it is named before the words then, as what offers to undo something is.
+		if r.taskPlace(ended.task) == "" {
+			r.offer(app.Place{Computer: st.Computer, Environment: taskEnvironment(ended.task)}, snack)
+			continue
 		}
 		r.env.ShowSnackbar(snack)
 	}

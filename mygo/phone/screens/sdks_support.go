@@ -262,7 +262,7 @@ func (r *Root) startTask(request remote.TaskRequest, done string) {
 	r.Do(func(ctx context.Context) error {
 		_, err := r.service.StartTaskAt(ctx, place, request)
 		if err == nil && done != "" {
-			r.say(once(done))
+			r.confirm(place, once(done))
 		}
 		return r.sayRefusal(err)
 	}, "")
@@ -321,7 +321,7 @@ func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, 
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{Text: done, Action: once("actionUndo"), Group: undoGroup(place, thing...), OnAction: func() {
+			r.offer(place, kit.Snack{Text: done, Action: once("actionUndo"), Group: undoGroup(place, thing...), OnAction: func() {
 				r.service.DoUndo(func(ctx context.Context) error { return r.undoTask(ctx, subject, task.ID, undo, still) })
 			}})
 		})
@@ -334,7 +334,7 @@ func (r *Root) queueUndoable(request, undo remote.TaskRequest, still unchanged, 
 // returns any other error as it is.
 func (r *Root) sayRefusal(err error) error {
 	if reason, refused := refusalOf(err); refused {
-		r.say(reason)
+		r.sayAt(r.placeOf(err), reason)
 		return nil
 	}
 	return err

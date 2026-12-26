@@ -49,9 +49,10 @@ func (s *Service) ApplyPlanAt(ctx context.Context, place Place, entries []remote
 	return run, err
 }
 
-// CancelPlanAt cancels the tasks of the run of place that have not ended.
+// CancelPlanAt cancels the tasks of the run of place that have not ended, in the environment of place, whichever the phone shows
+// by then (see callThere).
 func (s *Service) CancelPlanAt(ctx context.Context, place Place, id string) error {
-	err := s.callIn(&place, func(c *remote.Client) error {
+	err := s.callThere(place, func(c *remote.Client) error {
 		_, err := c.CancelPlan(ctx, id)
 		return err
 	})

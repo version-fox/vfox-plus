@@ -315,11 +315,12 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry, now func(
 // settingsEditConfig opens the dialog that changes the value of a key. The field starts
 // with the value the key has; an empty value resets the key.
 func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
+	place := r.service.Place()
 	r.showDialog(k.Env, "set-config-edit", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
 		draft := ui.NewSignal(value)
 		call := newDialogCall()
 		call.close = closeDialog
-		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved")}) }
+		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved"), Where: r.onceLeft(place)}) }
 		save := func() {
 			text := strings.TrimSpace(draft.Peek())
 			if text == "" {
@@ -392,7 +393,7 @@ func (r *Root) settingsResetConfig(key, value string) {
 					})
 				}
 			}
-			r.env.ShowSnackbar(snack)
+			r.offer(place, snack)
 		})
 		return nil
 	}, "")
@@ -489,12 +490,13 @@ func (r *Root) settingsGithubItem(k kit.Ctx, now func() remote.ConfigEntry, read
 // settingsAskGithub asks for the mirror of GitHub, which the preset fills in, says what a mirror can do, and saves it once
 // the person has confirmed it; an empty field goes back to github.com itself.
 func (r *Root) settingsAskGithub(current string) {
+	place := r.service.Place()
 	r.showDialog(r.env, "set-github", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		address, problem := ui.NewSignal(current), ui.NewSignal("")
 		call := newDialogCall()
 		call.close = close
-		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved")}) }
+		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved"), Where: r.onceLeft(place)}) }
 		submit := func() {
 			chosen := strings.TrimRight(strings.TrimSpace(address.Peek()), "/")
 			switch {

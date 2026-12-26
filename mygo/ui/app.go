@@ -795,6 +795,13 @@ func (a *App) announce(task *state.VfoxTask) {
 		about := a.taskInfo(taskViewOf(task))
 		about.Place = a.taskPlace(task.Environment)
 		snack := kit.Snack{CloseLabel: a.T("actionClose"), Text: about.Ended(a.T), Kind: snackTask}
+		// A machine that lists only its own environment names none in the message, over which the pages may show another one later:
+		// it is named before the words then (elsewhere).
+		if about.Place == "" {
+			if model, ok := a.workspace.Model(task.Environment); ok {
+				snack.Where = a.elsewhere(model)
+			}
+		}
 		if failed {
 			// Failures stay until the user dismisses them, so that they can be
 			// read in full.
@@ -827,4 +834,14 @@ func (a *App) notify(text string) {
 // task ended, does not push it out.
 func (a *App) mustSee(text string) {
 	a.env.ShowSnackbar(kit.Snack{Text: text, Keep: true})
+}
+
+// notifyOf is notify of what was done in the environment of model, which is named while the pages show another one.
+func (a *App) notifyOf(model *state.EnvModel, text string) {
+	a.env.ShowSnackbar(kit.Snack{Text: text, Where: a.elsewhere(model)})
+}
+
+// mustSeeOf is mustSee of what was done in the environment of model, which is named while the pages show another one.
+func (a *App) mustSeeOf(model *state.EnvModel, text string) {
+	a.env.ShowSnackbar(kit.Snack{Text: text, Keep: true, Where: a.elsewhere(model)})
 }

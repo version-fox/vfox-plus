@@ -136,7 +136,7 @@ func (r *Root) openPlan(names []string) {
 				previewed, err := r.service.PreviewPlanAt(ctx, place, entries)
 				r.later(func() {
 					if said, _ := call.end(err); said != "" {
-						r.env.ShowSnackbar(kit.Snack{Text: said})
+						r.env.ShowSnackbar(kit.Snack{Text: said, Where: r.failedIn(err)})
 					}
 					if err == nil {
 						plan.Set(previewed)
@@ -387,10 +387,13 @@ func (r *Root) applyPlan(place app.Place, entries []remote.PlanEntry) {
 		}
 		r.later(func() {
 			r.app.Push(app.Page{Kind: app.PageTasks})
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text: once("planQueued", "count", len(run.Tasks)), Action: once("actionCancel"), Group: undoGroup(place, "plan", run.ID),
 				OnAction: func() {
-					r.Do(func(ctx context.Context) error { return r.sayRefusal(r.service.CancelPlanAt(ctx, place, run.ID)) }, "")
+					subject := r.subjectAt(place, "")
+					r.Do(func(ctx context.Context) error {
+						return r.sayRefusalOf(subject, r.service.CancelPlanAt(ctx, place, run.ID))
+					}, "")
 				},
 			})
 			// Kept after the snack bar that says it was queued, which the one that says it is done takes the place of (the same
@@ -401,10 +404,10 @@ func (r *Root) applyPlan(place app.Place, entries []remote.PlanEntry) {
 	}, "")
 }
 
-// keepPlanRun remembers the run that the computer of place queued, for announcePlans. A phone that shows another place by now
-// keeps nothing: the Undo of the run acts only where it was applied (Service.changeIn). It is called on the main thread.
+// keepPlanRun remembers the run that the computer of place queued, for announcePlans. A phone that has another computer by now
+// keeps nothing: the Undo of the run could not be sent to the one that applied it. It is called on the main thread.
 func (r *Root) keepPlanRun(place app.Place, run remote.PlanRun) {
-	if r.service.Place() != place || len(run.Tasks) == 0 {
+	if r.service.Place().Computer != place.Computer || len(run.Tasks) == 0 {
 		return
 	}
 	kept := planRun{place: place, id: run.ID, tasks: make([]app.TaskIdentity, len(run.Tasks))}
@@ -421,15 +424,19 @@ func (r *Root) keepPlanRun(place app.Place, run remote.PlanRun) {
 
 // followPlanPlace forgets what the plan holds of the place that the phone showed before, once it shows another: the plugins that
 // the registry picked, which are those of one environment's registry and would otherwise be previewed and applied in the next
-// one, and the runs that were applied there, whose Undo would be refused. A phone paired with another computer shows another
-// place too. sync calls it, on the main thread.
+// one, and, once the phone has another computer, the runs that were applied on the one before, whose Undo could not be sent
+// there. The runs of the other environments of the computer are kept: what they did is said, with its Undo, which goes where
+// the run was applied (app.Service.UndoPlanAt). A phone paired with another computer shows another place too. sync calls it,
+// on the main thread.
 func (r *Root) followPlanPlace(place app.Place) {
 	if place == r.planPlace {
 		return
 	}
+	if place.Computer != r.planPlace.Computer {
+		r.planRuns = nil
+	}
 	r.planPlace = place
 	r.planPicked.Set("")
-	r.planRuns = nil
 }
 
 // announcePlans says what each plan that the phone applied did, once none of its tasks waits or runs in the list of tasks that the
@@ -466,7 +473,7 @@ func (r *Root) announcePlans(st taskState) {
 			continue
 		}
 		if done > 0 {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(run.place, kit.Snack{
 				Text: once("planDone", "count", done), Action: once("actionUndo"), Group: undoGroup(run.place, "plan", run.id),
 				OnAction: func() { r.undoPlan(run.place, run.id) },
 			})
@@ -480,20 +487,21 @@ func (r *Root) announcePlans(st taskState) {
 // is told which, and why, in a snack bar that stays until it is dismissed: beside the page of the tasks that take the rest back, or alone where
 // nothing could be taken back. Where there was nothing to take back and nothing left, it says that nothing was left to undo.
 func (r *Root) undoPlan(place app.Place, id string) {
+	subject := r.subjectAt(place, "")
 	r.service.DoUndo(func(ctx context.Context) error {
 		undo, err := r.service.UndoPlanAt(ctx, place, id)
 		if err != nil {
-			return r.sayRefusal(err)
+			return r.sayRefusalOf(subject, err)
 		}
 		r.later(func() {
 			switch {
 			case len(undo.Tasks) > 0:
 				r.app.Push(app.Page{Kind: app.PageTasks})
 			case len(undo.Skipped) == 0:
-				r.env.ShowSnackbar(staying(once("planUndoneNothing")))
+				r.env.ShowSnackbar(r.stayingAt(subject, once("planUndoneNothing")))
 			}
 			if len(undo.Skipped) > 0 {
-				r.env.ShowSnackbar(staying(planSkippedText(undo.Skipped)))
+				r.env.ShowSnackbar(r.stayingAt(subject, planSkippedText(undo.Skipped)))
 			}
 		})
 		return nil

@@ -82,10 +82,11 @@ func (a *App) describeProjectError(err error) string {
 // the project first, off the main thread. Where the button would install nothing, which
 // the pages do not offer, nothing is asked.
 func (a *App) installMissing(project pages.Project) {
+	model := a.model()
 	action := pages.Begin(a.backend())
 	go func() {
 		if err := action.InstallMissing(context.Background(), project); err != nil && !errors.Is(err, pages.ErrRefused) {
-			a.post(func() { a.notify(a.actionProblem(err, "")) })
+			a.post(func() { a.notifyOf(model, a.actionProblem(err, "")) })
 		}
 	}()
 }
@@ -95,7 +96,7 @@ func (a *App) installMissing(project pages.Project) {
 // that the pages refuse is not asked for, and the line under its name says why.
 func (a *App) installTool(tool pages.Tool) {
 	if err := pages.Begin(a.backend()).InstallTool(context.Background(), tool); err != nil {
-		a.notify(a.actionProblem(err, tool.State(a.T)))
+		a.notifyOf(a.model(), a.actionProblem(err, tool.State(a.T)))
 	}
 }
 
@@ -385,7 +386,7 @@ func (a *App) addProject(model *state.EnvModel, folder string, done func(error) 
 			}
 			switch {
 			case err != nil && done == nil:
-				a.notify(a.describeProjectError(err))
+				a.notifyOf(model, a.describeProjectError(err))
 			case err == nil:
 				if done != nil {
 					// Asked for in the dialog of the page: the project drops from the button that opened it.
@@ -524,7 +525,7 @@ func (a *App) removeProject(model *state.EnvModel, ref state.ProjectRef) {
 	model.Projects.Remove(ref.Path)
 	a.showProject("")
 	a.env.ShowSnackbar(kit.Snack{
-		Text: a.T("projectsRemoved", "name", ref.Name()), Action: a.T("actionUndo"),
+		Text: a.T("projectsRemoved", "name", ref.Name()), Action: a.T("actionUndo"), Where: a.elsewhere(model),
 		// The computer remembers where it was, and puts it back there.
 		OnAction: func() { a.addProject(model, ref.Path, nil) },
 	})

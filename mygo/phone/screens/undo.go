@@ -17,6 +17,9 @@ package screens
 // What an Undo checks before it writes: it writes back what was there before only while what the action wrote is still
 // there, so that a change made since, on the computer or from another device, stays (docs/en/dev/ui-spec.md#undo). It reads
 // and writes where the action was done, whatever the phone shows by then, and says of what it leaves as it is what that is.
+// The snack bar that offers it stays as the phone shows another environment, and names that of the action then (offer), and
+// goes as the phone has another computer, which it cannot be sent to (followComputer). What says that something was left as it is
+// stays then, and names the computer that it was on (elsewhere).
 
 import (
 	"cmp"
@@ -38,18 +41,142 @@ type unchanged func(ctx context.Context, place app.Place) (bool, error)
 // errUnread is that the computer is reading what an Undo checks, or could not read it.
 var errUnread = errors.New("what the Undo checks cannot be read")
 
-// undoSubject is what an Undo puts back: what was taken away, which item names, at place, whose environment where names.
+// undoSubject is what an Undo puts back: what was taken away, which item names, at place, whose environment where names, on the
+// computer that the phone paired under the name computer.
 type undoSubject struct {
-	place       app.Place
-	item, where string
+	place                 app.Place
+	item, where, computer string
 }
 
 // subjectOf is what an Undo puts back of what is taken away now, at the place that the phone shows, which item names. It is called
 // on the main thread, as the action is asked for: by the time that the Undo says what it leaves, the phone may show another place.
 func (r *Root) subjectOf(item string) undoSubject {
-	place := r.service.Place()
+	return r.subjectAt(r.service.Place(), item)
+}
+
+// subjectAt is subjectOf at place, one of the computer that the phone has, or of one that it has left, whatever environment it
+// shows. It is called on the main thread.
+func (r *Root) subjectAt(place app.Place, item string) undoSubject {
+	if place.Computer < r.computer {
+		// A computer that the phone has left: it and its environments are called what they were when the phone had it
+		// (followComputer), and one that the window never showed is called nothing.
+		subject := undoSubject{place: place, item: item}
+		if left, shown := r.left[place.Computer]; shown {
+			subject.computer, subject.where = left.name, cmp.Or(left.known[place.Environment].Name, place.Environment)
+		}
+		return subject
+	}
 	listed, _ := r.service.Environments().Value()
-	return undoSubject{place: place, item: item, where: taskPlaceIn(once, listed, remote.Task{Environment: place.Environment})}
+	// The computer's own environment is named also where it is all that the computer lists, which the tasks do not name: the phone
+	// may show another one by the time that this is said.
+	where := cmp.Or(r.taskPlaceIn(once, listed, remote.Task{Environment: place.Environment}), once("environmentLocal"))
+	return undoSubject{place: place, item: item, where: where, computer: r.paired}
+}
+
+// elsewhere names the environment of subject while the phone shows another place, which a snack bar says before its words
+// (kit.Snack.Where): a binding follows the place that the phone shows. Once the phone has the computer of subject no longer, it
+// names that computer, and then the environment where that was another than the computer's own: the name of an environment alone
+// would be taken for one of the computer that the phone has then.
+func (r *Root) elsewhere(subject undoSubject) func() string {
+	return func() string {
+		switch shown := r.place.Get(); {
+		case shown == subject.place:
+			return ""
+		case shown.Computer == subject.place.Computer:
+			return subject.where
+		case subject.place.Environment == remote.LocalEnvironment:
+			return subject.computer
+		}
+		return sdkJoin(" · ", subject.computer, subject.where)
+	}
+}
+
+// elsewhereAt is elsewhere for place, whose environment it is called now, or was last called. It is called on the main thread.
+func (r *Root) elsewhereAt(place app.Place) func() string {
+	return r.elsewhere(r.subjectAt(place, ""))
+}
+
+// onceLeft is elsewhereAt for a snack bar that says that what was asked at place was done: it names nothing while the phone has
+// the computer of place, whatever environment it shows. It is called on the main thread.
+func (r *Root) onceLeft(place app.Place) func() string {
+	where := r.elsewhereAt(place)
+	return func() string {
+		if r.place.Get().Computer == place.Computer {
+			return ""
+		}
+		return where()
+	}
+}
+
+// computerItself is the computer that the phone has, as the place of what is asked of it about none of its environments.
+func (r *Root) computerItself() app.Place {
+	return app.Place{Computer: r.service.Place().Computer, Environment: remote.LocalEnvironment}
+}
+
+// placeOf is the place that err, the failure of a request, was about (remote.EnvironmentError): an environment of the computer
+// that the request was made to, which the phone may have left by now, that computer's own for a request about none of them. It is
+// the zero Place where err says nothing of a place.
+func (r *Root) placeOf(err error) app.Place {
+	var about *remote.EnvironmentError
+	if !errors.As(err, &about) {
+		return app.Place{}
+	}
+	return app.Place{
+		Computer:    cmp.Or(about.Computer, r.service.Place().Computer),
+		Environment: cmp.Or(about.Environment, remote.LocalEnvironment),
+	}
+}
+
+// failedIn names the place that err was about while the phone shows another one, which the snack bar that says the failure says
+// before its words (kit.Snack.Where); nil where it was about none (placeOf). It is called on the main thread.
+func (r *Root) failedIn(err error) func() string {
+	if place := r.placeOf(err); place != (app.Place{}) {
+		return r.elsewhereAt(place)
+	}
+	return nil
+}
+
+// offer shows sn, the snack bar that offers to undo or cancel what was done at place, or says that it was, or how a task ended
+// there, whose environment it names while the phone shows another place. Where the phone has another computer by now it shows
+// nothing: what the bar offers could not be sent there. It is called on the main thread.
+func (r *Root) offer(place app.Place, sn kit.Snack) {
+	if r.service.Place().Computer != place.Computer {
+		return
+	}
+	// The bar goes with the computer (followComputer), and says on its way out what it said before: it is not renamed after it.
+	where, said := r.elsewhereAt(place), ""
+	sn.Where = func() string {
+		if r.place.Get().Computer == place.Computer {
+			said = where()
+		}
+		return said
+	}
+	sn.Kind = computerKind(place.Computer)
+	r.env.ShowSnackbar(sn)
+}
+
+// computerKind is the kind of the snack bars that offer something of the computer, to undo or cancel what was done there (offer)
+// or to view a task that ended there (announceTasks), which go with it.
+func computerKind(computer int) string { return "computer:" + strconv.Itoa(computer) }
+
+// leftComputer is what the window knows of a computer that the phone has left: the name under which the phone paired it, and its
+// environments as they were last listed, by ID.
+type leftComputer struct {
+	name  string
+	known map[string]remote.Environment
+}
+
+// followComputer takes away what offers something of the computer that the phone has left (computerKind), as it was paired with
+// another one or disconnected: an undo or a cancel could not be sent there, and the tasks that would be viewed are another's. What
+// an undo could not take back there is no offer, and stays, and what comes of that computer later is still said, under the names
+// that it and its environments had (subjectAt). sync calls it, on the main thread.
+func (r *Root) followComputer(place app.Place) {
+	if place.Computer != r.computer {
+		r.env.DismissSnackbars(computerKind(r.computer))
+		r.left[r.computer] = leftComputer{name: r.paired, known: r.known}
+		r.computer, r.known = place.Computer, map[string]remote.Environment{}
+	}
+	r.paired = r.status.Peek().Server.Name
 }
 
 // undoTask queues undo, which takes back the task with id that was started to take subject away, where it was. A task that failed
@@ -139,16 +266,33 @@ func (r *Root) writeFailed(subject undoSubject, err error) error {
 	return nil
 }
 
-// sayLeft says why an Undo leaves subject as it is, with the name of its environment where the phone shows another place by then. It
+// sayLeft says why an Undo leaves subject as it is, with the name of its environment while the phone shows another place. It
 // stays until it is dismissed, as what was not taken back would pass for what was. It is called from any goroutine.
 func (r *Root) sayLeft(subject undoSubject, reason string) {
 	r.later(func() {
-		text := once("undoAbout", "name", subject.item, "reason", reason)
-		if subject.where != "" && r.service.Place() != subject.place {
-			text = subject.where + ": " + text
-		}
-		r.env.ShowSnackbar(staying(text))
+		r.env.ShowSnackbar(r.stayingAt(subject, once("undoAbout", "name", subject.item, "reason", reason)))
 	})
+}
+
+// sayRefusalOf is sayRefusal of what was asked to take back or cancel what was done at subject.place, whose environment it
+// names while the phone shows another place. It is called from any goroutine.
+func (r *Root) sayRefusalOf(subject undoSubject, err error) error {
+	reason, refused := refusalOf(err)
+	if !refused {
+		return err
+	}
+	r.later(func() {
+		r.env.ShowSnackbar(kit.Snack{Text: reason, Where: r.elsewhere(subject)})
+	})
+	return nil
+}
+
+// stayingAt is staying of text about what was done at subject.place, which it names while the phone shows another place
+// (elsewhere).
+func (r *Root) stayingAt(subject undoSubject, text string) kit.Snack {
+	snack := staying(text)
+	snack.Where = r.elsewhere(subject)
+	return snack
 }
 
 // chosenBefore is the version that undo writes back after action: the one that the page showed, which is undo.Version,
@@ -260,10 +404,19 @@ func staying(text string) kit.Snack {
 	return kit.Snack{Text: text, Persist: true, Closable: true, CloseLabel: once("actionClose")}
 }
 
-// sayNotUndone says, with the message of key, why an Undo wrote nothing, in a snack bar that what comes after it, such as
-// how a task ended, does not push out. It is called from any goroutine.
-func (r *Root) sayNotUndone(key string) {
-	r.later(func() { r.env.ShowSnackbar(kit.Snack{Text: once(key), Keep: true}) })
+// sayNotUndone says, with the message of key, why an Undo of what was done to the computer of place, to none of its environments
+// alone, wrote nothing, in a snack bar that what comes after it, such as how a task ended, does not push out, and that names the
+// computer once the phone has it no longer. It is called from any goroutine.
+func (r *Root) sayNotUndone(place app.Place, key string) {
+	r.later(func() {
+		computer := r.subjectAt(place, "").computer
+		r.env.ShowSnackbar(kit.Snack{Text: once(key), Keep: true, Where: func() string {
+			if r.place.Get().Computer == place.Computer {
+				return ""
+			}
+			return computer
+		}})
+	})
 }
 
 // noGlobalVersion is that the plugin name is installed and has no global version, as giving it up left it.

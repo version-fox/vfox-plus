@@ -106,7 +106,7 @@ func (r *Root) submit(form *dialogCall, call func(ctx context.Context) error) {
 		err := call(ctx)
 		r.later(func() {
 			if said, _ := form.end(err); said != "" {
-				r.env.ShowSnackbar(kit.Snack{Text: said, Keep: app.Unsaved(err)})
+				r.env.ShowSnackbar(kit.Snack{Text: said, Keep: app.Unsaved(err), Where: r.failedIn(err)})
 			}
 		})
 		return dismissing(err)

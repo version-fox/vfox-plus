@@ -91,12 +91,22 @@ type Root struct {
 	// quiet says that the strip says nothing yet of a connection that broke while the
 	// phone was paired; see sessionStrip.
 	quiet *ui.Signal[bool]
-	// planPicked are the plugins that the registry picked for the plan, and planRuns the plans that the phone applied and whose
-	// tasks have not all ended, which sync says the end of (announcePlans). Both are of the place that sync last saw, planPlace:
-	// another environment has another registry, and the Undo of a run acts only where the run was applied (followPlanPlace).
+	// planPicked are the plugins that the registry picked for the plan, which are of the place that sync last saw, planPlace, as
+	// another environment has another registry; planRuns the plans that the phone applied and whose tasks have not all ended,
+	// which sync says the end of (announcePlans), also where the phone shows another environment of the computer by then
+	// (followPlanPlace).
 	planPicked *ui.Signal[string]
 	planRuns   []planRun
 	planPlace  app.Place
+	// computer is the computer that the snack bars offer something of, such as to undo what was done there (followComputer), which
+	// the phone paired under the name paired; left are those that the phone had before, by their count (app.Place), under whose
+	// names what comes of them later is said.
+	computer int
+	paired   string
+	left     map[int]leftComputer
+	// known are the environments of that computer as they were last listed, by ID, which name one that is listed no longer (see
+	// rememberEnvironments).
+	known map[string]remote.Environment
 	// quietEnds takes away the timer that ends the quiet of the break before.
 	quietEnds func()
 	// overview are the choices of how the overview shows.
@@ -125,7 +135,7 @@ type Root struct {
 	// makes to the app tell it of them (see sync).
 	syncing, again bool
 
-	// mu guards post, queued, pending, done, said, refused, unconnected and the
+	// mu guards post, queued, pending, said, refused, unconnected and the
 	// outcomes of the calls, which the goroutines of the calls reach (see later and Do).
 	mu sync.Mutex
 	// post runs a function on the main thread of the window, nil while no window shows
@@ -134,17 +144,15 @@ type Root struct {
 	queued []func()
 	// pending says that a sync is posted and has not run yet.
 	pending bool
-	// done holds the messages of the calls that succeeded, which sync shows once.
-	done []string
-	// said holds the texts that calls say, such as why the computer refused one, which
-	// sync shows once (see say).
-	said []string
+	// said holds the texts that calls say, such as that one did what it was asked or why the
+	// computer refused it, which sync shows once (see say).
+	said []saying
 	// refused holds the links that the computer refused, which sync asks about one at
 	// a time (see askRefused).
 	refused []linkRefusal
-	// unconnected holds the SSH hosts that the computer could not connect to when
+	// unconnected holds the SSH hosts that a computer could not connect to when
 	// the phone asked it to, which sync tells where no page does.
-	unconnected []remote.Environment
+	unconnected []unconnectedHost
 
 	// ssh is what the page of an SSH host keeps between its views.
 	ssh sshPage
@@ -229,6 +237,9 @@ func New() (*Root, error) {
 	root.quiet = ui.NewSignal(false)
 	root.planPicked = ui.NewSignal("")
 	root.planPlace = service.Place()
+	root.computer, root.paired = root.planPlace.Computer, service.Status().Server.Name
+	root.known = map[string]remote.Environment{}
+	root.left = map[int]leftComputer{}
 	root.allNotices = ui.NewSignal(false)
 	root.markButtons = map[markKey]*focusHandle{}
 	root.backs = map[string]*focusHandle{}
@@ -339,32 +350,20 @@ func (r *Root) attach(c *ui.Context) {
 // when it fails, the error is shown as a notice of the service. Call Do from the
 // main thread, in a click or a key handler; it returns at once.
 func (r *Root) Do(fn func(ctx context.Context) error, done string) {
+	asked := r.computerItself()
 	r.service.Do(func(ctx context.Context) error {
 		if err := fn(ctx); err != nil {
 			return err
 		}
 		if done != "" {
-			r.mu.Lock()
-			r.done = append(r.done, done)
-			r.mu.Unlock()
-			r.notify()
+			r.confirm(asked, once(done))
 		}
 		return nil
 	})
 }
 
-// takeDone returns the messages of the calls that succeeded, oldest first, and
-// forgets them.
-func (r *Root) takeDone() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	done := r.done
-	r.done = nil
-	return done
-}
-
 // takeSaid returns the texts that calls say, oldest first, and forgets them.
-func (r *Root) takeSaid() []string {
+func (r *Root) takeSaid() []saying {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	said := r.said
@@ -476,6 +475,8 @@ func (r *Root) syncOnce() {
 	r.top.Set(shownPage{page: page, ok: ok})
 	r.leaveAGoneEnvironment()
 	r.followPlanPlace(r.place.Peek())
+	r.followComputer(r.place.Peek())
+	r.rememberEnvironments()
 	// The shells that the person asked to see are those of the overview of the
 	// computer.
 	if r.app.Tab() != app.TabOverview || r.service.Selected() != remote.LocalEnvironment {
@@ -489,14 +490,18 @@ func (r *Root) syncOnce() {
 	for _, notice := range r.service.TakeNotices() {
 		if text := failureText(notice); text != "" {
 			// A change that could not be saved is to be seen: what comes after it, as the offer to undo it, does not push it out.
-			r.env.ShowSnackbar(kit.Snack{Text: text, Keep: app.Unsaved(notice.Err)})
+			r.env.ShowSnackbar(kit.Snack{Text: text, Keep: app.Unsaved(notice.Err), Where: r.failedIn(notice.Err)})
 		}
 	}
-	for _, key := range r.takeDone() {
-		r.env.ShowSnackbar(kit.Snack{Text: once(key)})
-	}
-	for _, text := range r.takeSaid() {
-		r.env.ShowSnackbar(kit.Snack{Text: text})
+	for _, said := range r.takeSaid() {
+		snack := kit.Snack{Text: said.text, Keep: said.keep}
+		switch {
+		case said.confirms:
+			snack.Where = r.onceLeft(said.at)
+		case said.at != (app.Place{}):
+			snack.Where = r.elsewhereAt(said.at)
+		}
+		r.env.ShowSnackbar(snack)
 	}
 	r.askRefused(r.env)
 	r.tellUnconnected()

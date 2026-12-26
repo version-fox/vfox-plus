@@ -54,7 +54,7 @@ func (a *App) openTerminal(model *state.EnvModel, sdk, version string) {
 		if err != nil {
 			a.post(func() {
 				a.copy(execCommandLine(model.Cli.LaunchConfig().OS, sdk, version))
-				a.notify(a.T("versionTerminalFailed"))
+				a.notifyOf(model, a.T("versionTerminalFailed"))
 			})
 		}
 	}()

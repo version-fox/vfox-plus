@@ -336,32 +336,32 @@ func TestAPlanIsWaitedForWhileTheListDoesNotShowItsTasks(t *testing.T) {
 	tsWaitText(t, tt, "2 commands done.")
 }
 
-// The plan of an environment is not said in another, whose Undo the computer would refuse, and nor is it of another computer.
-func TestThePlanOfAnotherPlaceIsNotSaid(t *testing.T) {
+// The plan of a computer that the phone has left is not said, as its Undo could not be sent there. That of another environment of
+// the computer is (TestAnOfferOfAnotherEnvironmentIsNamedAfterItAndGoesThere).
+func TestThePlanOfAnotherComputerIsNotSaid(t *testing.T) {
 	f := availNewComputer(t)
 	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskRunning}, {ID: 2, Status: remote.TaskRunning}}
 	root, tt := planApplied(t, f)
-	root.Service().SelectEnvironment("other")
-	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskSucceeded})
-	root.Service().Refresh()
+	if err := root.Service().Disconnect(); err != nil {
+		t.Fatal(err)
+	}
 	tsWaitUntil(t, tt, "the window to forget the plan", func() bool { return len(root.planRuns) == 0 })
-	tsWaitUntil(t, tt, "the window to read the tasks that ended", func() bool {
-		tasks := root.tasks.Peek().Tasks
-		return len(tasks) == 2 && tasks[0].Status == remote.TaskSucceeded && tasks[1].Status == remote.TaskSucceeded
-	})
 	tsSettle(tt)
-	if planDoneShown(tt) {
-		t.Errorf("the plan of another environment is said to be done; the frame shows %q", tt.Texts())
+	if planDoneShown(tt) || hasText(tt, "Queued 2 commands.") {
+		t.Errorf("the plan of the computer that the phone left is still said; the frame shows %q", tt.Texts())
 	}
 }
 
-// The run is kept for the place that it was applied at, and only there; the plan and the plugins that the registry picked for it
-// are forgotten as the phone shows another environment or another computer.
-func TestWhatThePlanHoldsIsForgottenWhereThePhoneShowsAnotherPlace(t *testing.T) {
+// The plugins that the registry picked for the plan are forgotten as the phone shows another environment or another computer. The
+// runs, which the phone waits for also while it shows another environment of the computer, go only with the computer.
+func TestWhatThePlanHoldsGoesAsThePhoneShowsAnotherPlace(t *testing.T) {
 	here := app.Place{Computer: 1, Environment: "local"}
-	for name, there := range map[string]app.Place{
-		"another environment": {Computer: 1, Environment: "docker"},
-		"another computer":    {Computer: 2, Environment: "local"},
+	for name, c := range map[string]struct {
+		there app.Place
+		runs  int
+	}{
+		"another environment": {there: app.Place{Computer: 1, Environment: "docker"}, runs: 1},
+		"another computer":    {there: app.Place{Computer: 2, Environment: "local"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := newRoot(t)
@@ -372,9 +372,9 @@ func TestWhatThePlanHoldsIsForgottenWhereThePhoneShowsAnotherPlace(t *testing.T)
 			if got := root.planPicked.Peek(); got != "rust nodejs" || len(root.planRuns) != 1 {
 				t.Fatalf("the plan forgot %q and %+v where the phone shows the same place", got, root.planRuns)
 			}
-			root.followPlanPlace(there)
-			if got := root.planPicked.Peek(); got != "" || len(root.planRuns) != 0 {
-				t.Errorf("the plan keeps %q and %+v where the phone shows %+v", got, root.planRuns, there)
+			root.followPlanPlace(c.there)
+			if got := root.planPicked.Peek(); got != "" || len(root.planRuns) != c.runs {
+				t.Errorf("the plan keeps %q and %+v where the phone shows %+v, want no plugin and %d runs", got, root.planRuns, c.there, c.runs)
 			}
 		})
 	}

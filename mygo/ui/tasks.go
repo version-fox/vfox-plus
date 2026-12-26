@@ -177,7 +177,7 @@ func (a *App) taskStatusText(task taskView) string {
 // retry runs task again. A vfox that is only read takes no task, which is said instead.
 func (a *App) retry(task *state.VfoxTask) {
 	if model, ok := a.workspace.Model(task.Environment); ok && model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	// Off the main thread: a task that copied a file into another environment copies it again, which waits.

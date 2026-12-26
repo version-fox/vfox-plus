@@ -4762,9 +4762,9 @@
   "@phoneErrReadOnly": {
     "description": "Phone app: says that the vfox of an environment is too old to change anything."
   },
-  "phoneErrPlaceChanged": "You switched to another environment or computer meanwhile, so the rest of this was left undone.",
+  "phoneErrPlaceChanged": "Meanwhile you switched to another environment or computer, or disconnected, so the rest of this was left undone.",
   "@phoneErrPlaceChanged": {
-    "description": "Phone app: says that the rest of an action was left undone, because another environment or computer was chosen meanwhile."
+    "description": "Phone app: says that the rest of an action was left undone, because another environment or computer was chosen meanwhile, or the person disconnected from the computer."
   },
   "phoneErrOther": "Something went wrong.",
   "@phoneErrOther": {

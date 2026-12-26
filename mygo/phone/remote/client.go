@@ -304,8 +304,28 @@ type formBody struct {
 
 // call makes one request and returns the answer of a 2xx status. A payload that
 // is not nil is sent as JSON, except a *formBody, which is sent as it is. Any other
-// status is an *APIError.
+// status is an *APIError. The error of a call about an environment says which (EnvironmentError).
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, payload any) ([]byte, error) {
+	answer, err := c.roundTrip(ctx, method, path, query, payload)
+	return answer, c.about(path, query, err)
+}
+
+// about has err, the failure of a request to path, say which environment the request was about, where path is a route that each
+// environment has: the others, the tasks of all the environments and the language of the application among them, which the phone
+// sets through the environment that it shows, are the computer's.
+func (c *Client) about(path string, query url.Values, err error) error {
+	if err == nil || path == "/api/settings" || query.Get("environment") == "all" || environmentPath(LocalEnvironment, path) == path {
+		return err
+	}
+	environment := c.environment
+	if environment == "" {
+		environment = LocalEnvironment
+	}
+	return &EnvironmentError{Environment: environment, Err: err}
+}
+
+// roundTrip is call without the environment.
+func (c *Client) roundTrip(ctx context.Context, method, path string, query url.Values, payload any) ([]byte, error) {
 	var (
 		body        io.Reader
 		contentType string
@@ -370,7 +390,7 @@ func (c *Client) exchange(ctx context.Context, method, path string, query url.Va
 		return nil
 	}
 	if err := json.Unmarshal(answer, out); err != nil {
-		return fmt.Errorf("remote: the answer is not what this app expects: %w", err)
+		return c.about(path, query, fmt.Errorf("remote: the answer is not what this app expects: %w", err))
 	}
 	return nil
 }

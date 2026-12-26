@@ -52,7 +52,7 @@ func (a *App) ignoreFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 	a.healthChanged(model)
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("findingIgnored", "title", pages.FindingTitle(a.T, finding)), Action: a.T("actionUndo"),
-		Kind: ignoredKind(rule),
+		Kind: ignoredKind(model, rule), Where: a.elsewhere(model),
 		OnAction: func() {
 			model.RestoreFinding(rule)
 			a.healthChanged(model)
@@ -60,9 +60,11 @@ func (a *App) ignoreFinding(model *state.EnvModel, finding vfox.DoctorFinding) {
 	})
 }
 
-// ignoredKind is the kind of the snack bar that says that the findings of rule were ignored, which goes once that is
-// taken back another way.
-func ignoredKind(rule vfox.IgnoreRule) string { return "ignored:" + rule.String() }
+// ignoredKind is the kind of the snack bar that says that the findings of rule were ignored in the environment of model,
+// which goes once that is taken back another way.
+func ignoredKind(model *state.EnvModel, rule vfox.IgnoreRule) string {
+	return "ignored:" + model.ID() + ":" + rule.String()
+}
 
 // ignoringRules are the rules of the person that hide the finding; none for one that vfox itself ignores
 // (diagnostics.ignore).
@@ -74,7 +76,7 @@ func ignoringRules(model *state.EnvModel, finding vfox.DoctorFinding) []vfox.Ign
 func (a *App) stopIgnoring(model *state.EnvModel, finding vfox.DoctorFinding) {
 	for _, rule := range ignoringRules(model, finding) {
 		model.RestoreFinding(rule)
-		a.env.DismissSnackbars(ignoredKind(rule))
+		a.env.DismissSnackbars(ignoredKind(model, rule))
 	}
 	a.healthChanged(model)
 	a.notify(a.T("findingRestored", "title", pages.FindingTitle(a.T, finding)))

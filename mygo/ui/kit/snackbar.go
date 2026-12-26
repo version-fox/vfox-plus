@@ -48,6 +48,20 @@ type Snack struct {
 	// Kind names what the snack bar is about, such as how a task ended, for DismissSnackbars to take back once the page
 	// says it; empty for none.
 	Kind string
+	// Where names the place that the message is about, such as an environment, while the pages show another one, and is empty
+	// while they show that one. It stands before the words, as in "Ubuntu: Removed api", also in what assistive technology
+	// reads of the bar, and is followed, so that it comes and goes as the pages move. Nil for a message of no place.
+	Where func() string
+}
+
+// said is what the message says now: its words, after the name of the place that it is about while another one shows.
+func (sn Snack) said() string {
+	if sn.Where != nil {
+		if where := sn.Where(); where != "" {
+			return where + ": " + sn.Text
+		}
+	}
+	return sn.Text
 }
 
 // snacksShown is how many snack bars show at once, as the toolkit does: the newest.
@@ -60,9 +74,10 @@ const actionTimeout = 8 * time.Second
 // ShowSnackbar shows a snack bar. One that only says something gives way to the next, as does one of its group, or one
 // that says the same and offers nothing; one that offers an action, such as an undo, one that is kept (Keep), or one that
 // stays until it is dismissed, such as a failure, is what the person may still need, and stays, the new one stacked over
-// it, three at most. It is called on the main thread, as signals are written: in a handler,
-// or in what is posted to it. One asked for before the window is made shows as it is made. mygo keeps their time (4 seconds,
-// stopped while the pointer or the focus is in one), their stacking and their Escape.
+// it, three at most. Past three, the oldest of those that go by themselves gives way, and one that stays until it is
+// dismissed only where all the others do, so that the new one always shows. It is called on the main thread, as signals are
+// written: in a handler, or in what is posted to it. One asked for before the window is made shows as it is made. mygo
+// keeps their time (4 seconds, stopped while the pointer or the focus is in one), their stacking and their Escape.
 func (e *Env) ShowSnackbar(sn Snack) {
 	c := e.ctx
 	if c == nil {
@@ -82,7 +97,7 @@ func (e *Env) ShowSnackbar(sn Snack) {
 		timeout = actionTimeout
 	}
 	c.AddToast(ui.Toast{
-		ID: id, Title: sn.Text, Timeout: timeout, Action: sn.Action, OnAction: sn.OnAction,
+		ID: id, Title: ui.Untrack(sn.said), Timeout: timeout, Action: sn.Action, OnAction: sn.OnAction,
 		OnClose: func() {
 			delete(e.snacks, id)
 			e.snackOrder = slices.DeleteFunc(e.snackOrder, func(other string) bool { return other == id })
@@ -105,13 +120,14 @@ func (e *Env) DismissSnackbars(kind string) {
 	}
 }
 
-// giveWay closes the snack bars that sn takes the place of, and the oldest of those that stay where there would be more
-// than show at once.
+// giveWay closes the snack bars that sn takes the place of, and, where there would be more than show at once, the oldest of
+// those that go by themselves, or the oldest where all of them stay until they are dismissed.
 func (e *Env) giveWay(c *ui.Context, sn Snack) {
 	var kept []string
 	for _, id := range slices.Clone(e.snackOrder) {
 		old := e.snacks[id]
-		same := old.Action == "" && old.Text == sn.Text
+		// The words of two places are two messages, which their names tell apart.
+		same := old.Action == "" && ui.Untrack(old.said) == ui.Untrack(sn.said)
 		if sn.Group != "" && old.Group == sn.Group || old.Action == "" && !old.Persist && !old.Keep || same {
 			c.CloseToast(id)
 			continue
@@ -119,8 +135,9 @@ func (e *Env) giveWay(c *ui.Context, sn Snack) {
 		kept = append(kept, id)
 	}
 	for len(kept) >= snacksShown {
-		c.CloseToast(kept[0])
-		kept = kept[1:]
+		at := max(slices.IndexFunc(kept, func(id string) bool { return !e.snacks[id].Persist }), 0)
+		c.CloseToast(kept[at])
+		kept = slices.Delete(kept, at, at+1)
 	}
 }
 
@@ -179,6 +196,8 @@ func (e *Env) snackbarsView() {
 			}))
 	}, func(t ui.ToastParts) {
 		sn := e.snacks[t.ID]
+		// Assistive technology reads the bar by what it says now, as the pages move.
+		t.Root.Label(sn.said)
 		t.Root.Style(s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(6, 8, 6, 16), s.Radius(CornerMedium),
 			k.Background(cs.InverseSurface), s.MinHeight(48), s.MaxWidth(480), k.Elevation(3),
 			s.MinWidth(width))
@@ -195,7 +214,7 @@ func (e *Env) snackbarsView() {
 		paints(k, t.Root, nil, func(*ui.Painter, ui.Rect) { e.PaintsAgain() }, nil)
 		// What vfox says of a failure names paths and files, which are one word
 		// each and break where the bar is narrow.
-		Label(k, t.Title, Type(BodyMedium), cs.InverseOnSurface, Breakable()).Style(s.Grow(1), s.Shrink(1))
+		Label(k, sn.said, Type(BodyMedium), cs.InverseOnSurface, Breakable()).Style(s.Grow(1), s.Shrink(1))
 		if t.Action != "" {
 			action := t.ActionButton()
 			action.Style(s.Height(40), s.PaddingX(12), s.Radius(CornerFull), s.Justify(s.Center), k.TextColor(cs.InversePrimary))

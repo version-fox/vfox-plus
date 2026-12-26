@@ -448,7 +448,7 @@ func (a *App) moveVersions(model *state.EnvModel) {
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 			case a.page() == page && a.shell.environment.Peek() == environment:
 				a.askMigrate(model, found.Path)
 			}

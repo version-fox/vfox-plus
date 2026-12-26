@@ -60,30 +60,8 @@ func groupApp(t *testing.T, projects []string, groups ...[]string) (*testApp, *s
 // with its own: the button that was asked for is the one on the line of the words that it follows.
 func (ta *testApp) undoBeside(text string) {
 	ta.t.Helper()
-	middle := func(n *kit.Node) float32 { return n.Rect.Y + n.Rect.H/2 }
-	apart := func(n, other *kit.Node) float32 { return max(middle(n)-middle(other), middle(other)-middle(n)) }
-	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
-		var said, best *kit.Node
-		for _, n := range nodes {
-			if n.Role == kit.RoleText && n.Text == text {
-				said = n
-			}
-		}
-		if said == nil {
-			return nil, false
-		}
-		// The button says Undo in the language of the window.
-		undo := ta.app.T("actionUndo")
-		for _, n := range nodes {
-			if n.Role == kit.RoleButton && n.Name == undo && (best == nil || apart(n, said) < apart(best, said)) {
-				best = n
-			}
-		}
-		return best, best != nil
-	}) {
-		ta.t.Fatalf("no snack bar says %q with a button that undoes it: %q", text, ta.texts())
-	}
-	ta.settle()
+	// The button says Undo in the language of the window.
+	ta.pressBeside(text, ta.app.T("actionUndo"))
 }
 
 func TestAGroupOfProjectsIsMadeFilledAndUsesAVersionInItsProjects(t *testing.T) {

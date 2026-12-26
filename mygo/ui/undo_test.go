@@ -487,7 +487,7 @@ func TestUndoLeavesAValueOfTheConfigurationThatIsBeingSaved(t *testing.T) {
 	ta.until("what is said", func() bool { return ta.text("registry.address is back to its default") })
 	ta.quiet("config --list", before)
 	config := ta.app.model().VfoxConfig
-	ta.app.saveConfig(func() error { return config.Set("registry.address", "https://other.example") }, nil)
+	ta.app.saveConfig(ta.app.model(), func() error { return config.Set("registry.address", "https://other.example") }, nil)
 	ta.until("the value to be saved", func() bool { return config.IsSaving("registry.address") })
 	ta.undoRefused("config registry.address https://plugins.example", "registry.address")
 	release()

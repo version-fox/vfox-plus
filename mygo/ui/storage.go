@@ -149,7 +149,7 @@ func (a *App) migrate(model *state.EnvModel, folder string, problem func(string)
 			problem(text)
 			return
 		}
-		a.notify(text)
+		a.notifyOf(model, text)
 	}
 	if model.Vfox.Availability() == state.VfoxOutdated {
 		say(a.T("environmentReadOnly"))

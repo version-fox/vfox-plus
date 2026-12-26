@@ -100,6 +100,9 @@ type sdkFake struct {
 	Directories map[string]remote.Directories
 	// Doctor is the answer of GET /api/doctor.
 	Doctor remote.DoctorReport
+	// Mirrors is an environment whose requests the computer answers as it does those of
+	// its own, "" for none.
+	Mirrors string
 	// Environments is the answer of GET /api/environments; nil answers 404, as a
 	// computer with an older vfox+ does.
 	Environments *remote.Environments
@@ -226,6 +229,9 @@ func (f *sdkFake) Hold() func() {
 	return release
 }
 
+// HoldRequest is HoldPath for the requests of method, any method, to path, which wait before they are answered or refused (Fail).
+func (f *sdkFake) HoldRequest(method, path string) func() { return f.HoldPath(method + " " + path) }
+
 // HoldPath is Hold for GET path, whichever it is: the answers of the computer to it wait until the returned function is called.
 func (f *sdkFake) HoldPath(path string) func() {
 	f.mu.Lock()
@@ -286,8 +292,13 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	f.calls = append(f.calls, sdkCall{Method: req.Method, Path: requested, Body: string(body)})
 	gate := f.gate
 	held := f.held[req.URL.Path]
+	requestHeld := f.held[req.Method+" "+req.URL.Path]
 	failure, failing := f.Fail[req.Method+" "+req.URL.Path]
 	f.mu.Unlock()
+
+	if requestHeld != nil {
+		<-requestHeld
+	}
 
 	if failing {
 		if failure.Code != "" {
@@ -304,6 +315,9 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.Method == http.MethodGet && held != nil {
 		<-held
+	}
+	if f.Mirrors != "" {
+		req.URL.Path = strings.Replace(req.URL.Path, "/api/environments/"+f.Mirrors+"/", "/api/", 1)
 	}
 	f.mu.Lock()
 	readAnew(f.outside, req)
@@ -374,6 +388,8 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	case strings.HasPrefix(req.URL.Path, "/api/sdks/"):
 		f.serveSdk(w, req)
 	case req.URL.Path == "/api/config" || req.URL.Path == "/api/config/":
+		w.WriteHeader(http.StatusNoContent)
+	case req.Method == http.MethodDelete && req.URL.Path == "/api/doctor/ignore":
 		w.WriteHeader(http.StatusNoContent)
 	case req.Method == http.MethodPost && req.URL.Path == "/api/plugins":
 		f.mu.Lock()

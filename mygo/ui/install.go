@@ -95,13 +95,13 @@ func (a *App) installEnded(model *state.EnvModel) {
 		if errors.As(now.Err, &unsaved) && now.Plan != nil {
 			// vfox is installed and runs, as the dialog says: only the choice of it was not kept.
 			a.notify(a.T("installVfoxDone", "version", now.Plan.Version, "path", now.Plan.Path))
-			a.notify(a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)))
+			a.notifyOf(model, a.T("settingsNotSaved", "reason", a.describeError(unsaved.Err)))
 			return
 		}
 		a.env.ShowSnackbar(kit.Snack{
 			Text:    a.T("installVfoxFailed") + "\n" + a.errorText(now.Err),
 			Persist: true, Closable: true, CloseLabel: a.T("actionClose"), Action: a.T("taskView"),
-			OnAction: func() { a.showInstallVfox(model) },
+			OnAction: func() { a.showInstallVfox(model) }, Where: a.elsewhere(model),
 		})
 	}
 }
@@ -155,7 +155,7 @@ func (a *App) showInstallVfox(model *state.EnvModel) {
 							button("confirm", kit.FilledButton, func() string { return a.T("installVfoxConfirm") }, func() {
 								if current := installer.Peek(); current.Plan != nil {
 									if err := a.installVfox(model, current.Plan.Version); err != nil {
-										a.notify(a.describeError(err))
+										a.notifyOf(model, a.describeError(err))
 									}
 								}
 							})

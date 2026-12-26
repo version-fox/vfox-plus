@@ -101,11 +101,11 @@ func (r *Root) saysMarked(place app.Place, read bool) func(changed []string) {
 			return
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text:   pages.Marked(once, read, len(changed)),
 				Action: once("actionUndo"),
-				// Of the marks, the last is the one that can be undone: it takes the place of the one before it.
-				Group: "notice-marks",
+				// Of the marks of a place, the last is the one that can be undone: it takes the place of the one before it.
+				Group: undoGroup(place, "notice-marks"),
 				OnAction: func() {
 					r.service.UndoMarkNoticesAt(place, !read, changed, r.saysMarked(place, !read))
 				},

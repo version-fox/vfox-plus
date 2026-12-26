@@ -16,6 +16,7 @@ package screens
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -164,7 +165,9 @@ func TestAnUndoPressedOnAnotherEnvironmentGoesOnWhereTheActionWasDone(t *testing
 		}
 	})
 
-	t.Run("the phone has left the computer", func(t *testing.T) {
+	// An Undo that was pressed before the phone left the computer writes nothing more, and says so. The offer of one that was
+	// not pressed goes with the computer (TestTheOffersOfAComputerThatThePhoneLeftGo).
+	t.Run("the phone leaves the computer as the Undo reads", func(t *testing.T) {
 		fake := sdkDetailFake(t)
 		twoPlaces(fake)
 		root, tt := sdkActionsPage(t, fake)
@@ -176,14 +179,19 @@ func TestAnUndoPressedOnAnotherEnvironmentGoesOnWhereTheActionWasDone(t *testing
 			finished(fake)
 			goGone(fake)
 		})
+		// The Undo reads the task first, which the computer answers once the phone has left it.
+		read := "/api/tasks/" + strconv.Itoa(fake.Tasks[len(fake.Tasks)-1].ID)
+		release := fake.HoldPath(read)
+		if err := tt.Click("Undo"); err != nil {
+			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
+		}
+		sdkWait(t, tt, "the task is not read", func() bool { return len(fake.Requests("GET", read)) > 0 })
 		if err := root.Service().Disconnect(); err != nil {
 			t.Fatal(err)
 		}
 		sdkSettle(tt)
-		if err := tt.Click("Undo"); err != nil {
-			t.Fatalf("Click(Undo): %v; the frame shows %q", err, tt.Texts())
-		}
-		staysUntilClosed(t, tt, "This computer: "+leftAs(globalGo, undoUnread))
+		release()
+		staysUntilClosed(t, tt, "fake: "+leftAs(globalGo, undoUnread))
 		if got := sdkTaskRequests(t, fake); len(got) != 1 {
 			t.Errorf("the Undo wrote: %+v", got[1:])
 		}

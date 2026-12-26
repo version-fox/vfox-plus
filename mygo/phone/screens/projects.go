@@ -418,14 +418,14 @@ func pageProject(project remote.Project) pages.Project {
 // whose computer would install a version that is a path itself, nothing is sent.
 func (r *Root) installProject(project remote.Project, done string) {
 	action := pages.Begin(r.backend())
-	about := pageProject(project)
+	about, place := pageProject(project), r.service.Place()
 	r.Do(func(ctx context.Context) error {
 		err := action.InstallMissing(ctx, about)
 		switch {
 		case errors.Is(err, pages.ErrRefused):
 			return nil
 		case err == nil && done != "":
-			r.say(once(done))
+			r.confirm(place, once(done))
 		}
 		return err
 	}, "")
@@ -437,10 +437,11 @@ func (r *Root) installProject(project remote.Project, done string) {
 // computer refuses is said in its words.
 func (r *Root) installTool(tool pages.Tool) {
 	action := pages.Begin(r.backend())
+	place := r.service.Place()
 	r.Do(func(ctx context.Context) error {
 		err := action.InstallTool(ctx, tool)
 		if errors.Is(err, pages.ErrRefused) {
-			r.say(toolLine(once, tool))
+			r.sayAt(place, toolLine(once, tool))
 			return nil
 		}
 		return r.sayRefusal(err)

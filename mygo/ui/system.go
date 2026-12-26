@@ -915,11 +915,11 @@ func (a *App) skippedItem(k kit.Ctx, plugin string, skipped vfox.SkippedInstall)
 }
 
 // linkOne links an SDK found under the name proposed, and asks for another name
-// where that one cannot be linked; the plugin of one that is not added is added
-// first.
+// where that one cannot be linked, or only says why once the pages show another
+// environment; the plugin of one that is not added is added first.
 func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	if !f.added {
@@ -944,10 +944,14 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 		a.post(func() {
 			var problem *state.LinkNameError
 			switch {
+			case errors.As(err, &problem) && a.model().ID() != model.ID():
+				// The dialog would ask for a link into the environment that the pages have left, over those of another one:
+				// why it is not linked is only said.
+				a.notifyOf(model, a.linkProblem(problem))
 			case errors.As(err, &problem):
 				a.askLink(model, f.plugin, other, f.install.Path, a.linkProblem(problem))
 			case err != nil:
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 			default:
 				a.unselect(f.key())
 				a.notify(a.T("systemLinked", "count", 1))
@@ -959,7 +963,7 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 // addAndLink adds the plugin, then links the SDKs of list as its versions.
 func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) {
 	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	requests := make([]state.LinkRequest, len(list))
@@ -967,16 +971,26 @@ func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) 
 		requests[i] = f.request()
 	}
 	_, err := model.AddAndLink(plugin, requests, func(linked int, problems []error) {
-		a.post(func() { a.notify(a.linkedText(linked, problems)) })
+		a.post(func() { a.notifyLinked(model, linked, problems) })
 	})
 	if err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 		return
 	}
 	for _, f := range list {
 		a.unselect(f.key())
 	}
 	a.notify(a.T("systemAdding", "name", plugin))
+}
+
+// notifyLinked says how many links were queued in the environment of model, and why others were not, which is named where
+// some were not.
+func (a *App) notifyLinked(model *state.EnvModel, linked int, problems []error) {
+	if len(problems) == 0 {
+		a.notify(a.linkedText(linked, problems))
+		return
+	}
+	a.notifyOf(model, a.linkedText(linked, problems))
 }
 
 // linkedText says how many links were queued, and why others were not.
@@ -1011,7 +1025,7 @@ func (e *subjectError) Unwrap() error { return e.err }
 // plugins first where they are not added, and links them one at a time.
 func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	// What the question says, and which plugins are added first, are what the phone says and does (pages.PlanLinks).
@@ -1051,7 +1065,7 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 				}
 				a.post(func() {
 					a.unselect(keys...)
-					a.notify(a.linkedText(queued, problems))
+					a.notifyLinked(model, queued, problems)
 				})
 			}()
 		},

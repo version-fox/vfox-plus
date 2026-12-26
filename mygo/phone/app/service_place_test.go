@@ -220,6 +220,11 @@ func TestACallForAPlaceIsRefusedOnceThePhoneShowsAnother(t *testing.T) {
 		if !errors.Is(err, ErrPlaceChanged) || KindOf(err) != KindPlaceChanged {
 			t.Errorf("%s of the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", name, err)
 		}
+		// A screen names the environment that it was for before its words.
+		var about *remote.EnvironmentError
+		if !errors.As(err, &about) || about.Environment != here.Environment || about.Computer != here.Computer {
+			t.Errorf("%s that was not sent does not say what environment it was for: %+v", name, about)
+		}
 	}
 	if n := d.countOf(http.MethodPost, inDistribution); n != 0 {
 		t.Errorf("%d requests went to the distribution that the call was not made for", n)
@@ -246,14 +251,114 @@ func TestACallForAPlaceIsRefusedOnceThePhoneShowsAnother(t *testing.T) {
 
 	// Another computer, as a new pairing is, and none, as a disconnection leaves.
 	pairedWith(t, svc, d)
-	if _, err := svc.StartTaskAt(ctx, here, install); !errors.Is(err, ErrPlaceChanged) {
-		t.Errorf("a call for the computer before a new pairing: %v, want ErrPlaceChanged", err)
+	_, goneErr := svc.StartTaskAt(ctx, here, install)
+	if !errors.Is(goneErr, ErrPlaceChanged) {
+		t.Errorf("a call for the computer before a new pairing: %v, want ErrPlaceChanged", goneErr)
+	}
+	// A screen names the computer that the phone left, by what it counted, and the environment there.
+	var about *remote.EnvironmentError
+	if !errors.As(goneErr, &about) || about.Environment != here.Environment || about.Computer != here.Computer {
+		t.Errorf("a call for the computer before a new pairing does not say which computer and environment: %+v", about)
 	}
 	if err := svc.Disconnect(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.StartTaskAt(ctx, here, install); KindOf(err) != KindUnpaired {
-		t.Errorf("a call of a phone that is paired with none: %v, want it to be unpaired", err)
+	_, noneErr := svc.StartTaskAt(ctx, here, install)
+	// Nothing was sent for a person who disconnected, which is not said to be the computer's refusal.
+	if KindOf(noneErr) != KindPlaceChanged {
+		t.Errorf("a call of a phone that the person disconnected: %v, want it to be left undone", noneErr)
+	}
+	about = nil
+	if !errors.As(noneErr, &about) || about.Computer != here.Computer {
+		t.Errorf("a call of a phone that is paired with none does not say which computer it was for: %+v", about)
+	}
+}
+
+// What was still to be sent when the phone came to have no computer is not sent, and says why it has none: it was left undone where
+// the person disconnected, and what the computer did where that one let the phone go, as by revoking its pairing. It says so for
+// what was asked at a place and for what was asked of none, names the computer that was lost, and does not take what another
+// computer did for that of one that the person had left before.
+func TestWhatIsNotSentWithoutAComputerSaysWhyThereIsNone(t *testing.T) {
+	install := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "nodejs", Version: "20.19.0"}
+	disconnect := func(t *testing.T, svc *Service) {
+		t.Helper()
+		if err := svc.Disconnect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke := func(t *testing.T, d *desktop, svc *Service) {
+		t.Helper()
+		d.revoke()
+		if err := svc.Quit(t.Context()); KindOf(err) != KindUnpaired {
+			t.Fatalf("the answer of a computer that revoked the pairing: %v", err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		// lose pairs a service and takes its computer away, and returns the place that the phone showed with it.
+		lose func(t *testing.T) (*Service, Place)
+		// at is what is said of what was still to be sent to that place, now of what is asked of no place.
+		at, now Kind
+	}{
+		{"the person disconnected", func(t *testing.T) (*Service, Place) {
+			svc := paired(t, newDesktop(t))
+			here := svc.Place()
+			disconnect(t, svc)
+			return svc, here
+		}, KindPlaceChanged, KindPlaceChanged},
+		{"the computer revoked the pairing", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			svc := paired(t, d)
+			here := svc.Place()
+			revoke(t, d, svc)
+			return svc, here
+		}, KindUnpaired, KindUnpaired},
+		{"the computer presents another certificate", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			servers, sessions := stores(t)
+			if err := servers.Save(anotherRecord(t, d)); err != nil {
+				t.Fatal(err)
+			}
+			if err := sessions.Save(d.issueSession("a-session")); err != nil {
+				t.Fatal(err)
+			}
+			svc := newTestService(t, servers, sessions)
+			here := svc.Place()
+			startRun(t, svc)
+			waitFor(t, "the certificate to be reported", func() bool { return svc.Status().Session == CertificateChanged })
+			return svc, here
+		}, KindCertificateChanged, KindCertificateChanged},
+		{"the person disconnected, and the next computer revoked its pairing", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			svc := paired(t, d)
+			here := svc.Place()
+			disconnect(t, svc)
+			pairedWith(t, svc, d)
+			revoke(t, d, svc)
+			return svc, here
+		}, KindPlaceChanged, KindUnpaired},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc, here := c.lose(t)
+			ctx := t.Context()
+			_, task := svc.StartTaskAt(ctx, here, install)
+			undo := svc.AddProjectAt(ctx, here, "/home/you/project")
+			svc.MarkNoticesAt(here, true, []string{"system"}, false, func([]string) { t.Error("a mark that was not made was told") })
+			var said []Notice
+			waitFor(t, "the mark to say why", marksOf(svc, &said))
+			for what, err := range map[string]error{"a task": task, "an undo": undo, "a mark": said[0].Err} {
+				var about *remote.EnvironmentError
+				if named := errors.As(err, &about); KindOf(err) != c.at || !named || about.Computer != here.Computer || about.Environment != here.Environment {
+					t.Errorf("%s: %v of kind %v about %+v, want kind %v about %+v", what, err, KindOf(err), about, c.at, here)
+				}
+			}
+			lost := svc.Place().Computer - 1
+			err := svc.Quit(ctx)
+			var about *remote.EnvironmentError
+			if named := errors.As(err, &about); KindOf(err) != c.now || !named || about.Computer != lost || about.Environment != "" {
+				t.Errorf("quitting: %v of kind %v about %+v, want kind %v about computer %d", err, KindOf(err), about, c.now, lost)
+			}
+		})
 	}
 }
 

@@ -34,8 +34,8 @@ var ErrFileUnreadable = errors.New("the file cannot be read")
 var ErrReadOnly = errors.New("vfox in this environment is too old to change anything with")
 
 // ErrPlaceChanged is a call that was started for a place, the computer and the
-// environment that the phone showed, once the phone shows another: nothing was sent
-// (see Service.StartTaskAt).
+// environment that the phone showed, once the phone shows another, or once the person
+// disconnected from the computer: nothing was sent (see Service.StartTaskAt).
 var ErrPlaceChanged = errors.New("the phone shows another computer or environment than the one the call was made for")
 
 // Kind tells the errors of the service apart for the user interface, which says
@@ -79,7 +79,7 @@ const (
 	KindReadOnly
 	// KindPlaceChanged is a call that was not made, or the rest of an action that was not,
 	// because the phone shows another computer or environment than the one that the person
-	// started it in.
+	// started it in, or because the person disconnected from the computer.
 	KindPlaceChanged
 	// KindOther is any other error. It is the last kind.
 	KindOther

@@ -333,17 +333,18 @@ func cmpOr(texts ...string) string {
 // that takes it back.
 func (a *App) applyPlan(model *state.EnvModel, plan state.Plan) {
 	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	run, err := model.ApplyPlan(plan)
 	if err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 		return
 	}
 	a.navigate(destTasks)
 	a.env.ShowSnackbar(kit.Snack{
-		Text: a.T("planQueued", "count", len(run.Tasks)), Action: a.T("actionCancel"), OnAction: func() { run.Cancel(model) },
+		Text: a.T("planQueued", "count", len(run.Tasks)), Action: a.T("actionCancel"), Where: a.elsewhere(model),
+		OnAction: func() { run.Cancel(model) },
 	})
 	go func() {
 		for _, task := range run.Tasks {
@@ -359,14 +360,17 @@ func (a *App) applyPlan(model *state.EnvModel, plan state.Plan) {
 			if done == 0 {
 				return
 			}
-			a.env.ShowSnackbar(kit.Snack{Text: a.T("planDone", "count", done), Action: a.T("actionUndo"), OnAction: func() { a.undoPlan(model, run) }})
+			a.env.ShowSnackbar(kit.Snack{
+				Text: a.T("planDone", "count", done), Action: a.T("actionUndo"), Where: a.elsewhere(model),
+				OnAction: func() { a.undoPlan(model, run) },
+			})
 		})
 	}()
 }
 
 // undoPlan takes back run, which reads what is in effect first (see state.UndoPlanRun), and says what it did.
 func (a *App) undoPlan(model *state.EnvModel, run *state.PlanRun) {
-	a.undoInBackground(func() func() {
+	a.undoInBackground(model, func() func() {
 		tasks, err := model.UndoPlan(context.Background(), run)
 		return func() {
 			// An undo is not all or nothing: what it took back is on the page of the tasks all the same, and what it left as it is
@@ -377,9 +381,9 @@ func (a *App) undoPlan(model *state.EnvModel, run *state.PlanRun) {
 			}
 			switch {
 			case err != nil:
-				a.env.ShowSnackbar(a.staying(a.describeError(err)))
+				a.env.ShowSnackbar(a.stayingOf(model, a.describeError(err)))
 			case len(tasks) == 0:
-				a.env.ShowSnackbar(a.staying(a.T("planUndoneNothing")))
+				a.env.ShowSnackbar(a.stayingOf(model, a.T("planUndoneNothing")))
 			}
 		}
 	})

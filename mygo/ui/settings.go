@@ -821,7 +821,7 @@ func (a *App) resetConfig(model *state.EnvModel, key, previous string, failed fu
 		err := config.Reset(key)
 		a.post(func() {
 			if err != nil {
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 				if failed != nil {
 					failed()
 				}
@@ -832,7 +832,8 @@ func (a *App) resetConfig(model *state.EnvModel, key, previous string, failed fu
 				return
 			}
 			a.env.ShowSnackbar(kit.Snack{
-				Text: a.T("configWasReset", "key", key), Action: a.T("actionUndo"), Group: "config:" + key,
+				Text: a.T("configWasReset", "key", key), Action: a.T("actionUndo"), Group: "config:" + model.ID() + ":" + key,
+				Where: a.elsewhere(model),
 				// A value that is being saved is not read yet, and counts as a change.
 				OnAction: a.unlessChanged(configValue(model, key), func() bool { return config.IsSaving(key) },
 					func(reason string) { a.notUndone(model, key, reason) },
@@ -852,19 +853,19 @@ func (a *App) restoreConfig(model *state.EnvModel, key, previous string) {
 				a.notUndone(model, key, a.describeError(err))
 				return
 			}
-			a.notify(a.T("settingsSaved"))
+			a.notifyOf(model, a.T("settingsSaved"))
 		})
 	}()
 }
 
-// saveConfig stores a vfox configuration value in the background, says whether that worked,
+// saveConfig stores a vfox configuration value of the environment of model in the background, says whether that worked,
 // and calls failed, if there is one, when it did not.
-func (a *App) saveConfig(save func() error, failed func()) {
+func (a *App) saveConfig(model *state.EnvModel, save func() error, failed func()) {
 	go func() {
 		err := save()
 		a.post(func() {
 			if err != nil {
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 				if failed != nil {
 					failed()
 				}
@@ -875,9 +876,10 @@ func (a *App) saveConfig(save func() error, failed func()) {
 	}()
 }
 
-// chooseConfig saves the value of a switch or a list of the configuration, which shows it at once: vfox takes a moment, and
-// where it keeps what it had, the control goes back to it, with why.
-func (a *App) chooseConfig(store *mui.Store[configView], config *state.VfoxConfigController, key, value string) {
+// chooseConfig saves the value of a switch or a list of the configuration of the environment of model, which shows it at once:
+// vfox takes a moment, and where it keeps what it had, the control goes back to it, with why.
+func (a *App) chooseConfig(store *mui.Store[configView], model *state.EnvModel, key, value string) {
+	config := model.VfoxConfig
 	at := chosenKey(store, key)
 	a.pages.chosen.Update(func(chosen *map[string]string) { (*chosen)[at] = value })
 	forget := func() {
@@ -892,7 +894,7 @@ func (a *App) chooseConfig(store *mui.Store[configView], config *state.VfoxConfi
 		a.post(func() {
 			forget()
 			if err != nil {
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 			}
 		})
 	}()
@@ -919,7 +921,6 @@ func literal(text string) func() string { return func() string { return text } }
 // configSwitch is a switch for a value of the vfox configuration that is true or false. A binding makes it, and title is
 // what names it, which the switch, made once, follows.
 func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName string, title func() string) kit.ListItemSpec {
-	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	on := func() bool { return a.chosenValue(store, key) == "true" }
 	saving := func() bool { return store.Get().Saving[key] }
@@ -928,7 +929,7 @@ func (a *App) configSwitch(k kit.Ctx, model *state.EnvModel, key, iconName strin
 		if saving() {
 			return
 		}
-		a.chooseConfig(store, config, key, boolText(!mui.Untrack(on)))
+		a.chooseConfig(store, model, key, boolText(!mui.Untrack(on)))
 	}
 	return kit.ListItemSpec{
 		ID: key, Title: title(), Leading: configLeadingFor(k, iconName, on), Parts: configPartsFor(k, iconName, on),
@@ -962,7 +963,6 @@ func (a *App) configOn(model *state.EnvModel, key string) bool {
 
 // configChoiceUnless is configChoice, disabled while off says so: a choice that has no meaning for now is not offered.
 func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, iconName, title string, choices func() []kit.Choice, off func() bool) kit.ListItemSpec {
-	config := model.VfoxConfig
 	store := a.mirror.env(model).config
 	chosen := func() string { return a.chosenValue(store, key) }
 	return kit.ListItemSpec{
@@ -974,7 +974,7 @@ func (a *App) configChoiceUnless(k kit.Ctx, model *state.EnvModel, key, iconName
 					ID: key + ".dropdown", Value: a.chosenValue(store, key), Choices: choices(), Disabled: a.readOnly(model) || off != nil && off(),
 					OnSelect: func(selection string) {
 						if !store.Peek().Saving[key] {
-							a.chooseConfig(store, config, key, selection)
+							a.chooseConfig(store, model, key, selection)
 						}
 					},
 				}
@@ -1041,7 +1041,7 @@ func (a *App) configText(
 			a.resetConfig(model, key, previous, failed)
 			return
 		}
-		a.saveConfig(func() error { return config.Set(key, value) }, failed)
+		a.saveConfig(model, func() error { return config.Set(key, value) }, failed)
 	}
 	// The field waits for vfox while it saves, and takes no typing, though it keeps the focus it has (kit.TextField). What
 	// the person typed before stays in the field for them, and is not saved over the value that vfox is asked about, also
@@ -1129,7 +1129,7 @@ func (a *App) configList(k kit.Ctx, model *state.EnvModel, key, title, iconName 
 							ConfirmLabel: a.says("actionReset"), Destructive: true,
 							OnConfirm: func() {
 								memory.resetting.Set(true)
-								a.saveConfig(func() error { return config.Reset(key) }, nil)
+								a.saveConfig(model, func() error { return config.Reset(key) }, nil)
 							},
 						})
 					},

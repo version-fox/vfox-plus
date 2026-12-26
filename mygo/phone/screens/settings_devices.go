@@ -148,13 +148,13 @@ func (r *Root) settingsDevicesSection(k kit.Ctx, res *ui.Store[app.Resource[[]re
 		if i := slices.IndexFunc(devices, func(d remote.Device) bool { return d.Current }); i >= 0 {
 			current = devices[i].ID
 		}
-		name := deviceName(device)
+		name, asked := deviceName(device), r.computerItself()
 		r.Do(func(ctx context.Context) error {
 			// The service marks the list out of date once the computer has answered, also where the device was gone already: what
 			// the phone has is old then.
 			_, err := r.service.RevokeDevice(ctx, device.ID, current)
 			if err == nil {
-				r.say(once("phoneDeviceRevoked", "device", name))
+				r.confirm(asked, once("phoneDeviceRevoked", "device", name))
 			}
 			return r.sayRefusal(err)
 		}, "")

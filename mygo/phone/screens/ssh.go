@@ -123,9 +123,17 @@ func (r *Root) sshMessage(k kit.Ctx, view environmentView, m environmentMessageO
 	return true
 }
 
+// unconnectedHost is an SSH host that a computer could not connect to.
+type unconnectedHost struct {
+	host remote.Environment
+	// of is the computer that the phone asked to connect (computerItself).
+	of app.Place
+}
+
 // tellUnconnected says why the SSH hosts that the phone asked for could not be
 // connected to, where no page does: the tabs about vfox of the host that is shown
-// explain it. sync calls it.
+// explain it. Of a computer that the phone has left no page does, and why is not
+// listed any more. sync calls it.
 func (r *Root) tellUnconnected() {
 	r.mu.Lock()
 	unconnected := r.unconnected
@@ -136,17 +144,22 @@ func (r *Root) tellUnconnected() {
 	}
 	list, _ := r.service.Environments().Value()
 	_, above := r.app.Top()
-	for _, e := range unconnected {
-		if r.service.Selected() == e.ID && r.app.Tab() != app.TabSettings && !above {
+	for _, told := range unconnected {
+		e, here := told.host, told.of.Computer == r.service.Place().Computer
+		if here && r.service.Selected() == e.ID && r.app.Tab() != app.TabSettings && !above {
 			continue
 		}
 		reason := remote.SSHFailed
 		for _, listed := range list.Environments {
-			if listed.ID == e.ID && listed.Failure != nil {
+			if here && listed.ID == e.ID && listed.Failure != nil {
 				reason = listed.Failure.Reason
 			}
 		}
-		r.env.ShowSnackbar(kit.Snack{Text: once("environmentConnectFailed", "name", environmentNameBy(once, e), "reason", sshShortFailureBy(once, reason))})
+		// The text names the host: before it goes the computer alone.
+		r.env.ShowSnackbar(kit.Snack{
+			Text:  once("environmentConnectFailed", "name", environmentNameBy(once, e), "reason", sshShortFailureBy(once, reason)),
+			Where: r.onceLeft(told.of),
+		})
 	}
 }
 

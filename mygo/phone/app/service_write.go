@@ -84,6 +84,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -446,6 +447,17 @@ func (s *Service) addAndLink(ctx context.Context, place *Place, plugin string, l
 // anything is sent (KindNotPluginFile, KindFileTooLarge), and so is a file that cannot
 // be read (KindFileUnreadable). The alias is optional.
 func (s *Service) UploadPlugin(ctx context.Context, path, alias string) (remote.Task, error) {
+	return s.uploadPlugin(ctx, nil, path, alias)
+}
+
+// UploadPluginAt is UploadPlugin for a file that was asked for at place (see StartTaskAt), which the person may have left while
+// they chose it: the plugin is added where it was asked for, or nothing is sent.
+func (s *Service) UploadPluginAt(ctx context.Context, place Place, path, alias string) (remote.Task, error) {
+	return s.uploadPlugin(ctx, &place, path, alias)
+}
+
+// uploadPlugin is UploadPlugin and UploadPluginAt.
+func (s *Service) uploadPlugin(ctx context.Context, place *Place, path, alias string) (remote.Task, error) {
 	// The path is a copy that the picker of the system made in the app's cache, not text
 	// that the user typed. Clean only normalises its spelling.
 	file, err := os.Open(filepath.Clean(path))
@@ -463,7 +475,7 @@ func (s *Service) UploadPlugin(ctx context.Context, path, alias string) (remote.
 		return remote.Task{}, fmt.Errorf("%w: %s is not a file", ErrFileUnreadable, filepath.Base(path))
 	}
 	var task remote.Task
-	err = s.change(func(c *remote.Client) (err error) {
+	err = s.changeIn(place, func(c *remote.Client) (err error) {
 		task, err = c.UploadPlugin(ctx, filepath.Base(path), file, info.Size(), alias)
 		return err
 	})
@@ -924,12 +936,15 @@ func (s *Service) change(fn func(c *remote.Client) error) error {
 // outdated is that of place, which the phone shows while it is not refused.
 func (s *Service) changeIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
-	moved := s.movedLocked(place)
+	var left error
+	if s.movedLocked(place) {
+		left = leftBehind(*place, ErrPlaceChanged)
+	}
 	inventory, loaded := s.inventory.res.Value()
 	s.mu.Unlock()
 	switch {
-	case moved:
-		return ErrPlaceChanged
+	case left != nil:
+		return left
 	case loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated:
 		return ErrReadOnly
 	}
@@ -938,40 +953,60 @@ func (s *Service) changeIn(place *Place, fn func(c *remote.Client) error) error 
 
 // call runs fn with the connection of the phone, in the chosen environment, and
 // then reads what the answer says about the connection. Without a paired computer
-// it returns ErrUnpaired.
+// nothing is sent, and the error says why there is none (unsentLocked).
 func (s *Service) call(fn func(c *remote.Client) error) error {
 	return s.callIn(nil, fn)
 }
 
 // callIn is call for what was started at place: where the phone shows another computer or
 // another environment by the time of the call, nothing is sent and the error is
-// ErrPlaceChanged. The connection that the call uses is the one of the place, chosen with
-// the check under one lock, so that a person who switches meanwhile does not move it. A
-// nil place is the place that the phone shows now.
+// ErrPlaceChanged, about place (see leftBehind). The connection that the call uses is the one
+// of the place, chosen with the check under one lock, so that a person who switches meanwhile
+// does not move it. A nil place is the place that the phone shows now.
 func (s *Service) callIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
-	client := s.client
+	if s.movedLocked(place) {
+		s.mu.Unlock()
+		return leftBehind(*place, ErrPlaceChanged)
+	}
+	client, computer := s.client, s.computer
 	var scoped *remote.Client
-	if client != nil && !s.movedLocked(place) {
+	var unsent error
+	if client != nil {
 		scoped = s.scopedLocked()
+	} else {
+		unsent = s.unsentLocked(place)
 	}
 	s.mu.Unlock()
-	return s.send(client, scoped, fn)
+	err := s.send(computer, client, scoped, unsent, fn)
+	// A phone with no computer by now has left that of the place too, and sent nothing.
+	if place != nil && place.Computer != computer {
+		return leftBehind(*place, err)
+	}
+	return err
 }
 
 // callThere is call for an Undo of what was done at place: it goes to the environment of place, whichever the phone shows by then,
 // as what was done there is taken back there. Where the phone shows another computer by the time of the call, nothing is sent and
-// the error is ErrPlaceChanged, as the connection to the computer of the action is gone; with no computer, it is
-// remote.ErrUnpaired.
+// the error is ErrPlaceChanged, as the connection to the computer of the action is gone; with no computer, it says why there is
+// none (unsentLocked).
 func (s *Service) callThere(place Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
-	client := s.client
+	client, computer := s.client, s.computer
 	var scoped *remote.Client
-	if client != nil && place.Computer == s.computer {
+	unsent := ErrPlaceChanged
+	switch {
+	case client == nil:
+		unsent = s.unsentLocked(&place)
+	case place.Computer == s.computer:
 		scoped = client.In(place.Environment)
 	}
 	s.mu.Unlock()
-	return s.send(client, scoped, fn)
+	err := s.send(computer, client, scoped, unsent, fn)
+	if place.Computer != computer {
+		return leftBehind(place, err)
+	}
+	return err
 }
 
 // changeThere is change for an Undo of what was done at place (see callThere). Where the phone shows that environment and knows
@@ -988,26 +1023,74 @@ func (s *Service) changeThere(place Place, fn func(c *remote.Client) error) erro
 	return s.callThere(place, fn)
 }
 
-// send runs fn with scoped, the connection of client for the environment that a call goes to, which is none where the call may not
-// be made, and then reads what the answer says about the connection. A nil client is a phone with no computer.
-func (s *Service) send(client, scoped *remote.Client, fn func(c *remote.Client) error) error {
-	switch {
-	case client == nil:
-		return remote.ErrUnpaired
-	case scoped == nil:
-		return ErrPlaceChanged
+// send runs fn with scoped, the connection of client, the one to computer, for the environment that a call goes to, and then reads
+// what the answer says about the connection. Where the call may not be made, scoped is nil: nothing is sent, and the error is
+// unsent, which says why.
+func (s *Service) send(computer int, client, scoped *remote.Client, unsent error, fn func(c *remote.Client) error) error {
+	if scoped == nil {
+		return unsent
 	}
 	err := fn(scoped)
 	s.mu.Lock()
 	s.observeLocked(client, err)
+	err = s.tagLocked(computer, err)
 	s.mu.Unlock()
 	s.notify()
 	return err
 }
 
+// tagLocked is err, the failure of a request to computer, saying which computer that was (remote.EnvironmentError.Computer): where
+// it was about one of its environments, and where the phone has another computer, or none, by now. The caller holds s.mu.
+func (s *Service) tagLocked(computer int, err error) error {
+	var about *remote.EnvironmentError
+	switch {
+	case errors.As(err, &about):
+		about.Computer = computer
+	case err != nil && s.computer != computer:
+		return &remote.EnvironmentError{Computer: computer, Err: err}
+	}
+	return err
+}
+
+// leftBehind is err, why nothing was sent of what was asked at place, which the phone shows no longer: a screen names the
+// environment of place before its words, and its computer where the phone has that one no longer (remote.EnvironmentError).
+func leftBehind(place Place, err error) error {
+	return &remote.EnvironmentError{Environment: place.Environment, Computer: place.Computer, Err: err}
+}
+
+// Unsent is why nothing more is sent of what was asked at place, which the phone shows no longer: ErrPlaceChanged, or, while the
+// phone has no computer, what unsentLocked says.
+func (s *Service) Unsent(place Place) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return s.unsentLocked(&place)
+	}
+	return ErrPlaceChanged
+}
+
+// unsentLocked is why nothing is sent, while the phone has no computer, of what was asked at place, nil for what was asked of no
+// place. It was left undone (ErrPlaceChanged) where the person disconnected, or had left the computer of place before the phone
+// lost another; where the computer let the phone go by itself, it is what that one did (remote.ErrUnpaired,
+// remote.ErrCertificateChanged). The error names the computer that the phone lost last (remote.EnvironmentError). A phone that has
+// lost none is unpaired. The caller holds s.mu.
+func (s *Service) unsentLocked(place *Place) error {
+	if s.lostComputer == 0 {
+		return remote.ErrUnpaired
+	}
+	why := remote.ErrUnpaired
+	switch {
+	case s.state == Unpaired || place != nil && place.Computer < s.lostComputer:
+		why = ErrPlaceChanged
+	case s.state == CertificateChanged:
+		why = remote.ErrCertificateChanged
+	}
+	return &remote.EnvironmentError{Computer: s.lostComputer, Err: why}
+}
+
 // movedLocked reports whether the phone shows another place than place, which is nil for
 // none that must be kept to: then it never has. A phone with no computer has no place to
-// leave, and its calls say that it is unpaired. The caller holds s.mu.
+// leave, and its calls say why it has none (unsentLocked). The caller holds s.mu.
 func (s *Service) movedLocked(place *Place) bool {
 	return place != nil && s.client != nil && *place != s.placeLocked()
 }

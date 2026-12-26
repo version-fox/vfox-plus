@@ -75,7 +75,7 @@ func (a *App) saveGithubMirror(model *state.EnvModel, address, previous string) 
 		a.resetConfig(model, keyGithubBaseURL, previous, nil)
 		return
 	}
-	a.saveConfig(func() error { return config.Set(keyGithubBaseURL, address) }, nil)
+	a.saveConfig(model, func() error { return config.Set(keyGithubBaseURL, address) }, nil)
 }
 
 // askGithubMirror asks for the mirror of GitHub, which the preset fills in, says what a mirror can do, and saves it once

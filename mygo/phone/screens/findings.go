@@ -85,7 +85,7 @@ func (r *Root) ignoreFinding(finding remote.DoctorFinding) {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text: once("findingIgnored", "title", title), Action: once("actionUndo"), Group: undoGroup(place, "ignore", rule),
 				OnAction: func() { r.restoreFinding(place, rule) },
 			})
@@ -105,16 +105,20 @@ func (r *Root) stopIgnoring(finding remote.DoctorFinding) {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{Text: once("findingRestored", "title", title), Group: undoGroup(place, "ignore", finding.Rule)})
+			r.env.ShowSnackbar(kit.Snack{
+				Text: once("findingRestored", "title", title), Group: undoGroup(place, "ignore", finding.Rule), Where: r.onceLeft(place),
+			})
 		})
 		return err
 	}, "")
 }
 
 // restoreFinding is the Undo of ignoring: it has the computer show again what rule ignored, in the place where it was ignored.
+// It is called on the main thread.
 func (r *Root) restoreFinding(place app.Place, rule string) {
+	subject := r.subjectAt(place, "")
 	r.service.DoUndo(func(ctx context.Context) error {
-		return r.sayRefusal(r.service.RestoreFindingAt(ctx, place, rule))
+		return r.sayRefusalOf(subject, r.service.RestoreFindingAt(ctx, place, rule))
 	})
 }
 

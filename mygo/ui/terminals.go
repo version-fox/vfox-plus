@@ -552,13 +552,13 @@ func (a *App) activate(model *state.EnvModel, id, name string) {
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(a.T("shellActivateFailed", "shell", name, "error", a.describeError(err)))
+				a.notifyOf(model, a.T("shellActivateFailed", "shell", name, "error", a.describeError(err)))
 			case result.Shell.State == shells.StateActive || result.Changed && len(result.Shell.Notes) == 0:
 				a.notify(a.T("shellActivated", "shell", name))
 			default:
 				// Something keeps the shell from reading the line, which its notes say.
 				a.pages.openShell.Set(id)
-				a.notify(a.T("shellActivatedBlocked", "shell", name))
+				a.notifyOf(model, a.T("shellActivatedBlocked", "shell", name))
 			}
 		})
 	}()

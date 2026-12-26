@@ -189,11 +189,11 @@ func nameAmong(folders []string, folder string) string {
 // is where a value was set since (unlessChanged); and where undo cannot, as when the group is gone, the person reads why.
 func (a *App) undoMembership(model *state.EnvModel, folder, into string, undo func() error) {
 	if !strings.EqualFold(groupHolding(model, folder), into) {
-		a.mustSee(a.T("undoChangedSince"))
+		a.mustSeeOf(model, a.T("undoChangedSince"))
 		return
 	}
 	if err := undo(); err != nil {
-		a.mustSee(a.describeError(err))
+		a.mustSeeOf(model, a.describeError(err))
 		return
 	}
 	a.settingsSaved()
@@ -210,7 +210,7 @@ func (a *App) leaveGroup(model *state.EnvModel, folder string) {
 	a.settingsSaved()
 	project := nameAmong(held.Projects, folder)
 	a.env.ShowSnackbar(kit.Snack{
-		Text: a.T("projectGroupLeft", "project", project, "group", from), Action: a.T("actionUndo"),
+		Text: a.T("projectGroupLeft", "project", project, "group", from), Action: a.T("actionUndo"), Where: a.elsewhere(model),
 		OnAction: func() {
 			a.undoMembership(model, folder, "", func() error {
 				_, err := model.AddToGroup(from, folder)
@@ -225,7 +225,7 @@ func (a *App) leaveGroup(model *state.EnvModel, folder string) {
 func (a *App) joinGroup(model *state.EnvModel, name, folder string) {
 	from, err := model.AddToGroup(name, folder)
 	if err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 		return
 	}
 	a.settingsSaved()
@@ -235,7 +235,7 @@ func (a *App) joinGroup(model *state.EnvModel, name, folder string) {
 	if from != "" {
 		snack.Text = a.T("projectGroupMoved", "project", project, "from", from, "group", name)
 	}
-	snack.Action = a.T("actionUndo")
+	snack.Action, snack.Where = a.T("actionUndo"), a.elsewhere(model)
 	snack.OnAction = func() {
 		a.undoMembership(model, folder, name, func() error {
 			var err error
@@ -254,16 +254,16 @@ func (a *App) joinGroup(model *state.EnvModel, name, folder string) {
 func (a *App) deleteGroup(model *state.EnvModel, name string) {
 	restore, err := model.DeleteGroup(name)
 	if err != nil {
-		a.notify(a.describeError(err))
+		a.notifyOf(model, a.describeError(err))
 		return
 	}
 	a.settingsSaved()
 	a.env.ShowSnackbar(kit.Snack{
-		Text: a.T("projectGroupDeleted", "name", name), Action: a.T("actionUndo"),
+		Text: a.T("projectGroupDeleted", "name", name), Action: a.T("actionUndo"), Where: a.elsewhere(model),
 		OnAction: func() {
 			// A group of the same name may have been made since, which the group that is put back would be a second of.
 			if err := restore(); err != nil {
-				a.mustSee(a.describeError(err))
+				a.mustSeeOf(model, a.describeError(err))
 				return
 			}
 			a.settingsSaved()
@@ -275,14 +275,14 @@ func (a *App) deleteGroup(model *state.EnvModel, name string) {
 // that cancels what has not run, and what it did with the button that undoes it.
 func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 	if model.Vfox.Availability() == state.VfoxOutdated {
-		a.notify(a.T("environmentReadOnly"))
+		a.notifyOf(model, a.T("environmentReadOnly"))
 		return
 	}
 	go func() {
 		use, err := model.UseInGroup(context.Background(), group, sdk, version)
 		a.post(func() {
 			if err != nil {
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 				return
 			}
 			a.settingsSaved()
@@ -294,14 +294,14 @@ func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 					reason := strings.TrimRight(a.problemText(skipped.Problem), ".。")
 					left = append(left, a.T("projectGroupSkip", "name", nameAmong(held.Projects, skipped.Path), "reason", reason))
 				}
-				a.mustSee(a.T("projectGroupSkipped", "list", strings.Join(left, a.T("listSeparator"))))
+				a.mustSeeOf(model, a.T("projectGroupSkipped", "list", strings.Join(left, a.T("listSeparator"))))
 			}
 			if len(use.Tasks) == 0 {
 				return
 			}
 			a.env.ShowSnackbar(kit.Snack{
 				Text: a.T("projectGroupUsing", "sdk", sdk, "version", version, "count", len(use.Tasks)), Action: a.T("actionCancel"),
-				OnAction: func() { use.Cancel(model) },
+				Where: a.elsewhere(model), OnAction: func() { use.Cancel(model) },
 			})
 			go func() {
 				for _, task := range use.Tasks {
@@ -313,23 +313,25 @@ func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 	}()
 }
 
-// snackUndoing is the kind of the snack bar that says that an undo is reading what is there.
-const snackUndoing = "undoing"
+// snackUndoing is the kind of the snack bar that says that an undo of an environment is reading what is there, before the ID
+// of the environment.
+const snackUndoing = "undoing:"
 
-// undoInBackground runs undo off the main thread, as an undo reads what is there before it puts anything back, which asks vfox
-// and takes a while, and then runs what it returns on the main thread. The press has closed the message that held the button, so
-// that the window says at once that the undo goes on, until what it did is known. The count of the undos that go on is of the
-// window that they were asked in: one that was closed since, and opened again, has a count of its own.
-func (a *App) undoInBackground(undo func() (then func())) {
-	window := a.env
-	a.pages.undoing++
-	a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing, Persist: true})
+// undoInBackground runs undo, of the environment of model, off the main thread, as an undo reads what is there before it puts
+// anything back, which asks vfox and takes a while, and then runs what it returns on the main thread. The press has closed the
+// message that held the button, so that the window says at once that the undo goes on, with the name of the environment while
+// the pages show another one, until what it did is known. The count of the undos that go on is of the window that they were
+// asked in: one that was closed since, and opened again, has a count of its own.
+func (a *App) undoInBackground(model *state.EnvModel, undo func() (then func())) {
+	window, id := a.env, model.ID()
+	a.pages.undoing[id]++
+	a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing + id, Persist: true, Where: a.elsewhere(model)})
 	go func() {
 		then := undo()
 		a.post(func() {
 			if a.env == window {
-				if a.pages.undoing--; a.pages.undoing <= 0 {
-					a.env.DismissSnackbars(snackUndoing)
+				if a.pages.undoing[id]--; a.pages.undoing[id] <= 0 {
+					a.env.DismissSnackbars(snackUndoing + id)
 				}
 			}
 			then()
@@ -345,10 +347,11 @@ func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 	}
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("projectGroupUsed", "sdk", use.Sdk, "version", use.Version, "count", done), Action: a.T("actionUndo"),
+		Where: a.elsewhere(model),
 		OnAction: func() {
 			// The undo reads the projects anew to put back only what the change did, which asks vfox, and takes a while for a group:
 			// it is not the main thread's, as the change is not.
-			a.undoInBackground(func() func() {
+			a.undoInBackground(model, func() func() {
 				tasks, err := model.UndoGroupUse(context.Background(), use)
 				return func() {
 					a.settingsSaved()
@@ -358,7 +361,7 @@ func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 						a.navigate(destTasks)
 					}
 					if err != nil {
-						a.env.ShowSnackbar(a.staying(a.describeError(err)))
+						a.env.ShowSnackbar(a.stayingOf(model, a.describeError(err)))
 					}
 				}
 			})
@@ -509,7 +512,7 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 		}, func(here, _ bool) {
 			if !here && !closed {
 				closeDialog()
-				a.notify(a.describeError(state.ErrNoGroup))
+				a.notifyOf(model, a.describeError(state.ErrNoGroup))
 			}
 		})
 		free := func() []kit.MenuItem {

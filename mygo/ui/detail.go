@@ -1215,7 +1215,7 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 				installAndUse := func() {
 					command, err := model.Cli.InstallWithOptions(name, version().Version, vfox.InstallOptions{Use: true})
 					if err != nil {
-						a.notify(a.describeError(err))
+						a.notifyOf(model, a.describeError(err))
 						return
 					}
 					a.runIn(model, command, nil)
@@ -1302,13 +1302,13 @@ func (a *App) copyInstallPath(model *state.EnvModel, name, version string) {
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 			case found:
 				a.copy(path)
 				a.notify(a.T("actionCopied"))
 			default:
 				// vfox knows no such version any more, as one that was uninstalled elsewhere: the list is read again.
-				a.notify(a.T("versionPathGone", "version", name+"@"+version))
+				a.notifyOf(model, a.T("versionPathGone", "version", name+"@"+version))
 				model.Installed.Load()
 			}
 		})
@@ -1330,9 +1330,9 @@ func (a *App) copyDirectory(model *state.EnvModel, name, version string, pick fu
 		a.post(func() {
 			switch {
 			case err != nil:
-				a.notify(a.describeError(err))
+				a.notifyOf(model, a.describeError(err))
 			case pick(directories) == "":
-				a.notify(a.T("versionNoDirectory"))
+				a.notifyOf(model, a.T("versionNoDirectory"))
 			default:
 				a.copy(pick(directories))
 				a.notify(a.T("actionCopied"))

@@ -55,7 +55,11 @@ func (c *Client) StartEnvironment(ctx context.Context, id string) (Environments,
 	if id == "" || strings.Contains(id, "/") {
 		return Environments{}, ErrNotFound
 	}
-	return result[Environments](ctx, c, http.MethodPost, "/api/environments/"+id+"/start", nil, nil)
+	environments, err := result[Environments](ctx, c, http.MethodPost, "/api/environments/"+id+"/start", nil, nil)
+	if err != nil {
+		return environments, &EnvironmentError{Environment: id, Err: err}
+	}
+	return environments, nil
 }
 
 // Inventory returns the installed SDKs, the plugin registry and the vfox
