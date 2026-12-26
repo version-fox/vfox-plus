@@ -22,8 +22,8 @@
 #   test-mygo.sh [go test flags]
 #
 # The flags go to the three runs, such as -count=1: those of the packages with the race detector and of the packages without it, which
-# count the coverage, and the tests that hold a frame of a picture to a time, which do not (below, where the list is what is run, whatever
-# -run says). It writes mygo/coverage.out, the profile of the first two, which `vfxtool coverage` reads. The job `unit` of
+# count the coverage, and the tests that hold a frame to a time, which do not (below, where the list is what is run, whatever -run says).
+# It writes mygo/coverage.out, the profile of the first two, which `vfxtool coverage` reads. The job `unit` of
 # .github/workflows/mygo.yml and the task `check` of the sandbox run it, so they run the same tests.
 set -uo pipefail
 
@@ -33,7 +33,7 @@ exempt=(
   phone/screens
 )
 
-cd "$(dirname "${BASH_SOURCE[0]}")/../../mygo"
+cd "$(dirname "${BASH_SOURCE[0]}")/../../mygo" || exit 1
 
 module=$(go list -m)
 race=()
@@ -69,19 +69,40 @@ CGO_ENABLED=1 go test -race -timeout 30m -coverprofile=coverage.race.out "$@" "$
 # The same mode as the race run, which counts atomically, so that the two profiles are one.
 go test -covermode=atomic -timeout 30m -coverprofile=coverage.plain.out "$@" "${plain[@]}" || status=1
 
-# The tests of ui/picture that hold the time of a frame to a budget skip under the counters of the coverage, which slow down the code of
-# the pictures that they count and not what the machine is measured with (the budgets stretch with that, and cannot stretch for the
-# counters), so they run here, with neither the counters nor the detector. TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage
-# (shared/tooling/internal/runtask) fails when a test of ui/picture that measures a frame is not on the list, or a name on it is not one.
+# The tests that hold the time of a frame to a budget (the pictures, the pages of the desktop and the screens of the phone) skip under the
+# race detector, which draws many times slower, and under the counters of the coverage, which slow down the code that they draw and not
+# the painting of the window around it nor what the machine is measured with (the budgets stretch with those, and cannot stretch for
+# the counters), so they run here, with neither. They run a package at a time (-p=1) and none of them beside another: a package that
+# ran beside another would be timed with its tests on the same cores, which no budget stretches for. They are not answered from the cache
+# (-count=1, which a -count of yours overrides): a time that was measured by an earlier run, which setup-go restores with the cache of the
+# build on CI, would be replayed as (cached) and measure nothing here. A budget stretches for the speed of
+# the machine, up to three times, and for its processors where they are fewer than the four that the application uses (twice with two;
+# with one the tests skip, and a machine with more is timed with four; mygo/internal/testsupport/frametime), and is held to what it was set
+# for where the machine is as quick and has four or more.
+# TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage (shared/tooling/internal/runtask) fails when a test of those packages that reads the
+# time of a frame is not on the list, or does not skip first, or a name on it is not one, or the packages below are not the ones that it reads.
 timed=(
   TestMeasureDrawTellsWhatAFrameCosts
+  TestTheFramesOfTheOverviewAreWithinTheBudgets
+  TestTheFramesOfTheOverviewComingInAreWithinTheBudgets
+  TestTheFramesOfThePagesOfThePluginsAreWithinTheBudgets
+  TestTheFramesOfThePagesOfThePluginsOfThePhoneAreWithinTheBudgets
+  TestTheFramesOfThePartsAreWithinTheBudgets
   TestTheFramesOfThePicturesAreWithinTheBudgets
+  TestTheFramesOfTheProjectsAreWithinTheBudgetsAsThePageIsShown
+  TestTheFramesOfTheProjectsAreWithinTheBudgetsWhileTheirTilesAreAwake
+  TestTheFramesOfTheProjectsTabAreWithinTheBudgetsAsItsRowsComeIn
+  TestTheFramesOfTheProjectsTabAreWithinTheBudgetsWhileEveryTileLeans
+  TestTheFramesOfTheProjectsTabAreWithinTheBudgetsWhileTheirTilesAreAwake
+  TestTheFramesOfTheRhythmAreWithinTheBudgetsInEveryStateAndAtEveryEvent
+  TestTheFramesOfTheSettingsAreWithinTheBudgets
+  TestTheFramesOfTheSurfacesAreWithinTheBudgets
   TestTheLocksPlayedWithStayWithinTheBudgets
   TestTheOrbitFrameCostsWhatTheDocsSay
-  TestTheFramesOfTheRhythmAreWithinTheBudgetsInEveryStateAndAtEveryEvent
+  TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn
 )
 pattern="^($(IFS='|'; echo "${timed[*]}"))\$"
-go test -timeout 30m "$@" -run "$pattern" "$module/ui/picture" || status=1
+go test -count=1 -timeout 30m -p=1 "$@" -run "$pattern" "$module/ui" "$module/ui/pages" "$module/ui/kit" "$module/ui/picture" "$module/phone/screens" || status=1
 
 if [ -s coverage.race.out ] && [ -s coverage.plain.out ]; then
   { cat coverage.race.out; tail -n +2 coverage.plain.out; } > coverage.out

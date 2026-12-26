@@ -46,8 +46,10 @@ shots="$RUNNER_TEMP/phone-e2e/shots"
 memory="$RUNNER_TEMP/memory-android"
 
 measure() {
-  # An app that is installed already would not start unpaired.
-  if adb shell pm list packages dev.vfox.vfoxplus | grep -q .; then
+  # An app that is installed already would not start unpaired. The list is read before it is looked at: under pipefail,
+  # `adb ... | grep -q .` is a race, as grep ends at the first line, and an adb that is still writing dies of SIGPIPE,
+  # which fails the pipeline (ShellCheck SC2337).
+  if [ -n "$(adb shell pm list packages dev.vfox.vfoxplus)" ]; then
     adb uninstall dev.vfox.vfoxplus || return
   fi
   shared/scripts/phone-desktop.sh profiles || return

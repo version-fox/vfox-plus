@@ -172,9 +172,10 @@ jobs:
     # The longest that the job is meant to take is the sum of what its steps are allowed, in minutes, where every emulator that
     # can break breaks once and runs again: the setup before the first emulator (checkout, Go, the Linux packages, the assets,
     # the end-to-end build, the APK, the SDK: 2 in the last run, 4 allowed), the memory run and the one that runs it again (7m43s
-    # and 6m48s in the last run, 13 allowed to each, which no timeout of their steps holds), the camera session and the one that
-    # runs it again (12 each, the timeout of their steps), the plan session and the one that runs it again (18 each, the timeout
-    # of their steps), and the steps after them (the summary, the diagnostics, the evidence, the artifacts: 4 allowed):
+    # and 6m48s in the last run, 13 each, the timeout of their steps: an emulator that stops answering after its boot would
+    # otherwise keep the step until the job ended, and the sessions after it would never start), the camera session and the one
+    # that runs it again (12 each, the timeout of their steps), the plan session and the one that runs it again (18 each, the
+    # timeout of their steps), and the steps after them (the summary, the diagnostics, the evidence, the artifacts: 4 allowed):
     # 4 + 2 * 13 + 2 * 12 + 2 * 18 + 4 = 94, and the job has 100. TestThePhoneJobHoldsItsWorstCase (shared/tooling/internal/
     # measureapk) adds them up from the timeouts of this file, so that a step that is given more has the job given more too. The
     # pictures of a run started by hand are not in the sum: their step has no timeout of its own. A run in which no emulator
@@ -222,9 +223,17 @@ jobs:
           # The command line tools and the licenses: the next step installs the rest, and tries again where a
           # download fails.
           packages: ""
-      - name: Install the emulator and its system image
-        # The emulator runner would install them too, when they are missing, but tries once.
-        run: shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64"
+      - name: Install the emulator and its system images
+        # The emulator runner would install them too, when they are missing, but tries once. The plan session boots the image of
+        # the pictures (ANDROID_PICTURES_IMAGE_TARGET), which is the one of the other sessions while the two variables are equal,
+        # and is installed here when they are not: an image that the runner had to download inside the session would take the
+        # minutes of the session.
+        run: |
+          images=("system-images/android-$ANDROID_EMULATOR_API/$ANDROID_SYSTEM_IMAGE_TARGET/x86_64")
+          if [ "$ANDROID_PICTURES_IMAGE_TARGET" != "$ANDROID_SYSTEM_IMAGE_TARGET" ]; then
+            images+=("system-images/android-$ANDROID_EMULATOR_API/$ANDROID_PICTURES_IMAGE_TARGET/x86_64")
+          fi
+          shared/scripts/android-packages.sh platform-tools "build-tools/$ANDROID_SDK_BUILD_TOOLS" emulator "${images[@]}"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -253,6 +262,7 @@ jobs:
         # started by hand, in the step below. Where the emulator breaks under the run (shared/scripts/phone-broken.sh),
         # the step says measure-again in its outputs, and the next one runs it again.
         id: emulator
+        timeout-minutes: 13
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
@@ -269,10 +279,15 @@ jobs:
           # takes no pictures after a memory run that it broke.
           script: |
             shared/scripts/phone-memory.sh --report-broken
+      - name: Stop the emulator that a session before left running
+        if: steps.emulator.outputs.measure-again == 'true'
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Run again on a new emulator what the first one broke
         # Once: a run that fails on the new emulator fails the job. The memory is measured right after the
         # boot, as on the first emulator.
+        id: emulator-again
         if: steps.emulator.outputs.measure-again == 'true'
+        timeout-minutes: 13
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ env.ANDROID_EMULATOR_API }}
@@ -352,6 +367,9 @@ jobs:
             echo "::error title=The emulator cannot show a picture as its back camera::emulator -help-camera-back does not list imagefile (camera-help.txt and emulator-version.txt are in the phone-e2e-android artifact): the flows of the camera need an emulator that does."
             exit 1
           fi
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.camera.outcome == 'success' }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Drive the pairing by the camera on an emulator that has one
         # The flow that only a device with a camera runs (shared/scripts/phone-flows.sh scan, which runs vfxtool
         # measure-apk with --check-live-scan): the pairing page reads the code that the back camera shows and asks to
@@ -385,6 +403,9 @@ jobs:
           disable-animations: true
           script: |
             shared/scripts/phone-flows.sh scan ${{ runner.temp }}/phone-camera/back.png --report-broken
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.flows-scan.outputs.measure-again == 'true' }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Drive the pairing by the camera again on a new emulator
         # Once: a session that fails on the new emulator fails the job. The files of this attempt are in flows-scan-again,
         # and those of the first attempt, which are the evidence of the break, stay in flows-scan. The camera shows the
@@ -403,6 +424,9 @@ jobs:
           disable-animations: true
           script: |
             shared/scripts/phone-flows.sh scan ${{ runner.temp }}/phone-camera/back.png --again
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Drive the plan and the command palette on an emulator
         # The flows that only a device runs and that need no camera (shared/scripts/phone-flows.sh plan, which runs vfxtool
         # measure-apk with --check-plan and --check-palette): a plugin is picked, previewed, applied and undone as a plan,
@@ -434,6 +458,9 @@ jobs:
           script: |
             timeout 300 adb shell am wait-for-broadcast-idle || true
             shared/scripts/phone-flows.sh plan --report-broken
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && steps.flows-plan.outputs.measure-again == 'true' }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Drive the plan and the command palette again on a new emulator
         # Once, as the camera session is. The files of this attempt are in flows-plan-again; those of the first attempt stay
         # in flows-plan.
@@ -460,6 +487,9 @@ jobs:
         id: flows-summary
         if: ${{ !cancelled() }}
         run: shared/scripts/phone-flows.sh summary
+      - name: Stop the emulator that a session before left running
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+        run: shared/scripts/phone-emulator-stop.sh
       - name: Take the pictures of the user guide on an emulator
         # Only on a run started by hand. On a new device, so the app is installed and paired anew, with the
         # computer of the machine of every official plugin in the place of the first one; its memory is not

@@ -31,7 +31,9 @@
 #     undone once its tasks are done, and the command palette (--check-palette), which Ctrl+K opens, where
 #     "install java 21" has to offer "Install java@21 by name", and in the screens in Chinese, "plan" has to
 #     offer "预演安装计划". The phone is paired through the deep link, as the memory run does it: the camera is
-#     not what these two checks are for;
+#     not what these two checks are for. The fake vfox of its computer remembers what the plan adds
+#     (phone-desktop.sh --remember): without it the list is the same after the plan as before, and the undo, which
+#     takes back what the plan added to the list, has nothing to take back;
 #   - summary, on no emulator: the three checks of the two sessions, each with the session and the attempt that
 #     it passed in, as one table for the summary of the run.
 #
@@ -116,6 +118,9 @@ tidy() {
 summary() {
   local out="$root/flows-summary.md" failed=0 notes="" reasons="" ended="" camera_lines=""
   local session first again final attempt state reason result check broke line seconds block tool_error
+  # Where neither session ran there is no directory of the sessions, and the table that says so is what this step is for: without the
+  # directory the redirects below fail, and the table is lost to their errors.
+  mkdir -p "$root" || return
   {
     echo "### The flows of the phone app on emulators"
     echo
@@ -132,13 +137,15 @@ summary() {
     elif [ -s "$first/results.tsv" ]; then
       final=$first attempt="1st"
     fi
-    # What the emulator of the first attempt broke under, which the second attempt took the place of in the table.
+    # What the emulator of the first attempt broke under, which the second attempt took the place of in the table. A second attempt that
+    # left no results may not have been run, or may have been stopped before the script wrote them (the timeout of its step ends the
+    # script where it is), and the files do not tell the two apart: the note says what is true of both.
     if [ -s "$first/broke.txt" ]; then
       broke="$(head -n 1 "$first/broke.txt" | tidy 400)"
       if [ "$final" = "$again" ]; then
         notes+="- The emulator of the first attempt of the **$session** session broke (\`$broke\`): the session ran again on a new emulator, and the table has what the second attempt did."$'\n'
       else
-        notes+="- The emulator of the first attempt of the **$session** session broke (\`$broke\`), and the session was not run again."$'\n'
+        notes+="- The emulator of the first attempt of the **$session** session broke (\`$broke\`), and the second attempt left no results: it was not run, or its step ended before the script did."$'\n'
       fi
     fi
     if [ -s "$again/broke.txt" ]; then
@@ -282,11 +289,19 @@ rm -f "$dir/results.tsv" "$dir/broke.txt" "$dir/seconds.txt"
 # of the preparation too).
 run_session() {
   # An app that is installed already would not start unpaired. The run is on the emulator of its own, so this
-  # is the guard of a script that is run twice on one.
-  if adb shell pm list packages dev.vfox.vfoxplus | grep -q .; then
+  # is the guard of a script that is run twice on one. The list is read before it is looked at: under pipefail,
+  # `adb ... | grep -q .` is a race, as grep ends at the first line, and an adb that is still writing dies of SIGPIPE,
+  # which fails the pipeline (ShellCheck SC2337).
+  if [ -n "$(adb shell pm list packages dev.vfox.vfoxplus)" ]; then
     adb uninstall dev.vfox.vfoxplus || return
   fi
-  shared/scripts/phone-desktop.sh profiles "$name" || return
+  # The plan session applies a plan and undoes it, and the undo takes back only what it sees the plan add in what vfox lists, so the
+  # fake vfox of its computer remembers what it is asked to add (--remember). The scan session changes nothing that vfox lists.
+  if [ "$mode" = plan ]; then
+    shared/scripts/phone-desktop.sh --remember profiles "$name" || return
+  else
+    shared/scripts/phone-desktop.sh profiles "$name" || return
+  fi
   if [ "$mode" = scan ]; then
     # The cameras that the emulator has, to read first where the check of the camera fails: with one that is
     # the picture, "Photo" opens a preview that shows it.

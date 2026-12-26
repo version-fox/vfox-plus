@@ -122,7 +122,8 @@ jobs:
       - name: Prepare the embedded assets
         # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below. It comes before the tests of
         # the web interface: those that hold the icons that the pictures draw to the filled files of the set (picture-icons.test.ts) read
-        # the icons that it cuts (mygo/assets/icons), and skip where there are none, which is no check.
+        # the icons that it cuts (mygo/assets/icons); where `CI` is set they fail without them (needing.ts), and only a person's machine
+        # skips, which is no check.
         uses: ./.github/actions/prepare-assets
       - name: Build and test the web interface
         # TypeScript and Vite, bundled into the single page that the gateway
@@ -163,10 +164,14 @@ jobs:
     name: Test with the race detector
     # The unit tests of mygo with the coverage gates (shared/scripts/test-mygo.sh), with the race detector where code starts goroutines
     # and without it where none does: the tests of ui/picture alone took 17 of the 19 minutes of the run with it on everything, and
-    # have nothing for it to find. The tests that hold a frame of a picture to a time run a third time there, without the counters of
-    # the coverage, which slow down the code of the pictures that their budgets are held to. The census of the screens is taken by the
-    # job screens and by the job census, without the detector: the census does not need it, which makes it three times slower. The
-    # tests of the tooling are those of the workflow repository. Forks do not run CI.
+    # have nothing for it to find. The tests that hold the time of a frame to a budget (the pictures, the pages and the controls of the
+    # desktop, the screens of the phone) skip under the detector and under the counters of the coverage, which slow down the code that
+    # their budgets are held to, and run a third time there without either, a package at a time: a budget is stretched for how much
+    # slower the runner is than the machine that it was set on, up to three times, and for the processors that it has fewer than the four
+    # that the application uses (a runner has four, so it is not stretched for them; one with more is timed with four, and on one the
+    # tests skip), and a frame that costs more than that is over it.
+    # The census of the screens is taken by the job screens and by the job census, without the detector: the census does not need it,
+    # which makes it three times slower. The tests of the tooling are those of the workflow repository. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -447,7 +452,7 @@ jobs:
         # The tests that a frame of the motion allocates nothing of its own (the pulse, the calm mark, the awake tiles, the parts of a
         # task, the controls of the kit) skip under the race detector, which the job unit runs these packages with, as it changes what
         # they count: they run here without it. Their counts do not depend on how fast the runner is, as the times of the frames do,
-        # which a person runs on a machine of their own (docs/en/dev/memory.md#motion-and-memory).
+        # which the job unit holds to budgets that stretch with the runner (shared/scripts/test-mygo.sh, docs/en/dev/memory.md#motion-and-memory).
         working-directory: mygo
         run: go test ./ui ./ui/pages ./ui/kit -run 'Allocate(s)?Nothing|KeepsNoBreath' -count=1
 
