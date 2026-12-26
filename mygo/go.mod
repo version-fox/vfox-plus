@@ -7,7 +7,7 @@ require (
 	// same library (MIT; see docs/en/dev/architecture.md#dependencies).
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.14
+	github.com/egoist/mygo v1.0.0-beta.15
 	github.com/godbus/dbus/v5 v5.2.4
 	// Takes the lock of the tasks across processes, and waits for it so that
 	// cancelling a task can end the wait. It meets the second rule of "Choosing
@@ -51,7 +51,6 @@ require (
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/image v0.49.0 // indirect
-	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
