@@ -128,16 +128,28 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 			return nil
 		}()
 		left := errors.Is(err, app.ErrPlaceChanged)
-		if left {
-			// The links that were refused are not asked about, as their environment is left: the snack bar says why with the rest.
+		// The links that were refused are not asked about where the phone shows their place no longer, as where it left the rest
+		// undone: the one snack bar says why with the rest, as a second one would take its place.
+		away := left || len(refused) > 0 && r.service.Place() != place
+		if away {
 			var reasons []string
 			for _, one := range refused {
 				reasons = append(reasons, one.reason)
 			}
 			refusals = append(reasons, refusals...)
-			refused, err = nil, nil
+			refused = nil
 		}
-		r.sayLinked(place, done, queued, added, refusals, left)
+		if left {
+			err = nil
+		}
+		keep := away
+		// What failed is said in that bar too where it says something else, which would take the place of the failure's own.
+		if err != nil && (queued > 0 || len(added) > 0 || len(refused)+len(refusals) > 0) {
+			if failed := failureText(app.Notice{Kind: app.KindOf(err), Err: err}); failed != "" {
+				refusals, keep, err = append(refusals, failed), true, nil
+			}
+		}
+		r.sayLinked(place, done, queued, added, refusals, left, keep)
 		for _, one := range refused {
 			r.refuse(one)
 		}
@@ -146,31 +158,35 @@ func (r *Root) linkPicks(picks []systemPick, done string) {
 }
 
 // sayLinked says in one snack bar, as another would take its place, what linkPicks did at place: the plugins added, or done
-// for the links queued, unless it is "", and why the computer refused some. Where the rest was left, as the phone left place,
-// it says how many links were queued before and that the rest was left undone, and the person may still need it, so that it
-// stays. What says more than that something was asked for is named after the environment of place while the phone shows
-// another one.
-func (r *Root) sayLinked(place app.Place, done string, queued int, added, refusals []string, left bool) {
+// for the links queued, unless it is "", and why the computer refused some or a request failed (problems). Where the person may
+// still need it (keep), as where the rest was not sent, or links were refused that are not asked about, it says how many links
+// were queued and stays; left has it say that the rest was left undone, as the phone left place. What says more than that
+// something was asked for is named after the environment of place while the phone shows another one.
+func (r *Root) sayLinked(place app.Place, done string, queued int, added, problems []string, left, keep bool) {
 	var said []string
-	if left && queued > 0 {
+	if keep && queued > 0 {
 		said = append(said, once("systemLinked", "count", queued))
 	}
 	switch {
 	case len(added) > 0:
 		said = append(said, once("systemAdding", "name", strings.Join(added, ", ")))
-	case !left && queued > 0 && done != "":
+	case !keep && queued > 0 && done != "":
 		said = append(said, once(done))
 	}
-	said = append(said, refusals...)
+	said = append(said, problems...)
 	var at app.Place
-	if left || len(refusals) > 0 {
+	if left || len(problems) > 0 {
 		at = place
 	}
 	if left {
 		said = append(said, once("phoneErrPlaceChanged"))
 	}
-	if text := sdkJoin(" · ", said...); text != "" {
-		r.tell(saying{text: text, at: at, keep: left})
+	switch text := sdkJoin(" · ", said...); {
+	case text == "":
+	case at == (app.Place{}):
+		r.confirm(place, text)
+	default:
+		r.tell(saying{text: text, at: at, keep: keep})
 	}
 }
 

@@ -705,6 +705,89 @@ func TestABatchOfLinksThatIsLeftStopsAndSaysSo(t *testing.T) {
 	})
 }
 
+// A batch whose links were all sent before the phone left their place says in one snack bar how many the computer queued and why
+// it refused the rest: a second bar would take the place of the first.
+func TestABatchOfLinksAnsweredElsewhereSaysInOneBarWhatWasQueuedAndRefused(t *testing.T) {
+	install := func(version, path string) systemPick {
+		return systemPick{plugin: "nodejs", added: true, install: remote.OutsideInstall{Version: version, Name: version, Path: path}}
+	}
+	node := install("22.12.0", "/home/u/.nvm/versions/node/v22.12.0")
+	older := install("18.20.4", "/home/u/.nvm/versions/node/v18.20.4")
+	const reason = "22.12.0 is an alias of nodejs@22.12.0"
+	const said = "1 link queued · " + reason
+	for _, c := range []struct {
+		name, named string
+		leave       func(*Root) error
+	}{
+		{"another environment", "This computer: ", func(root *Root) error {
+			root.Service().SelectEnvironment(envUbuntu)
+			return nil
+		}},
+		{"a disconnection", "127.0.0.1: ", func(root *Root) error { return root.Service().Disconnect() }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fd := systemDesktopWith(t, outsideSystem())
+			fd.environments = withUbuntu()
+			fd.refused = map[string]string{node.install.Path: reason}
+			release := fd.holdsTheTaskAfter(1)
+			root, tt := outsidePage(t, fd)
+			root.linkPicks([]systemPick{node, older}, "phoneStatusQueued")
+			pairWaitUntil(t, tt, "the second link", func() bool { return len(fd.tasksStarted()) == 2 })
+			if err := c.leave(root); err != nil {
+				t.Fatal(err)
+			}
+			settle(tt)
+			release()
+			sdkWaitText(t, tt, c.named+said)
+			settle(tt)
+			if hasText(tt, c.named+reason) {
+				t.Errorf("the reason is said a second time: %q", tt.Texts())
+			}
+			if hasText(tt, "Link existing SDK") {
+				t.Errorf("a dialog that links by hand opens where the link was not asked: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+// A link of a batch that the computer fails at is said in the bar that says what was queued before it, which would take the
+// place of a bar of the failure's own.
+func TestABatchOfLinksThatFailsHalfWaySaysSoWithWhatWasQueued(t *testing.T) {
+	install := func(version, path string) systemPick {
+		return systemPick{plugin: "nodejs", added: true, install: remote.OutsideInstall{Version: version, Name: version, Path: path}}
+	}
+	node := install("22.12.0", "/home/u/.nvm/versions/node/v22.12.0")
+	older := install("18.20.4", "/home/u/.nvm/versions/node/v18.20.4")
+	const said = "1 link queued · the disk is full"
+	for _, c := range []struct {
+		name, named string
+		shows       string
+	}{
+		{"where it was asked", "", remote.LocalEnvironment},
+		{"once another environment is shown", "This computer: ", envUbuntu},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fd := systemDesktopWith(t, outsideSystem())
+			fd.environments = withUbuntu()
+			fd.broken = map[string]string{older.install.Path: "the disk is full"}
+			release := fd.holdsTheTaskAfter(1)
+			root, tt := outsidePage(t, fd)
+			root.linkPicks([]systemPick{node, older}, "phoneStatusQueued")
+			pairWaitUntil(t, tt, "the second link", func() bool { return len(fd.tasksStarted()) == 2 })
+			root.Service().SelectEnvironment(c.shows)
+			settle(tt)
+			release()
+			sdkWaitText(t, tt, c.named+said)
+			settle(tt)
+			for _, other := range []string{"Queued", "the disk is full", c.named + "the disk is full"} {
+				if hasText(tt, other) {
+					t.Errorf("more than one bar is shown, with %q: %q", other, tt.Texts())
+				}
+			}
+		})
+	}
+}
+
 // A link that waits for the person to choose its name is not asked about once the phone shows another environment, which is said
 // of it, and not about the one where it was chosen as the phone comes back.
 func TestALinkThatWaitsForANameAsTheEnvironmentIsLeftSaysSo(t *testing.T) {
@@ -1123,6 +1206,16 @@ func TestWhatSaysThatSomethingWasDoneOnAComputerThatThePhoneLeftNamesIt(t *testi
 		{"what a project misses", http.MethodPost, "/projects/install", func(_ *testing.T, root *Root, _ *ui.Tester) {
 			root.installProject(project, "phoneStatusQueued")
 		}, func() string { return english("phoneStatusQueued") }},
+		{"a link that is queued", http.MethodPost, "/tasks", func(_ *testing.T, root *Root, _ *ui.Tester) {
+			root.linkPicks([]systemPick{{plugin: "go", added: true, install: remote.OutsideInstall{
+				Name: "1.22.0-system", Path: "/usr/local/go",
+			}}}, "phoneStatusQueued")
+		}, func() string { return english("phoneStatusQueued") }},
+		{"a plugin that is added to link", http.MethodPost, "/tasks", func(_ *testing.T, root *Root, _ *ui.Tester) {
+			root.linkPicks([]systemPick{{plugin: "python", install: remote.OutsideInstall{
+				Version: "3.12.0", Path: "/usr/local/python",
+			}}}, "phoneStatusQueued")
+		}, func() string { return english("systemAdding", "name", "python") }},
 		{"a switch of a variable", http.MethodPut, "/sdks/go/variables", func(_ *testing.T, root *Root, _ *ui.Tester) {
 			root.sdkChangeVariable(root.env, "go", variable, "https://other")
 		}, func() string { return saved }},
@@ -1191,6 +1284,26 @@ func TestWhatSaysThatSomethingWasDoneOnAComputerThatThePhoneLeftNamesIt(t *testi
 		})
 	}
 
+	// A phone that only shows another environment of the computer hears that it was done without a name.
+	t.Run("a link that arrives as another environment is shown", func(t *testing.T) {
+		fake := sdkDetailFake(t)
+		twoPlaces(fake)
+		fake.Mirrors = envUbuntu
+		path := "/api/environments/" + envUbuntu + "/tasks"
+		release := fake.HoldRequest(http.MethodPost, path)
+		root, tt := sdkActionsPage(t, fake)
+		root.Service().SelectEnvironment(envUbuntu)
+		sdkSettle(tt)
+		root.linkPicks([]systemPick{{plugin: "python", install: remote.OutsideInstall{
+			Version: "3.12.0", Path: "/usr/local/python",
+		}}}, "phoneStatusQueued")
+		sdkWait(t, tt, "the computer is not asked", func() bool { return len(fake.Requests(http.MethodPost, path)) == 1 })
+		root.Service().SelectEnvironment(remote.LocalEnvironment)
+		sdkSettle(tt)
+		release()
+		sdkWaitText(t, tt, english("systemAdding", "name", "python"))
+	})
+
 	// One that is still shown as the phone leaves is named then, and not before, whichever environment is shown.
 	t.Run("one that is shown as the phone leaves", func(t *testing.T) {
 		fake := sdkDetailFake(t)
@@ -1205,7 +1318,8 @@ func TestWhatSaysThatSomethingWasDoneOnAComputerThatThePhoneLeftNamesIt(t *testi
 		root.Service().SelectEnvironment(remote.LocalEnvironment)
 		tt.Frame()
 		tt.Frame()
-		if !sdkHasText(tt, queued) {
+		// The task dock says the same words, so that the name is looked for too.
+		if !sdkHasText(tt, queued) || sdkHasText(tt, "Ubuntu: "+queued) {
 			t.Errorf("on the computer that did it the message is named: the frame shows %q", tt.Texts())
 		}
 		if err := root.Service().Disconnect(); err != nil {

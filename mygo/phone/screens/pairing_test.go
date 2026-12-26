@@ -91,11 +91,12 @@ type pairDesktop struct {
 	// tasks are the requests of POST /api/tasks, in order, and taskList the body of
 	// GET /api/tasks. taskPaths are the paths of those requests, which say the environment that
 	// each was made for (/api/environments/<id>/tasks), and holdTask, when set, keeps the computer
-	// from answering the first of them until it is closed.
+	// from answering one of them, the first after holdSkip others, until it is closed.
 	tasks     []remote.TaskRequest
 	taskList  string
 	taskPaths []string
 	holdTask  chan struct{}
+	holdSkip  int
 	// doctorReads counts the requests of GET /api/doctor.
 	doctorReads int
 	// ignores are the requests that ignored findings, or took that back (serveIgnore), and unsavedIgnores says that the computer does them
@@ -127,6 +128,8 @@ type pairDesktop struct {
 	// detects the plugins that the phone had look again.
 	links   [][]remote.LinkedInstall
 	refused map[string]string
+	// broken answers them with 500 instead, as a computer does that cannot run them.
+	broken  map[string]string
 	detects []string
 	// greets has the event stream say hello as it opens, as the computer does, and
 	// streams counts the event streams that opened.
@@ -434,8 +437,13 @@ func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
 		fd.links = append(fd.links, body.Links)
 	}
 	reason, refused := fd.refused[cmp.Or(request.Path, request.Source)]
-	hold := fd.holdTask
-	fd.holdTask = nil
+	failure, fails := fd.broken[cmp.Or(request.Path, request.Source)]
+	var hold chan struct{}
+	if fd.holdSkip > 0 {
+		fd.holdSkip--
+	} else {
+		hold, fd.holdTask = fd.holdTask, nil
+	}
 	fd.mu.Unlock()
 	if hold != nil {
 		select {
@@ -446,6 +454,10 @@ func (fd *pairDesktop) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	if refused {
 		http.Error(w, reason, http.StatusBadRequest)
+		return
+	}
+	if fails {
+		http.Error(w, failure, http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -477,10 +489,13 @@ func (fd *pairDesktop) tasksMadeFor() []string {
 
 // holdsTheFirstTask keeps the computer from answering the first request of a task until the function
 // that it returns is called, as a computer does that is slow or far away.
-func (fd *pairDesktop) holdsTheFirstTask() (release func()) {
+func (fd *pairDesktop) holdsTheFirstTask() (release func()) { return fd.holdsTheTaskAfter(0) }
+
+// holdsTheTaskAfter is holdsTheFirstTask for the request that comes after skip others.
+func (fd *pairDesktop) holdsTheTaskAfter(skip int) (release func()) {
 	hold := make(chan struct{})
 	fd.mu.Lock()
-	fd.holdTask = hold
+	fd.holdTask, fd.holdSkip = hold, skip
 	fd.mu.Unlock()
 	var once sync.Once
 	return func() { once.Do(func() { close(hold) }) }
