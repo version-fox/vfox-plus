@@ -87,6 +87,7 @@ exec "$@"
 // FAKE_DESKTOP_FAILS makes it fail, as a computer that does not start does, before the tool is run.
 const fakeDesktop = `#!/usr/bin/env bash
 echo "$*" >>"$FAKES/desktop.log"
+echo "${VFOX_PLUS_FAKE_ADD_DELAY:-none}" >>"$FAKES/desktop.delay"
 if [ -n "${FAKE_DESKTOP_FAILS:-}" ]; then
   echo "phone-desktop.sh: the computer did not start" >&2
   exit 1
@@ -426,6 +427,15 @@ func TestThePhoneFlowsScriptEndsEachSessionAsItIsDocumentedTo(t *testing.T) {
 			}
 			if got, _ := r.file("fakes", "desktop.log"); got != wantAsked {
 				fail("the computer was asked for %q, want %q", got, wantAsked)
+			}
+			// The plan session watches a task for the message of its end, so the fake vfox of its computer takes its time over adding
+			// the plugin; the scan session adds none.
+			wantDelay := "none\n"
+			if test.args[0] == "plan" {
+				wantDelay = "20\n"
+			}
+			if got, _ := r.file("fakes", "desktop.delay"); got != wantDelay {
+				fail("the fake vfox of the computer was asked to add in %q seconds, want %q", got, wantDelay)
 			}
 			if _, ran := r.file("fakes", "tool.args"); ran == test.noTool {
 				fail("the tool was run: %v, want %v", ran, !test.noTool)

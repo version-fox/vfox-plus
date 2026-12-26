@@ -27,23 +27,31 @@ import (
 )
 
 // The tests below run shared/scripts/phone-emulator-stop.sh, which stops an emulator that a session of the phone job left
-// running, against stand-ins of adb and pkill: a file that stands for the emulator says what adb lists, and the stand-ins stop
-// nothing on the machine that the tests run on.
+// running, against stand-ins of adb, pgrep and pkill: a file that stands for the emulator says what they find, and the
+// stand-ins stop nothing on the machine that the tests run on.
 
 const (
 	// stopAdb stands in for adb: it lists an emulator while $FAKES/emulator is there, and takes it away as it is asked to kill
-	// it, but where $FAKES/stubborn says that the emulator answers no longer.
+	// it, but where $FAKES/stubborn says that the emulator answers no longer. $FAKES/leaving is an emulator that is on its way
+	// out as the script starts, which is gone after the first listing, and $FAKES/noadb an adb that answers nothing.
 	stopAdb = `#!/bin/sh
 echo "adb $*" >>"$FAKES/calls.log"
+if [ -e "$FAKES/noadb" ]; then exit 1; fi
 case "$*" in
 devices)
   echo "List of devices attached"
   if [ -e "$FAKES/emulator" ]; then printf 'emulator-5554\tdevice\n'; fi
+  if [ -e "$FAKES/leaving" ]; then rm -f "$FAKES/emulator"; fi
   ;;
 *"emu kill")
   if [ ! -e "$FAKES/stubborn" ]; then rm -f "$FAKES/emulator"; fi
   ;;
 esac
+`
+	// stopPgrep stands in for pgrep: there is a process of an emulator while $FAKES/emulator is there.
+	stopPgrep = `#!/bin/sh
+echo "pgrep $*" >>"$FAKES/calls.log"
+[ -e "$FAKES/emulator" ]
 `
 	// stopPkill stands in for pkill: it takes the emulator away, but where $FAKES/unkillable says that nothing does.
 	stopPkill = `#!/bin/sh
@@ -72,6 +80,12 @@ func TestTheStepThatStopsAnEmulatorThatASessionLeftStopsItAndOnlyIt(t *testing.T
 		says          string
 	}{
 		{name: "nothing is left", calls: []string{"adb devices"}, absent: []string{"emu kill", "pkill"}},
+		{name: "one that goes on its own was not left", left: []string{"emulator", "leaving"},
+			calls: []string{"adb devices"}, absent: []string{"emu kill", "pkill"}},
+		{name: "one that is there where adb answers nothing is ended by its process", left: []string{"emulator", "noadb"},
+			calls: []string{"pgrep -f qemu-system", "pkill -KILL -f qemu-system"}, says: "::warning::"},
+		{name: "nothing is left where adb answers nothing", left: []string{"noadb"},
+			calls: []string{"pgrep -f qemu-system"}, absent: []string{"emu kill", "pkill"}},
 		{name: "an emulator that answers is asked to end", left: []string{"emulator"},
 			calls: []string{"adb -s emulator-5554 emu kill"}, absent: []string{"pkill"}, says: "::warning::"},
 		{name: "one that answers no longer is ended by its process", left: []string{"emulator", "stubborn"},
@@ -85,6 +99,7 @@ func TestTheStepThatStopsAnEmulatorThatASessionLeftStopsItAndOnlyIt(t *testing.T
 			files := map[string]string{
 				filepath.Join(root, "shared", "scripts", "phone-emulator-stop.sh"): script,
 				filepath.Join(root, "sdk", "platform-tools", "adb"):                stopAdb,
+				filepath.Join(root, "bin", "pgrep"):                                stopPgrep,
 				filepath.Join(root, "bin", "pkill"):                                stopPkill,
 			}
 			for _, name := range test.left {
@@ -106,6 +121,7 @@ func TestTheStepThatStopsAnEmulatorThatASessionLeftStopsItAndOnlyIt(t *testing.T
 			command.Env = []string{
 				"PATH=" + filepath.Join(root, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 				"ANDROID_HOME=" + filepath.Join(root, "sdk"),
+				"EMULATOR_STOP_GRACE=1",
 				"EMULATOR_STOP_WAIT=1",
 				"FAKES=" + fakes,
 			}

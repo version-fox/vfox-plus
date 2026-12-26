@@ -32,10 +32,17 @@ const (
 )
 
 // vfoxWrites plays what vfox does to the .vfox.toml of a project that it uses a version in, or takes one out of, which the fake vfox does
-// not: it keeps no state. The undo of the application puts a project back only while its file still asks for the version that the change
-// set, so the files have to say what vfox would have made of them.
+// not of itself: it keeps no state (vfoxWillWrite has it do so as a use runs). The undo of the application puts a project back only while
+// its file still asks for the version that the change set, so the files have to say what vfox would have made of them.
 func vfoxWrites(s *appsession.Session, folder, content string) {
 	s.Check(os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o644) == nil, "the .vfox.toml of "+filepath.Base(folder)+" can be written")
+}
+
+// vfoxWillWrite is what the next `vfox use --project` in the folder leaves in its .vfox.toml (fakevfox.ProjectFileNext). vfox writes it
+// before it ends, and the application reads it there at once, which its undo compares the file with: writing it after the use would be late.
+func vfoxWillWrite(s *appsession.Session, folder, content string) {
+	s.Check(os.WriteFile(filepath.Join(folder, fakevfox.ProjectFileNext), []byte(content), 0o644) == nil,
+		"what vfox writes in "+filepath.Base(folder)+" can be said")
 }
 
 // groupsScenario is a group of projects, from its making to its undoing: it is named, the two projects join it, a version is set
@@ -71,6 +78,8 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 		fmt.Sprintf("the group holds alpha and beta, in the order that they joined: %v", backend.Projects))
 
 	s.Step("a version is set for the group")
+	vfoxWillWrite(s, projects.alpha, alphaUsed)
+	vfoxWillWrite(s, projects.beta, betaUsed)
 	before := len(s.Calls())
 	setGroupVersion(s, "backend", "nodejs", "22.21.0")
 	s.WaitForSnack("Using nodejs@22.21.0 in 2 projects.")
@@ -89,10 +98,6 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 	s.Step("undoing it puts each project back on what it asked for")
 	s.PressDialogKey("close")
 	s.WaitForKeyGone("group-set-version")
-	// The files say what the version that was used there is, as vfox leaves them: the undo reads them anew, and puts back only a project
-	// that still asks for it.
-	vfoxWrites(s, projects.alpha, alphaUsed)
-	vfoxWrites(s, projects.beta, betaUsed)
 	before = len(s.Calls())
 	s.ClickSnackAction("nodejs@22.21.0 is used in 2 projects.", "Undo")
 	undone := s.WaitForCalls("the projects put back", before, 2, func(call fakevfox.Call) bool {

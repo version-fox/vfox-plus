@@ -1492,7 +1492,9 @@ jobs:
           fi
       - name: Test the kit
         # The components measure the text and wrap by what they measure, whatever it is set in: what their tests hold is the
-        # same on every platform. It runs when the census did not pass, too, so that a run says both.
+        # same on every platform, but for what compares a label that rolls a number with the plain text of it, which holds only
+        # where the digits of the font are all as wide and is skipped where they are not (the fonts of Windows and macOS). It
+        # runs when the census did not pass, too, so that a run says both.
         if: ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         working-directory: mygo
         shell: bash

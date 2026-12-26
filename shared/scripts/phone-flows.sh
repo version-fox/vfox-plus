@@ -298,7 +298,9 @@ run_session() {
   # The plan session applies a plan and undoes it, and the undo takes back only what it sees the plan add in what vfox lists, so the
   # fake vfox of its computer remembers what it is asked to add (--remember). The scan session changes nothing that vfox lists.
   if [ "$mode" = plan ]; then
-    shared/scripts/phone-desktop.sh --remember profiles "$name" || return
+    # What the plan does is said as it ends, for eight seconds, and a read of the screen of an emulator takes seconds of them: the fake
+    # vfox takes long enough over adding the plugin that the check is reading the screen by then.
+    VFOX_PLUS_FAKE_ADD_DELAY=20 shared/scripts/phone-desktop.sh --remember profiles "$name" || return
   else
     shared/scripts/phone-desktop.sh profiles "$name" || return
   fi

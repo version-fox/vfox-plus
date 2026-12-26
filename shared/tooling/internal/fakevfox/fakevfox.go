@@ -81,9 +81,18 @@ func Run(args []string) error {
 // hasProjectFile reports whether the folder is that of a project, which has the
 // .vfox.toml that `vfox current` reads there.
 func hasProjectFile(folder string) bool {
-	info, err := os.Stat(filepath.Join(folder, ".vfox.toml"))
+	return isFile(filepath.Join(folder, ".vfox.toml"))
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
 }
+
+// ProjectFileNext is the file that a scenario writes in the folder of a project to say what its .vfox.toml is once the next `vfox use
+// --project` there is done. vfox writes the version into that file before it ends, and the application reads it there at once (see
+// VfoxTask.Wrote of mygo/state); the fake vfox writes no project file, so it does where the scenario says what the file is then.
+const ProjectFileNext = ".vfox.toml.next"
 
 // runCommand executes the fake vfox command with args, writing standard
 // output to out and standard error to errOut, and returns the exit code the
@@ -289,12 +298,22 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			reply("use-without-hook")
 			return 1
 		}
+		if args[1] == "--project" {
+			if next := filepath.Join(wd, ProjectFileNext); isFile(next) {
+				if err := os.Rename(next, filepath.Join(wd, ".vfox.toml")); err != nil {
+					fmt.Fprintln(errOut, err)
+					return 1
+				}
+			}
+		}
 		fmt.Fprintf(out, "Now using %s.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "unuse ") && len(args) >= 3:
 		fmt.Fprintf(out, "Unset %s successfully.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "add ") && len(args) >= 2:
+		// A plugin is added once it has been fetched: one that is cancelled on the way is not.
+		time.Sleep(addDelay())
 		if code := remember(args, errOut); code != 0 {
 			return code
 		}
@@ -378,6 +397,20 @@ func showFile(path string, w io.Writer) {
 		return
 	}
 	_, _ = w.Write(DecodePercentB(string(data)))
+}
+
+// AddDelayVariable is how long the fake vfox takes to add a plugin, in seconds (none where it is not set), for a scenario that has
+// to see the task run: what the application says as it ends stays for seconds, and a check that reads the screen of a slow emulator
+// has to be reading it by then (phone-flows.sh).
+const AddDelayVariable = "VFOX_PLUS_FAKE_ADD_DELAY"
+
+// addDelay is what AddDelayVariable asks for: none where it says no number, or one below zero.
+func addDelay() time.Duration {
+	f, err := strconv.ParseFloat(os.Getenv(AddDelayVariable), 64)
+	if err != nil || f <= 0 {
+		return 0
+	}
+	return time.Duration(f * float64(time.Second))
 }
 
 // fakeDelay returns how long to pause between install progress updates,

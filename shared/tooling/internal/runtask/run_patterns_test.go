@@ -203,7 +203,7 @@ func workflowStep(t *testing.T, workflow, name string) ciStep {
 // allocationFloors is how many tests the pattern of the step that holds the motion to what a frame allocates selects in each package
 // that the step runs, by its path below mygo, as the tests were when the step was written: the pulse of a row, the calm mark, the awake
 // tiles and the pages of the plugins, the plan, the clip of a fill and the parts of a task, the controls and the clock of the kit.
-var allocationFloors = map[string]int{"ui": 5, "ui/pages": 2, "ui/kit": 4}
+var allocationFloors = map[string]int{"ui": 5, "ui/pages": 2, "ui/kit": 6}
 
 // The step of the job screens that holds the motion to what a frame allocates runs the tests by a pattern of their names, since they skip
 // under the race detector, which the job unit runs the packages with: it is the only job that runs them. A test that the pattern stops

@@ -20,42 +20,52 @@
 # it, or wait on one that answers no longer.
 #
 # Usage: ANDROID_HOME=SDK shared/scripts/phone-emulator-stop.sh
-# EMULATOR_STOP_WAIT is how many seconds each of the two ways is waited for (30), which the test of the script shortens.
+# EMULATOR_STOP_GRACE is how many seconds an emulator that is on its way out is given to be gone before it counts as left
+# running (10), and EMULATOR_STOP_WAIT how many each of the two ways to stop it is waited for (30); the test of the script
+# shortens both.
 
 set -euo pipefail
 
 adb="${ANDROID_HOME:?the Android SDK}/platform-tools/adb"
+grace="${EMULATOR_STOP_GRACE:-10}"
 wait="${EMULATOR_STOP_WAIT:-30}"
 
-# listed says whether adb lists an emulator on the port that the runner starts its emulator on.
+# listed says whether there is an emulator to stop: adb lists one on the port that the runner starts its emulator on, or, where
+# adb does not answer, which says nothing of what runs, the process of an emulator is there.
 listed() {
-  case "$(timeout 20 "$adb" devices 2>/dev/null || true)" in
-  *emulator-5554*) return 0 ;;
-  *) return 1 ;;
-  esac
+  local devices
+  if devices="$(timeout 20 "$adb" devices 2>/dev/null)"; then
+    case "$devices" in
+    *emulator-5554*) return 0 ;;
+    *) return 1 ;;
+    esac
+  fi
+  pgrep -f qemu-system >/dev/null
 }
 
-# gone waits up to $wait seconds for adb to list it no longer.
+# gone waits up to $1 seconds for there to be none.
 gone() {
-  local until=$((SECONDS + wait))
+  local until=$((SECONDS + $1))
   while listed; do
     if [ "$SECONDS" -ge "$until" ]; then return 1; fi
     sleep 1
   done
 }
 
-if ! listed; then
+# The runner ends its emulator with `emu kill`, which does not wait for it to be gone: one that goes on its own in a moment was
+# not left running.
+if gone "$grace"; then
   exit 0
 fi
 echo "::warning::the emulator of a session before is still running: stopping it"
 timeout 10 "$adb" -s emulator-5554 emu kill || true
-if gone; then
+if gone "$wait"; then
   exit 0
 fi
 # One that does not answer is ended by its process.
 pkill -KILL -f qemu-system || true
-if gone; then
+if gone "$wait"; then
   exit 0
 fi
-echo "::error::the emulator of a session before is still listed"
+echo "::error::the emulator of a session before is still running"
 exit 1

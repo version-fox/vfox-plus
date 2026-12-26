@@ -41,7 +41,6 @@ package measureapk
 // The messages are looked for in English and in Chinese, as every check does, though the run is in English.
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -101,12 +100,15 @@ const (
 	// planPickRows are the rows of the screen that the card of the plugin is scrolled into: under the bar, the search and the
 	// filters of the registry, and above the bottom of the screen.
 	planPickRowsTop, planPickRowsBottom = 700, 1900
-	// planWait is how long the tool waits for the tasks of the plan to end and the message of it to show: the fake vfox takes
-	// a second over a command, and the app asks every two seconds (planPoll).
+	// planWait is how long the tool waits for the tasks of the plan to end and the message of it to show: the fake vfox takes 20
+	// seconds over adding the plugin (phone-flows.sh), so that the screen is being read by the time the message comes, and the app
+	// asks every two seconds (planPoll).
 	planWait = 90 * time.Second
 	// planLook is the pause between two reads of the screen while the message of the plan is waited for: the message stays for eight
-	// seconds (mygo/ui/kit: actionTimeout), and a read takes one or two.
-	planLook = 500 * time.Millisecond
+	// seconds (mygo/ui/kit: actionTimeout), and a read takes a few of them. planAgain is the pause before the read that follows one
+	// that has the button, which only asks whether it has come to rest.
+	planLook  = 500 * time.Millisecond
+	planAgain = 100 * time.Millisecond
 )
 
 // planRunsAndUndoes is --check-plan, as the documentation of this file says.
@@ -247,9 +249,13 @@ func (s *session) awaitUndo(c config) (element, error) {
 			if hasLabel(last.elements, addTaskDone) {
 				missed = ": the task is done, so the message that stays for eight seconds was missed"
 			}
-			return element{}, errors.New(fmt.Sprintf("no message that the plan is done with its Undo within %s%s: the screen has %s", planWait, missed, labelsOf(last.elements)))
+			return element{}, fmt.Errorf("no message that the plan is done with its Undo within %s%s: the screen has %s", planWait, missed, labelsOf(last.elements))
 		}
-		s.sleep(planLook)
+		pause := planLook
+		if before != nil {
+			pause = planAgain
+		}
+		s.sleep(pause)
 	}
 }
 
