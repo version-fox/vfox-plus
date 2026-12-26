@@ -483,6 +483,43 @@ describe("the numbers of the section of what needs attention", () => {
     });
   });
 
+  describe("the line that says what was read and still needs attention", () => {
+    const readOnes = (n: number) => newOnes(n).map((notice) => asRead(notice));
+    /** The line, as the page draws it: the words whole, then those with the number in a counter. */
+    const drawnLine = (before: string, n: number, after: string) =>
+      `<span class="countspoken">${before}${n}${after}</span><span aria-hidden="true">${before}<span class="countnum" ${n}></span>${after}</span>`;
+
+    it("is named by the whole line, with the number rolled among the words, in either language, for one and for many", () => {
+      withNotices(...readOnes(1));
+      expect(flat(overviewPage())).toContain(drawnLine("Nothing new. ", 1, " notice that you marked as read still needs attention."));
+      withNotices(...readOnes(2));
+      expect(flat(overviewPage())).toContain(drawnLine("Nothing new. ", 2, " notices that you marked as read still need attention."));
+      setLang("zh");
+      expect(flat(overviewPage())).toContain(drawnLine("没有新事项。你标为已读的 ", 2, " 项仍需处理。"));
+    });
+
+    it.each<[from: number, to: number]>([
+      [1, 2],
+      [2, 1],
+      [9, 10],
+      [10, 9],
+    ])("rolls the number from %i to %i frame after frame, in the one element that the page keeps", (from, to) => {
+      withNotices(...readOnes(from));
+      const [host] = draw();
+      expect(spokenOf(host)).toBe(String(from));
+      expect(rolls(host)).toBe(false);
+      withNotices(...readOnes(to));
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+    });
+
+    it("says that nothing needs attention, with no number, where nothing was read", () => {
+      withNotices();
+      expect(flat(overviewPage())).toContain("Nothing needs attention.");
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+  });
+
   describe("the button that folds the ignored findings", () => {
     it("is named by the whole label, with the number rolled among the words that are seen, in either language, for one and for many", () => {
       ignoring(1);

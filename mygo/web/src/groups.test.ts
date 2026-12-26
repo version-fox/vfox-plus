@@ -15,11 +15,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { api, ApiError, messageOf, refused, showError, snack, type Group, type Task } from "./api";
+import { api, apiIn, ApiError, messageOf, refused, showError, snack, type Group, type Task } from "./api";
 import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { drawn } from "./fake-page";
 import { changing, createGroup, deleteGroup, groupMenuItems, groupOfProject, groupSection, groupSummary, joinGroup, leaveGroup, problemText, useInGroup } from "./groups";
-import { loadGroups, reloadProjects, taskReadsSoFar } from "./data";
+import { loadTasks, reloadProjectsOf, taskReadsSoFar } from "./data";
 import { setLang, t } from "./i18n";
 import { navigate } from "./router";
 import { forgetRows } from "./row-memory";
@@ -30,11 +30,17 @@ const heard = vi.hoisted(() => ({ listener: (_tasks: never[], _read: number) => 
 /** Hands the page a list of the tasks, which was asked for after the computer answered what the test queued, unless `read` says which read it was. */
 const taskListener = (tasks: Task[], read = taskReadsSoFar() + 1) => heard.listener(tasks as never[], read);
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(() => vi.fn()), showError: vi.fn() }));
+vi.mock("./api", async (original) => {
+  const api = vi.fn();
+  // What is asked about an environment that is named is asked of `api` too, so that what the computer answers is told in one place.
+  return { ...(await original<typeof import("./api")>()), api, apiIn: vi.fn(async (_environment: string, path: string, opts?: RequestInit) => api(path, opts)), snack: vi.fn(() => vi.fn()), showError: vi.fn() };
+});
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadGroups: vi.fn(async () => null),
+  loadTasks: vi.fn(async () => null),
   reloadProjects: vi.fn(async () => state.projects),
+  reloadProjectsOf: vi.fn(async () => state.projects),
   onTasks: (listener: (tasks: Task[], read: number) => void) => void (heard.listener = listener),
 }));
 vi.mock("./tasks", async (original) => ({ ...(await original<typeof import("./tasks")>()), queueTask: vi.fn(async () => null), cancelTask: vi.fn() }));
@@ -51,6 +57,8 @@ beforeEach(() => {
   vi.mocked(snack).mockClear();
   vi.mocked(showError).mockReset();
   vi.mocked(queueTask).mockClear();
+  vi.mocked(apiIn).mockClear();
+  vi.mocked(reloadProjectsOf).mockClear();
   vi.mocked(navigate).mockClear();
   state.groups = [web];
   state.projects = { projects: [], suggestions: [] };
@@ -312,6 +320,40 @@ describe("changing the groups", () => {
     state.groups = [web];
     expect(await putBack("ghost", [web])).toEqual({ name: "ghost", projects: [], versions: {}, index: 1 });
   });
+
+  // The computer makes a change of the groups and cannot write the settings that say so (500 settingsNotSaved, pair/groups.go): the page said the
+  // error as of a change that was refused, offered nothing, and held the groups as they were, while the computer held the change. It is said, and
+  // the page goes on as for a change that was saved, as the desktop does (mygo/ui/groups.go).
+  const unsavedWords = "vfox+ made the change and could not save the settings.";
+  /** Has the computer make every change that is asked of it and not save it, and answer `now` as the groups that it holds. */
+  const notSaved = (now: Group[] | null) =>
+    vi.mocked(api).mockImplementation(async (_path: string, init?: RequestInit) => {
+      if (init?.method) throw new ApiError(unsavedWords, 500, "settingsNotSaved");
+      if (!now) throw new ApiError("connection lost", 0);
+      return { groups: now };
+    });
+
+  it("goes on where the computer made a change and could not save it: says so, reads the groups, and offers the Undo of the change", async () => {
+    const joined: Group = { ...web, projects: [...web.projects, { path: "/work/c", name: "c" }] };
+    notSaved([joined]);
+    await joinGroup("web", "/work/c");
+    expect(showError).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.groups).toEqual([joined]);
+    expect(vi.mocked(snack).mock.lastCall!.slice(0, 2)).toEqual(["c joined web.", t("actionUndo")]);
+    vi.mocked(api).mockClear();
+    undoOf()();
+    expect(api).toHaveBeenCalledWith("/api/groups/members?path=%2Fwork%2Fc", { method: "DELETE" });
+  });
+
+  it("closes what asked for a change that the computer made and could not save, also where the groups cannot be read after it", async () => {
+    notSaved(null);
+    // Null is what a change that was taken answers, which closes the dialog that asked for it.
+    expect(await createGroup("api")).toBeNull();
+    expect(showError).toHaveBeenCalledTimes(1);
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.groups).toEqual([web]);
+  });
 });
 
 // A message that says what became of a project is read beside the list of its group, which has both of two projects of one name: it tells them
@@ -509,6 +551,20 @@ describe("using a version in a group", () => {
     expect(await useInGroup("gone", "node", "20")).toBe("No such group.");
   });
 
+  // The tasks may all have ended, and been read on an event of theirs, before the answer that queued them: no event comes after that, so that the
+  // group stayed busy and offered no Undo until the next event of a task. The list is asked for once they are queued.
+  it("asks for the list of the tasks once they are queued, which tells of those that ended before the answer came", async () => {
+    vi.mocked(api).mockResolvedValue({ tasks: [{ id: 31 }], skipped: [], before: { "/work/a": "18" } });
+    vi.mocked(loadTasks).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      taskListener([task(31, "/work/a", "succeeded")]);
+      return [];
+    });
+    expect(await useInGroup("web", "node", "20")).toBeNull();
+    await vi.waitFor(() => expect(vi.mocked(snack).mock.lastCall![1]).toBe(t("actionUndo")));
+    expect(changing("web")).toBe(false);
+  });
+
   // Queues the change as the computer answers it, has its tasks end and the projects use 20 as the change made them, and gives the Undo
   // that the snack bar offers then.
   const ended = async (answer: Record<string, unknown>, ends = ["/work/a", "/work/c"]) => {
@@ -523,7 +579,8 @@ describe("using a version in a group", () => {
     vi.mocked(api).mockReset();
     answer();
     vi.mocked(queueTask).mockClear();
-    vi.mocked(loadGroups).mockResolvedValueOnce(now);
+    vi.mocked(apiIn).mockClear();
+    vi.mocked(reloadProjectsOf).mockClear();
   };
   // Presses Undo where the page reads `now` as the groups, and waits until it has done what it does: everything that it waits for is a
   // mock that answers at once, so a turn of the clock is long enough.
@@ -560,10 +617,21 @@ describe("using a version in a group", () => {
 
   it("says why the computer refused to put the version back, in its words", async () => {
     vi.mocked(showError).mockReset();
-    await press(await ended({ before: { "/work/a": "18" }, remembered: "18" }), [{ ...web, versions: { node: "20" } }], () =>
-      vi.mocked(api).mockRejectedValue(new ApiError("No such group.", 404, "noSuchGroup")),
+    const now = [{ ...web, versions: { node: "20" } }];
+    await press(await ended({ before: { "/work/a": "18" }, remembered: "18" }), now, () =>
+      vi.mocked(api).mockImplementation(async (path) => {
+        if (path === "/api/groups/versions") throw new ApiError("No such group.", 404, "noSuchGroup");
+        return { groups: now };
+      }),
     );
     expect(showError).toHaveBeenCalledWith("No such group.");
+  });
+
+  it("says why the groups could not be read, and writes nothing that it did not read", async () => {
+    vi.mocked(showError).mockReset();
+    await press(await ended({ before: { "/work/a": "18" }, remembered: "18" }), [web], () => vi.mocked(api).mockRejectedValue(new ApiError("The connection was lost.", 0)));
+    expect(showError).toHaveBeenCalledWith("The connection was lost.");
+    expect(put()).toBeUndefined();
   });
 
   // The projects as the page reads them after the change: each asks for 20 of node, which is what the change gave it.
@@ -618,12 +686,13 @@ describe("using a version in a group", () => {
   const stays = () => expect(vi.mocked(snack).mock.lastCall!.slice(1)).toEqual([undefined, undefined, true]);
 
   it.each([
-    ["en", "Not undone for a, c, d, e: changed since then"],
-    ["zh", "未撤销 a、c、d、e：这期间又被改过"],
-  ] as const)("names the projects that were changed since, whatever changed them, where nothing else was left as it is (%s)", async (language, message) => {
+    ["en", "Not undone for a, c, e: changed since then\nNot undone for d: removed from the list since then"],
+    ["zh", "未撤销 a、c、e：这期间又被改过\n未撤销 d：这期间已从列表移除"],
+  ] as const)("names the projects that were changed since, whatever changed them, and apart those removed from the list (%s)", async (language, message) => {
     setLang(language);
-    // All were read before the change. Since then /work/a was set to another version, /work/c has no node any more, /work/d is not on the page
-    // and /work/e cannot be read: none asks for what the change set, which is all that the undo takes back.
+    // All were read before the change. Since then /work/a was set to another version, /work/c has no node any more, /work/d was removed from the
+    // list, whose file the page cannot read, and /work/e cannot be read: none is known to ask for what the change set, which is all that the undo
+    // takes back.
     const ends = ["/work/a", "/work/c", "/work/d", "/work/e"];
     const undo = await ended({ before: { "/work/a": "18", "/work/c": "17", "/work/d": "16", "/work/e": "" } }, ends);
     reading(["/work/a", "a", rows({ required: "21" })], ["/work/c", "c", []], ["/work/e", "e", rows({ required: "20" }), { error: "unreadable" }]);
@@ -648,6 +717,19 @@ describe("using a version in a group", () => {
     vi.mocked(snack).mockClear();
     await press(undo, [web]);
     expect(said()).toEqual([message]);
+  });
+
+  it("compares the file of each project with what vfox wrote there for the name of the change, and not with the name", async () => {
+    // The computer has `lts` stand for 22.21.0: the tasks say what vfox wrote in each file, and /work/c was changed to `lts` by hand since.
+    vi.mocked(api).mockResolvedValue({ tasks: [{ id: 41 }, { id: 42 }], skipped: [], before: { "/work/a": "18", "/work/c": "17" } });
+    await useInGroup("web", "node", "lts");
+    taskListener(["/work/a", "/work/c"].map((path, at) => ({ ...task(41 + at, path, "succeeded"), version: "lts", wrote: "22.21.0" })));
+    const undo = undoOf();
+    reading(["/work/a", "a", rows({ required: "22.21.0" })], ["/work/c", "c", rows({ required: "lts" })]);
+    vi.mocked(snack).mockClear();
+    await press(undo, [web]);
+    expect(vi.mocked(queueTask).mock.calls.map(([request]) => request)).toEqual([{ operation: "use", sdk: "node", version: "18", scope: "project", path: "/work/a" }]);
+    expect(said()).toEqual(["Not undone for c: changed since then"]);
   });
 
   it.each([
@@ -686,6 +768,28 @@ describe("using a version in a group", () => {
     await press(undo, [web]);
     expect(vi.mocked(queueTask).mock.calls.map(([request]) => request.path)).toEqual(["/work/c"]);
     // One message of two lines, and not two messages: the snack bar keeps the line break.
+    expect(said()).toEqual([message]);
+    stays();
+  });
+
+  // What the computer read of a project and cannot write back as it was, such as a partial version of a .tool-versions, is not what it did not
+  // read: the two are said apart, with the projects told apart over both, and neither is put back.
+  it.each([
+    ["en", "Not undone for a: what was used before was not read\nNot undone for c: the version used before can't be written back\nNot undone for e: changed since then"],
+    ["zh", "未撤销 a：之前用的版本没有读到\n未撤销 c：之前用的版本无法原样写回\n未撤销 e：这期间又被改过"],
+  ] as const)("says that a version cannot be written back apart from what was not read, and puts neither back (%s)", async (language, message) => {
+    setLang(language);
+    const ends = ["/work/a", "/work/c", "/work/d", "/work/e"];
+    const undo = await ended({ before: { "/work/d": "17", "/work/e": "16" }, unwritable: { "/work/c": true } }, ends);
+    reading(
+      ["/work/a", "a", rows({ required: "20" })],
+      ["/work/c", "c", rows({ required: "20" })],
+      ["/work/d", "d", rows({ required: "20" })],
+      ["/work/e", "e", rows({ required: "21" })],
+    );
+    vi.mocked(snack).mockClear();
+    await press(undo, [web]);
+    expect(vi.mocked(queueTask).mock.calls.map(([request]) => request.path)).toEqual(["/work/d"]);
     expect(said()).toEqual([message]);
     stays();
   });
@@ -800,7 +904,7 @@ describe("using a version in a group", () => {
   // Has the computer not answer what the page asks of it for the projects until `answer` is called, as it does not at once on a network.
   const holdReading = () => {
     const held = { asked: false, answer: () => {} };
-    vi.mocked(reloadProjects).mockImplementationOnce(
+    vi.mocked(reloadProjectsOf).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           held.asked = true;
@@ -823,10 +927,10 @@ describe("using a version in a group", () => {
     vi.mocked(snack).mockClear();
     arm([web]);
     undo();
-    // At the press, with the projects asked for and not answered: all that is said is that it is going on, which stays until it is taken away
-    // and goes with the environment that is shown, as the Undo that was offered does.
+    // At the press, with the projects asked for and not answered: all that is said is that it is going on, which stays until it is taken away,
+    // also where the environment that is shown is switched, as the undo goes on there.
     expect(held.asked).toBe(true);
-    expect(vi.mocked(snack).mock.calls).toEqual([[going, undefined, undefined, true, true]]);
+    expect(vi.mocked(snack).mock.calls).toEqual([[going, undefined, undefined, true]]);
     const [dismissed] = taking();
     expect(dismissed).not.toHaveBeenCalled();
     held.answer();
@@ -851,7 +955,7 @@ describe("using a version in a group", () => {
   ] as const)("takes that it is undoing away where the projects could not be read, and says that nothing was checked in its place (%s)", async (language, message) => {
     setLang(language);
     const undo = await ended({ before: { "/work/a": "18" } }, ["/work/a"]);
-    vi.mocked(reloadProjects).mockResolvedValueOnce(null);
+    vi.mocked(reloadProjectsOf).mockResolvedValueOnce(null);
     vi.mocked(snack).mockClear();
     await press(undo, [web]);
     expect(queueTask).not.toHaveBeenCalled();
@@ -862,24 +966,94 @@ describe("using a version in a group", () => {
     expect(Math.max(...dismissed.mock.invocationCallOrder)).toBeLessThan(spokeAt());
   });
 
-  it("takes that it is undoing away, and says nothing, where the environment was switched while it read the projects", async () => {
-    const undo = await ended({ before: { "/work/a": "18" } }, ["/work/a"]);
-    const held = holdReading();
-    vi.mocked(snack).mockClear();
-    arm([web]);
-    undo();
+  // The desktop goes on with the Undo in the environment of the change, whatever its window shows by then (`groupUsed` of mygo/ui/groups.go keeps the
+  // model of it), and so does the page: every request is about that environment, and the page of the tasks is not gone to where another one is shown.
+  // (The addresses of the requests are checked as they are sent in groups-undo-environment.test.ts.)
+  const ORIGINAL = "wsl:Ubuntu";
+  /** Runs `body` in the environment of the change, which may switch the one that is shown, and shows the one that was shown before again. */
+  const inOriginal = async (body: () => Promise<void>) => {
     const shown = state.environment;
-    state.environment = "elsewhere";
+    state.environment = ORIGINAL;
     try {
-      held.answer();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await body();
     } finally {
       state.environment = shown;
     }
-    // Nothing is put back in the environment that is shown now, and nothing is said of it there.
-    expect(queueTask).not.toHaveBeenCalled();
-    expect(said()).toEqual([]);
-    expect(taking()[0]).toHaveBeenCalledTimes(1);
+  };
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  // Which environment each request of the Undo was about: the reading of the projects, the tasks, and the requests about the groups.
+  const where = () => ({
+    projects: vi.mocked(reloadProjectsOf).mock.calls.map(([environment]) => environment),
+    tasks: vi.mocked(queueTask).mock.calls.map(([request, environment]) => [request.path, environment]),
+    groups: vi.mocked(apiIn).mock.calls.map(([environment, path, opts]) => [environment, (opts?.method ?? "GET") + " " + path]),
+  });
+  const both = (first = "/work/a", second = "/work/c") => ({
+    projects: [ORIGINAL],
+    tasks: [
+      [first, ORIGINAL],
+      [second, ORIGINAL],
+    ],
+    groups: [
+      [ORIGINAL, "GET /api/groups"],
+      [ORIGINAL, "PUT /api/groups/versions"],
+    ],
+  });
+
+  it.each([
+    ["while it reads the projects", () => vi.mocked(reloadProjectsOf).mockImplementationOnce(async () => ((state.environment = "elsewhere"), state.projects)), 0],
+    [
+      "between two tasks",
+      () =>
+        vi.mocked(queueTask).mockImplementationOnce(async () => {
+          state.environment = "elsewhere";
+          return null;
+        }),
+      0,
+    ],
+    [
+      "while the groups are read",
+      () =>
+        vi.mocked(apiIn).mockImplementationOnce(async () => {
+          state.environment = "elsewhere";
+          return { groups: [{ ...web, versions: { node: "20" } }] };
+        }),
+      1,
+    ],
+  ] as const)("goes on in the environment of the change where the one that is shown is switched %s", async (_, switches, went) => {
+    await inOriginal(async () => {
+      const undo = await ended({ before: { "/work/a": "18", "/work/c": "17" }, remembered: "18" });
+      arm([{ ...web, versions: { node: "20" } }]);
+      vi.mocked(snack).mockClear();
+      switches();
+      undo();
+      await tick();
+      expect(where()).toEqual(both());
+      // The page of the tasks is that of the environment that is shown, which the tasks of the Undo are not of where it was switched before them.
+      expect(navigate).toHaveBeenCalledTimes(went);
+      expect(said()).toEqual([]);
+      expect(taking()[0]).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each([
+    ["en", "Not undone for c: what was used before was not read"],
+    ["zh", "未撤销 c：之前用的版本没有读到"],
+  ] as const)("says what it left as it is once it is done, where the environment was switched meanwhile (%s)", async (language, message) => {
+    setLang(language);
+    await inOriginal(async () => {
+      const undo = await ended({ before: { "/work/a": "18" } });
+      asking(["/work/a", "a"], ["/work/c", "c"]);
+      arm([web]);
+      vi.mocked(snack).mockClear();
+      const held = holdReading();
+      undo();
+      state.environment = "elsewhere";
+      held.answer();
+      await tick();
+      expect(where().tasks).toEqual([["/work/a", ORIGINAL]]);
+      expect(said()).toEqual([message]);
+      stays();
+    });
   });
 
   // What the computer answers where it is asked to put back a version that vfox takes none of (a project may hold `22.*` in its file), read as

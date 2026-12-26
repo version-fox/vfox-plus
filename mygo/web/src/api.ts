@@ -137,8 +137,9 @@ export interface PlanSkipped {
   /** The command that the task ran. */
   line: string;
   /**
-   * Why: `unknown` where what was there before the task was not read, `ambiguous` for an installation that did not add exactly one
-   * version, and `invalid` for a name that vfox does not take. A computer that is newer may say another.
+   * Why: `unknown` where what was there before the task was not read, `unwritable` where what a use replaced cannot be written back as
+   * it was, `ambiguous` for an installation that did not add exactly one version, and `invalid` for a name that vfox does not take. A
+   * computer that is newer may say another.
    */
   reason: string;
   /** The reason in words, in English; for `invalid` what vfox said. */
@@ -172,9 +173,11 @@ export interface GroupUse {
   skipped: GroupMember[];
   /**
    * What each queued project asked for before, by its folder: the version, or "" for a project that asked for nothing. A project that
-   * is not here was not read, so that nothing is known of what it used, and Undo leaves it as it is.
+   * is not here was not read, or asked for a version that cannot be written back as it was (`unwritable`), so that Undo leaves it as it is.
    */
   before: Record<string, string>;
+  /** The queued projects whose version before was read and cannot be written back as it was, by their folders; none of them is in `before`. */
+  unwritable?: Record<string, true>;
   /** The projects of `before` that had the option not to create a symlink, by their folders. */
   unlink?: Record<string, true>;
   /** The version that the group held for the plugin before, left out where it held none. */
@@ -565,6 +568,8 @@ export interface Task {
   alias?: string;
   /** The folder of the project that the task works in. */
   path?: string;
+  /** What the file of the project asked for once a use in it succeeded: what vfox wrote for the name of the command. Absent where not read. */
+  wrote?: string;
   progress: number | null;
   errorMessage: string;
   commandLine: string;
@@ -720,6 +725,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Whether the computer put a change of the settings in force and could not write the settings that say so (500 settingsNotSaved): it is used until
+ * vfox+ ends. The change is made, so that the page goes on as for one that was taken, with the Undo where it offers one, and says what failed.
+ */
+export const unsaved = (error: unknown): boolean => error instanceof ApiError && error.code === "settingsNotSaved";
+
 /** What the body of an answer that is an error says: the message in English, and the code and the values that say why, where it has them. */
 export interface Refusal {
   message: string;
@@ -808,13 +819,18 @@ export async function fetchOk(url: string, init: RequestInit): Promise<Response>
   return response;
 }
 
-export async function api(path: string, opts?: RequestInit): Promise<any> {
+export function api(path: string, opts?: RequestInit): Promise<any> {
+  return apiIn(state.environment, path, opts);
+}
+
+/** Sends a request about an environment, whatever the page shows by then, for what goes on there after the page shows another one. */
+export async function apiIn(environment: string, path: string, opts?: RequestInit): Promise<any> {
   const init: RequestInit = {
     ...(opts || {}),
     headers: { "Content-Type": "application/json", ...((opts && opts.headers) || {}) },
     credentials: "same-origin",
   };
-  const r = await fetchOk(scopedPath(path, (init.method || "GET").toUpperCase(), state.environment), init);
+  const r = await fetchOk(scopedPath(path, (init.method || "GET").toUpperCase(), environment), init);
   if (r.status === 204) return null;
   try {
     return await r.json();

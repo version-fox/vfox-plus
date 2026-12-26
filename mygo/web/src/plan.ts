@@ -140,6 +140,7 @@ async function cancelRun(id: string): Promise<void> {
 // pieces; where nothing is left of them but blanks, they are none (the phone does the same).
 function skippedReason(one: PlanSkipped): string {
   if (one.reason === "unknown") return t("planUndoSkipUnknown");
+  if (one.reason === "unwritable") return t("planUndoSkipUnwritable");
   if (one.reason === "ambiguous") return t("planUndoSkipAmbiguous");
   const message = (one.message ?? "").split(/\s+/).filter(Boolean).join(" ");
   return message || t("planUndoSkipUnknown");
@@ -165,7 +166,8 @@ async function undoRun(id: string): Promise<void> {
       const list = listed.join(t("listSeparator"));
       snack(tf("planUndoSkipped", { list }), undefined, undefined, true);
     } else if (!undone.tasks?.length) {
-      snack(t("planUndoneNothing"));
+      // The person has to see that nothing was taken back, so that it stays until it is dismissed, as on the desktop and the phone.
+      snack(t("planUndoneNothing"), undefined, undefined, true);
     }
   } catch (error) {
     showError(messageOf(error));

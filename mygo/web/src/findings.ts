@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type Finding, type RunRequest } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Finding, type RunRequest } from "./api";
 import { countedText } from "./count-text";
 import { loadDoctor, loadNotices } from "./data";
 import { findingSubject, findingTitle, severityText } from "./finding-text";
@@ -154,6 +154,10 @@ function rereadHealth(): void {
 
 const sameFinding = (a: Finding, b: Finding) => findingNoticeId(a) === findingNoticeId(b);
 
+// The rule that hides a finding, as the computer makes it (vfox.RuleOf, mygo/core/vfox/findings.go): the check, then the plugin and the version
+// where the finding is about them, as `vfox doctor --ignore` writes it.
+const ruleOf = (finding: Finding): string => finding.id + (finding.sdk ? ":" + finding.sdk + (finding.version ? "@" + finding.version : "") : "");
+
 // The snack bars whose Undo takes back a rule, by rule: they go once the rule is taken back by another way.
 const ignoreSnacks = new Map<string, () => void>();
 
@@ -164,7 +168,8 @@ async function restore(rule: string, matches: (finding: Finding) => boolean): Pr
     await api("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" });
   } catch (error) {
     showError(messageOf(error));
-    return;
+    // Where the computer took it back and could not write the settings that say so, it is taken back all the same: the page goes on.
+    if (!unsaved(error)) return;
   }
   ignoreSnacks.get(rule)?.();
   ignoreSnacks.delete(rule);
@@ -185,10 +190,16 @@ export async function ignoreFinding(finding: Finding): Promise<void> {
     const answer = (await api("/api/doctor/ignore", { method: "POST", body: JSON.stringify({ id: finding.id, sdk: finding.sdk, version: finding.version }) })) as { rule: string };
     rule = answer.rule;
   } catch (error) {
-    if (environment !== state.environment) return;
-    markIgnored((one) => sameFinding(one, finding), false);
+    if (!unsaved(error)) {
+      if (environment !== state.environment) return;
+      markIgnored((one) => sameFinding(one, finding), false);
+      showError(messageOf(error));
+      return;
+    }
+    // The computer hides it and could not write the settings that say so: it stays hidden until vfox+ ends, and the Undo is offered, as on the
+    // desktop (mygo/ui/ignore.go). The answer holds no rule, which is the one that the computer makes of a finding.
     showError(messageOf(error));
-    return;
+    rule = ruleOf(finding);
   }
   if (environment !== state.environment) return;
   markIgnored((one) => sameFinding(one, finding), true, rule);

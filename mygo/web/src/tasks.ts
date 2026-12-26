@@ -19,7 +19,7 @@
 
 import { html, nothing } from "lit-html";
 import "./tasks.css";
-import { api, ApiError, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
+import { api, ApiError, apiIn, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
 import { countedText } from "./count-text";
 import { loadTasks, taskReadsSoFar } from "./data";
 import { dockSays } from "./dock";
@@ -392,11 +392,12 @@ function writtenBy(request: RunRequest): Written {
 
 // Asks the computer for a task, calls `answered` with what it answers, and reads the tasks, which have it then: until
 // they are read, it counts as asked for.
-async function ask(request: RunRequest, answered: (task: Task | null) => void = () => {}): Promise<void> {
-  const one: Asked = { environment: state.environment, task: writtenBy(request) };
+async function ask(request: RunRequest, answered: (task: Task | null) => void = () => {}, of?: string): Promise<void> {
+  const one: Asked = { environment: of ?? state.environment, task: writtenBy(request) };
   asked.add(one);
   try {
-    const task = (await api("/api/tasks", { method: "POST", body: JSON.stringify(request) })) as Task | null;
+    const send = { method: "POST", body: JSON.stringify(request) };
+    const task = (await (of === undefined ? api("/api/tasks", send) : apiIn(of, "/api/tasks", send))) as Task | null;
     one.id = task?.id;
     answered(task);
     await loadTasks();
@@ -407,11 +408,12 @@ async function ask(request: RunRequest, answered: (task: Task | null) => void = 
 
 /**
  * Queues a task, and answers what the application refused it with, in its words and the language of the page, or null where it
- * took it. A dialog that asked for the task says the refusal where the person typed what it refused.
+ * took it. A dialog that asked for the task says the refusal where the person typed what it refused. `environment` is the one that
+ * the task is for where it is not the shown one.
  */
-export async function queueTask(request: RunRequest): Promise<string | null> {
+export async function queueTask(request: RunRequest, environment?: string): Promise<string | null> {
   try {
-    await ask(request);
+    await ask(request, undefined, environment);
   } catch (error) {
     return messageOf(error);
   }

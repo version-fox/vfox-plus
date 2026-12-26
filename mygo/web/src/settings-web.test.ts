@@ -48,6 +48,9 @@ const leavePort = (value: string) => (bound(page(), 'id="webPort"', "@change=") 
 const portField = () => (bound(page(), 'id="webPort"', ".value=") as { values: string[] }).values[0];
 const puts = () => vi.mocked(api).mock.calls.filter(([path, init]) => path === "/api/web" && init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)));
 const asked = () => vi.mocked(confirmDlg).mock.calls[0];
+// What the computer answers where it put a change in force and could not write the settings that say so.
+const unsavedWords = "vfox+ made the change and could not save the settings.";
+const notSaved = () => new ApiError(unsavedWords, 500, "settingsNotSaved");
 
 beforeEach(() => {
   forgetRows();
@@ -103,6 +106,16 @@ describe("turning other devices off", () => {
     expect(state.web?.remote).toBe(true);
   });
 
+  // The computer turns them off and cannot write the settings that say so: it answers 500 settingsNotSaved and ends the sessions all the same
+  // (pair/webapi.go changeWeb). The page said the error and went on as if they were on, with a session that had ended.
+  it("goes on as for a change that was taken where the computer could not save it, and says that", async () => {
+    vi.mocked(api).mockRejectedValue(notSaved());
+    await switches()[0]();
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(sessionEnded).toHaveBeenCalledWith("Other devices are off, and this browser has lost its connection.");
+    expect(state.web?.remote).toBe(false);
+  });
+
   it("asks in the language of the page", async () => {
     setLang("zh");
     await switches()[0]();
@@ -121,6 +134,15 @@ describe("allowing other devices", () => {
     expect(asked()[0]).toBe("Allow other devices?");
     expect(asked()[3]).toBe(false);
     expect(puts()).toEqual([{ remote: true }]);
+    expect(sessionEnded).not.toHaveBeenCalled();
+  });
+
+  it("shows them as allowed where the computer could not save it, and says that", async () => {
+    state.web = { ...web, remote: false, listening: false };
+    vi.mocked(api).mockRejectedValue(notSaved());
+    await switches()[0]();
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.web?.remote).toBe(true);
     expect(sessionEnded).not.toHaveBeenCalled();
   });
 });
@@ -161,6 +183,17 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(puts()).toEqual([{ port: 9444 }]);
     expect(sessionEnded).toHaveBeenCalledWith("vfox+ listens on port 9444 now, and this browser has lost its connection. Pair it again with a new link.");
+  });
+
+  it("moves to the port where the computer could not save it, says that, and says that this browser lost its connection", async () => {
+    vi.mocked(api).mockRejectedValue(notSaved());
+    typePort("9444");
+    await leavePort("9444");
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(sessionEnded).toHaveBeenCalledWith("vfox+ listens on port 9444 now, and this browser has lost its connection. Pair it again with a new link.");
+    expect(portField()).toBe("9444");
+    // It is no refusal of the port, which the settings would say beside the field.
+    expect(drawn(page())).not.toContain(unsavedWords);
   });
 
   // 409 portUnavailable: nothing was saved, and the device stays paired.

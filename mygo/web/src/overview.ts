@@ -101,7 +101,8 @@ type AttentionRow =
   | { kind: "old" }
   | { kind: "loading" }
   | { kind: "unavailable"; error: string }
-  | { kind: "empty"; text: string };
+  // `count` is the number that the text says, where it says one, which rolls as it changes: the notices that were read and still need attention.
+  | { kind: "empty"; text: string; count?: number };
 
 // The rows of the section as they were drawn last: a notice that leaves it, as it is marked as read, folds away.
 const attentionRows = new RowMemory<AttentionRow>(rowClock);
@@ -128,7 +129,7 @@ function rowsOf(notices: Notice[] | null, list: OverviewList): AttentionRow[] {
   const doctor = doctorRow();
   if (doctor) rows.push(doctor);
   else if (!notices) rows.push(store.error ? { kind: "unavailable", error: store.error } : { kind: "loading" });
-  else if (!rows.length) rows.push({ kind: "empty", text: emptyText(list) });
+  else if (!rows.length) rows.push({ kind: "empty", text: emptyText(list), count: list.read || undefined });
   return rows;
 }
 
@@ -149,7 +150,7 @@ function attentionRow(row: AttentionRow) {
         <span class="grow"><b>${t("noticesLoadError")}</b><span class="muted t-body">${row.error}</span></span>
         <button type="button" class="btn tonal" id="noticesRetry" ?disabled=${state.notices.loading} @click=${() => void loadNotices()}>${t("retry")}</button></div>`;
     default:
-      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.text}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
+      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.count === undefined ? row.text : countedText(row.text, row.count)}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
   }
 }
 

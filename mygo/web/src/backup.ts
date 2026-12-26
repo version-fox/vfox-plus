@@ -19,7 +19,7 @@
 // and plan"; the desktop's mygo/ui/backup.go does the same). They are the computer's, whichever environment is shown.
 
 import { html, nothing } from "lit-html";
-import { api, ApiError, messageOf, showError, snack } from "./api";
+import { api, messageOf, showError, snack, unsaved } from "./api";
 import { notSending, sendRequest } from "./dialog-send";
 import { LANGUAGE_NAMES, t, tf, type Key } from "./i18n";
 import { openSheet } from "./overlay";
@@ -162,9 +162,6 @@ function bundleOf(text: string): unknown {
     throw new Error(t("refusalNotExport"));
   }
 }
-
-/** Whether the computer put a change of the settings in force and could not write the settings that say so (500 settingsNotSaved): it is used until vfox+ ends. */
-const unsaved = (error: unknown): boolean => error instanceof ApiError && error.code === "settingsNotSaved";
 
 /** Reads the file of an export, shows what applying it would change, and applies it where the person says so. */
 export async function importSettings(file: File, changed: () => void): Promise<void> {

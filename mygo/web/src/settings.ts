@@ -20,7 +20,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, ApiError, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
+import { api, confirmDlg, copyText, messageOf, showError, snack, unsaved, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { backupSection } from "./backup";
 import { configSection, forgetKeys } from "./config";
@@ -209,7 +209,16 @@ async function sendWeb(change: Record<string, unknown>): Promise<Error | null> {
 /** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
 export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
   const failure = await sendWeb(change);
-  return failure === null ? null : failure.message;
+  if (failure === null) return null;
+  if (!unsaved(failure)) return failure.message;
+  // The computer put the change in force and could not write the settings that say so (pair/webapi.go changeWeb answers it, and applies a change
+  // that ends the connections all the same): it is said, and the page goes on as for a change that it took. The answer holds no state of the
+  // connections, so that what was asked for is put in force here. The state is not asked for, as that call would be answered with the page of the
+  // pairing where the change ends the sessions; the computer tells of the rest (the event "web").
+  showError(failure.message);
+  if (state.web) state.web = { ...state.web, ...change } as WebState;
+  update();
+  return null;
 }
 
 /** Changes how other devices connect, and says in a message what the computer refused with. */
@@ -228,7 +237,7 @@ async function toggleLight(web: WebState, row: HTMLElement | null): Promise<void
   pulseRow(row);
   const failure = await sendWeb({ lightweight });
   if (failure === null) return;
-  if (failure instanceof ApiError && failure.code === "settingsNotSaved") {
+  if (unsaved(failure)) {
     // The computer changed the mode and could not write the settings that say so (pair/webapi.go changeWeb answers it, with the change in force
     // until vfox+ ends): the switch stays where the computer has it, as the desktop shows it, and the message says that the settings were not kept.
     showError(failure.message);

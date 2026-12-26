@@ -73,6 +73,7 @@ const undo: [string, string?][] = [
   ["listSeparator"],
   ["undoChangedSince"],
   ["undoUnknown"],
+  ["undoUnwritable"],
   ["undoChangedProjects"],
   ["groupUndoMore"],
   ["undoRunning"],
@@ -80,6 +81,7 @@ const undo: [string, string?][] = [
   ["planUndoSkipped"],
   ["planUndoSkip"],
   ["planUndoSkipUnknown"],
+  ["planUndoSkipUnwritable"],
   ["planUndoSkipAmbiguous"],
   ["planUndoSkipMore"],
 ];

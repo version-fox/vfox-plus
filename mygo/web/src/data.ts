@@ -19,7 +19,7 @@
 // The events of the application say what changed, and a burst of them reads each
 // once more, not once for each.
 
-import { api, ApiError, messageOf, showError, type DoctorReport, type Group, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
+import { api, ApiError, apiIn, messageOf, showError, type DoctorReport, type Group, type Inventory, type Notices, type Projects, type Shells, type StorageFolder, type SystemSDKs, type Task } from "./api";
 import { scenePicture } from "./family";
 import { normalizeNotices } from "./notices-model";
 import { update } from "./render";
@@ -95,11 +95,15 @@ export function taskReadsSoFar(): number {
 }
 
 // The reads of the inventory and of the projects are numbered as they are sent. An answer that comes back after a
-// later read was applied is dropped, so that an old answer never shows the state from before a change.
+// later read was applied is not applied, so that an old answer never shows the state from before a change. The call
+// that asked for it gets it all the same where the page shows what a later read said, which is then as new: not where
+// the page shows nothing newer, as where the later read failed.
 let inventorySent = 0;
 let inventoryApplied = 0;
+let inventoryShown = 0;
 let projectsSent = 0;
 let projectsApplied = 0;
+let projectsShown = 0;
 
 // Reads the inventory: what it read, or null where it could not, or where another environment is shown by then.
 async function readInventory(query = ""): Promise<Inventory | null> {
@@ -108,8 +112,11 @@ async function readInventory(query = ""): Promise<Inventory | null> {
   const sent = ++inventorySent;
   try {
     const inventory = normalizeInventory((await api(`/api/inventory${query}`)) as Inventory);
-    if (environment !== state.environment || sent < inventoryApplied) return null;
-    inventoryApplied = sent;
+    if (environment !== state.environment) return null;
+    // As with the projects (readProjects): the event of the reading that a refresh asks for has the page read the inventory again, which may be
+    // answered first.
+    if (sent < inventoryApplied) return sent < inventoryShown ? inventory : null;
+    inventoryApplied = inventoryShown = sent;
     state.inventory = inventory;
     state.inventoryError = "";
     inventoryListeners.forEach((listener) => listener());
@@ -160,15 +167,20 @@ export const loadTasks = coalesced(async (): Promise<Task[] | null> => {
   }
 });
 
-// Reads the projects: what it read, or null where it could not, or where another environment is shown by then.
-async function readProjects(query = ""): Promise<Projects | null> {
-  const environment = state.environment;
+// Reads the projects: what it read, or null where it could not, or where another environment is shown by then. `of` is an environment whose
+// projects are read whatever the page shows, and given in any case, for what goes on there; the page takes them where it still shows that one.
+async function readProjects(query = "", of?: string): Promise<Projects | null> {
+  const environment = of ?? state.environment;
   const sent = ++projectsSent;
   let projects: Projects | null = null;
   try {
-    projects = (await api(`/api/projects${query}`)) as Projects;
-    if (environment !== state.environment || sent < projectsApplied) return null;
-    projectsApplied = sent;
+    const path = `/api/projects${query}`;
+    projects = (await (of === undefined ? api(path) : apiIn(of, path))) as Projects;
+    if (environment !== state.environment) return of === undefined ? null : projects;
+    // A read that was sent later was answered first, as one that an event has the page make while the computer reads what a refresh asked for:
+    // the page keeps that one. What the computer read for this call is still what its caller asked for, which an Undo goes by.
+    if (sent < projectsApplied) return sent < projectsShown ? projects : null;
+    projectsApplied = projectsShown = sent;
     state.projects = projects;
     state.projectsError = "";
     void loadGroups();
@@ -199,6 +211,8 @@ export const loadGroups = coalesced(async (): Promise<Group[] | null> => {
 export const loadProjects = coalesced(() => readProjects(), shownEnvironment);
 /** Reads the projects anew, with what their .vfox.toml files say now: they change by hand, too. */
 export const reloadProjects = coalesced(() => readProjects("?refresh=true"), shownEnvironment);
+/** `reloadProjects` for an environment that the page may no longer show by then, as an Undo that goes on there reads its projects. */
+export const reloadProjectsOf = (environment: string): Promise<Projects | null> => readProjects("?refresh=true", environment);
 
 export const loadDoctor = coalesced(async () => {
   const environment = state.environment;

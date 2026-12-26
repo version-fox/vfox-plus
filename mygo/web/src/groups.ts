@@ -20,9 +20,9 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, showError, snack, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
+import { api, apiIn, messageOf, showError, snack, unsaved, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
 import { countedText } from "./count-text";
-import { loadGroups, onTasks, reloadProjects } from "./data";
+import { loadGroups, loadTasks, onTasks, reloadProjectsOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn } from "./i18n";
 import { flip } from "./motion";
@@ -72,22 +72,33 @@ export function problemText(member: GroupMember): string {
 /** The rows of the groups and of the members of the group that is open, as the page draws them: those that change place as the groups change glide to it. */
 const glidingRows = (): Iterable<HTMLElement> => globalThis.document?.querySelectorAll?.<HTMLElement>("#groupList .item, #groupMembers .item") ?? [];
 
-/** Asks for a change of the groups, which answers them as they are then; what the computer refused with, in its words, or null where it took it. */
-async function change(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown): Promise<string | null> {
-  const environment = state.environment;
+/**
+ * Asks for a change of the groups, which answers them as they are then; what the computer refused with, in its words, or null where it took it.
+ * `of` is the environment of the groups where it is not the shown one, whose groups the page then does not show.
+ */
+async function change(path: string, method: "POST" | "PUT" | "DELETE", body?: unknown, of?: string): Promise<string | null> {
+  const environment = of ?? state.environment;
+  const send = (to: string, init?: RequestInit) => (of === undefined ? api(to, init) : apiIn(of, to, init));
+  let answer: { groups?: Group[] } | undefined;
   try {
-    const answer = (await api(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })) as { groups?: Group[] };
-    if (environment === state.environment && answer?.groups) {
-      const groups = answer.groups;
-      // The page is drawn at once, so that the rows that the change puts in other places can glide to them (FLIP) and do not jump.
-      flip(glidingRows, () => {
-        state.groups = groups;
-        renderNow();
-      });
-    }
+    answer = (await send(path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })) as { groups?: Group[] };
   } catch (error) {
-    void loadGroups();
-    return messageOf(error);
+    if (!unsaved(error)) {
+      void loadGroups();
+      return messageOf(error);
+    }
+    // The computer made the change and could not write the settings that say so: it is said, and the page goes on as for a change that was saved,
+    // with its Undo, as the desktop does (mygo/ui/groups.go). The answer holds no groups, which are read and shown as those of an answer are.
+    showError(messageOf(error));
+    answer = await (send("/api/groups") as Promise<{ groups?: Group[] }>).catch(() => undefined);
+  }
+  if (environment === state.environment && answer?.groups) {
+    const groups = answer.groups;
+    // The page is drawn at once, so that the rows that the change puts in other places can glide to them (FLIP) and do not jump.
+    flip(glidingRows, () => {
+      state.groups = groups;
+      renderNow();
+    });
   }
   update();
   return null;
@@ -105,7 +116,7 @@ const addMember = (name: string, path: string) => change("/api/groups/members", 
 /** Takes the project out of its group. */
 const removeMember = (path: string) => change("/api/groups/members?path=" + encodeURIComponent(path), "DELETE");
 
-const projectName = (path: string): string => state.projects?.projects.find((project) => project.path === path)?.name ?? path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path;
+const projectName = (path: string, projects = state.projects?.projects): string => projects?.find((project) => project.path === path)?.name ?? path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path;
 
 /**
  * The name of the project in the folder among the projects of a group, whose members are given: its own, and where another project of the
@@ -184,10 +195,12 @@ interface Pending extends Queued {
   group: string;
   sdk: string;
   version: string;
-  /** What each queued project used before, by its folder: "" for none. A project that is not here was not read, and Undo leaves it. */
+  /** What each queued project used before, by its folder: "" for none. A project that is not here has no known version, and Undo leaves it. */
   before: Record<string, string>;
   /** The projects of `before` that used the version without creating a symlink. */
   unlink: Record<string, true>;
+  /** The queued projects whose version before was read and cannot be written back as it was, by their folders: Undo leaves them, and says so. */
+  unwritable: Record<string, true>;
   /** The version that the group held for the plugin before, "" where it held none. */
   remembered: string;
 }
@@ -250,8 +263,12 @@ async function queueUse(environment: string, group: string, sdk: string, version
     ...change,
     before: use.before ?? {},
     unlink: use.unlink ?? {},
+    unwritable: use.unwritable ?? {},
     remembered: use.remembered ?? "",
   });
+  // The list is asked for as well as waited for: the tasks may all have ended, and been read, before the answer came, which would leave the group
+  // busy until the next event of a task.
+  void loadTasks();
   snack(
     tn("projectGroupUsingOne", "projectGroupUsingMany", tasks.length, { sdk, version }),
     t("cancel"),
@@ -272,10 +289,13 @@ onTasks((tasks, read) => {
     const done = mine.filter((task) => task.status === "succeeded" && task.path);
     if (!done.length || one.environment !== state.environment) continue;
     const paths = done.map((task) => task.path!);
+    // What vfox wrote in the file of each, which is the installed version that the name of the change stands for (`22` as `22.21.0`): the name itself
+    // where the computer does not say.
+    const wrote = Object.fromEntries(done.map((task) => [task.path!, task.wrote || one.version]));
     snack(
       tn("projectGroupUsedOne", "projectGroupUsedMany", done.length, { sdk: one.sdk, version: one.version }),
       t("actionUndo"),
-      () => void undoGroupUse(one, paths),
+      () => void undoGroupUse(one, paths, wrote),
       false,
       true,
     );
@@ -322,21 +342,27 @@ function listed(items: string[]): string {
 
 /**
  * Says which projects the undo of a change of a group left as they are, and why, as the desktop does (`undoProjectsText` of mygo/ui/parts.go): those
- * whose version before the change was not read, those that were changed since, and those that the computer refused to put back, for the version that
- * their file held before is none that vfox takes (`22.*`), which the desktop says as a line of its own, too. Each kind is a line, in this order, and the
- * lines are those of one message (the snack bar keeps its line breaks). A refusal is said as the Undo of a plan says a command that it left as it is,
- * the project for the command and what the computer said for the reason, in the words of the page. The projects are told apart by the folders that tell
- * them apart among all that the message names, which is one reading of the three lists, so that two projects of one name, of whatever kinds, are not all
- * left as the same "app". Nothing is said where there is none.
+ * whose version before the change was not read, those whose version cannot be written back as it was, those that were changed since, those that were
+ * removed from the list since (which only this page says: the desktop reads the folder of such a project), and those that the computer refused to put
+ * back, for the version that their file held before is none that vfox takes (`22.*`), which the desktop says as a line of its own, too. Each kind is a
+ * line, in this order, and the lines are those of one message (the snack bar keeps its line breaks). A refusal is said as the
+ * Undo of a plan says a command that it left as it is, the project for the command and what the computer said for the reason, in the words of the page.
+ * The projects are told apart by the folders that tell them apart among all that the message names, which is one reading of the five lists, so that two
+ * projects of one name, of whatever kinds, are not all left as the same "app". Nothing is said where there is none.
  */
-function undoProjectsText(unknown: string[], changed: string[], refused: Refused[]): string {
-  const names = namesOf([...unknown, ...changed, ...refused.map((one) => one.path)]);
+function undoProjectsText(unknown: string[], unwritable: string[], changed: string[], removed: string[], refused: Refused[], projects: Project[]): string {
+  const names = namesOf([...unknown, ...unwritable, ...changed, ...removed, ...refused.map((one) => one.path)], projects);
   const list = (from: number, to: number) => listed(names.slice(from, to));
   const lines: string[] = [];
   if (unknown.length) lines.push(tf("undoUnknown", { projects: list(0, unknown.length) }));
-  if (changed.length) lines.push(tf("undoChangedProjects", { projects: list(unknown.length, unknown.length + changed.length) }));
+  const unread = unknown.length;
+  if (unwritable.length) lines.push(tf("undoUnwritable", { projects: list(unread, unread + unwritable.length) }));
+  const kept = unread + unwritable.length;
+  if (changed.length) lines.push(tf("undoChangedProjects", { projects: list(kept, kept + changed.length) }));
+  const listedStill = kept + changed.length;
+  if (removed.length) lines.push(tf("undoRemovedProjects", { projects: list(listedStill, listedStill + removed.length) }));
   if (refused.length) {
-    const skipped = refused.map((one, at) => tf("planUndoSkip", { line: names[unknown.length + changed.length + at], reason: asReason(one.message) }));
+    const skipped = refused.map((one, at) => tf("planUndoSkip", { line: names[listedStill + removed.length + at], reason: asReason(one.message) }));
     lines.push(tf("planUndoSkipped", { list: listed(skipped) }));
   }
   return lines.join("\n");
@@ -350,44 +376,58 @@ interface Ending {
 
 // Puts back what the change did, on the two guards that the desktop's undo has (`state.UndoGroupUse`, mygo/state/groups.go), which these are the
 // same as: each project uses what it used before, with the option that it had, only while its file still asks for the version that the change
-// set (the files of the projects are read anew first, as they change by hand, on another device and by a later change of the group, too), and
+// set, as vfox wrote it there (the files of the projects are read anew first, as they change by hand, on another device and by a later change of
+// the group, too), and
 // the group holds the version that it held only while it still holds the one that the change gave it (`restoreVersion`). So the undo of an
-// older change does not overwrite a later one. A project that used nothing has the tool taken out again. Three kinds of project are left as they
-// are, and the message says which (`undoProjectsText`): one that the computer did not read before the change, as nothing is known of what it
-// used (putting back none would take away a version that may be there), one that was changed since, whose file asks for another version by
-// now, or none, or cannot be read (`askedFor`), and one that the computer refused to put back. The tasks that it queues are shown on the page of
-// the tasks, as on the desktop, before that is said.
+// older change does not overwrite a later one. A project that used nothing has the tool taken out again. Five kinds of project are left as they
+// are, and the message says which (`undoProjectsText`): one whose version before the change is not known, as the computer could not read it
+// (putting back none would take away a version that may be there), one whose version before cannot be written back as it was, such as that of a
+// .tool-versions that a use would not write back, one that was changed since, whose file asks for another version by
+// now, or none, or cannot be read (`askedFor`), one that was removed from the list since, whose file a browser cannot read, as it names no folder
+// that the computer does not list (`serveProjects` of mygo/pair), where the desktop reads the folder, and one that the computer refused to put
+// back. The tasks that it queues are shown on the page of the tasks, as on the desktop, before that is said.
 //
 // The press is answered at once, as the reading of the projects takes a while for a group, and for an environment over a network, and the snack bar
 // that offered the Undo is gone: "Undoing…" is there until the undo is done, and what it ends with takes its place, said after that is taken away,
-// and nothing is left of it on any way out (a read that failed, a switch of the environment, no word to say). A switch of the environment takes it
-// away at once, as it does the Undo that was offered there.
-async function undoGroupUse(one: Pending, paths: string[]): Promise<void> {
-  const running = snack(t("undoRunning"), undefined, undefined, true, true);
+// and nothing is left of it on any way out (a read that failed, no word to say). A switch of the environment leaves the undo to go on in the
+// environment of the change, as the desktop does (`groupUsed` of mygo/ui/groups.go keeps the model of that environment): every request is about
+// that environment, whatever the page shows by then, and what is read there is not shown on the page of another. "Undoing…" stays, and so is what
+// it ends with said; the page of the tasks is not gone to where another environment is shown.
+async function undoGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<void> {
+  const running = snack(t("undoRunning"), undefined, undefined, true);
   let ending: Ending | null = null;
   try {
-    ending = await putBackGroupUse(one, paths);
+    ending = await putBackGroupUse(one, paths, wrote);
   } finally {
     running();
   }
   if (ending) snack(ending.text, undefined, undefined, ending.stays);
 }
 
-async function putBackGroupUse(one: Pending, paths: string[]): Promise<Ending | null> {
-  const environment = state.environment;
-  const read = await reloadProjects();
-  if (environment !== state.environment) return null;
+async function putBackGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<Ending | null> {
+  const read = await reloadProjectsOf(one.environment);
   if (!read) return { text: t("undoUnchecked"), stays: false };
   const unknown: string[] = [];
+  const unwritable: string[] = [];
   const changed: string[] = [];
+  const removed: string[] = [];
   const putBack: string[] = [];
   for (const path of paths) {
+    if (Object.prototype.hasOwnProperty.call(one.unwritable, path)) {
+      unwritable.push(path);
+      continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(one.before, path)) {
       unknown.push(path);
       continue;
     }
+    const project = findProject(read, path);
+    if (!project) {
+      removed.push(path);
+      continue;
+    }
     // A project that is not known to ask for the version that the change set is left as it is, as one that asks for another or for none.
-    (askedFor(findProject(read, path), one.sdk) === one.version ? putBack : changed).push(path);
+    (askedFor(project, one.sdk) === wrote[path] ? putBack : changed).push(path);
   }
   // How many tasks the computer took, and which it refused, with what it said (a red banner that goes by itself would be too little for a project that
   // is left as it was): a task that was refused is none that the page of the tasks could show, and the project is named in what is said at the end.
@@ -396,26 +436,26 @@ async function putBackGroupUse(one: Pending, paths: string[]): Promise<Ending | 
   for (const path of putBack) {
     const before = one.before[path];
     const request: RunRequest = before ? useRequest(path, one.sdk, before, one.unlink[path] === true) : { operation: "unuse", sdk: one.sdk, scope: "project", path };
-    const refusal = await queueTask(request);
+    const refusal = await queueTask(request, one.environment);
     if (refusal === null) taken++;
     else refused.push({ path, message: refusal });
   }
   // What was put back is on the page of the tasks, as the desktop shows it (`a.navigate(destTasks)` of mygo/ui/groups.go), and before what was
   // left as it is is said, so that this stays on that page. Where no task was queued, as where every project was left as it is, the page stays.
-  if (taken) navigate({ page: "tasks" });
+  if (taken && state.environment === one.environment) navigate({ page: "tasks" });
   await restoreVersion(one);
   // What was left as it is is said whatever else was put back, and the person has to see which, so that the message stays until it is
   // dismissed (the desktop keeps it, too, after the tasks that it queued).
-  const left = undoProjectsText(unknown, changed, refused);
+  const left = undoProjectsText(unknown, unwritable, changed, removed, refused, read.projects);
   return left ? { text: left, stays: true } : null;
 }
 
 /** The names of the projects of these folders, which tells two projects of one name apart by where they are (`app · a`, `app · b`). */
-const namesOf = (paths: string[]): string[] => namesApart(paths.map((path) => ({ path, name: projectName(path) })));
+const namesOf = (paths: string[], projects: Project[]): string[] => namesApart(paths.map((path) => ({ path, name: projectName(path, projects) })));
 
 // Has the group hold the version that it held before the change, "" for none, where it holds the one that the change gave it: a later
 // change of it is not undone with this one. The computer replaces all the versions of the group at once, so the others are sent as the
-// group holds them now, read anew.
+// group holds them now, read anew. Both requests are about the environment of the change, whatever the page shows by then.
 //
 // That is a known trade-off: the group is read and then written as two requests, where the desktop's undo changes it in one step under the
 // lock of the groups, so that a change of another plugin of the group by another device between the two is written over. The window is the
@@ -424,10 +464,17 @@ const namesOf = (paths: string[]): string[] => namesApart(paths.map((path) => ({
 // it under the lock would close it, and a window that small does not call for a route of its own.
 async function restoreVersion(one: Pending): Promise<void> {
   if (one.remembered === one.version) return;
-  const environment = state.environment;
-  const group = (await loadGroups())?.find((entry) => entry.name === one.group);
-  if (environment !== state.environment || !group || group.versions[one.sdk] !== one.version) return;
-  say(await change("/api/groups/versions", "PUT", { name: one.group, versions: { ...group.versions, [one.sdk]: one.remembered } }));
+  let groups: Group[];
+  try {
+    groups = ((await apiIn(one.environment, "/api/groups")) as { groups?: Group[] }).groups ?? [];
+  } catch (error) {
+    showError(messageOf(error));
+    return;
+  }
+  const group = groups.find((entry) => entry.name === one.group);
+  if (group && group.versions[one.sdk] === one.version) {
+    say(await change("/api/groups/versions", "PUT", { name: one.group, versions: { ...group.versions, [one.sdk]: one.remembered } }, one.environment));
+  }
 }
 
 // ---- the page of the projects ----

@@ -16,7 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type Notices } from "./api";
-import { askNotices, isOldComputer, loadInventory, loadNotices, loadScene, loadTasks, noticeLine, onTasks, refreshAll, reloadConfig, reloadInstalled, reloadProjects, taskReadsSoFar, wasSuperseded } from "./data";
+import { askNotices, isOldComputer, loadInventory, loadNotices, loadProjects, loadScene, loadTasks, noticeLine, onTasks, refreshAll, reloadConfig, reloadInstalled, reloadProjects, taskReadsSoFar, wasSuperseded } from "./data";
 import { answerOf, asRead, project, system } from "./notice-fixtures";
 import { noticesOf } from "./notices-model";
 import type { Scene } from "./scene";
@@ -80,6 +80,49 @@ describe("what a read answers", () => {
     expect(await loadTasks()).toBeNull();
     vi.mocked(api).mockResolvedValue([]);
     expect(await loadTasks()).toEqual([]);
+  });
+
+  // The computer tells of what a refresh reads as it reads it, and the page reads again on that word, without asking for a refresh: that answer can
+  // be back before the one of the refresh. The call that asked for the refresh was answered null then, so that the Undo that goes by it said that
+  // nothing could be checked.
+  it("is what the computer answered this call, also where a read that was sent after it was answered first and is the one that the page shows", async () => {
+    const held: ((value: unknown) => void)[] = [];
+    vi.mocked(api).mockImplementation((path: string) => (path === "/api/groups" ? Promise.resolve({ groups: [] }) : new Promise((resolve) => held.push(resolve))));
+    const inventory = (version: string) => ({ vfox: { availability: "ready", version }, installed: { value: [] }, registry: { value: [] }, config: { value: [] } });
+    const projects = (path: string) => ({ projects: [{ path, name: path, tools: [] }], suggestions: [] });
+    for (const [refresh, plain, older, newer, shown] of [
+      [reloadProjects, loadProjects, projects("/work/a"), projects("/work/b"), () => state.projects],
+      [reloadInstalled, loadInventory, inventory("1.0.0"), inventory("1.1.1"), () => state.inventory],
+    ] as const) {
+      held.length = 0;
+      const first = refresh();
+      const second = plain();
+      held[1](newer);
+      expect(await second).toEqual(newer);
+      held[0](older);
+      expect(await first).toEqual(older);
+      // The page keeps the answer of the read that was sent later.
+      expect(shown()).toEqual(newer);
+    }
+  });
+
+  // What a call answers is what an Undo writes over: where the later read failed, the page shows nothing as new as this answer, so that the call
+  // answers nothing, as before.
+  it("is nothing where a read that was sent after it failed first: the page shows nothing as new as its answer", async () => {
+    const held: ((value: unknown) => void)[] = [];
+    vi.mocked(api).mockImplementation(() => new Promise((resolve, reject) => held.push((value) => (value instanceof Error ? reject(value) : resolve(value)))));
+    for (const [refresh, plain] of [
+      [reloadProjects, loadProjects],
+      [reloadInstalled, loadInventory],
+    ] as const) {
+      held.length = 0;
+      const first = refresh();
+      const second = plain();
+      held[1](new ApiError("connection lost", 0));
+      expect(await second).toBeNull();
+      held[0]({ vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [] }, registry: { value: [] }, config: { value: [] }, projects: [], suggestions: [] });
+      expect(await first).toBeNull();
+    }
   });
 });
 

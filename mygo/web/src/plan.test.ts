@@ -269,8 +269,9 @@ describe("the undo of a plan", () => {
     ["zh", "没有可撤销的内容。"],
   ] as const)("says that nothing was left where it takes none back and leaves none, also where it dealt with a task (%s)", async (language, message) => {
     setLang(language);
-    expect(await pressed({ tasks: [] })).toEqual([[message, undefined]]);
-    expect(await pressed({ tasks: [], undone: [61] })).toEqual([[message, undefined]]);
+    // The person has to see that nothing was taken back: it stays until it is dismissed, as on the desktop and the phone.
+    expect(await pressed({ tasks: [] })).toEqual([[message, true]]);
+    expect(await pressed({ tasks: [], undone: [61] })).toEqual([[message, true]]);
   });
 
   // Each of the three reasons that the computer gives, in the words of the page, and the one that is vfox's own.
@@ -286,6 +287,15 @@ describe("the undo of a plan", () => {
   ] as const)("says which tasks it leaves, and why, where it takes none back, and the message stays (%s)", async (language, message) => {
     setLang(language);
     expect(await pressed({ tasks: [], undone: [61, 62, 63], skipped: left })).toEqual([[message, true]]);
+  });
+
+  // What a use replaced that cannot be written back as it was, such as a partial version of a .tool-versions, is not said as not read.
+  it.each([
+    ["en", "Not undone: vfox use --project nodejs@24: the version used before can't be written back"],
+    ["zh", "未撤销：vfox use --project nodejs@24：之前用的版本无法原样写回"],
+  ] as const)("says that the version before a use cannot be written back, in the words of the page (%s)", async (language, message) => {
+    setLang(language);
+    expect(await pressed({ tasks: [], skipped: [skip(61, "vfox use --project nodejs@24", "unwritable", "in English")] })).toEqual([[message, true]]);
   });
 
   it("says which tasks it leaves where it takes others back, and says nothing of those that it takes back", async () => {

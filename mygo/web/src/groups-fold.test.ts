@@ -34,6 +34,7 @@ vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api"
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadGroups: vi.fn(async () => null),
+  loadTasks: vi.fn(async () => null),
   reloadProjects: vi.fn(async () => state.projects),
   onTasks: (listener: (tasks: Task[], read: number) => void) => void (heard.listener = listener),
 }));
