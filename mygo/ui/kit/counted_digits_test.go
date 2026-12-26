@@ -25,6 +25,8 @@ import (
 	"os"
 	"runtime"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // tabularDigits says whether the digits 0 to 9 are all as wide as the measure says, and where they are not, the first that is not as wide as
@@ -136,20 +138,28 @@ func TestTheDigitsOfTheFontAreAllAsWideOnTheRunnerOfCI(t *testing.T) {
 	}
 }
 
-// The digits of a counter are all as wide on every system, whatever the figures of the font are (digitAttrs): on the system font of
-// macOS, whose figures are proportional, the census runs this and the counter still sets every digit in the same room.
-func TestTheDigitsOfACounterAreAllAsWideOnEverySystem(t *testing.T) {
+// A counter sets every digit in the same room on every system. It asks for the figures that are all as wide (digitAttrs), which has the 1, the
+// narrowest of proportional figures, take the room of the 0: the system fonts of macOS and of Windows' Medium weight have proportional figures
+// where they are not asked for. And it gives each digit the room of the widest, which a font that was asked may still not have them all as wide:
+// Segoe UI Semibold, which Windows draws a Medium weight with, leaves its 7 narrower than its other digits.
+func TestACounterSetsEveryDigitInTheSameRoomOnEverySystem(t *testing.T) {
 	for _, scale := range []float32{1, 2} {
 		w := newWrapWindow(t, wrapControls[0], "0", 0, scale, false, 300, 100)
 		k := Ctx{Env: w.env}
 		for _, style := range []TextStyle{Type(LabelLarge), Type(BodyLarge), Type(TitleSmall)} {
-			ok, digit, width, first := tabularDigits(func(text string) float32 { m, _ := k.shape(text, digitAttrs(style, scale), 0); return m })
-			switch {
-			case ok:
-			case os.Getenv("CI") != "":
-				t.Errorf("a style of %v dp at a text scale of %v: the 0 of a counter is %v dp wide and its %c is %v dp on %s", style.Size, scale, first, digit, width, runtime.GOOS)
-			default:
-				t.Skipf("the font that %q resolves to has no figures that are all as wide", UIFamilies)
+			glyph := func(d rune) float32 { width, _ := k.shape(string(d), digitAttrs(style, scale), 0); return width }
+			if zero, one := glyph('0'), glyph('1'); one != zero {
+				if os.Getenv("CI") == "" {
+					t.Skipf("the font that %q resolves to has no figures that are all as wide", UIFamilies)
+				}
+				t.Errorf("a style of %v dp at a text scale of %v: the 1 of a counter is %v dp wide and its 0 is %v dp on %s: the figures that are all as wide were not set", style.Size, scale, one, zero, runtime.GOOS)
+			}
+			c := &counting{widths: map[rune]float32{}, layouts: map[rune]*ui.TextLayout{}}
+			room := c.width(k, style, scale, '0')
+			for d := '0'; d <= '9'; d++ {
+				if got, wide := c.width(k, style, scale, d), glyph(d); got != room || wide > room {
+					t.Errorf("a style of %v dp at a text scale of %v on %s: the %c of a counter is %v dp wide and has %v dp of room, and the 0 has %v dp", style.Size, scale, runtime.GOOS, d, wide, got, room)
+				}
 			}
 		}
 	}
