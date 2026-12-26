@@ -105,8 +105,9 @@ Every view that loads data has four states:
 Long-running operations never block the interface: they become [tasks](#tasks).
 
 A snack bar that has a button or stays is not pushed out by newer ones, nor, on the desktop and in the phone app, is one
-that has to be seen, such as why an Undo did nothing or that a change was not saved; of more than three, the oldest
-goes. What can
+that has to be seen, such as why an Undo did nothing or that a change was not saved. Of more than three, the oldest of those
+that go by themselves, with a button or kept to be seen, goes first, and the oldest of those that stay until they are dismissed
+only where all the others do, so that the newest always shows. What can
 be taken back is done at once, with a snack bar that has `actionUndo` (see [confirmations](#confirmations-and-dialogs)).
 A refresh button shows a loading indicator while what it reads is being read. In the web interface, what is closed
 (dialog, bottom sheet, menu, palette, snack bar) leaves on the fast springs — a bottom sheet slides down on a phone —
@@ -510,6 +511,12 @@ A few plugins look at once; the page says which do (`systemScanning…`), and fi
   single link, with the reason (`linkProblem…`), the folder and another name, `<version>-<source>`;
   of several, the desktop takes the next such name by itself, the web interface says which were
   refused and why, and the phone app asks about each in turn.
+- A person may switch to another environment (or, in the phone app, another computer) while the
+  links are made. The desktop makes the rest where they were chosen. The web interface and the phone
+  app send no more of them, to either environment, and one snack bar, named after the environment
+  that they were chosen in, says what was done and refused before and that the rest was left undone.
+  On all three, a name that is refused once that environment is no longer shown opens no link dialog
+  there: why is only said, named after it.
 - The phone app shows the groups up to 50 installs, then `showMore`, and the toolbar's
   `systemSelectNone` is the icon `close` where its words do not fit.
 - `systemNothing` with `systemWhere` when there is nothing besides what vfox installed, with
@@ -813,7 +820,33 @@ about that one. Where the Undo of a global version, of an alias, of a tool of a 
 value leaves it as it is, the message names it (`undoAbout`, with `undoItemGlobal`, `undoItemAlias`, `undoItemProject` or the
 key itself), says why (`undoChangedSince`, `undoUnchecked`, `undoNothingToRestore` or the words of the refusal), begins with the
 name of the environment where another one is shown, and stays until it is dismissed. The phone reaches one computer at a time:
-once it shows another, an Undo writes nothing and says so, those four with `undoUnchecked` and the others with `errPlaceChanged`.
+an Undo that is under way as it gets another, or disconnects, writes nothing more and says so, those four with `undoUnchecked`
+and the others with `errPlaceChanged`.
+
+The snack bar that offers to undo or cancel what was done in an environment stays as the desktop, the web interface or the phone
+app shows another one, and its button acts where the action was done. While another environment is shown, its words begin with
+the name of the environment of the action (`<name>: <words>`), also as a screen reader is told them, and the name goes as that
+environment is shown again. The name is said also where the computer lists only its own environment, as while the pages still show
+one that it lists no longer. The message of how a task ended follows the same rule: on a computer with more than one environment it
+names that of the task itself (`taskInEnvironment`), and where the computer listed only its own as the task ended, the name comes
+before the words while another one is shown, also one that is listed only later. The web interface does so for a failure, which
+stays; it names a success, which is soon gone, as the message comes. Snack bars of two environments do not take the place of one
+another, though they read the same. What
+an Undo or a Cancel says while it goes on or after it (`undoRunning`, `undoAbout`, `planUndoneNothing`, why the computer refused
+it) is named the same way. What is of no one environment is not named: clearing the finished tasks, undoing the import of a
+backup and adding an SSH host. As the phone app gets another computer, or none, it takes away the offers of the one before, which
+could no longer be sent there, and the snack bars that say how its tasks ended, whose *View* would show the tasks of another one.
+The snack bar that says what an Undo left as it is there stays. From then on it, any other snack bar about one of that
+computer's environments that still shows, and whatever comes of that computer later, such as the failure of a call that was going
+on or why nothing more was sent to it, is named after that computer, by the name under which the phone paired it:
+`<computer>: <words>` for the computer's own environment and for what is about none, `<computer> · <environment>: <words>` for
+another environment.
+
+A request about an environment that fails says so wherever the person is by then, and while another environment is shown, its
+words begin with the name of the environment that it was asked of: on the desktop and in the phone app as the words of an Undo do,
+and in the web interface as the error is shown. A failure that is about no one environment, such as of a device, of an update or of
+the settings of the computer, is not named, unless the phone app has left that computer by then. An environment that the computer no longer lists is still called by the name that it
+had, never by its ID.
 
 The Undo of the use of a version in a group follows the rule for each project
 (`state.UndoGroupUse`, on the desktop and the web interface alike): the file of a project is read again, and only a project
@@ -1096,9 +1129,9 @@ is older than they are, and show no notice.
 
 Marking is never a question: it is done, and undone with a button. Each mark (one, or all at once) shows a snack bar that says
 what was marked (`noticesMarkedRead`, or `noticesMarkedUnread`, with how many) and offers `actionUndo`, which marks exactly
-those notices the other way, in the environment that they are of: in the web interface the snack bar goes as another
-environment is shown. A newer snack bar takes the place of the older, so that the last mark is the one that can be
-undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
+those notices the other way, in the environment that they are of, also while another one is shown (see
+[Undo](#confirmations-and-dialogs)). A newer snack bar takes the place of the older of its environment, so that the last mark
+there is the one that can be undone. Marking is optimistic where the interface asks a computer: the notice moves at once, the answer of the computer,
 which has the last word, replaces what the interface showed, and a mark that failed puts the notice back and says why in a
 snack bar. After the focus was on the button of a notice that left, it goes to the button of the next one, or of the one before
 it, and where there is none to the title of the section in the web interface, and to *All notices* (on the page, to the back
@@ -1352,8 +1385,11 @@ without a dialog, are said in a snack bar. What a person starts belongs to the c
 they started it as well: a task that a button or a dialog queues, the installation of what a project misses,
 and each of the links of a selection, which the phone sends one after the other and the person may leave
 meanwhile, go there or nowhere. Once the phone
-shows another environment or computer, the rest is not sent, and a snack bar says so (`errPlaceChanged`: *You
-switched to another environment or computer meanwhile, so the rest of this was left undone.*). An Undo is no such rest: it goes
+shows another environment or computer, or the person disconnects, the rest is not sent, and a snack bar says so
+(`errPlaceChanged`: *Meanwhile you switched to another environment or computer, or disconnected, so the rest of this was left
+undone.*), after the name of the environment that it was for while the phone shows another one of the same computer. Where it is
+the computer that let the phone go, by revoking the pairing or presenting another certificate, what was still to be sent says
+that instead. An Undo is no such rest: it goes
 on where the action was done (see [Undo](#confirmations-and-dialogs)). The confirmations to uninstall a version and to remove a plugin
 are titled with what they do, name the plugin (and the version) in monospace, which breaks where the
 room is short, and say what is lost: `versionUninstallBody`, `versionUninstallCurrentBody` for the version
@@ -1508,7 +1544,7 @@ the pairing (`#link`, `form[action="/gateway/connect"] button`, the element with
 ## Groups, plan, backup and the smaller tools
 
 - **Groups** (Projects page): a section lists the groups; a group opens a dialog with its projects, Add project, Set version and Rename/Delete. A project belongs to one group, shown as a tag on its row; the row menu joins or leaves one (Alt+G makes a group). The section grows in as the first group is made and collapses out as the last is deleted; a group of the list, and in the dialog a project that joins or leaves, a version that the group keeps and the line that says that it has no project, grow in and collapse out too, on the springs of the [motion](design-system.md#motion). Setting a version queues one `vfox use --project` per project that can take it; the rest are named with the reason. Leaving, deleting and using have an Undo, and so has removing a project from the list, which puts it back in its place and in its group. An Undo that is pressed late, after the project was moved again (here or on another device), does nothing and says that the setting changed since; the Undo of a delete says why it cannot put the group back (a group of the name was made since); the Undo of a use leaves the projects whose version before was not read as they are and says which (`undoUnknown`), since putting back "nothing" would take away a version that may be there, and those whose version before was read and cannot be written back as it was, such as that of a `.tool-versions` which a use would not write back, and says which (`undoUnwritable`), and it leaves the projects that were changed since (their file no longer asks for the version that vfox wrote for the use, or cannot be read) as they are too, and says which (`undoChangedProjects`); the version that the group keeps is put back only while it still holds the one that the use set. The dialog of a group closes and says so when the group is gone. The icon buttons that every row has are named by what they do and the row (*Remove from group Alpha*), as a screen reader reads them one after another. Two projects of one name are told apart by the shortest part of their folders that differs (`app · a`, `app · b`; `state.NamesApart`, and `namesApart` in the web interface): in the menu that adds a project, in the messages that say that one joined, left or moved, in the list of those that a version change left out, and in the names of the buttons that take a project out, where a name that is alone in its group stays bare.
-- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and they say *N commands done.* with Undo once the tasks of the run have ended, which they see in the list of the tasks that they read anyway (the phone also where the app was away as the run ended, and then once), so that nothing more is asked of the computer. The Undo of a plan takes back what its commands that succeeded did, the last first, and leaves as they are the commands whose effect the computer cannot tell (what was there before was not read, what a use replaced cannot be written back as it was, such as a version that a `.vfox.toml` or `.tool-versions` writes in part (`22`) or as an alias, an installation that added more than one version, what a use set that was changed since or that cannot be read any more, and then also the installation, or the plugin, of a version that such a use may still point at, a name that vfox does not take), since a wrong guess would take away what the person had. A use that wrote the very version that was there, such as one that a project asked for and that was not installed, is not one of them: there is nothing to take back but the `--unlink` that it left out, which is put back. It reads what a use set again before it puts anything back, so that it never writes over what came after (where a use of the same thing is queued or runs, what it is to write stands for that, and the Undo goes behind it where it is what the plan set); the desktop reads it off the main thread and says *Undoing…* (`undoRunning`) meanwhile. It names them with the reason (`planUndoSkipped`, `planUndoSkip`, `planUndoSkipUnknown`, `planUndoSkipUnwritable`, `planUndoSkipAmbiguous`, `planUndoSkipChanged`, `planUndoSkipUnread` and `planUndoSkipInUse`, and the words of vfox for the name), the first four of them and then *and N more* (`planUndoSkipMore`), so that the message is never taller than a window, in a snack bar that stays until it is dismissed, also where the others were taken back; an Undo that has nothing to take back says so (`planUndoneNothing`: the versions were there already, for one), and once an Undo has dealt with every command that succeeded, another is refused (`refusalPlanUndone`). Every uninstall, and every removal of a plugin, that the Undo queued checks again when its turn comes: where the version is then the global one, the plugin has a version installed (removing it takes them all), or a use of the run still points at it, the task fails without running anything (`not run: it is still in use`, or `not run: it could not be checked`).
+- **Plan** (Registry page, Alt+P; the same in the web interface and the phone app, where the computer works it out: `POST /api/plan`): type or pick `plugin[@version]`, choose where to use them, Preview. The preview is read-only and shows plugins, versions, what is put in effect, the variables, conflicts, what cannot be done and the commands. Apply queues them as one run, with Cancel, then Undo. The web interface and the phone app open it from the *Plan* button of the registry, which counts the plugins that the icon of a card picked (*Add to plan*), and from the command palette (*Preview a plan*); they say the same words as the desktop (`planTitle` and its keys), in a sheet and a dialog whose field and preview are two steps (*Preview* goes forward, *Back* returns, each as a [shared axis](design-system.md#motion)), and they say *N commands done.* with Undo once the tasks of the run have ended, whichever environment is shown by then, which they see in the list of the tasks that they read anyway (the phone also where the app was away as the run ended, and then once), so that nothing more is asked of the computer. The Undo of a plan takes back what its commands that succeeded did, the last first, and leaves as they are the commands whose effect the computer cannot tell (what was there before was not read, what a use replaced cannot be written back as it was, such as a version that a `.vfox.toml` or `.tool-versions` writes in part (`22`) or as an alias, an installation that added more than one version, what a use set that was changed since or that cannot be read any more, and then also the installation, or the plugin, of a version that such a use may still point at, a name that vfox does not take), since a wrong guess would take away what the person had. A use that wrote the very version that was there, such as one that a project asked for and that was not installed, is not one of them: there is nothing to take back but the `--unlink` that it left out, which is put back. It reads what a use set again before it puts anything back, so that it never writes over what came after (where a use of the same thing is queued or runs, what it is to write stands for that, and the Undo goes behind it where it is what the plan set); the desktop reads it off the main thread and says *Undoing…* (`undoRunning`) meanwhile. It names them with the reason (`planUndoSkipped`, `planUndoSkip`, `planUndoSkipUnknown`, `planUndoSkipUnwritable`, `planUndoSkipAmbiguous`, `planUndoSkipChanged`, `planUndoSkipUnread` and `planUndoSkipInUse`, and the words of vfox for the name), the first four of them and then *and N more* (`planUndoSkipMore`), so that the message is never taller than a window, in a snack bar that stays until it is dismissed, also where the others were taken back; an Undo that has nothing to take back says so (`planUndoneNothing`: the versions were there already, for one), and once an Undo has dealt with every command that succeeded, another is refused (`refusalPlanUndone`). Every uninstall, and every removal of a plugin, that the Undo queued checks again when its turn comes: where the version is then the global one, the plugin has a version installed (removing it takes them all), or a use of the run still points at it, the task fails without running anything (`not run: it is still in use`, or `not run: it could not be checked`).
 - **Editor** (Settings, and Alt+E on a project): the command gets the folder as its last argument.
 - **Backup** (Settings): Export writes the settings without secrets, devices or other environments, to a file that is replaced whole or not at all, so that an export over the last one is never left cut short. Import shows the changes first, in the words of the page of the settings (its titles, a colour as `#RRGGBB`, a switch as On or Off, a language by its own name), and adds, never removes. Apply imports onto the settings as they are at that moment, so that what another device changed while the dialog was open stays; the Undo is offered where the import could not be saved too, and does nothing, saying that the settings changed since, once they have.
 - **What's new** (Settings, update row; in the web interface the version row of *About*, which grows in where the answer of the computer comes after the page was shown) shows the notes of the release.

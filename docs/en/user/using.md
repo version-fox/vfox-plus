@@ -21,6 +21,9 @@ tasks.
 - When there is more than one, a switcher at the top of the side rail (on narrow
   windows and phones, a strip above the pages) names the one that you see, and
   opens the list of all, with their state. **Refresh** looks for them again.
+- A message with **Undo** or **Cancel** stays when you look at another environment. While you do, it begins with the name of the
+  environment that it is about, and its button still acts there. A request that fails says which environment it was for in the
+  same way.
 - Looking for them changes nothing: a distribution or a container that does not
   run starts only when you press **Start**. A distribution that you started stays
   started while vfox-plus runs, although WSL stops it when it is idle.
