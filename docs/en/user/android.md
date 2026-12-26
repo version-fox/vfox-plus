@@ -63,7 +63,7 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 
 | The pairing page | The question that asks to trust the computer |
 | --- | --- |
-| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/yz8d7Qya.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/EsTxbtDy.png) |
+| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/Eqm2fbLM.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/P6iXY3fb.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
 invalid, already used or expired, make a new one on the PC. A link that the browser of the
@@ -86,7 +86,7 @@ application shows, with the differences that
 
 | Overview | Projects | Toolchain | Settings |
 | --- | --- | --- | --- |
-| ![The overview of the phone app](https://iili.io/CM18BCrb.png) | ![The projects in the phone app](https://iili.io/D9TDo3cF.png) | ![The toolchain in the phone app](https://iili.io/SuWEnzh1.png) | ![The settings of the phone app](https://iili.io/E6mxyUTY.png) |
+| ![The overview of the phone app](https://iili.io/LkWwKWgC.png) | ![The projects in the phone app](https://iili.io/M8Nwo3fd.png) | ![The toolchain in the phone app](https://iili.io/tpwwyFMe.png) | ![The settings of the phone app](https://iili.io/mJdXT3D8.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
 older than 1.1.1, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
@@ -180,7 +180,7 @@ button that cancels it.
 
 | The page of a plugin | Adding a plugin | The tasks |
 | --- | --- | --- |
-| ![The page of nodejs, with its installed versions](https://iili.io/CxNF6jy6.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/S8FAqxpk.png) | ![The list of the tasks](https://iili.io/wwACuErL.png) |
+| ![The page of nodejs, with its installed versions](https://iili.io/RX3PYyTp.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/qEBTKeTx.png) | ![The list of the tasks](https://iili.io/c2zwtWoA.png) |
 
 **Settings** has these sections, from the top:
 
@@ -232,7 +232,7 @@ system's settings.
 
 | The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://iili.io/9eZzvxoQ.png) | ![The overview of the phone app in the dark theme](https://iili.io/b8WAydTZ.png) |
+| ![The pairing page of the phone app in the dark theme](https://iili.io/qh9XXvKE.png) | ![The overview of the phone app in the dark theme](https://iili.io/LxRBuYAE.png) |
 
 ## Search and commands
 

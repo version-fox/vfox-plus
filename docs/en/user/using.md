@@ -9,7 +9,7 @@ says what they do.
 
 ## Environments
 
-![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/wRada2Dj.png)
+![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/nkDqkveN.png)
 
 vfox-plus manages vfox on your computer and, besides it, in every distribution of
 the Windows Subsystem for Linux and every development container that it finds:
@@ -145,7 +145,7 @@ Scoop and the installers of Windows and macOS, found in the places that each plu
 
 ## Projects
 
-![The projects, and the versions that one of them asks for](https://iili.io/TifwduRb.png)
+![The projects, and the versions that one of them asks for](https://iili.io/7qZYdYfG.png)
 
 Add the folder of a project to see the versions that its `.vfox.toml` asks for, and which
 of them vfox can use there. The folders of the projects of your development containers are
@@ -283,7 +283,7 @@ made from:
 
 | Install by name | A download mirror |
 | --- | --- |
-| ![The dialog that installs a version by its name](https://iili.io/LwGTT66p.png) | ![Choosing the download mirror of Node.js](https://iili.io/2bKtt6yM.png) |
+| ![The dialog that installs a version by its name](https://iili.io/UNAZPCpC.png) | ![Choosing the download mirror of Node.js](https://iili.io/qXdr3SEW.png) |
 
 The **Options** tab holds what is particular to the plugin:
 
