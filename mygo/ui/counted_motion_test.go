@@ -18,7 +18,6 @@ package ui
 // (docs/en/dev/design-system.md#the-primitives-of-motion), and the row is said whole.
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -45,10 +44,17 @@ func TestTheNumberOfTheReadyProjectsRollsAsAnotherIsReady(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ta := livingApp(t, reduced, livingProjects...)
 			ta.button("Projects")
+			// The badge of the overview counts the notices of the projects, which are read 100 ms of real time after the last of their
+			// sources changed (state.noticeSettle): the number that it pulses to then would wake the window in the middle of a check that
+			// the window rests, which has nothing to do with the number of the fold.
+			ta.noticesKnown()
 			ta.tester.Advance(afterTheTails)
-			if !ta.folds("3 ready") || !slices.Contains(ta.texts(), "3") || !slices.Contains(ta.texts(), " ready") {
+			// The row is named by the whole of its title, which is one text that rolls its number (ListItemSpec.TitleCount).
+			fold := countedControl{name: "the row that folds the ready projects", role: kit.RoleListItem}
+			if !ta.folds("3 ready") {
 				t.Fatalf("the fold does not say how many projects are ready: %q", ta.texts())
 			}
+			fold.says(t, ta, "3 ready", "3")
 			if ta.tester.Animating() || ta.tester.FrameRequested() {
 				t.Fatalf("the page is not at rest before the change")
 			}
@@ -73,9 +79,10 @@ func TestTheNumberOfTheReadyProjectsRollsAsAnotherIsReady(t *testing.T) {
 				t.Errorf("the number of the ready projects changed and did not roll")
 			}
 			ta.tester.Advance(afterTheTails)
-			if !ta.folds("4 ready") || !slices.Contains(ta.texts(), "4") {
+			if !ta.folds("4 ready") {
 				t.Errorf("the fold does not say 4 ready once the number rolled: %q", ta.texts())
 			}
+			fold.says(t, ta, "4 ready", "4")
 			if ta.tester.Animating() || ta.tester.FrameRequested() {
 				t.Errorf("the page asks for frames after the number rolled")
 			}

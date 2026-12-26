@@ -19,9 +19,11 @@ package screens
 //   - a frame of the tab with ten projects, whose tiles breathe, lean and shake, in a window of the phone's size (360 by 800 dp) on the
 //     software renderer, costs 8 ms at the median and 16 ms at the 95th percentile, which is what a frame of a display of 60 Hz has, on the
 //     machine that the budgets were set on, and as many times more on a machine that draws a frame of the same tab with its tiles asleep as
-//     many times slower (budgetStretch);
+//     many times slower (budgetStretch), and as many times more again where the process has fewer than four processors than it has fewer
+//     (frametime.ProcessorsStretch: the frames in which the tiles move cost more on fewer, and those of the tab with its tiles asleep do not);
 //   - and at the median at most 4.5, 6 and 3 times what a frame of the same tab with its tiles asleep costs, drawn one after the other
-//     with it, so that whatever else the machine does falls on both (budgetPair);
+//     with it, so that whatever else the machine does falls on both (budgetPair), and as many times more again where the processors are
+//     fewer than four;
 //   - the frames of the tiles allocate no more than a frame that a finger on a row made the tab draw before them, and a window that
 //     rests allocates nothing;
 //   - once the entrance and the tail of a finger (3 s) are over the window draws no frame, whatever time passes, and what the tiles
@@ -40,6 +42,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -183,14 +186,17 @@ func budgetStretch(still time.Duration) float64 {
 }
 
 // budgetWithin says whether the frames are within the budgets of the machine that drew them (budgetStretch, by the frames of the tab with
-// its tiles asleep that were drawn in turn with them), and cost no more than ratio times those at the median.
+// its tiles asleep that were drawn in turn with them) and of the processors that the process has (frametime.ProcessorsNow: the frames in
+// which the tiles move cost more on fewer, and the frames of the tab with its tiles asleep, which they are drawn beside, do not), and cost
+// no more than ratio times those at the median, and as many times more again where the processors are fewer than four.
 func budgetWithin(t *testing.T, what string, found, base []time.Duration, ratio float64) bool {
 	t.Helper()
 	median, p95, still := budgetPercentile(found, 0.5), budgetPercentile(found, 0.95), budgetPercentile(base, 0.5)
-	stretch := budgetStretch(still)
+	processors := frametime.ProcessorsNow()
+	stretch := budgetStretch(still) * processors
 	medianBudget, p95Budget := time.Duration(stretch*float64(budgetMedian)), time.Duration(stretch*float64(budgetP95))
-	t.Logf("%s: %.2f ms at the median, %.2f ms at the 95th percentile; the tab with its tiles asleep, in turn: %.2f ms at the median, which stretches the budgets to %v and %v; %.1f times",
-		what, float64(median)/1e6, float64(p95)/1e6, float64(still)/1e6, medianBudget, p95Budget, float64(median)/float64(still))
+	t.Logf("%s: %.2f ms at the median, %.2f ms at the 95th percentile; the tab with its tiles asleep, in turn: %.2f ms at the median, which stretches the budgets to %v and %v (%.2f for the speed of the machine x %.2f for its %d processors); %.1f times",
+		what, float64(median)/1e6, float64(p95)/1e6, float64(still)/1e6, medianBudget, p95Budget, stretch/processors, processors, runtime.GOMAXPROCS(0), float64(median)/float64(still))
 	ok := true
 	if median > medianBudget {
 		t.Logf("%s: a frame costs %v at the median, over the %v of the budget", what, median, medianBudget)
@@ -200,11 +206,90 @@ func budgetWithin(t *testing.T, what string, found, base []time.Duration, ratio 
 		t.Logf("%s: a frame costs %v at the 95th percentile, over the %v of the budget", what, p95, p95Budget)
 		ok = false
 	}
-	if allowed := time.Duration(ratio * float64(still)); median > allowed {
-		t.Logf("%s: a frame costs %v at the median, over %v (%.1f times the %v that the tab costs with its tiles asleep)", what, median, allowed, ratio, still)
+	if allowed := time.Duration(ratio * processors * float64(still)); median > allowed {
+		t.Logf("%s: a frame costs %v at the median, over %v (%.1f times the %v that the tab costs with its tiles asleep)", what, median, allowed, ratio*processors, still)
 		ok = false
 	}
 	return ok
+}
+
+// The budgets of the tab grow with the processors that the process has as those of the other pages do, the ratio to the frames of the tab
+// with its tiles asleep as well: the frames in which the tiles move are drawn by as many processors as there are, and the frames of the
+// tab with its tiles asleep, which they are drawn beside, are not. So frames that are over the budgets and the ratio with four processors
+// are within them with one, which draws what four do one after the other, and are over them where they cost more than four times that.
+func TestTheBudgetsOfTheProjectsTabGrowWithTheProcessors(t *testing.T) {
+	was := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(was)
+	drawn := func(each time.Duration) []time.Duration {
+		times := make([]time.Duration, 100)
+		for i := range times {
+			times[i] = each
+		}
+		return times
+	}
+	// The tab with its tiles asleep costs what it does on the machine of the budgets, so that the speed stretches nothing, and frames
+	// that cost all the same have their median and their 95th percentile at that, of which the median's budget, 8 ms, is the nearer.
+	still := drawn(budgetStill)
+	check := func(name string, ratio float64, cases []struct {
+		processors int
+		each       time.Duration
+		want       bool
+	}) {
+		for _, c := range cases {
+			runtime.GOMAXPROCS(c.processors)
+			if got := budgetWithin(t, name, drawn(c.each), still, ratio); got != c.want {
+				t.Errorf("%s: with %d processors, frames of %v are within the budgets: %v, want %v", name, c.processors, c.each, got, c.want)
+			}
+		}
+	}
+	// The budgets alone, the ratio being too great to bind: 8 ms with four processors or more, 8 and 4/3 with three, 16 with two, 32 with one.
+	check("the budgets", 1000, []struct {
+		processors int
+		each       time.Duration
+		want       bool
+	}{
+		{16, 7 * time.Millisecond, true}, {16, 9 * time.Millisecond, false},
+		{4, 7 * time.Millisecond, true}, {4, 9 * time.Millisecond, false},
+		{3, 10 * time.Millisecond, true}, {3, 11 * time.Millisecond, false},
+		{2, 15 * time.Millisecond, true}, {2, 17 * time.Millisecond, false},
+		{1, 31 * time.Millisecond, true}, {1, 33 * time.Millisecond, false},
+	})
+	// The budget of the 95th percentile alone, the median being within its own: one frame in ten costs as much as the case says and the
+	// others the 1.2 ms of the tab with its tiles asleep, so that the 95th percentile is the dear frame and the median is not. Its budget is
+	// 16 ms with four processors or more, 21 and 1/3 with three, 32 with two and 64 with one.
+	for _, c := range []struct {
+		processors int
+		spike      time.Duration
+		want       bool
+	}{
+		{16, 15 * time.Millisecond, true}, {16, 17 * time.Millisecond, false},
+		{4, 15 * time.Millisecond, true}, {4, 17 * time.Millisecond, false},
+		{3, 21 * time.Millisecond, true}, {3, 22 * time.Millisecond, false},
+		{2, 31 * time.Millisecond, true}, {2, 33 * time.Millisecond, false},
+		{1, 63 * time.Millisecond, true}, {1, 65 * time.Millisecond, false},
+	} {
+		runtime.GOMAXPROCS(c.processors)
+		times := drawn(budgetStill)
+		for i := len(times) - len(times)/10; i < len(times); i++ {
+			times[i] = c.spike
+		}
+		if got := budgetWithin(t, "the 95th percentile", times, still, 1000); got != c.want {
+			t.Errorf("the 95th percentile: with %d processors, one frame in ten of %v is within the budgets: %v, want %v", c.processors, c.spike, got, c.want)
+		}
+	}
+	// The ratio alone, the frames being within the budgets: 3 times the 1.2 ms of the tab with its tiles asleep, which is 3.6 ms with four
+	// processors or more, 4.8 with three, 7.2 with two and 14.4 with one.
+	check("the ratio", 3, []struct {
+		processors int
+		each       time.Duration
+		want       bool
+	}{
+		{16, 3 * time.Millisecond, true}, {16, 4 * time.Millisecond, false},
+		{4, 3 * time.Millisecond, true}, {4, 4 * time.Millisecond, false},
+		{3, 4500 * time.Microsecond, true}, {3, 5200 * time.Microsecond, false},
+		{2, 7 * time.Millisecond, true}, {2, 7600 * time.Microsecond, false},
+		{1, 14 * time.Millisecond, true}, {1, 15 * time.Millisecond, false},
+	})
 }
 
 // awakeDrawn puts the finger on the row at the point, and says how many of the next 40 frames the window draws once the finger rests
@@ -256,18 +341,14 @@ func TestTheGuardOfTheBudgetsTellsTilesThatAreAwakeFromTilesThatSleep(t *testing
 // The finger goes over the rows at six rows in a second, which is quick: every tile is awake, and the one that it is on, and the one that
 // it left a moment ago, lean on their shadows. The frames are those of the breath, the lean and the springs of the tiles at once.
 func TestTheFramesOfTheProjectsTabAreWithinTheBudgetsWhileTheirTilesAreAwake(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	awakeFrames(t, "the tiles awake, a finger that goes over six rows in a second", 10, budgetAwakeRatio)
 }
 
 // The finger is on every row in turn, one after the other in each frame, which no finger does: every tile leans on its shadow at once,
 // and the frames are the most that the tab can cost.
 func TestTheFramesOfTheProjectsTabAreWithinTheBudgetsWhileEveryTileLeans(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	awakeFrames(t, "every tile awake and leaning", 1, budgetAllAwakeRatio)
 }
 
@@ -287,9 +368,7 @@ func budgetEntrance(t *testing.T, still bool) *ui.Tester {
 // the projects that miss tools shake. The frames are drawn from the one that shows the rows on, for 1.4 s, beside those of the same tab in
 // which nothing moves.
 func TestTheFramesOfTheProjectsTabAreWithinTheBudgetsAsItsRowsComeIn(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	ok := false
 	for attempt := 1; attempt <= budgetAttempts && !ok; attempt++ {
 		found, base := budgetPair(budgetEntrance(t, false), budgetEntrance(t, true), nil, nil, 90, 1)

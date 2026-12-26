@@ -231,7 +231,8 @@ func (r *Root) taskRowsAndMore(k kit.Ctx, ids func() []int, more func() int, pla
 			kit.ListItem(k, func() kit.ListItemSpec {
 				title := tr("tasksMoreQueued", "count", more())
 				return kit.ListItemSpec{
-					ID: "queued-more", Position: kit.PositionOf(rows()-1, rows()), Title: title, Name: title,
+					// The number rolls as the computer queues more tasks, or the tasks that waited begin to run.
+					ID: "queued-more", Position: kit.PositionOf(rows()-1, rows()), Title: title, TitleCount: more, Name: title,
 					Leading: func(func() kit.Color) {
 						ui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 							kit.Icon(k, "queued", 24, k.Colors().OnSurfaceVariant, 0)

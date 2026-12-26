@@ -1797,7 +1797,8 @@ func TestTheThemeFollowsTheSchemeAndTheTextScale(t *testing.T) {
 }
 
 // A window given a light theme and a dark one follows the appearance of the system, and the theme of its environment is the
-// one it is in; a window given one theme keeps it, whatever the system's appearance.
+// one it is in, once its colours have flowed to it (themeflow_test.go); a window given one theme keeps it, whatever the system's
+// appearance.
 func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 	env := testEnv(t, false)
 	light, dark := NewTheme(testSeed, false, false, 1), NewTheme(testSeed, true, false, 1)
@@ -1809,7 +1810,13 @@ func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 	if env.theme.Peek() != dark {
 		t.Fatal("a window that opens in the dark is not in the dark theme")
 	}
+	// The colours flow to the theme that the appearance of the system chooses, which the window shows itself once they have arrived.
+	w := &flowWindow{env: env, tester: tester}
 	tester.SetDark(false)
+	if env.theme.Peek().Dark {
+		t.Fatal("the window did not follow the system to the light at once")
+	}
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != light {
 		t.Fatal("the window did not follow the system to the light")
 	}
@@ -1821,15 +1828,17 @@ func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 		t.Fatal("new themes did not replace the light one")
 	}
 	tester.SetDark(true)
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != largerDark {
 		t.Fatal("the window did not follow the system to the dark")
 	}
 	// One theme is kept whatever the system does.
 	one := NewTheme(testSeed, false, false, 1)
 	env.SetTheme(one)
-	tester.Frame()
+	w.settle(flowFrames, nil)
 	tester.SetDark(false)
 	tester.SetDark(true)
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != one {
 		t.Error("a window given one theme left it as the system changed")
 	}

@@ -97,10 +97,15 @@ func (k Ctx) MiddleCut(path string, style TextStyle, width float32) string {
 // window, as in a test of a component, in mygo's shared text system. A memo may measure while no view of the window is made,
 // where ui.Current has no window to give: the environment keeps the one that it made.
 func (k Ctx) shape(text string, attrs s.Attr, width float32) (w, h float32) {
-	if k.Env != nil && k.Env.ctx != nil {
-		l := k.Env.ctx.ShapeText(text, attrs, width)
-		return l.Width, l.Height
-	}
-	l := ui.ShapeText(text, attrs, width)
+	l := k.layout(text, attrs, width)
 	return l.Width, l.Height
+}
+
+// layout is text laid out with attrs in the room of width dp, as shape has it, for what reads where its characters are set (the carets of
+// the layout) and not only how large it is.
+func (k Ctx) layout(text string, attrs s.Attr, width float32) *ui.TextLayout {
+	if k.Env != nil && k.Env.ctx != nil {
+		return k.Env.ctx.ShapeText(text, attrs, width)
+	}
+	return ui.ShapeText(text, attrs, width)
 }

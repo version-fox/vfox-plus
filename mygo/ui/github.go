@@ -42,13 +42,17 @@ func validMirror(address string) bool {
 // button that changes it.
 func (a *App) githubItem(k kit.Ctx, model *state.EnvModel) kit.ListItemSpec {
 	store := a.mirror.env(model).config
-	current := store.Get().valueFor(keyGithubBaseURL)
+	// The row pulses as the setting changes, whoever changes it: it follows what the configuration holds, which it reads again each time (the
+	// spec is made anew with each value, but its pulse is made once with the row), and a value that is read again as it was is no change.
+	valueNow := func() string { return store.Get().valueFor(keyGithubBaseURL) }
+	current := valueNow()
 	subtitle := current
 	if current == "" {
 		subtitle = a.T("configGithubBaseUrlHint")
 	}
 	return kit.ListItemSpec{
-		ID: keyGithubBaseURL, Title: a.T("configGithubBaseUrl"), Subtitle: subtitle, Leading: configLeading(k, "mirror"),
+		ID: keyGithubBaseURL, Title: a.T("configGithubBaseUrl"), Subtitle: subtitle,
+		Leading: kit.PulsingIcon(k, "mirror", valueNow), Parts: kit.PulsingParts(k, valueNow),
 		Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			mui.Show(func() bool { return !a.readOnly(model) }, func() {

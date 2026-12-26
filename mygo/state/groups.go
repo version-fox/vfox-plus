@@ -22,7 +22,9 @@ package state
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -31,8 +33,13 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 )
 
-// MaxGroupName is the longest name of a group, in characters.
-const MaxGroupName = 48
+// MaxGroupName is the longest name of a group, in characters: the one that the import of the settings keeps too.
+const MaxGroupName = settings.MaxGroupName
+
+// MaxGroupVersions is how many versions a group holds, one for each plugin: far more than a person keeps in one, and what
+// bounds what another device may have the group hold. It is the number that the groups of the settings are held to, those that an
+// import brings in too (settings.MaxGroupVersions), and not another one that has to be kept equal to it.
+const MaxGroupVersions = settings.MaxGroupVersions
 
 // The reasons that a group cannot be changed.
 var (
@@ -44,7 +51,70 @@ var (
 	ErrGroupNameTaken = errors.New("another group has this name")
 	// ErrNoGroup reports a group that is not there.
 	ErrNoGroup = errors.New("there is no such group")
+	// ErrGroupFull reports that a group would hold more than MaxGroupVersions versions.
+	ErrGroupFull = errors.New("a group holds at most " + strconv.Itoa(MaxGroupVersions) + " versions")
+	// ErrUndoUnknown reports what an undo did not put back, for fear of taking away what was there: the projects of a change of
+	// a group whose version was not read before it (see UndoUnknownError).
+	ErrUndoUnknown = errors.New("not put back, as what was there before is not known")
+	// ErrUndoChanged reports what an undo did not put back, for fear of overwriting what came after the change: the projects of a
+	// change of a group whose file no longer asks for the version that the change set (see UndoChangedError).
+	ErrUndoChanged = errors.New("not put back, as it was changed since")
 )
+
+// UndoUnknownError lists the projects that the undo of a change of a group left as they are, since what they asked for before
+// the change was not read: putting back "nothing" would unuse a version that was there. It is an ErrUndoUnknown.
+type UndoUnknownError struct {
+	// Folders are the folders of the projects, in the order of the change.
+	Folders []string
+}
+
+func (e *UndoUnknownError) Error() string {
+	return "Not put back, as what these projects asked for before is not known: " + strings.Join(e.Folders, ", ")
+}
+
+// Is makes the error an ErrUndoUnknown.
+func (e *UndoUnknownError) Is(target error) bool { return target == ErrUndoUnknown }
+
+// UndoChangedError lists the projects that the undo of a change of a group left as they are, since the file of the project no
+// longer asks for the version that the change set: the project was changed since, by another change of the group, by another
+// device, or by hand, and putting back what it asked for before the change would overwrite that. A project whose file cannot be
+// read any more is one of them, for nothing says that it still asks for what the change set. It is an ErrUndoChanged.
+type UndoChangedError struct {
+	// Folders are the folders of the projects, in the order of the change.
+	Folders []string
+}
+
+func (e *UndoChangedError) Error() string {
+	return "Not put back, as these projects were changed since: " + strings.Join(e.Folders, ", ")
+}
+
+// Is makes the error an ErrUndoChanged.
+func (e *UndoChangedError) Is(target error) bool { return target == ErrUndoChanged }
+
+// UndoRefusedError is a project that the undo of a change of a group does not put back, as no command is made of what its file
+// asked for before, such as a version that vfox reads and that no command of this application carries (`22.*`). An undo joins one
+// for each such project to what else it says.
+type UndoRefusedError struct {
+	// Folder is the folder of the project.
+	Folder string
+	// Err is why no command is made: an *InvalidVersionError for a plugin or a version that vfox does not take.
+	Err error
+}
+
+func (e *UndoRefusedError) Error() string { return "Not put back: " + e.Folder + ": " + e.Err.Error() }
+
+func (e *UndoRefusedError) Unwrap() error { return e.Err }
+
+// InvalidVersionError reports a plugin or a version that vfox does not take, which a group does not hold.
+type InvalidVersionError struct {
+	Sdk, Version string
+	// Err is vfox's own words (see vfox.Client.Use).
+	Err error
+}
+
+func (e *InvalidVersionError) Error() string { return e.Err.Error() }
+
+func (e *InvalidVersionError) Unwrap() error { return e.Err }
 
 // GroupProblem is why a project cannot take a version from its group.
 type GroupProblem string
@@ -85,6 +155,13 @@ func (m *EnvModel) GroupOf(folder string) (settings.ProjectGroup, bool) {
 // ValidGroupName checks name as the name of a group, other than the group called
 // except, which may keep its own: nil where it is one.
 func (m *EnvModel) ValidGroupName(name, except string) error {
+	return checkGroupName(m.Preference().Groups, name, except)
+}
+
+// checkGroupName is ValidGroupName among groups. The changes of the groups run one after the other, each on what the one
+// before it left (see changeGroups): the check that counts is the one that they make on the groups that they change, and
+// not the one that was made before, on groups that another change may have changed since.
+func checkGroupName(groups []settings.ProjectGroup, name, except string) error {
 	name = strings.TrimSpace(name)
 	switch {
 	case name == "":
@@ -92,7 +169,6 @@ func (m *EnvModel) ValidGroupName(name, except string) error {
 	case utf8.RuneCountInString(name) > MaxGroupName:
 		return ErrGroupNameLong
 	}
-	groups := m.Preference().Groups
 	if index := settings.GroupNamed(groups, name); index >= 0 && !strings.EqualFold(groups[index].Name, except) {
 		return ErrGroupNameTaken
 	}
@@ -118,24 +194,33 @@ func (m *EnvModel) changeGroups(change func(groups []settings.ProjectGroup) ([]s
 	return failure
 }
 
-// CreateGroup makes the group called name, without projects.
+// CreateGroup makes the group called name, without projects. The name is checked again where the group is made, among the
+// groups that the change finds: two requests for the same name that come at once make one group, and the other is told that
+// the name is taken.
 func (m *EnvModel) CreateGroup(name string) error {
 	name = strings.TrimSpace(name)
 	if err := m.ValidGroupName(name, ""); err != nil {
 		return err
 	}
 	return m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
+		if err := checkGroupName(groups, name, ""); err != nil {
+			return nil, err
+		}
 		return append(groups, settings.ProjectGroup{Name: name}), nil
 	})
 }
 
-// RenameGroup gives the group called from the name to.
+// RenameGroup gives the group called from the name to. The name is checked again where the group is renamed, as it is for
+// CreateGroup.
 func (m *EnvModel) RenameGroup(from, to string) error {
 	to = strings.TrimSpace(to)
 	if err := m.ValidGroupName(to, from); err != nil {
 		return err
 	}
 	return m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
+		if err := checkGroupName(groups, to, from); err != nil {
+			return nil, err
+		}
 		index := settings.GroupNamed(groups, from)
 		if index < 0 {
 			return nil, ErrNoGroup
@@ -145,8 +230,9 @@ func (m *EnvModel) RenameGroup(from, to string) error {
 	})
 }
 
-// DeleteGroup forgets the group called name, not its projects, and returns what puts it back, as it was and where it was.
-func (m *EnvModel) DeleteGroup(name string) (restore func(), err error) {
+// DeleteGroup forgets the group called name, not its projects, and returns what puts it back, as it was and where it was. Putting
+// it back says why it cannot be, as RestoreGroup does: a name that was taken since is not given twice.
+func (m *EnvModel) DeleteGroup(name string) (restore func() error, err error) {
 	var gone settings.ProjectGroup
 	var at int
 	err = m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
@@ -160,27 +246,102 @@ func (m *EnvModel) DeleteGroup(name string) (restore func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() { _ = m.RestoreGroup(gone, at) }, nil
+	return func() error { return m.RestoreGroup(gone, at) }, nil
 }
 
 // RestoreGroup puts back a group that was forgotten, as it was: its projects in their order, the versions that it held, and at
 // the place it had among the groups (at, counted from 0; the end where there are fewer). A name that was taken since is not
-// given twice (ErrGroupNameTaken), and a project that was put in another group stays there.
+// given twice (ErrGroupNameTaken), and a project that was put in another group stays there, as a project is in one group.
+// What the group is put back with is what a group holds: each project once, and only those that are listed, and only the
+// versions of plugins and versions that vfox takes, at most MaxGroupVersions of them.
 func (m *EnvModel) RestoreGroup(gone settings.ProjectGroup, at int) error {
 	gone.Name = strings.TrimSpace(gone.Name)
 	if err := m.ValidGroupName(gone.Name, ""); err != nil {
 		return err
 	}
+	listed := map[string]bool{}
+	for _, ref := range m.Projects.List() {
+		listed[ref.Path] = true
+	}
 	return m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
-		back := gone.Clone()
-		back.Projects = slices.DeleteFunc(back.Projects, func(folder string) bool { return settings.GroupOf(groups, folder) >= 0 })
-		back.Projects = slices.Compact(back.Projects)
-		for sdk, version := range back.Versions {
-			if sdk == "" || version == "" {
-				delete(back.Versions, sdk)
-			}
+		if err := checkGroupName(groups, gone.Name, ""); err != nil {
+			return nil, err
 		}
+		back := gone.Clone()
+		seen := map[string]bool{}
+		back.Projects = slices.DeleteFunc(back.Projects, func(folder string) bool {
+			drop := seen[folder] || !listed[folder] || settings.GroupOf(groups, folder) >= 0
+			seen[folder] = true
+			return drop
+		})
+		back.Versions = heldVersions(back.Versions)
 		return slices.Insert(groups, max(0, min(at, len(groups))), back), nil
+	})
+}
+
+// checkPair checks sdk and version as the use of the version of the plugin checks them (vfox.Client.Use), whose words say why
+// either is none that vfox takes; nil where both are. What a group holds is what a command can be made of.
+func (m *EnvModel) checkPair(sdk, version string) *InvalidVersionError {
+	if _, err := m.Cli.Use(sdk, version, core.UseScopeGlobal, ""); err != nil {
+		return &InvalidVersionError{Sdk: sdk, Version: version, Err: err}
+	}
+	return nil
+}
+
+// heldVersions are the versions of versions that a group may hold: those of a plugin and a version that vfox takes (see
+// vfox.IsValidPluginName and vfox.IsValidVersion), the first MaxGroupVersions of them by the name of the plugin. They are
+// shown, and used where the person uses them in the projects of the group, and not run as they are: but what is kept is
+// what a command would be made of, and no more than a person keeps.
+func heldVersions(versions map[string]string) map[string]string {
+	var kept map[string]string
+	for _, sdk := range slices.Sorted(maps.Keys(versions)) {
+		if !vfox.IsValidPluginName(sdk) || !vfox.IsValidVersion(versions[sdk]) {
+			continue
+		}
+		if len(kept) == MaxGroupVersions {
+			break
+		}
+		if kept == nil {
+			kept = map[string]string{}
+		}
+		kept[sdk] = versions[sdk]
+	}
+	return kept
+}
+
+// SetGroupVersions replaces the versions that the group called name holds with versions, by the name of the plugin: a plugin
+// with an empty version is one that the group holds none of. Nothing is changed where any of them is none that vfox takes
+// (an *InvalidVersionError), where there are more than MaxGroupVersions of them (ErrGroupFull), or where there is no such
+// group (ErrNoGroup). It is what puts back the versions that a group held before a change of one (GroupUse.Remembered).
+func (m *EnvModel) SetGroupVersions(name string, versions map[string]string) error {
+	held := make(map[string]string, len(versions))
+	for sdk, version := range versions {
+		// A plugin with no version is one that is taken out: only its name has to be one that vfox takes.
+		probe := version
+		if probe == "" {
+			probe = "0"
+		}
+		if failure := m.checkPair(sdk, probe); failure != nil {
+			failure.Version = version
+			return failure
+		}
+		if version != "" {
+			held[sdk] = version
+		}
+	}
+	if len(held) > MaxGroupVersions {
+		return ErrGroupFull
+	}
+	return m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
+		index := settings.GroupNamed(groups, name)
+		if index < 0 {
+			return nil, ErrNoGroup
+		}
+		groups[index].Versions = held
+		if len(held) == 0 {
+			groups[index].Versions = nil
+		}
+		return groups, nil
 	})
 }
 
@@ -219,11 +380,13 @@ func (m *EnvModel) RemoveFromGroup(folder string) (from string, err error) {
 	return from, err
 }
 
-// forgetInGroups takes the project in folder out of the groups, as the project is forgotten.
-func (m *EnvModel) forgetInGroups(folder string) {
+// forgetInGroups takes the project in folder out of the groups, as the project is forgotten, and returns the name of the group
+// that it was in, empty for none.
+func (m *EnvModel) forgetInGroups(folder string) (from string) {
 	if settings.GroupOf(m.Preference().Groups, folder) >= 0 {
-		_, _ = m.RemoveFromGroup(folder)
+		from, _ = m.RemoveFromGroup(folder)
 	}
+	return from
 }
 
 // Member is a project of a group, and whether it can take the versions of the group.
@@ -278,7 +441,8 @@ type GroupUse struct {
 	// Skipped are the projects that cannot take it.
 	Skipped []GroupSkip
 	// Before is what each project of the tasks asked for before, by folder: empty where it asked for nothing, and unlink
-	// the option that it had.
+	// the option that it had. A project that is not in it, or whose entry is not Known, was not read, and what it asked for
+	// is not known: the undo leaves it as it is.
 	Before map[string]GroupBefore
 	// Remembered is what the group held as the version of the plugin before, empty where it held none.
 	Remembered string
@@ -288,15 +452,44 @@ type GroupUse struct {
 type GroupBefore struct {
 	Version string
 	Unlink  bool
+	// Known says that the project was read, so that an empty Version is "asked for nothing": the zero value is not known,
+	// and an undo puts back nothing that is not, for an unuse takes away the version that is there.
+	Known bool
+}
+
+// askedFor reads the project in folder anew and says what its file asks for of sdk: the version as the file writes it, empty
+// where it asks for none, and whether it asks for it without a symlink. A version that another version file asks for, such as
+// an .nvmrc, is none that `vfox use --project` writes, and is not counted. Known is false where the project cannot be read, the
+// zero value that says that nothing is known of what it asks for. It asks vfox, which takes a while: not on the main thread.
+func (m *EnvModel) askedFor(ctx context.Context, folder, sdk string) GroupBefore {
+	project, err := m.Projects.read(ctx, folder)
+	if err != nil {
+		return GroupBefore{}
+	}
+	asked := GroupBefore{Known: true}
+	for _, tool := range project.Tools {
+		if !tool.Legacy && strings.EqualFold(tool.Sdk, sdk) {
+			asked.Version, asked.Unlink = tool.Required, tool.Unlink
+		}
+	}
+	return asked
 }
 
 // UseInGroup remembers version as the version of sdk in the group called name and queues `vfox use --project` for each of
 // its projects that can take it. The projects are read first (it asks vfox, which takes a while for a group): run it off the
-// main thread.
+// main thread. A plugin or a version that vfox does not take is refused before anything is remembered or queued, also where
+// the group has no project to use it in (an *InvalidVersionError), and so is a group that would hold too many versions
+// (ErrGroupFull).
 func (m *EnvModel) UseInGroup(ctx context.Context, name, sdk, version string) (*GroupUse, error) {
 	group, ok := m.GroupNamed(name)
 	if !ok {
 		return nil, ErrNoGroup
+	}
+	if failure := m.checkPair(sdk, version); failure != nil {
+		return nil, failure
+	}
+	if _, held := group.Versions[sdk]; !held && len(group.Versions) >= MaxGroupVersions {
+		return nil, ErrGroupFull
 	}
 	// The command is made for the first project to see that it is one that vfox may be asked for, before anything is queued.
 	use := &GroupUse{Group: group.Name, Sdk: sdk, Version: version, Before: map[string]GroupBefore{}, Remembered: group.Versions[sdk]}
@@ -317,20 +510,17 @@ func (m *EnvModel) UseInGroup(ctx context.Context, name, sdk, version string) (*
 		steps = append(steps, step{folder, command})
 	}
 	for _, one := range steps {
-		before := GroupBefore{}
-		if project, err := m.Projects.read(ctx, one.folder); err == nil {
-			for _, tool := range project.Tools {
-				if !tool.Legacy && strings.EqualFold(tool.Sdk, sdk) {
-					before = GroupBefore{Version: tool.Required, Unlink: tool.Unlink}
-				}
-			}
-		}
-		use.Before[one.folder] = before
+		// A project that could not be read is still used in, as the person asked, and not put back: what it asked for before
+		// is not known, and "nothing" is a version that the undo would take away (Known).
+		use.Before[one.folder] = m.askedFor(ctx, one.folder, sdk)
 	}
 	if err := m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
 		index := settings.GroupNamed(groups, name)
 		if index < 0 {
 			return nil, ErrNoGroup
+		}
+		if _, held := groups[index].Versions[sdk]; !held && len(groups[index].Versions) >= MaxGroupVersions {
+			return nil, ErrGroupFull
 		}
 		if groups[index].Versions == nil {
 			groups[index].Versions = map[string]string{}
@@ -367,11 +557,43 @@ func (u *GroupUse) Succeeded() []string {
 }
 
 // UndoGroupUse queues what puts the projects back on what they asked for before, for those whose task succeeded, and returns the
-// tasks. The version that the group remembers goes back too.
-func (m *EnvModel) UndoGroupUse(u *GroupUse) ([]*VfoxTask, error) {
+// tasks; and has the group remember again what it remembered before. It takes back what the change did and nothing that came
+// after it, as the web interface does, on two conditions:
+//
+//   - A project is put back only while its file asks for the version that the change set. The file is read anew, as a project
+//     changes by hand, on another device and by a later change of the group, which what is put back would overwrite; the reading
+//     asks vfox, which takes a while for a group, so run it off the main thread. A project whose file asks for another version
+//     (or none) is left as it is, and so is one that cannot be read any more: the error says which, as an ErrUndoChanged (an
+//     *UndoChangedError).
+//   - The group remembers its former version only while it remembers the version that the change gave it: a later change of the
+//     group is not undone with this one, and the group is not touched by the change that it is not the one of.
+//
+// A project whose version was not read before the change (see GroupBefore.Known) is left as it is too, for what is put back there
+// is a guess that takes away a version that may be the person's: the error says which, as an ErrUndoUnknown (an
+// *UndoUnknownError), together with the projects for which no command could be made, each an *UndoRefusedError around the
+// *InvalidVersionError of the plugin or the version that vfox does not take (a file may ask for one). Where ctx is done before the
+// projects are read, nothing is queued or changed, and the error is its own.
+func (m *EnvModel) UndoGroupUse(ctx context.Context, u *GroupUse) ([]*VfoxTask, error) {
+	var unknown, changed, putBack []string
+	for _, folder := range u.Succeeded() {
+		before, found := u.Before[folder]
+		if !found || !before.Known {
+			unknown = append(unknown, folder)
+			continue
+		}
+		now := m.askedFor(ctx, folder, u.Sdk)
+		if !now.Known && ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if !now.Known || now.Version != u.Version {
+			changed = append(changed, folder)
+			continue
+		}
+		putBack = append(putBack, folder)
+	}
 	var tasks []*VfoxTask
 	var failures []error
-	for _, folder := range u.Succeeded() {
+	for _, folder := range putBack {
 		before := u.Before[folder]
 		var command vfox.VfoxCommand
 		var err error
@@ -381,14 +603,23 @@ func (m *EnvModel) UndoGroupUse(u *GroupUse) ([]*VfoxTask, error) {
 			command, err = m.Cli.UseWithOptions(u.Sdk, before.Version, core.UseScopeProject, folder, before.Unlink)
 		}
 		if err != nil {
-			failures = append(failures, err)
+			// What a project asked for before is read from its file, which may hold a version that vfox reads and that no command of
+			// this application carries (`22.*`). The error says which project and which version, as the others of the group do (an
+			// *InvalidVersionError), so that a window can say them in its own words and not in the English of the client of vfox.
+			failures = append(failures, &UndoRefusedError{Folder: folder, Err: &InvalidVersionError{Sdk: u.Sdk, Version: before.Version, Err: err}})
 			continue
 		}
 		tasks = append(tasks, m.Run(command))
 	}
+	if len(unknown) > 0 {
+		failures = append(failures, &UndoUnknownError{Folders: unknown})
+	}
+	if len(changed) > 0 {
+		failures = append(failures, &UndoChangedError{Folders: changed})
+	}
 	_ = m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
 		index := settings.GroupNamed(groups, u.Group)
-		if index < 0 {
+		if index < 0 || groups[index].Versions[u.Sdk] != u.Version {
 			return groups, nil
 		}
 		if u.Remembered == "" {

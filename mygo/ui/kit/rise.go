@@ -77,3 +77,17 @@ func Rise(k Ctx, index int) Part { return enters(k, index, 0, false) }
 // RiseIn has the element, the item with the index in a group, rise into its place on its turn (Rise): the way to call it for an
 // element that no other motion moves. It returns the element.
 func RiseIn(k Ctx, el ui.Element, index int) ui.Element { return Pose(el, Rise(k, index)) }
+
+// SectionColumn is the column that holds a section of a page, the title of a group and its list: as wide as the page, and as high as what
+// build makes in it. The sections of a page are made so, whether they come in on their turn (RisingSection, Arrivals.Section) or not.
+func SectionColumn(build func()) ui.Element {
+	return ui.Column().Style(s.Width(s.Fill)).Children(build)
+}
+
+// RisingSection is SectionColumn that comes in on its turn among the sections of a page, as the item with the index in a group does: it rises
+// StaggerRise dp into its place (RiseIn), StaggerDelay after the first of the first StaggerMax of them, and without a fade, which would be a
+// layer as large as the section for as long as it fades (docs/en/dev/memory.md#motion-and-memory). It is in its place at once where the theme
+// or the desktop asks for less motion, and for a section after the eighth. It returns the column.
+func RisingSection(k Ctx, index int, build func()) ui.Element {
+	return RiseIn(k, SectionColumn(build), index)
+}

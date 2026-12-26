@@ -33,6 +33,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
@@ -141,7 +142,8 @@ func TestThePartsOfTheOverviewComeInOneAfterAnotherOnTheirSpringsAndTheWindowRes
 	for _, n := range list.Shown {
 		parts = append(parts, pages.Title(ta.app.T, n))
 	}
-	parts = append(parts, "Show all 12 new")
+	// The button says its number as a counter inside its label (ButtonSpec.Count), which is the one text that the window finds it by.
+	parts = append(parts, ta.app.T("noticesShowAll", "count", list.Unread))
 	// The first part of the page is its header: the parts that are found are numbered from 1.
 	first := 1
 	place := make([]float32, len(parts))
@@ -235,11 +237,15 @@ func TestThePartsOfTheOverviewComeInOneAfterAnotherOnTheirSpringsAndTheWindowRes
 func TestThePartsOfTheOverviewAreInTheirPlacesAtOnceWhereTheDesktopAsksForLessMotion(t *testing.T) {
 	ta := overviewMotionApp(t, true)
 	list := pages.OverviewOf(ta.app.model().Notices.Snapshot(), false)
-	parts := []string{"Needs attention", pages.Title(ta.app.T, list.Shown[0]), "Show all 12 new"}
+	// The button says its number as a counter inside its label (ButtonSpec.Count), which is the one text that the window finds it by.
+	parts := []string{"Needs attention", pages.Title(ta.app.T, list.Shown[0]), ta.app.T("noticesShowAll", "count", list.Unread)}
 	ta.tester.Advance(time.Second)
 	place := make([]float32, len(parts))
 	for i, text := range parts {
-		place[i] = topOf(ta.tester, text)
+		// A part that the window does not show has no place, which it would have again after, and the test would hold nothing of it.
+		if place[i] = topOf(ta.tester, text); place[i] < 0 {
+			t.Fatalf("the overview does not show %q (on screen %q)", text, ta.texts())
+		}
 	}
 	ta.comeBackToTheOverview()
 	ta.tester.Frame()
@@ -593,8 +599,9 @@ func TestTheViewOfWhatIsInUseRisesIntoItsPlaceOnASpringAndTheWindowRests(t *test
 // design-system.md#surfaces), 8 ms at the median and 16 ms at the 95th percentile in a window of 1280 by 800 dp, which is what a frame of
 // a display of 60 Hz has. It is the best of five attempts, as a frame that waited for a core is no frame of the page; the numbers that
 // it costs are logged. Where the machine has other work (the processor that the Tester draws with is shared) a frame of the page at
-// rest, which only rasters what it holds, costs more than it does on a quiet one, and the budgets grow with it, by as many times:
-// what the parts add to a frame is held to the budgets, and not what the machine takes from it.
+// rest, which only rasters what it holds, costs more than it does on a quiet one, and the budgets grow with it, by as many times, and by
+// three at the most, as the budgets of every page do (frametime.StretchLimit), and by as many times again as the processors are fewer
+// than four, as theirs do (overviewScale): what the parts add to a frame is held to the budgets, and not what the machine takes from it.
 //
 // The first 42 frames of a page that is shown are not among them: the shell moves the page as a whole into its place then, as it does
 // for every page, and a frame of it costs 22 ms in this renderer with the parts that come in one after another and without them (the
@@ -603,7 +610,8 @@ func TestTheViewOfWhatIsInUseRisesIntoItsPlaceOnASpringAndTheWindowRests(t *test
 const (
 	overviewMedian = 8 * time.Millisecond
 	overviewP95    = 16 * time.Millisecond
-	// quietFrame is what a frame of the page at rest costs the software renderer on a machine that has no other work: 4.5 ms.
+	// quietFrame is what a frame of the page at rest may cost the software renderer before the budgets grow with it (overviewScale): 5 ms,
+	// a little more than what it costs on a machine that has no other work, 4.5 ms.
 	quietFrame = 5 * time.Millisecond
 	// shellArrival is how many frames the shell takes to bring a page in.
 	shellArrival = 44
@@ -622,6 +630,38 @@ func restedFrame(ta *testApp) time.Duration {
 	return rests[len(rests)/2]
 }
 
+// overviewScale is how many times the budgets grow where a frame of the page at rest costs r: as many times as it costs more than
+// quietFrame, and not more than the budgets of the other pages do for the speed of the machine (frametime.StretchLimit), as a page that
+// costs three times its budget is over it; and as many times again as the processors are fewer than four (frametime.ProcessorsNow),
+// which a frame at rest does not always show: the frames in which the parts come in cost more on fewer, and a frame at rest does not.
+func overviewScale(r time.Duration) float64 {
+	return min(frametime.StretchLimit, max(1, float64(r)/float64(quietFrame))) * frametime.ProcessorsNow()
+}
+
+// The budgets of the overview grow with the processors that the process has as those of the other pages do: a page whose frame at rest
+// costs what it does on the machine of the budgets has them as they are with four processors or more, twice as large with two and four
+// times as large with one; and the growth for the frame at rest, up to three times, is another, which they multiply, as the limit of three
+// is the speed's and not the processors'.
+func TestTheBudgetsOfTheOverviewGrowWithTheProcessorsAsThoseOfTheOtherPagesDo(t *testing.T) {
+	was := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(was)
+	for _, c := range []struct {
+		processors int
+		rest       time.Duration
+		want       float64
+	}{
+		{16, quietFrame, 1}, {4, quietFrame, 1}, {3, quietFrame, 4.0 / 3}, {2, quietFrame, 2}, {1, quietFrame, 4},
+		{4, quietFrame / 2, 1}, {2, quietFrame / 2, 2},
+		{4, quietFrame * 3 / 2, 1.5}, {2, quietFrame * 3 / 2, 3}, {1, quietFrame * 3 / 2, 6},
+		{16, quietFrame * 5, 3}, {4, quietFrame * 5, 3}, {2, quietFrame * 5, 6}, {1, quietFrame * 5, 12},
+	} {
+		runtime.GOMAXPROCS(c.processors)
+		if got := overviewScale(c.rest); math.Abs(got-c.want) > 1e-9 {
+			t.Errorf("with %d processors, where a frame at rest costs %v, the budgets grow %.4f times, want %.4f", c.processors, c.rest, got, c.want)
+		}
+	}
+}
+
 // overviewCost is what the frames that step make cost: the frame and the raster of it, by the software renderer, which is the
 // processor of the Tester. It is the attempt, of five, that came nearest to the budgets, which grow with what a frame of the page
 // at rest costs where that is more than quietFrame: the dearer of what it costs just before the frames and just after them.
@@ -630,7 +670,7 @@ func overviewCost(t *testing.T, name string, step func(ta *testApp, frame func()
 	var median, p95, rest time.Duration
 	// score is how far the frames are from the budgets: 1 is on them.
 	score := func(m, p, r time.Duration) float64 {
-		scale := max(1, float64(r)/float64(quietFrame))
+		scale := overviewScale(r)
 		return max(float64(m)/(float64(overviewMedian)*scale), float64(p)/(float64(overviewP95)*scale))
 	}
 	for attempt := range 5 {
@@ -657,8 +697,9 @@ func overviewCost(t *testing.T, name string, step func(ta *testApp, frame func()
 			break
 		}
 	}
-	scale := max(1, float64(rest)/float64(quietFrame))
-	t.Logf("%-52s %6.2f ms at the median, %6.2f ms at the 95th percentile (a frame at rest: %.2f ms)", name, float64(median)/1e6, float64(p95)/1e6, float64(rest)/1e6)
+	scale, processors := overviewScale(rest), frametime.ProcessorsNow()
+	t.Logf("%-52s %6.2f ms at the median, %6.2f ms at the 95th percentile (a frame at rest: %.2f ms, which stretches the budgets %.2f times (%.2f for the speed of the machine x %.2f for its %d processors))",
+		name, float64(median)/1e6, float64(p95)/1e6, float64(rest)/1e6, scale, scale/processors, processors, runtime.GOMAXPROCS(0))
 	if limit := time.Duration(float64(overviewMedian) * scale); median > limit {
 		t.Errorf("%s: a frame costs %v at the median, over the %v of the budget (%v where a frame at rest costs %v)", name, median, overviewMedian, limit, rest)
 	}
@@ -668,9 +709,7 @@ func overviewCost(t *testing.T, name string, step func(ta *testApp, frame func()
 }
 
 func TestTheFramesOfTheOverviewAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	overviewCost(t, "the parts coming in and the pictures awake", func(ta *testApp, frame func()) {
 		ta.comeBackToTheOverview()
 		for range shellArrival {

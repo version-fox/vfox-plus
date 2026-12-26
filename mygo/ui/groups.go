@@ -19,7 +19,6 @@ package ui
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -57,7 +56,7 @@ func (a *App) groupSummary(group settings.ProjectGroup) string {
 	}
 	sort.Strings(versions)
 	if len(versions) > 0 {
-		text += " · " + strings.Join(versions, ", ")
+		text += " · " + strings.Join(versions, a.T("listSeparator"))
 	}
 	return text
 }
@@ -73,7 +72,11 @@ func (a *App) groupSection(k kit.Ctx, model *state.EnvModel) {
 				for _, group := range a.groupsOf(model) {
 					name := group.Name
 					items = append(items, kit.ListItemSpec{
-						ID: "group:" + name, Title: name, Subtitle: a.groupSummary(group), SubtitleLines: 2, Wrap: a.itemWraps(),
+						// The number of the projects rolls as they join the group and leave it while the page is watched. The subtitle says it
+						// first, in every language, and the versions after it have digits of their own (`nodejs 22.21.0`), which are no count: the
+						// count is the group's as this spec has it, so that the text and the number that rolls in it stay in step.
+						ID: "group:" + name, Title: name, Subtitle: a.groupSummary(group), SubtitleCount: func() int { return len(group.Projects) },
+						SubtitleLines: 2, Wrap: a.itemWraps(),
 						Leading:  func(func() kit.Color) { kit.Icon(k, "group", 24, k.Colors().OnSurfaceVariant, 0) },
 						OnClick:  func() { a.showGroup(model, name) },
 						Trailing: func() { kit.Icon(k, "chevronRight", 24, k.Colors().OnSurfaceVariant, 0) },
@@ -85,20 +88,10 @@ func (a *App) groupSection(k kit.Ctx, model *state.EnvModel) {
 	})
 }
 
-// groupNameProblem says why name cannot be the name of a group, empty where it can.
+// groupNameProblem says why name cannot be the name of a group, empty where it can, in the words that the other interfaces
+// refuse it in (describeError), so that a reason reads the same however the person came by it.
 func (a *App) groupNameProblem(model *state.EnvModel, name, except string) string {
-	switch err := model.ValidGroupName(name, except); {
-	case err == nil:
-		return ""
-	case errors.Is(err, state.ErrGroupNameEmpty):
-		return a.T("projectGroupNameEmpty")
-	case errors.Is(err, state.ErrGroupNameLong):
-		return a.T("projectGroupNameLong")
-	case errors.Is(err, state.ErrGroupNameTaken):
-		return a.T("projectGroupNameTaken")
-	default:
-		return a.describeError(err)
-	}
+	return a.errorText(model.ValidGroupName(name, except))
 }
 
 // askGroupName asks for the name of a new group, or, where from is not empty, the new name of that group.
@@ -173,20 +166,56 @@ func (a *App) problemText(problem state.GroupProblem) string {
 	return ""
 }
 
+// groupHolding is the name of the group that holds the project in folder as it is now, empty for none.
+func groupHolding(model *state.EnvModel, folder string) string {
+	group, _ := model.GroupOf(folder)
+	return group.Name
+}
+
+// nameAmong is the name of the project in folder among the projects of a group, whose folders are given: its own, and where another
+// project of the group is called the same, the folders that tell them apart (state.NamesApart). A snack bar that says what became of a
+// project is read beside the list of its group, which has both of them.
+func nameAmong(folders []string, folder string) string {
+	if at := slices.Index(folders, folder); at >= 0 {
+		return state.NamesApart(folders)[at]
+	}
+	return state.ProjectRef{Path: folder}.Name()
+}
+
+// undoMembership takes back what a change of the groups did to the project in folder, which left it in the group named into
+// (empty for none): undo does it. The snack bars that offer the button stay, three at most, so the button may be pressed after
+// the project was moved again, here or on another device, and taking the first change back then would take the project out
+// of the group that it is in now. Nothing is done where it is not in the group that the change left it in, which is said as it
+// is where a value was set since (unlessChanged); and where undo cannot, as when the group is gone, the person reads why.
+func (a *App) undoMembership(model *state.EnvModel, folder, into string, undo func() error) {
+	if !strings.EqualFold(groupHolding(model, folder), into) {
+		a.mustSee(a.T("undoChangedSince"))
+		return
+	}
+	if err := undo(); err != nil {
+		a.mustSee(a.describeError(err))
+		return
+	}
+	a.settingsSaved()
+}
+
 // leaveGroup takes the project out of its group, and says so with the button that puts it back.
 func (a *App) leaveGroup(model *state.EnvModel, folder string) {
+	// The project is named among the projects of the group as they were, which it was one of.
+	held, _ := model.GroupOf(folder)
 	from, err := model.RemoveFromGroup(folder)
 	if err != nil || from == "" {
 		return
 	}
 	a.settingsSaved()
-	project := state.ProjectRef{Path: folder}.Name()
+	project := nameAmong(held.Projects, folder)
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("projectGroupLeft", "project", project, "group", from), Action: a.T("actionUndo"),
 		OnAction: func() {
-			if _, err := model.AddToGroup(from, folder); err == nil {
-				a.settingsSaved()
-			}
+			a.undoMembership(model, folder, "", func() error {
+				_, err := model.AddToGroup(from, folder)
+				return err
+			})
 		},
 	})
 }
@@ -200,22 +229,23 @@ func (a *App) joinGroup(model *state.EnvModel, name, folder string) {
 		return
 	}
 	a.settingsSaved()
-	project := state.ProjectRef{Path: folder}.Name()
+	joined, _ := model.GroupNamed(name)
+	project := nameAmong(joined.Projects, folder)
 	snack := kit.Snack{Text: a.T("projectGroupJoined", "project", project, "group", name)}
 	if from != "" {
 		snack.Text = a.T("projectGroupMoved", "project", project, "from", from, "group", name)
 	}
 	snack.Action = a.T("actionUndo")
 	snack.OnAction = func() {
-		var err error
-		if from != "" {
-			_, err = model.AddToGroup(from, folder)
-		} else {
-			_, err = model.RemoveFromGroup(folder)
-		}
-		if err == nil {
-			a.settingsSaved()
-		}
+		a.undoMembership(model, folder, name, func() error {
+			var err error
+			if from != "" {
+				_, err = model.AddToGroup(from, folder)
+			} else {
+				_, err = model.RemoveFromGroup(folder)
+			}
+			return err
+		})
 	}
 	a.env.ShowSnackbar(snack)
 }
@@ -231,7 +261,11 @@ func (a *App) deleteGroup(model *state.EnvModel, name string) {
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("projectGroupDeleted", "name", name), Action: a.T("actionUndo"),
 		OnAction: func() {
-			restore()
+			// A group of the same name may have been made since, which the group that is put back would be a second of.
+			if err := restore(); err != nil {
+				a.mustSee(a.describeError(err))
+				return
+			}
 			a.settingsSaved()
 		},
 	})
@@ -253,11 +287,14 @@ func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 			}
 			a.settingsSaved()
 			if len(use.Skipped) > 0 {
+				held, _ := model.GroupNamed(group)
 				var left []string
 				for _, skipped := range use.Skipped {
-					left = append(left, a.T("projectGroupSkip", "name", state.ProjectRef{Path: skipped.Path}.Name(), "reason", a.problemText(skipped.Problem)))
+					// The reasons are sentences, which the separator of the language follows: they lose their full stop in a list.
+					reason := strings.TrimRight(a.problemText(skipped.Problem), ".。")
+					left = append(left, a.T("projectGroupSkip", "name", nameAmong(held.Projects, skipped.Path), "reason", reason))
 				}
-				a.mustSee(a.T("projectGroupSkipped", "list", strings.Join(left, "; ")))
+				a.mustSee(a.T("projectGroupSkipped", "list", strings.Join(left, a.T("listSeparator"))))
 			}
 			if len(use.Tasks) == 0 {
 				return
@@ -276,6 +313,9 @@ func (a *App) useInGroup(model *state.EnvModel, group, sdk, version string) {
 	}()
 }
 
+// snackUndoing is the kind of the snack bar that says that an undo of a change of a group is reading the projects.
+const snackUndoing = "undoing"
+
 // groupUsed says what a change of the group did, with the button that undoes it where something was done.
 func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 	done := len(use.Succeeded())
@@ -285,14 +325,28 @@ func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 	a.env.ShowSnackbar(kit.Snack{
 		Text: a.T("projectGroupUsed", "sdk", use.Sdk, "version", use.Version, "count", done), Action: a.T("actionUndo"),
 		OnAction: func() {
-			tasks, err := model.UndoGroupUse(use)
-			a.settingsSaved()
-			switch {
-			case err != nil:
-				a.mustSee(a.describeError(err))
-			case len(tasks) > 0:
-				a.navigate(destTasks)
-			}
+			// The undo reads the projects anew to put back only what the change did, which asks vfox, and takes a while for a group:
+			// it is not the main thread's, as the change is not. The press has closed the message that held the button, so that the
+			// window says at once that the undo goes on, until what it did is known.
+			a.pages.undoing++
+			a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing, Persist: true})
+			go func() {
+				tasks, err := model.UndoGroupUse(context.Background(), use)
+				a.post(func() {
+					if a.pages.undoing--; a.pages.undoing <= 0 {
+						a.env.DismissSnackbars(snackUndoing)
+					}
+					a.settingsSaved()
+					// The projects that were put back are on the page of the tasks, and those that were left as they are, as what they
+					// used before was not read or as they were changed since, are said after that, where it stays.
+					if len(tasks) > 0 {
+						a.navigate(destTasks)
+					}
+					if err != nil {
+						a.mustSee(a.describeError(err))
+					}
+				})
+			}()
 		},
 	})
 }
@@ -417,8 +471,6 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 				})
 			}()
 		}
-		check()
-		mui.Watch(func() int { return len(a.groupsOf(model)) }, func(int, int) { check() })
 		group := func() settings.ProjectGroup {
 			groups := a.groupsOf(model)
 			index := settings.GroupNamed(groups, current.Get())
@@ -428,14 +480,37 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 			return groups[index]
 		}
 		members := func() []string { return group().Projects }
+		// The projects are looked at as the dialog opens, which the first run of the watch does, and again whenever the members change:
+		// a project that joins while the dialog is open has no entry yet, which reads as no problem.
+		mui.Watch(func() string { return strings.Join(members(), "\x00") }, func(string, string) { check() })
+		// The group may be gone while the dialog is open, deleted or renamed on another device that writes the same settings: all
+		// that the dialog does to it would be refused, so it closes and says so. The mirror shows the groups a frame after the state
+		// has them, which a group that was made or renamed here would be missing from: the state says whether the group is there,
+		// and the mirror, which the watch follows, when to ask.
+		mui.Watch(func() bool {
+			_ = a.groupsOf(model)
+			_, here := model.GroupNamed(current.Get())
+			return here
+		}, func(here, _ bool) {
+			if !here && !closed {
+				closeDialog()
+				a.notify(a.describeError(state.ErrNoGroup))
+			}
+		})
 		free := func() []kit.MenuItem {
-			var items []kit.MenuItem
+			held := members()
+			var paths []string
 			for _, view := range a.projectViews(model) {
-				path := view.ref.Path
-				if slices.Contains(members(), path) {
-					continue
+				if !slices.Contains(held, view.ref.Path) {
+					paths = append(paths, view.ref.Path)
 				}
-				label := view.ref.Name()
+			}
+			// Two folders of one name (`~/a/app`, `~/b/app`) are told apart by where they are, which the label says: the menu asks which
+			// of them joins, and two entries that read the same would leave the person to guess.
+			names := state.NamesApart(paths)
+			var items []kit.MenuItem
+			for i, path := range paths {
+				label := names[i]
 				if other := a.groupOfProject(model, path); other != "" {
 					label = a.T("projectGroupAddFrom", "name", label, "group", other)
 				}
@@ -476,7 +551,11 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 							people := a.projectRows(k)
 							people.List(func() []kit.ListItemSpec {
 								var items []kit.ListItemSpec
-								for _, path := range members() {
+								held := members()
+								// The row says the folder under the name, which tells two of one name apart to the eye. What reads the button of the
+								// row hears its name and not the row, so that the name of the button tells them apart too.
+								apart := state.NamesApart(held)
+								for i, path := range held {
 									ref := state.ProjectRef{Path: path}
 									problem := a.problemText(problems.Get()[path])
 									subtitle := path
@@ -489,7 +568,12 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 										Leading: func(func() kit.Color) { people.Tile(id, pages.TileSpec{Name: ref.Name(), Size: 40}) },
 										Trailing: func() {
 											kit.IconButton(k, func() kit.IconButtonSpec {
-												return kit.IconButtonSpec{ID: "leave:" + path, Icon: "removeProject", Tooltip: a.T("projectGroupRemoveMember"), OnClick: func() { a.leaveGroup(model, path) }}
+												// The tooltip says what the button does, and the name which row it is of, as every row has the button.
+												tooltip := a.T("projectGroupRemoveMember")
+												return kit.IconButtonSpec{
+													ID: "leave:" + path, Icon: "removeProject", Tooltip: tooltip, Name: tooltip + " " + apart[i],
+													OnClick: func() { a.leaveGroup(model, path) },
+												}
 											})
 										},
 									})
@@ -507,8 +591,9 @@ func (a *App) showGroup(model *state.EnvModel, name string) {
 									Leading: func(func() kit.Color) { kit.Icon(k, "versions", 24, cs.OnSurfaceVariant, 0) },
 									Trailing: func() {
 										kit.IconButton(k, func() kit.IconButtonSpec {
+											tooltip := a.T("projectGroupUseAgain")
 											return kit.IconButtonSpec{
-												ID: "again:" + sdk, Icon: "refresh", Tooltip: a.T("projectGroupUseAgain"),
+												ID: "again:" + sdk, Icon: "refresh", Tooltip: tooltip, Name: tooltip + " " + sdk,
 												Disabled: len(held.Projects) == 0, OnClick: func() { a.useInGroup(model, current.Peek(), sdk, version) },
 											}
 										})

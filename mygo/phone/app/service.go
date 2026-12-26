@@ -95,6 +95,10 @@ type Service struct {
 
 	settings *entry[remote.AppSettings]
 	web      *entry[remote.WebState]
+	// devices are the devices that are paired with the computer, which its environments share.
+	devices *entry[[]remote.Device]
+	// resumes counts the times that the app came back from the background (see Resumes).
+	resumes int
 	// environment is the ID of the environment whose vfox the phone shows, empty
 	// for the computer.
 	environment string
@@ -557,6 +561,7 @@ func (s *Service) Resume() {
 	s.mu.Lock()
 	if !s.foreground {
 		s.foreground = true
+		s.resumes++
 		s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
 		s.renew.wanted = true
 	}
@@ -564,6 +569,15 @@ func (s *Service) Resume() {
 	s.kickLocked()
 	s.mu.Unlock()
 	s.notify()
+}
+
+// Resumes counts the times that the app came back from the background, which Resume does. The resources that the app's going
+// there cancelled are loaded again by themselves, as Resume marks them out of date; what a screen asked for in a call of its own, as a
+// dialog that has the computer make a link, is asked for again by the screen once the count has grown.
+func (s *Service) Resumes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resumes
 }
 
 // observeLocked ends the connection when the answer of the computer says that it
@@ -615,6 +629,7 @@ func (s *Service) resetCachesLocked() {
 	s.computer++
 	s.environment = ""
 	s.web = &entry[remote.WebState]{}
+	s.devices = &entry[[]remote.Device]{}
 	s.environments = &entry[remote.Environments]{}
 	s.tasks = &entry[[]remote.Task]{}
 	s.task = newCache[int, remote.Task](taskLimit)
@@ -650,6 +665,7 @@ func (s *Service) resetEnvironmentLocked() {
 func (s *Service) markAllLocked() {
 	s.settings.dirty = true
 	s.web.dirty = true
+	s.devices.dirty = true
 	s.environments.dirty = true
 	s.inventory.dirty = true
 	s.tasks.dirty = true

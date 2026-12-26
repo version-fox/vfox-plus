@@ -45,6 +45,31 @@ type deviceList struct {
 	err     error
 }
 
+// sameDeviceList reports whether two lists say the same, which is what the rows show of them.
+func sameDeviceList(a, b deviceList) bool {
+	return a.state == b.state && slices.Equal(a.devices, b.devices) && errors.Is(a.err, b.err)
+}
+
+// devicesOf is what the list of the paired devices shows of the resource that reads it: the devices once it has them, which stay
+// where a later reading fails; why it failed, where it has none; and nothing where the computer has no list. A reading that the
+// app's going to the background cancelled is no failure: the resource has no error of it, stays as it was, and is read again as
+// the app comes back (app.Resource.Cancel), so that it shows nothing, as it does while it is read for the first time.
+func devicesOf(res app.Resource[[]remote.Device]) deviceList {
+	devices, loaded := res.Value()
+	err := res.Err()
+	switch {
+	case errors.Is(err, remote.ErrNotFound):
+		return deviceList{state: devicesAbsent}
+	case loaded && len(devices) > 0:
+		return deviceList{state: devicesListed, devices: devices}
+	case err != nil:
+		return deviceList{state: devicesFailed, err: err}
+	case loaded:
+		return deviceList{state: devicesAbsent}
+	}
+	return deviceList{state: devicesLoading}
+}
+
 // devicesTime is a time of the list as it is written there, in the time of the phone and the same way in every language, as
 // the desktop and the web interface write it.
 const devicesTime = "2006-01-02 15:04"
@@ -114,34 +139,10 @@ func endsThisConnection(device remote.Device, devices []remote.Device) bool {
 
 // settingsDevicesSection lists the devices that are paired with the computer, each with the button that revokes it, as the
 // web interface and the desktop do (GET /api/devices, DELETE /api/devices/<id>). It is left out where the computer has no
-// list, an older vfox+, and while it is read.
-func (r *Root) settingsDevicesSection(k kit.Ctx) {
-	list := ui.NewSignalFunc(deviceList{}, func(a, b deviceList) bool {
-		return a.state == b.state && slices.Equal(a.devices, b.devices) && errors.Is(a.err, b.err)
-	})
-	load := func() {
-		r.Do(func(ctx context.Context) error {
-			devices, err := r.service.Devices(ctx)
-			r.later(func() {
-				switch {
-				case errors.Is(err, remote.ErrNotFound):
-					list.Set(deviceList{state: devicesAbsent})
-				case err != nil:
-					// The list that was read stays where a reading fails.
-					if now := list.Peek(); now.state == devicesListed {
-						return
-					}
-					list.Set(deviceList{state: devicesFailed, err: err})
-				case len(devices) == 0:
-					list.Set(deviceList{state: devicesAbsent})
-				default:
-					list.Set(deviceList{state: devicesListed, devices: devices})
-				}
-			})
-			return nil
-		}, "")
-	}
-	load()
+// list, an older vfox+, and while it is read. res is the resource that reads it (Service.Devices), which the tab follows too, so
+// that the indicator of a pull spins while it is read.
+func (r *Root) settingsDevicesSection(k kit.Ctx, res *ui.Store[app.Resource[[]remote.Device]]) {
+	list := ui.NewMemoFunc(func() deviceList { return devicesOf(res.Get()) }, sameDeviceList)
 	revoke := func(device remote.Device, devices []remote.Device) {
 		current := ""
 		if i := slices.IndexFunc(devices, func(d remote.Device) bool { return d.Current }); i >= 0 {
@@ -149,12 +150,12 @@ func (r *Root) settingsDevicesSection(k kit.Ctx) {
 		}
 		name := deviceName(device)
 		r.Do(func(ctx context.Context) error {
+			// The service marks the list out of date once the computer has answered, also where the device was gone already: what
+			// the phone has is old then.
 			_, err := r.service.RevokeDevice(ctx, device.ID, current)
 			if err == nil {
 				r.say(once("phoneDeviceRevoked", "device", name))
 			}
-			// The device may be gone already: what the phone has is out of date.
-			r.later(load)
 			return r.sayRefusal(err)
 		}, "")
 	}
@@ -169,14 +170,19 @@ func (r *Root) settingsDevicesSection(k kit.Ctx) {
 			kit.ListGroup(k, func() []kit.ListItemSpec {
 				now := list.Get()
 				if now.state == devicesFailed {
+					// The label says why in the words of the computer or of the kind of the failure, and never says nothing.
 					return []kit.ListItemSpec{{
-						ID: "devices-error", Name: noticeText(app.KindOf(now.err)), Leading: settingsLeading(k, "error"),
+						ID: "devices-error", Name: sdkErrorText(now.err), Leading: settingsLeading(k, "error"),
 						TitleWidget: func(func() kit.Color) {
-							kit.Label(k, func() string { return noticeText(app.KindOf(list.Get().err)) }, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
+							kit.Label(k, func() string { return sdkErrorText(list.Get().err) }, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable())
 						},
 						Trailing: func() {
+							// Asking again while the computer is asked is no use: the button waits for the answer.
 							kit.Button(k, func() kit.ButtonSpec {
-								return kit.ButtonSpec{ID: "devices-retry", Kind: kit.TonalButton, Label: tr("actionRetry"), OnClick: load}
+								return kit.ButtonSpec{
+									ID: "devices-retry", Kind: kit.TonalButton, Label: tr("actionRetry"),
+									Disabled: res.Get().Loading(), OnClick: r.service.RefreshDevices,
+								}
 							})
 						},
 					}}
@@ -196,7 +202,8 @@ func (r *Root) deviceItem(k kit.Ctx, device remote.Device, devices []remote.Devi
 	name := deviceName(device)
 	own := endsThisConnection(device, devices)
 	return kit.ListItemSpec{
-		ID: "device/" + device.ID, Title: name, Subtitle: strings.Join(deviceLines(device, devices), "\n"), SubtitleLines: 4, Wrap: true,
+		// The lines are what a person decides by, and the text of the system may be twice as large: none of them is cut.
+		ID: "device/" + device.ID, Title: name, Subtitle: strings.Join(deviceLines(device, devices), "\n"), Wrap: true,
 		Leading: func(func() kit.Color) { kit.Avatar(k, kit.AvatarSpec{Name: name, Size: 40}) },
 		Trailing: func() {
 			kit.Button(k, func() kit.ButtonSpec {

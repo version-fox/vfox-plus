@@ -59,7 +59,7 @@ func (a *App) tasksPage(k kit.Ctx) {
 			}
 			return list
 		}, sameRows[int])
-		// A task that is queued after the list was shown rises into it; those that were there are in their places.
+		// A task that is queued after the list was shown rises into it, and those that were there give way to it.
 		arrives := newcomers(tasks.Peek)
 		mui.Show(func() bool { return len(tasks.Get()) == 0 }, func() {
 			headerAndBody(header, func() {
@@ -68,7 +68,9 @@ func (a *App) tasksPage(k kit.Ctx) {
 				})
 			})
 		}, func() {
-			// The header is the first row of the list; the IDs of the tasks start at 1.
+			// The header is the first row of the list; the IDs of the tasks start at 1. The rows below a row that comes, goes or moves glide to
+			// their places on the spring that the row that comes rises on, as a pose and with no layer, and a scroll is not glided
+			// (pages.RowGlide): the list is virtual, and its rows cannot take room as they come or go.
 			var width listWidth
 			width.sized(mui.List(rows, func(id int) int { return id }, func(id int, _ mui.ListRow) {
 				width.wide(func() {
@@ -82,7 +84,7 @@ func (a *App) tasksPage(k kit.Ctx) {
 					}
 					a.taskRow(k, id, position, arrives(id)).Style(s.Margin(0, gapXL, hairline, gapXL))
 				})
-			}).Style(s.Grow(1)).TrackScroll(a.pages.tasksList))
+			}).Style(s.Grow(1)).MoveAnimation(pages.RowGlide(k)).TrackScroll(a.pages.tasksList))
 		})
 	}).Style(s.Grow(1))
 }
@@ -271,7 +273,9 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position, arrives .
 			})
 			// The output is copied from the row, without opening it.
 			kit.IconButton(k, func() kit.IconButtonSpec {
-				return kit.IconButtonSpec{ID: "copy-output", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
+				// Every row has the button: the name says whose output it copies.
+				tooltip := a.T("taskCopyOutput")
+				return kit.IconButtonSpec{ID: "copy-output", Icon: "copy", Tooltip: tooltip, Name: tooltip + " " + a.taskTitle(task().Command), OnClick: func() {
 					a.copy(a.taskLogOf(task()).text())
 					a.notify(a.T("actionCopied"))
 				}}
@@ -445,7 +449,9 @@ func (a *App) taskOutput(k kit.Ctx, task func() taskView, isLast func() bool) mu
 				})
 			}).FollowEnd().Style(s.Grow(1), s.Shrink(1), s.MaxHeight(320)).Selectable())
 			kit.IconButton(k, func() kit.IconButtonSpec {
-				return kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: a.T("taskCopyOutput"), OnClick: func() {
+				// The output of every task that is open has the button, as every row has the one of its header: the name says whose it is.
+				tooltip := a.T("taskCopyOutput")
+				return kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: tooltip, Name: tooltip + " " + a.taskTitle(task().Command), OnClick: func() {
 					a.copy(log.Peek().text())
 					a.notify(a.T("actionCopied"))
 				}}

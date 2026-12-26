@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package pages_test
+package kit
 
 import (
 	"fmt"
@@ -21,9 +21,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-
-	"github.com/version-fox/vfox-plus/mygo/ui/kit"
-	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // A line with a number in it that changes while it is watched rolls the number and says the line whole (counted.go).
@@ -49,7 +46,7 @@ func TestALineIsCutAtItsNumber(t *testing.T) {
 		{"另有 7 个运行中", 7, "另有 ", " 个运行中", true},
 		{"3 versions", -1, "3 versions", "", false},
 	} {
-		before, after, ok := pages.SplitAtNumber(c.text, c.n)
+		before, after, ok := SplitAtNumber(c.text, c.n)
 		if before != c.before || after != c.after || ok != c.ok {
 			t.Errorf("SplitAtNumber(%q, %d) = %q, %q, %v; want %q, %q, %v", c.text, c.n, before, after, ok, c.before, c.after, c.ok)
 		}
@@ -70,22 +67,18 @@ func versionsLine(n int) string {
 // countedWindow draws a counted line of the count that the signal holds, in a theme that asks for less motion where still says so.
 func countedWindow(t *testing.T, count *ui.Signal[int], still bool) *ui.Tester {
 	t.Helper()
-	loadIcons(t)
-	env := kit.NewEnv(kit.NewTheme(testSeed, false, still, 1))
+	loadTestIcons(t)
+	env := NewEnv(NewTheme(testSeed, false, still, 1))
 	env.Reg.CollectText = true
-	tt := ui.NewTesterWith(func() {
-		env.Window(func() {
-			k := kit.Ctx{Env: env}
-			ui.Column().Children(func() {
-				pages.Counted(k, func() string { return versionsLine(count.Get()) }, count.Get, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
-			})
+	return newTester(t, env, func(k Ctx) {
+		ui.Column().Children(func() {
+			Counted(k, func() string { return versionsLine(count.Get()) }, count.Get, Type(BodyMedium), k.Colors().OnSurfaceVariant)
 		})
-	}, 360, 200, ui.TesterOptions{ReduceMotion: still, Preferences: ui.Preferences{ReduceMotion: still, TextScale: 1}})
-	t.Cleanup(tt.Close)
-	return tt
+	}, 360, 200, motionOptions(still))
 }
 
-func has(tt *ui.Tester, text string) bool { return slices.Contains(tt.Texts(), text) }
+// told reports whether the window says the text, as a text that it draws or as the name of what it draws.
+func told(tt *ui.Tester, text string) bool { return slices.Contains(tt.Texts(), text) }
 
 // The line is said whole, whatever the count is, and the number rolls as it changes and is in its place after: the window asks for no frame
 // once it has rolled, and none at rest.
@@ -93,7 +86,7 @@ func TestTheNumberOfALineRollsAndTheLineIsSaidWhole(t *testing.T) {
 	count := ui.NewSignal(3)
 	tt := countedWindow(t, count, false)
 	tt.Advance(time.Second)
-	if !has(tt, "3 versions") {
+	if !told(tt, "3 versions") {
 		t.Fatalf("the line is not said whole: %q", tt.Texts())
 	}
 	if tt.Animating() || tt.FrameRequested() {
@@ -115,7 +108,7 @@ func TestTheNumberOfALineRollsAndTheLineIsSaidWhole(t *testing.T) {
 		t.Errorf("the number changed and did not roll")
 	}
 	tt.Advance(time.Second)
-	if !has(tt, "4 versions") || !has(tt, "4") || !has(tt, " versions") {
+	if !told(tt, "4 versions") || !told(tt, "4") || !told(tt, " versions") {
 		t.Errorf("the line does not say 4 versions after the number rolled, as a number and its words: %q", tt.Texts())
 	}
 	if tt.Animating() || tt.FrameRequested() {
@@ -124,17 +117,17 @@ func TestTheNumberOfALineRollsAndTheLineIsSaidWhole(t *testing.T) {
 	// One version and none say other words than the others: the line says them, and a line with no number is a text.
 	count.Set(1)
 	tt.Advance(time.Second)
-	if !has(tt, "1 version") {
+	if !told(tt, "1 version") {
 		t.Errorf("one version is not said as one: %q", tt.Texts())
 	}
 	count.Set(0)
 	tt.Advance(time.Second)
-	if !has(tt, "No version installed") || has(tt, "0 versions") {
+	if !told(tt, "No version installed") || told(tt, "0 versions") {
 		t.Errorf("no version is not said as none: %q", tt.Texts())
 	}
 	count.Set(5)
 	tt.Advance(time.Second)
-	if !has(tt, "5 versions") {
+	if !told(tt, "5 versions") {
 		t.Errorf("the line does not come back to a number: %q", tt.Texts())
 	}
 }
@@ -150,7 +143,7 @@ func TestTheNumberOfALineIsInItsPlaceAtOnceWhereTheThemeAsksForLessMotion(t *tes
 	if tt.Animating() || tt.FrameRequested() {
 		t.Errorf("the number rolled where the theme asks for less motion")
 	}
-	if !has(tt, "4 versions") {
+	if !told(tt, "4 versions") {
 		t.Errorf("the line does not say 4 versions: %q", tt.Texts())
 	}
 }

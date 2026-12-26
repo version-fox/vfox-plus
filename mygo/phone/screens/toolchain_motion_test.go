@@ -21,6 +21,7 @@ package screens
 
 import (
 	"math"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -555,11 +557,17 @@ func pluginPageCases() []pluginPageCase {
 			sdkWaitText(t, tt, "2 versions")
 			return tt
 		}},
+		// The overview below a page that is pushed over it asks the computer for what it shows, and it is the page that the test waits for: the
+		// computer answers the overview in the milliseconds that the page takes to show, or after them, and what the overview does as it
+		// is answered (its refresh icon comes to rest) would fall in the frames that are measured, or after them, where a frame at rest
+		// must allocate nothing and the window is not at rest yet. The test waits for those answers too, and not for any frame of the clock.
 		{"the versions of a plugin", func(t *testing.T) *ui.Tester {
 			root := sdkRoot(t, sdkDetailFake(t))
 			tt := sdkWindow(t, root)
 			root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 			sdkWaitText(t, tt, "1.21.0")
+			sdkWaitPageOfGoRead(t, root, tt)
+			waitOverviewLoaded(t, root, tt)
 			return tt
 		}},
 		{"the versions to download", func(t *testing.T) *ui.Tester {
@@ -567,6 +575,7 @@ func pluginPageCases() []pluginPageCase {
 			tt := sdkWindow(t, root)
 			root.App().Push(app.Page{Kind: app.PageDownload, Name: "go"})
 			sdkWaitText(t, tt, "1.26.0")
+			waitOverviewLoaded(t, root, tt)
 			return tt
 		}},
 		{"the registry", func(t *testing.T) *ui.Tester {
@@ -589,10 +598,16 @@ func pluginPageCases() []pluginPageCase {
 // at rest is no measure of what it costs as its rows come in: the budgets are the numbers, and where a frame, at the median or at the
 // 95th percentile, is over, it is not by more than 2.5 times what the same frames cost where the rows do not come in (they have the slide
 // of the page in them in both): a machine that is slower than the one that the budgets were set on, a runner of CI or a machine that
-// other work keeps busy, is slower at the page as the rows do not come in as well, and the motion is not what costs.
+// other work keeps busy, is slower at the page as the rows do not come in as well, and the motion is not what costs. The budgets are held
+// to frames that the counters of the coverage do not slow down (frametime.Skip), as those of the other pages are, and stretch by as many
+// times as the processors are fewer than four (frametime.ProcessorsNow), as theirs do.
 func TestTheFramesOfThePagesOfThePluginsOfThePhoneAreWithinTheBudgets(t *testing.T) {
+	frametime.Skip(t)
 	const frames, built, attempts = 30, 3, 5
-	median, p95, ratio := 8*time.Millisecond, 16*time.Millisecond, 2.5
+	// The frames in which rows move cost more on fewer than four processors, and those in which they do not, which they are held beside,
+	// cost much the same (frametime.ProcessorsNow), so the budgets stretch by as many times as the processors are fewer than four.
+	processors := frametime.ProcessorsNow()
+	median, p95, ratio := time.Duration(processors*float64(8*time.Millisecond)), time.Duration(processors*float64(16*time.Millisecond)), 2.5
 	share := func(times []time.Duration, of float64) time.Duration {
 		sorted := slices.Clone(times)
 		slices.Sort(sorted)
@@ -625,8 +640,8 @@ func TestTheFramesOfThePagesOfThePluginsOfThePhoneAreWithinTheBudgets(t *testing
 					break
 				}
 			}
-			t.Logf("a frame costs %.2f ms at the median and %.2f ms at the 95th percentile as its rows come in, %.2f and %.2f where they do not",
-				float64(moves.median)/1e6, float64(moves.p95)/1e6, float64(still.median)/1e6, float64(still.p95)/1e6)
+			t.Logf("a frame costs %.2f ms at the median and %.2f ms at the 95th percentile as its rows come in, %.2f and %.2f where they do not (the budgets are %v and %v, stretched %.2f times for the %d processors)",
+				float64(moves.median)/1e6, float64(moves.p95)/1e6, float64(still.median)/1e6, float64(still.p95)/1e6, median, p95, processors, runtime.GOMAXPROCS(0))
 			if moves.median > median && float64(moves.median) > ratio*float64(still.median) {
 				t.Errorf("a frame costs %v at the median (budget %v), more than %.1f times the %v that it costs where the rows do not come in", moves.median, median, ratio, still.median)
 			}
@@ -658,7 +673,10 @@ func TestTheMotionOfThePagesOfThePluginsOfThePhoneAllocatesNothingOfItsOwnInAFra
 				}
 				drawn := tt.Stats().Frames
 				moving = testing.AllocsPerRun(10, func() { tt.Advance(16 * time.Millisecond) })
-				if got := tt.Stats().Frames - drawn; got < 11 {
+				// The pass in which the rows come in draws a frame in each step, or what it measures is not their motion. The other says what a
+				// frame costs where the page comes in alone, which is only logged, and may draw fewer: each frame that the test drew while it
+				// waited for the computer moved the clock on, so that the entrance of the page can be near its end as the steps begin.
+				if got := tt.Stats().Frames - drawn; arrival && got < 11 {
 					t.Fatalf("the page is not on its way: %d frames were drawn in 11 steps", got)
 				}
 				tt.Advance(10 * time.Second)

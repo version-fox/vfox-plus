@@ -17,7 +17,6 @@ package kit
 import (
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -53,24 +52,7 @@ func StaggerDelay(index int) (time.Duration, bool) {
 // spring while it fades in on the default effects spring, which does not overshoot. It is made as the view of its item is, and
 // gives the zero Part, which moves nothing, for an item that does not take part, and where the theme or the desktop asks for less
 // motion: the item is then in its place in the first frame. Give the part to Pose, with those of the other motions of the element.
-func Entrance(k Ctx, index int) Part {
-	delay, takes := StaggerDelay(index)
-	theme := k.Env.theme.Peek()
-	if !takes || theme.Still(ui.Untrack(ui.Current().Preferences).ReduceMotion) {
-		return Part{}
-	}
-	rise := ui.NewAnimated(StaggerRise, theme.Motion.DefaultSpatial.RiseAnim())
-	fade := ui.NewAnimated(0, theme.Motion.DefaultEffects.Anim())
-	// It sets off in the frame after the one that shows it where it starts.
-	ui.OnFrame(func(ui.Frame) bool {
-		up, in := theme.Motion.DefaultSpatial.RiseAnim(), theme.Motion.DefaultEffects.Anim()
-		up.Delay, in.Delay = delay, delay
-		rise.Animate(0, up)
-		fade.Animate(1, in)
-		return false
-	})
-	return Part{pose: func() s.Transform { return s.Transform{Y: rise.Get()} }, alpha: fade.Get}
-}
+func Entrance(k Ctx, index int) Part { return enters(k, index, 0, true) }
 
 // Stagger has the element, the item with the index in a group, come in on its turn (Entrance): the way to call it for an element
 // that no other motion moves. It returns the element.

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -126,6 +127,12 @@ type Options struct {
 	Version string
 	// CheckRelease asks for the newest release of the application, update.Check where it is nil: a test names another.
 	CheckRelease func(ctx context.Context) (update.Release, error)
+	// CheckReleaseEveryTime has every request for the newest release ask CheckRelease, and keeps nothing of what it answered: no
+	// time that a release or a failure is kept for, and no limit to how often a page may ask again (?refresh=1). The requests that
+	// come while a look is under way still share it. A build whose scenarios serve a release of their own, and change it between
+	// two questions, sets it (the end-to-end build); every other leaves it off, as GitHub answers a computer that sends no token
+	// sixty times in an hour (see update.go).
+	CheckReleaseEveryTime bool
 
 	// listener, when set, is the listener to serve on, that was made before the
 	// server, which then owns it.
@@ -215,7 +222,7 @@ func NewServer(options Options) (result *Server, err error) {
 		}),
 		workspace: options.Workspace,
 		control:   options.Control,
-		updates:   updateInfo{version: options.Version, check: options.CheckRelease},
+		updates:   updateInfo{version: options.Version, check: options.CheckRelease, everyTime: options.CheckReleaseEveryTime, now: options.now},
 	}
 	if options.TLSCertFile != "" {
 		server.tls = true
@@ -247,6 +254,7 @@ func NewServer(options Options) (result *Server, err error) {
 	mux.HandleFunc("/api/groups", server.serveGroups)
 	mux.HandleFunc("/api/groups/members", server.serveGroupMembers)
 	mux.HandleFunc("/api/groups/use", server.serveGroupUse)
+	mux.HandleFunc("/api/groups/versions", server.serveGroupVersions)
 	mux.HandleFunc("/api/plan", server.servePlan)
 	mux.HandleFunc("/api/plan/apply", server.servePlanApply)
 	mux.HandleFunc("/api/plan/cancel", server.servePlanCancel)
@@ -380,12 +388,39 @@ func (s *Server) serveToken(writer http.ResponseWriter, request *http.Request) {
 		refuseMethod(writer)
 		return
 	}
+	// A GET is not checked by the cross-origin protection of net/http, yet each call makes a link, and the open links are capped:
+	// a page of another site, or a navigation to this address that carries the cookie of the browser (the cookie is SameSite=Lax,
+	// which a navigation of the top level keeps), must not use them up.
+	if !SameSiteFetch(request) {
+		refuse(writer, http.StatusForbidden, CodeCrossSite, "Cross-site requests are not allowed.")
+		return
+	}
 	token, err := s.invite(Inviter{server: s, device: paired.device})
 	if err != nil {
 		refuseInvitation(writer, err)
 		return
 	}
+	// The link is one-time and is not to be kept by a cache, as the gateway says of the links that it makes. The headers go before
+	// the status, which is what sends them.
+	writer.Header().Set("Cache-Control", "no-store")
 	writeJSON(writer, map[string]string{"url": s.publicURL(request, token)})
+}
+
+// SameSiteFetch reports whether a GET comes from a page of this server, from the person who opened its address, or from no browser.
+// A browser says where a request comes from by Sec-Fetch-Site, and a browser that does not say by its Origin, whose host must be
+// the one that was asked. The gateway makes the same check of the links that it makes, for the same reason, and with this function.
+func SameSiteFetch(request *http.Request) bool {
+	switch request.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	origin := request.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host == request.Host
 }
 
 // serveNoSuchEndpoint answers a path of the API that is no route of the server, as the routes answer, in JSON: a paired

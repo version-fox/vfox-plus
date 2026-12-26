@@ -308,7 +308,9 @@ func (r *Root) systemFound(
 		ui.Show(func() bool { return !readOnly() && len(links()) >= 2 }, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
+					// The number rolls as an install is linked, or the computer finds another.
 					ID: "linkAll", Kind: kit.TextButton, Label: tr("phoneSystemLinkAllCounted", "count", len(links())),
+					Count:   func() int { return len(links()) },
 					OnClick: func() { r.confirmLinkAll(env, links()) },
 				}
 			})

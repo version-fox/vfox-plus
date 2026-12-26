@@ -18,10 +18,13 @@ package pair
 
 import (
 	"context"
+	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/version-fox/vfox-plus/mygo/core/update"
@@ -29,6 +32,18 @@ import (
 
 // updateTTL is how long the newest release that was read is kept, so that a page that is opened again does not ask GitHub again.
 const updateTTL = 10 * time.Minute
+
+// updateFailureTTL is how long a look that failed is kept. A computer that cannot reach GitHub waits as long as a look may take
+// for it to fail, which every page that is opened would otherwise wait for in its turn.
+const updateFailureTTL = time.Minute
+
+// updateRefreshEvery is how often a page may have GitHub asked again (?refresh=1). GitHub answers a computer that sends no token
+// sixty times in an hour, which the pages of every device that is paired share: one that asks over and over would use them all.
+const updateRefreshEvery = time.Minute
+
+// updateLookTimeout is how long a look at GitHub may take. It is no request's: a look is shared by the requests that come while
+// it is under way, and one of them that goes away does not end it for the others.
+const updateLookTimeout = 30 * time.Second
 
 // UpdateDTO is the newest release of the application.
 type UpdateDTO struct {
@@ -51,29 +66,123 @@ type UpdateDTO struct {
 type updateInfo struct {
 	version string
 	check   func(ctx context.Context) (update.Release, error)
+	// now is the time that what is kept goes by, time.Now where it is nil (see Options.now).
+	now func() time.Time
+	// everyTime has every request that comes while no look is under way ask GitHub, as a refresh that is honoured does, and answers
+	// none from what an earlier look found (see Options.CheckReleaseEveryTime). It is set when the server is made and never
+	// changed, so mu does not guard it.
+	everyTime bool
 
-	mu      sync.Mutex
+	// mu guards what follows, and is held for no longer than it takes to read or to write it: never while GitHub is asked.
+	mu sync.Mutex
+	// release is the newest release that a look found, and at when it did, which is zero before one did.
 	release update.Release
 	at      time.Time
+	// failure is why the last look failed, and failedAt when, which is zero where the last look found a release or none was made.
+	failure  error
+	failedAt time.Time
+	// askedAt is when the last look began, which is zero before the first: a page asks again no sooner than updateRefreshEvery
+	// after it.
+	askedAt time.Time
+	// look is the look that is under way, or nil: the callers that come meanwhile wait for it, and no other is made.
+	look *updateLook
+	// waiting is how many callers wait for a look at this moment, the one that began it among them. Nothing of the program reads it:
+	// the tests of the package do, to know that the requests that they sent are in the wait that they mean to test (they have no
+	// other way to see a request that is held in a handler, and a pause is no way to wait for one).
+	waiting atomic.Int32
 }
 
-// latest is the newest release: the one that was read lately, or the one that is read now.
+// updateLook is a look at GitHub, which ends by closing done, once release and err say what it found.
+type updateLook struct {
+	done    chan struct{}
+	release update.Release
+	err     error
+}
+
+// clock is the time of what is kept: the wall clock, which goes on while the computer sleeps, as the times of the devices do.
+func (u *updateInfo) clock() time.Time {
+	if u.now != nil {
+		return u.now().Round(0)
+	}
+	return time.Now().Round(0)
+}
+
+// latest is the newest release: the one that was read lately, or the one that is read now. GitHub is asked by one look at a time,
+// which the callers that come while it is under way wait for, each for as long as its own request has time, and which goes on
+// when one of them gives up. A look that failed is kept for updateFailureTTL, as one that found a release is for updateTTL. A
+// refresh, which a page asks for to have GitHub asked again, is honoured once in updateRefreshEvery, and answered from what is
+// kept otherwise. Where everyTime is set none of that applies: each request that comes while no look is under way is a refresh that
+// is honoured, with no time that a release or a failure is kept for and no minute between two; the requests that come while a
+// look is under way still wait for it, as they do everywhere.
 func (u *updateInfo) latest(ctx context.Context, refresh bool) (update.Release, error) {
 	u.mu.Lock()
-	defer u.mu.Unlock()
-	if !refresh && !u.at.IsZero() && time.Since(u.at) < updateTTL {
-		return u.release, nil
+	look := u.look
+	if look == nil {
+		now := u.clock()
+		if u.everyTime {
+			refresh = true
+		} else if refresh && !u.askedAt.IsZero() && now.Sub(u.askedAt) < updateRefreshEvery {
+			refresh = false
+		}
+		switch {
+		case !refresh && !u.at.IsZero() && now.Sub(u.at) < updateTTL:
+			release := u.release
+			u.mu.Unlock()
+			return release, nil
+		case !refresh && !u.failedAt.IsZero() && now.Sub(u.failedAt) < updateFailureTTL:
+			failure := u.failure
+			u.mu.Unlock()
+			return update.Release{}, failure
+		}
+		look = u.begin(now)
 	}
+	u.mu.Unlock()
+	u.waiting.Add(1)
+	defer u.waiting.Add(-1)
+	if !await(ctx, look.done) {
+		return update.Release{}, ctx.Err()
+	}
+	return look.release, look.err
+}
+
+// begin starts a look that no request owns, at the time now, and returns it; u.mu is held.
+func (u *updateInfo) begin(now time.Time) *updateLook {
+	look := &updateLook{done: make(chan struct{})}
+	u.look, u.askedAt = look, now
 	check := u.check
 	if check == nil {
 		check = func(ctx context.Context) (update.Release, error) { return update.Check(ctx, nil, "") }
 	}
-	release, err := check(ctx)
-	if err != nil {
-		return update.Release{}, err
+	go u.finish(look, check)
+	return look
+}
+
+// finish asks GitHub for look, keeps what it says or that it said nothing, and lets go of the callers that wait for it.
+func (u *updateInfo) finish(look *updateLook, check func(context.Context) (update.Release, error)) {
+	ctx, cancel := context.WithTimeout(context.Background(), updateLookTimeout)
+	defer cancel()
+	release, err := func() (release update.Release, err error) {
+		// Nothing of a request is here to recover it: a goroutine that panics ends the program.
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				log.Printf("pair: looking for the newest release panicked: %v", recovered)
+				err = fmt.Errorf("looking for the newest release failed: %v", recovered)
+			}
+		}()
+		return check(ctx)
+	}()
+	u.mu.Lock()
+	now := u.clock()
+	if err == nil {
+		u.release, u.at, u.failure, u.failedAt = release, now, nil, time.Time{}
+	} else {
+		release = update.Release{}
+		u.failure, u.failedAt = err, now
 	}
-	u.release, u.at = release, time.Now()
-	return release, nil
+	u.look = nil
+	u.mu.Unlock()
+	look.release, look.err = release, err
+	close(look.done)
 }
 
 func updateDTO(release update.Release, current string) UpdateDTO {
@@ -88,7 +197,8 @@ func updateDTO(release update.Release, current string) UpdateDTO {
 	return dto
 }
 
-// serveUpdate says the newest release of the application and its notes (GET; ?refresh=1 asks GitHub again).
+// serveUpdate says the newest release of the application and its notes (GET; ?refresh=1 asks GitHub again, once in a minute at
+// most: it is answered from what was read otherwise).
 func (s *Server) serveUpdate(writer http.ResponseWriter, request *http.Request) {
 	if !s.requireSession(writer, request) {
 		return
@@ -101,7 +211,8 @@ func (s *Server) serveUpdate(writer http.ResponseWriter, request *http.Request) 
 	defer cancel()
 	var release update.Release
 	var err error
-	if !within(ctx, func() { release, err = s.updates.latest(ctx, request.URL.Query().Get("refresh") == "1") }) {
+	// A look that ends with the time of the request is a request that took longer than it may, whichever of them within sees first.
+	if !within(ctx, func() { release, err = s.updates.latest(ctx, request.URL.Query().Get("refresh") == "1") }) || endedWithTheDeadline(ctx, err) {
 		refuseTimeout(writer, "Looking for the newest release timed out.")
 		return
 	}

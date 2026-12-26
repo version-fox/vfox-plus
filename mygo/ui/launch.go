@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -45,17 +46,45 @@ var startProgram = func(l launch, directory string) error {
 // lookPath finds a program on the PATH of the application; it is a variable so that the tests choose what is installed.
 var lookPath = exec.LookPath
 
+// plainWord is a word that a shell reads as the characters that it has, and nothing more.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
-// quoteWord writes word as one word of a command line of the shell of goos, as it is written where it is copied to.
+// cmdSpecials are the characters that cmd.exe reads as more than text in a command line: the operators that join, redirect and
+// group commands, its escape, the quote, and the two that it expands even between quotes, the percent sign and, where it is on,
+// the delayed expansion.
+const cmdSpecials = "&|^<>()%!\""
+
+// quoteWord writes word as one word of a command line of the shell of goos, as it is written where it is copied to: single quotes
+// where the shell is one of Unix, and double quotes where it is cmd.exe, which the other shells of Windows read the same for the
+// words that are quoted by it (a word with a $ or a backtick is not one of them, which the versions that vfox takes have none of).
 func quoteWord(goos, word string) string {
+	if goos == "windows" {
+		return quoteForCmd(word)
+	}
 	if word != "" && plainWord.MatchString(word) {
 		return word
 	}
-	if goos == "windows" {
-		return `"` + strings.ReplaceAll(word, `"`, `\"`) + `"`
-	}
 	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
+}
+
+// quoteForCmd writes word as one word of a command line of cmd.exe: as it is where it has nothing that cmd reads as more than
+// text, and between double quotes where it has, which hold the operators of cmd back. A quote in it is written twice, as every
+// shell of Windows reads a pair of them between quotes as one. What is between quotes is taken as it is, so that the caret is not
+// written twice as it is outside of them; and the percent sign cannot be held back from a command line that is typed, which is why
+// a word that has one is never started with (unsafeForCmd), only quoted for the person to read where it is copied.
+func quoteForCmd(word string) string {
+	if word != "" && plainWord.MatchString(word) && !strings.ContainsAny(word, cmdSpecials) {
+		return word
+	}
+	return `"` + strings.ReplaceAll(word, `"`, `""`) + `"`
+}
+
+// unsafeForCmd says whether word has what cmd.exe reads as more than text, and that the quoting that Go does for a program (which
+// is that of CommandLineToArgvW, not of cmd) does not hold back: the operators, the escape, the percent sign, the delayed
+// expansion, the quote, and the line breaks. The parentheses are not among them: they end nothing where no operator comes
+// before them, and a path of Program Files (x86) is one that people have.
+func unsafeForCmd(word string) bool {
+	return strings.ContainsFunc(word, func(r rune) bool { return r < ' ' || strings.ContainsRune("&|^<>%!\"", r) })
 }
 
 // execArguments are the arguments of `vfox exec` that run what follows them in the environment of the version.
@@ -79,11 +108,17 @@ var terminalPrograms = []struct{ name, flag string }{
 }
 
 // terminalLaunch is how the terminal of goos is started to run the program with its arguments: the simplest way of each
-// system, and false where there is none. found says which programs are there, and shell is the shell that the person
-// wants in the terminal.
+// system, and false where there is none, or where the words would be read by the shell that starts them as more than they say
+// (windows). found says which programs are there, and program is what the terminal runs.
 func terminalLaunch(goos string, found func(name string) bool, program []string) (launch, bool) {
 	switch goos {
 	case "windows":
+		// cmd reads the line before the program does, and Go quotes the words for the program, so that a word with an operator of
+		// cmd in it, such as the version of a plugin that was named &calc, would be a command of its own: nothing is started with
+		// it, and the command is left to be copied.
+		if slices.ContainsFunc(program, unsafeForCmd) {
+			return launch{}, false
+		}
 		// start opens a console of its own for the program, which is the shell of the environment.
 		return launch{name: "cmd", args: append([]string{"/c", "start", "vfox exec"}, program...)}, true
 	case "darwin":

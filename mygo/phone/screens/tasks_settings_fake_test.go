@@ -59,8 +59,11 @@ type tsFake struct {
 	web      remote.WebState
 	// devices is the answer of GET /api/devices; nil answers 404, as a computer with an older vfox+ does.
 	devices []remote.Device
-	config  []remote.ConfigEntry
-	calls   []string
+	// devicesBroken is why the computer cannot read the list of the devices: it answers GET /api/devices with that and the status
+	// 500, empty where it reads it.
+	devicesBroken string
+	config        []remote.ConfigEntry
+	calls         []string
 	// storage is the answer of GET /api/storage; nil answers 404, as a computer with an older vfox+ does.
 	storage *remote.Storage
 	// configRefused is why the computer refuses to change the configuration, empty where it takes it.
@@ -403,6 +406,8 @@ func (f *tsFake) respond(w http.ResponseWriter, r *http.Request) {
 			f.web.Lightweight = *patch.Lightweight
 		}
 		tsWriteJSON(w, f.web)
+	case path == "/api/devices" && r.Method == http.MethodGet && f.devicesBroken != "":
+		http.Error(w, f.devicesBroken, http.StatusInternalServerError)
 	case path == "/api/devices" && r.Method == http.MethodGet && f.devices != nil:
 		tsWriteJSON(w, map[string]any{"devices": f.devices})
 	case strings.HasPrefix(path, "/api/devices/") && r.Method == http.MethodDelete && f.devices != nil:
@@ -645,4 +650,18 @@ func (f *tsFake) tsInventoryReads() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.reads["/api/inventory"]
+}
+
+// tsReadsOf is how many reads of path the computer has answered.
+func (f *tsFake) tsReadsOf(path string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reads[path]
+}
+
+// tsBreakDevices has the computer fail to read the list of the devices with why, and read it again once why is "".
+func (f *tsFake) tsBreakDevices(why string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.devicesBroken = why
 }

@@ -25,6 +25,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
@@ -110,14 +111,56 @@ func TestThePlanOfTheRegistryIsPreviewedAndAppliedAsOneRun(t *testing.T) {
 	availWaitText(t, tt, "Queued 3 commands.")
 }
 
-func TestThePlanSaysWhatItDidOnceTheTasksEndAndTakesItBack(t *testing.T) {
-	planPoll = 10 * time.Millisecond
-	t.Cleanup(func() { planPoll = 2 * time.Second })
-	f := availNewComputer(t)
+// The preview of a plan names the projects that ask for a version joined as the list of the language is (listSeparator), as the desktop
+// does: "shop, api" in English and "shop、api" in Chinese, where the comma of English would be out of place.
+func TestThePlanPreviewNamesTheProjectsThatAskForAVersionAsTheListOfTheLanguageIs(t *testing.T) {
+	for _, c := range []struct {
+		language i18n.Language
+		line     string
+	}{
+		{i18n.English, "Install nodejs@22 (asked for by shop, api)"},
+		{i18n.Chinese, "安装 nodejs@22 （shop、api 需要）"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			f := availNewComputer(t)
+			f.inventory = pluginRegistry()
+			f.plan = planOfTheComputer()
+			f.plan.Versions[0].UsedBy = []string{"/work/shop", "/work/api"}
+			root := availRoot(t, f)
+			i18n.SetLanguage(c.language)
+			tt := newTester(t, root, 480, 900)
+			pluginOpenPage(t, root, tt)
+
+			if err := tt.Click(i18n.Text("planOpen")); err != nil {
+				t.Fatalf("Click(%q): %v; the frame shows %q", i18n.Text("planOpen"), err, tt.Texts())
+			}
+			availWaitText(t, tt, i18n.Text("planTitle"))
+			tt.Type("nodejs@22")
+			if err := tt.Click(i18n.Text("planPreview")); err != nil {
+				t.Fatalf("Click(%q): %v; the frame shows %q", i18n.Text("planPreview"), err, tt.Texts())
+			}
+			availWaitText(t, tt, i18n.Text("planCommands"))
+			if !hasText(tt, c.line) {
+				t.Errorf("the preview does not show %q; it shows %q", c.line, tt.Texts())
+			}
+		})
+	}
+}
+
+// planSetTasks replaces the tasks that the computer lists, as they change while the plan runs.
+func (f *availComputer) planSetTasks(tasks ...remote.Task) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tasks = tasks
+}
+
+// planApplied opens the plan with rust in its field at the computer f, whose run is made of the tasks 1 and 2, previews it and
+// applies it, and waits until the window keeps the run to say its end (announcePlans).
+func planApplied(t *testing.T, f *availComputer) (*Root, *ui.Tester) {
+	t.Helper()
 	f.inventory = pluginRegistry()
 	f.plan = planOfTheComputer()
 	f.run = remote.PlanRun{ID: "run-1", Plan: f.plan, Tasks: []remote.Task{{ID: 1}, {ID: 2}}}
-	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskSucceeded}, {ID: 2, Status: remote.TaskFailed}, {ID: 5, Status: remote.TaskSucceeded}}
 	root := availRoot(t, f)
 	tt := newTester(t, root, 480, 900)
 	pluginOpenPage(t, root, tt)
@@ -132,23 +175,196 @@ func TestThePlanSaysWhatItDidOnceTheTasksEndAndTakesItBack(t *testing.T) {
 	if err := tt.Click("Apply"); err != nil {
 		t.Fatal(err)
 	}
+	tsWaitUntil(t, tt, "the window to keep the run", func() bool { return len(root.planRuns) > 0 || planDoneShown(tt) })
+	return root, tt
+}
+
+// planDoneShown reports whether a frame says that the commands of a plan are done.
+func planDoneShown(tt *ui.Tester) bool {
+	for _, text := range tt.Texts() {
+		if strings.HasSuffix(text, "command done.") || strings.HasSuffix(text, "commands done.") {
+			return true
+		}
+	}
+	return false
+}
+
+// planWaitUndo waits for the computer to record the undo of the run, and returns what it was sent.
+func planWaitUndo(t *testing.T, tt *ui.Tester, f *availComputer) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		tt.Frame()
+		if calls := f.recorded(); len(calls) > 0 && strings.HasSuffix(calls[len(calls)-1].Path, "/api/plan/undo") {
+			return calls[len(calls)-1].Body
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("the computer recorded %+v; want the undo of the run", f.recorded())
+	return ""
+}
+
+func TestThePlanSaysWhatItDidOnceTheTasksEndAndTakesItBack(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskSucceeded}, {ID: 2, Status: remote.TaskFailed}, {ID: 5, Status: remote.TaskSucceeded}}
+	_, tt := planApplied(t, f)
 	// Of the run, one task succeeded: the one of another run does not count.
 	availWaitText(t, tt, "1 command done.")
 	if err := tt.Click("Undo"); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		if calls := f.recorded(); len(calls) > 0 && strings.HasSuffix(calls[len(calls)-1].Path, "/api/plan/undo") {
-			if calls[len(calls)-1].Body != `{"id":"run-1"}` {
-				t.Errorf("the undo sent %q", calls[len(calls)-1].Body)
-			}
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	if got := planWaitUndo(t, tt, f); got != `{"id":"run-1"}` {
+		t.Errorf("the undo sent %q", got)
 	}
-	t.Fatalf("the computer recorded %+v; want the undo of the run", f.recorded())
+}
+
+// The person who locks the phone while the plan installs, or goes to another app, is told when they come back: the app going
+// to the background cancels what waits for the computer, so nothing may wait for the tasks.
+func TestThePlanThatEndsWhileTheAppIsAwayIsSaidOnceWithItsUndoWhenItComesBack(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskRunning}, {ID: 2, Status: remote.TaskQueued}, {ID: 5, Status: remote.TaskSucceeded}}
+	root, tt := planApplied(t, f)
+	tsSettle(tt)
+	if planDoneShown(tt) {
+		t.Fatalf("the plan is said to be done while its tasks run; the frame shows %q", tt.Texts())
+	}
+	// The app goes to the background, which cancels the calls in flight, and its tasks end meanwhile.
+	root.Service().Suspend()
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskSucceeded}, remote.Task{ID: 5, Status: remote.TaskSucceeded})
+	root.Service().Resume()
+	tsWaitText(t, tt, "2 commands done.")
+	if !tsHas(tt, "Undo") {
+		t.Errorf("the plan that is done does not offer to take it back; the frame shows %q", tt.Texts())
+	}
+	if len(root.planRuns) != 0 {
+		t.Errorf("the window still waits for the end of %+v, which it said", root.planRuns)
+	}
+
+	// Once: it goes with its time, and no look at the tasks says it again. The list that is read again has a task more, which
+	// tells that it was read.
+	tt.Advance(10 * time.Second)
+	tt.Frame()
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskSucceeded}, remote.Task{ID: 5, Status: remote.TaskSucceeded}, remote.Task{ID: 6, Status: remote.TaskSucceeded})
+	root.Service().Refresh()
+	tsWaitUntil(t, tt, "the window to read the tasks again", func() bool { return len(root.tasks.Peek().Tasks) == 4 })
+	tsSettle(tt)
+	if planDoneShown(tt) {
+		t.Errorf("the end of the plan is said again; the frame shows %q", tt.Texts())
+	}
+}
+
+// What the Undo of a plan that ended while the app was away sends is what the one of a plan that ended in front of the person does.
+func TestTheUndoOfAPlanThatEndedWhileTheAppWasAwayTakesTheRunBack(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskRunning}, {ID: 2, Status: remote.TaskRunning}}
+	root, tt := planApplied(t, f)
+	root.Service().Suspend()
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskFailed})
+	root.Service().Resume()
+	tsWaitText(t, tt, "1 command done.")
+	if err := tt.Click("Undo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := planWaitUndo(t, tt, f); got != `{"id":"run-1"}` {
+		t.Errorf("the undo sent %q", got)
+	}
+}
+
+// A plan that none of whose tasks succeeded, as one that was cancelled, has nothing to take back, and says nothing.
+func TestAPlanWhoseTasksDidNotSucceedSaysNothing(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskRunning}, {ID: 2, Status: remote.TaskQueued}}
+	root, tt := planApplied(t, f)
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskFailed}, remote.Task{ID: 2, Status: remote.TaskCancelled})
+	root.Service().Refresh()
+	tsWaitUntil(t, tt, "the window to stop waiting for the plan", func() bool { return len(root.planRuns) == 0 })
+	tsSettle(tt)
+	if planDoneShown(tt) {
+		t.Errorf("a plan that did nothing is said to be done; the frame shows %q", tt.Texts())
+	}
+}
+
+// The tasks of a plan are waited for as long as the list does not show them: it may have been read before they were queued.
+func TestAPlanIsWaitedForWhileTheListDoesNotShowItsTasks(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 5, Status: remote.TaskSucceeded}}
+	root, tt := planApplied(t, f)
+	root.Service().Refresh()
+	tsSettle(tt)
+	if len(root.planRuns) != 1 || planDoneShown(tt) {
+		t.Fatalf("the window does not wait for the tasks that the list does not show: %+v, the frame shows %q", root.planRuns, tt.Texts())
+	}
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskSucceeded}, remote.Task{ID: 5, Status: remote.TaskSucceeded})
+	root.Service().Refresh()
+	tsWaitText(t, tt, "2 commands done.")
+}
+
+// The plan of an environment is not said in another, whose Undo the computer would refuse, and nor is it of another computer.
+func TestThePlanOfAnotherPlaceIsNotSaid(t *testing.T) {
+	f := availNewComputer(t)
+	f.tasks = []remote.Task{{ID: 1, Status: remote.TaskRunning}, {ID: 2, Status: remote.TaskRunning}}
+	root, tt := planApplied(t, f)
+	root.Service().SelectEnvironment("other")
+	f.planSetTasks(remote.Task{ID: 1, Status: remote.TaskSucceeded}, remote.Task{ID: 2, Status: remote.TaskSucceeded})
+	root.Service().Refresh()
+	tsWaitUntil(t, tt, "the window to forget the plan", func() bool { return len(root.planRuns) == 0 })
+	tsWaitUntil(t, tt, "the window to read the tasks that ended", func() bool {
+		tasks := root.tasks.Peek().Tasks
+		return len(tasks) == 2 && tasks[0].Status == remote.TaskSucceeded && tasks[1].Status == remote.TaskSucceeded
+	})
+	tsSettle(tt)
+	if planDoneShown(tt) {
+		t.Errorf("the plan of another environment is said to be done; the frame shows %q", tt.Texts())
+	}
+}
+
+// The run is kept for the place that it was applied at, and only there; the plan and the plugins that the registry picked for it
+// are forgotten as the phone shows another environment or another computer.
+func TestWhatThePlanHoldsIsForgottenWhereThePhoneShowsAnotherPlace(t *testing.T) {
+	here := app.Place{Computer: 1, Environment: "local"}
+	for name, there := range map[string]app.Place{
+		"another environment": {Computer: 1, Environment: "docker"},
+		"another computer":    {Computer: 2, Environment: "local"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := newRoot(t)
+			root.planPlace = here
+			root.planPicked.Set("rust nodejs")
+			root.planRuns = []planRun{{place: here, id: "run-1", tasks: []app.TaskIdentity{app.IdentityOf(remote.Task{ID: 1})}}}
+			root.followPlanPlace(here)
+			if got := root.planPicked.Peek(); got != "rust nodejs" || len(root.planRuns) != 1 {
+				t.Fatalf("the plan forgot %q and %+v where the phone shows the same place", got, root.planRuns)
+			}
+			root.followPlanPlace(there)
+			if got := root.planPicked.Peek(); got != "" || len(root.planRuns) != 0 {
+				t.Errorf("the plan keeps %q and %+v where the phone shows %+v", got, root.planRuns, there)
+			}
+		})
+	}
+}
+
+// The plugins that the registry of an environment picked are not the plan of the next one, which would preview and apply them there.
+func TestThePluginsPickedInOneEnvironmentAreNotInTheFieldOfThePlanOfAnother(t *testing.T) {
+	f := availNewComputer(t)
+	f.inventory = pluginRegistry()
+	root := availRoot(t, f)
+	tt := newTester(t, root, 480, 900)
+	pluginOpenPage(t, root, tt)
+	if err := tt.Click("Add to plan rust"); err != nil {
+		t.Fatalf("Click(Add to plan rust): %v", err)
+	}
+	settle(tt)
+	if !hasText(tt, "Plan (1)") {
+		t.Fatalf("the button does not count the plugin that is picked; it shows %q", tt.Texts())
+	}
+	root.Service().SelectEnvironment("other")
+	settle(tt)
+	if got := root.planPicked.Peek(); got != "" {
+		t.Errorf("picked = %q in another environment, want none", got)
+	}
+	if hasText(tt, "Plan (1)") {
+		t.Errorf("the button counts the plugin that was picked in another environment; it shows %q", tt.Texts())
+	}
 }
 
 func TestThePluginsPickedInTheRegistryAreInTheFieldOfThePlan(t *testing.T) {

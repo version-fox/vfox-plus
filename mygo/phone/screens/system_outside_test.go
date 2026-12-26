@@ -207,8 +207,8 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 	root, tt := outsidePage(t, systemDesktopWith(t, outsideSystem()))
 	pairSavePicture(t, tt, "system-outside")
 	for _, text := range []string{
-		"SDKs that other tools installed, which vfox can use where they are", "All", "nvm (2)", "apt (2)", "go.dev (1)", "pyenv (1)",
-		"conda (1)", "2 more", sharedNote, "Ready to link", "Select all", "golang", "nodejs", "php", "python", "1.23.4",
+		"SDKs that other tools installed, which vfox can use where they are", "All", "nvm 2", "apt 2", "go.dev 1", "pyenv 1",
+		"conda 1", sharedNote, "Ready to link", "Select all", "golang", "nodejs", "php", "python", "1.23.4",
 		"/usr/local/go · go.dev", "/home/u/.nvm/versions/node/v18.20.4 · nvm · the default of nvm", "/usr · apt · Shared folder",
 		"Unknown version", "/opt/python · Installed by hand", "/opt/python-3.11 · Installer", "Plugins to add",
 		"Found cmake (/usr/bin/cmake)", "Looking failed", "plugin [Detect] method error: cannot look",
@@ -219,8 +219,14 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 			t.Errorf("the page has no %q", text)
 		}
 	}
-	for _, folded := range []string{"Installed by hand (1)", "Installer (1)", "Link all (7)"} {
-		if countText(root, tt, folded) != 0 {
+	// The button that unfolds the chips says its number as a counted label, which is drawn in pieces and is named whole.
+	if buttons(root, tt, "2 more") != 1 {
+		t.Errorf("the page has no button named %q; it shows %q", "2 more", shownTexts(root, tt))
+	}
+	// What is folded away shows as no text and as no control: a button whose label says a number is named by the whole label, and its
+	// words and its number are texts of their own.
+	for _, folded := range []string{"Installed by hand 1", "Installer 1", "Link all (7)"} {
+		if countText(root, tt, folded) != 0 || buttons(root, tt, folded) != 0 {
 			t.Errorf("the page shows %q", folded)
 		}
 	}
@@ -255,12 +261,12 @@ func TestThePageListsTheSDKsOfTheSystemBySDK(t *testing.T) {
 func TestTheChipsOfTheSourcesNarrowTheInstalls(t *testing.T) {
 	root, tt := outsidePage(t, systemDesktopWith(t, outsideSystem()))
 	press(t, root, tt, "", "2 more")
-	for _, text := range []string{"Installed by hand (1)", "Installer (1)", "Fewer"} {
+	for _, text := range []string{"Installed by hand 1", "Installer 1", "Fewer"} {
 		if countText(root, tt, text) == 0 {
 			t.Errorf("the chips unfolded have no %q", text)
 		}
 	}
-	press(t, root, tt, "", "Installed by hand (1)")
+	press(t, root, tt, "", "Installed by hand 1")
 	for _, gone := range []string{"golang", "nodejs", "php", sharedNote, "/home/u/miniconda3 · conda"} {
 		if countText(root, tt, gone) != 0 {
 			t.Errorf("the installs of another source show: %q", gone)
@@ -271,18 +277,18 @@ func TestTheChipsOfTheSourcesNarrowTheInstalls(t *testing.T) {
 	}
 	// Folded again, the chosen source keeps its chip.
 	press(t, root, tt, "", "Fewer")
-	if countText(root, tt, "Installed by hand (1)") != 1 || countText(root, tt, "1 more") != 1 || countText(root, tt, "Installer (1)") != 0 {
+	if countText(root, tt, "Installed by hand 1") != 1 || buttons(root, tt, "1 more") != 1 || countText(root, tt, "Installer 1") != 0 {
 		t.Errorf("the chosen source is folded away: %q", shownTexts(root, tt))
 	}
 	pairSavePicture(t, tt, "system-chips")
 	// A press on the chosen chip shows every source again.
-	press(t, root, tt, "", "Installed by hand (1)")
-	if countText(root, tt, "golang") == 0 || countText(root, tt, "2 more") != 1 {
+	press(t, root, tt, "", "Installed by hand 1")
+	if countText(root, tt, "golang") == 0 || buttons(root, tt, "2 more") != 1 {
 		t.Errorf("every source does not show again: %q", shownTexts(root, tt))
 	}
 	// Only shared folders: nothing is ready to link, and the SDKs offer no more than
 	// the plugin that is not added.
-	press(t, root, tt, "", "apt (2)")
+	press(t, root, tt, "", "apt 2")
 	if countText(root, tt, "Ready to link") != 0 || countText(root, tt, sharedNote) != 1 {
 		t.Errorf("shared folders alone: %q", shownTexts(root, tt))
 	}
@@ -372,7 +378,7 @@ func TestASharedFolderIsInstalledWithVfoxInstead(t *testing.T) {
 func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 	fd := systemDesktopWith(t, outsideSystem())
 	root, tt := outsidePage(t, fd)
-	if countText(root, tt, "Clear") != 0 || countText(root, tt, "Link 1 selected") != 0 {
+	if countText(root, tt, "Clear") != 0 || buttons(root, tt, "Link 1 selected") != 0 {
 		t.Fatalf("the toolbar shows with nothing selected: %q", shownTexts(root, tt))
 	}
 	// A press on the row, as a person's.
@@ -406,7 +412,7 @@ func TestSelectedSDKsOfTheSystemAreLinkedOnceAgreed(t *testing.T) {
 	}
 	press(t, root, tt, "", "Cancel")
 	press(t, root, tt, "", "Select all")
-	if countText(root, tt, "Link 7 selected") != 1 || countText(root, tt, "Select all") != 0 {
+	if buttons(root, tt, "Link 7 selected") != 1 || countText(root, tt, "Select all") != 0 {
 		t.Fatalf("not everything is selected: %q", shownTexts(root, tt))
 	}
 	press(t, root, tt, "", "Link 7 selected")
@@ -459,7 +465,7 @@ func TestTheToolbarClearsWithAnIconWhereItsWordsDoNotFit(t *testing.T) {
 		}
 		clickNode(t, tt, clears[0])
 		settle(tt)
-		if countText(root, tt, "Link 1 selected") != 0 {
+		if buttons(root, tt, "Link 1 selected") != 0 {
 			t.Errorf("at %.0f %%, the selection stays", scale*100)
 		}
 	}
@@ -667,12 +673,12 @@ func TestALongListOfSDKsIsShownAPageAtATime(t *testing.T) {
 		system.Outside = append(system.Outside, sdk)
 	}
 	root, tt := outsidePage(t, systemDesktopWith(t, system))
-	if countText(root, tt, "nodejs") != 0 || buttons(root, tt, "Link") != 60 || countText(root, tt, "Show 30 more") != 1 {
+	if countText(root, tt, "nodejs") != 0 || buttons(root, tt, "Link") != 60 || buttons(root, tt, "Show 30 more") != 1 {
 		t.Fatalf("the first page: %d links", buttons(root, tt, "Link"))
 	}
 	// Select all selects what is shown.
 	press(t, root, tt, "", "Select all")
-	if countText(root, tt, "Link 60 selected") != 1 {
+	if buttons(root, tt, "Link 60 selected") != 1 {
 		t.Errorf("the installs shown are not selected: %q", shownTexts(root, tt))
 	}
 	press(t, root, tt, "", "Show 30 more")

@@ -30,7 +30,9 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
@@ -320,6 +322,121 @@ func TestTheRefreshButtonOfTheOverviewTurnsWhileItLoadsAndRests(t *testing.T) {
 	motionRest(t, tt, "the overview once it has been refreshed")
 }
 
+// overviewLoads says whether the computer is still asked for what the overview reads, as the service has it: the resources that the
+// refresh icon turns for (overviewLoading).
+func overviewLoads(root *Root) bool {
+	service := root.Service()
+	return service.Inventory().Loading() || service.Scene().Loading() || service.Projects().Loading() || service.Shells().Loading() ||
+		service.Doctor("", "").Loading() || service.System().Loading()
+}
+
+// waitOverviewLoaded draws frames until the computer has answered what the overview reads, which a page that is pushed on top of the
+// overview does not wait for: the frame that follows takes the end of the loads, as the window does, so that what the overview does as
+// they end (the refresh icon of its header comes to rest) is under way by the time that the test goes on, and not in a moment that
+// depends on how soon the computer answered.
+func waitOverviewLoaded(t *testing.T, root *Root, tt *ui.Tester) {
+	t.Helper()
+	sdkWait(t, tt, "the computer is still asked for what the overview reads", func() bool { return !overviewLoads(root) })
+	tt.Frame()
+}
+
+// The overview that a page covers while it loads is at rest once it has loaded. The refresh icon of its header turns while its
+// resources load, for two minutes at the most, and the router keeps the overview below the page, hidden, where a sync passed by all
+// that only hidden pages read: the copy that the overview had of its resources said that they loaded for as long as the page stayed on
+// top, whatever had come of the loads, and the icon went on turning, asking for a frame in each of its turns and painting nothing
+// under the page. It happened in one run of every few, as the answers of the computer, a few milliseconds away, came before the page
+// covered the overview or after. A sync follows such a copy to the end of its load now, and the icon turns only while the overview
+// shows. The computer holds the answer to the scene here, which only the overview reads, while the overview is read again and a page
+// is put on top of it, so that it is covered while it loads in each run.
+func TestTheOverviewThatAPageCoversWhileItLoadsComesToRestOnceItHasLoaded(t *testing.T) {
+	fake := sdkDetailFake(t)
+	root := sdkRoot(t, fake)
+	tt := sdkWindow(t, root)
+	waitOverviewLoaded(t, root, tt)
+	tt.Advance(3 * time.Second)
+	motionRest(t, tt, "the overview before it is read again")
+
+	release := fake.HoldPath("/api/scene")
+	if err := tt.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	sdkWait(t, tt, "the overview does not load while the computer holds the answer to its scene", func() bool { return overviewLoads(root) })
+	tt.Advance(time.Second)
+	if !tt.Animating() {
+		t.Fatal("the refresh icon does not turn while the overview loads")
+	}
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	tt.Advance(2 * time.Second)
+	release()
+	sdkWaitText(t, tt, "1.21.0")
+	waitOverviewLoaded(t, root, tt)
+	tt.Advance(2 * time.Second)
+	motionRest(t, tt, "the page that covers the overview, once the overview has loaded")
+}
+
+// The computer answers that it still looks for its shells (remote.Shells.Loading) and goes on looking, for as long as two minutes, while
+// the overview reads what it found: the refresh icon of its header turns for that, and the indicator of a pull spins, as they do for a
+// read of the phone. The event that says that it has looked only marks what the phone has of the shells as out of date, which no page
+// that another covers reads, so that both went on under the page that covered the overview, asking for a frame in each turn and painting
+// nothing. Nothing of an overview that is covered moves, whatever keeps it loading, and it moves again where it shows while the computer
+// still looks.
+func TestTheOverviewThatAPageCoversWhileTheComputerLooksForItsShellsAsksForNoFrames(t *testing.T) {
+	var made []*pull
+	pullsMade = func(p *pull) { made = append(made, p) }
+	t.Cleanup(func() { pullsMade = nil })
+	fd := systemDesktop(t)
+	found := fd.shells
+	fd.shells = systemJSON(t, remote.Shells{Vfox: remote.VfoxStatus{Availability: remote.AvailabilityReady, Version: "1.1.0"}, Loading: true})
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 900)
+	looking := func() bool {
+		shells, loaded := root.Service().Shells().Value()
+		return loaded && shells.Loading && !overviewLoads(root)
+	}
+	pairWaitUntil(t, tt, "the answers of the computer", looking)
+	tt.Advance(3 * time.Second)
+	if !tt.Animating() {
+		t.Fatal("the refresh icon does not turn while the computer looks for its shells")
+	}
+	if len(made) != 1 {
+		t.Fatalf("the overview made %d pulls, want one", len(made))
+	}
+	pullFarEnough(made[0], tt)
+	pairWaitUntil(t, tt, "the answers of the computer to the pull", looking)
+	tt.Advance(3 * refreshHold)
+	if !made[0].refreshing.Peek() {
+		t.Fatal("the indicator of the pull went while the computer looked for its shells")
+	}
+
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	tt.Advance(3 * time.Second)
+	if made[0].refreshing.Peek() {
+		t.Error("the indicator of the pull still spins on the overview that a page covers")
+	}
+	motionRest(t, tt, "the page that covers the overview while the computer looks for its shells")
+	root.App().Pop()
+	tt.Advance(time.Second)
+	if !tt.Animating() {
+		t.Error("the refresh icon does not turn again on the overview that shows while the computer looks for its shells")
+	}
+	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
+	tt.Advance(3 * time.Second)
+
+	fd.set(func() { fd.shells = found })
+	fd.emit(remote.EventShells, remote.LocalEnvironment)
+	pairWaitUntil(t, tt, "the event of the shells", func() bool {
+		shells, loaded := root.Service().Shells().Value()
+		return loaded && !shells.Loading
+	})
+	tt.Advance(3 * time.Second)
+	motionRest(t, tt, "the page that covers the overview once the computer has found its shells")
+	root.App().Pop()
+	pairWaitFor(t, tt, "PowerShell 7 7.5.4")
+	tt.Advance(3 * time.Second)
+	motionRest(t, tt, "the overview that shows the shells that the computer found")
+}
+
 // calmWindow is a window of the mark of what has nothing to do, at the size of the badge of a page, 112 dp, 24 dp from the top and the
 // left: it says where the mark is, as its centre.
 func calmWindow(t *testing.T, reduced bool) (tt *ui.Tester, centre ui.Point) {
@@ -573,19 +690,20 @@ func TestTheViewThatIsChosenIsInItsPlaceAtOnceWhereTheSystemAsksForLessMotion(t 
 // percentile (docs/en/dev/design-system.md#surfaces), in a window of the phone's size. It is the attempt, of five, that came nearest to
 // the budgets, as a frame that waited for a core is no frame of the page; the numbers are logged. The first frames of a tab that is shown
 // are not among them: the tab slides into its place as a whole then, as every tab does, which costs what it costs with the parts that
-// come in one after another and without them.
+// come in one after another and without them. The budgets of an attempt are those of the machine as it was in it
+// (frametime.Machine.Budget, which stretch where it is slower than the one that they were set on, up to three times), which is measured
+// in each, as the processor may have been busy at one moment and not at the next.
 func TestTheFramesOfTheOverviewComingInAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	const (
 		median, p95 = 8 * time.Millisecond, 16 * time.Millisecond
 		arrival     = 44
 	)
-	score := func(m, p time.Duration) float64 { return max(float64(m)/float64(median), float64(p)/float64(p95)) }
 	var best, worst time.Duration
 	var bestScore float64
+	var machine frametime.Machine
 	for attempt := range 5 {
+		now := frameMachine(t)
 		root, tt := pairedOverview(t, ui.TesterOptions{})
 		tt.Advance(6 * time.Second)
 		tabGoes(t, root, tt, app.TabProjects)
@@ -603,15 +721,16 @@ func TestTheFramesOfTheOverviewComingInAreWithinTheBudgets(t *testing.T) {
 		}
 		slices.Sort(times)
 		m, p := times[len(times)/2], times[min(len(times)*95/100, len(times)-1)]
-		if sc := score(m, p); attempt == 0 || sc < bestScore {
-			best, worst, bestScore = m, p, sc
+		if sc := max(float64(m)/float64(now.Budget(median)), float64(p)/float64(now.Budget(p95))); attempt == 0 || sc < bestScore {
+			best, worst, bestScore, machine = m, p, sc, now
 		}
 		if bestScore <= 0.5 {
 			break
 		}
 	}
-	t.Logf("a frame of the overview as it comes in: %v at the median, %v at the 95th percentile", best, worst)
-	if best > median || worst > p95 {
-		t.Errorf("a frame costs %v at the median and %v at the 95th percentile, over the %v and %v of the budgets", best, worst, median, p95)
+	medianBudget, p95Budget := machine.Budget(median), machine.Budget(p95)
+	t.Logf("a frame of the overview as it comes in: %v at the median, %v at the 95th percentile (%v, so that the budgets are %v and %v)", best, worst, machine, medianBudget, p95Budget)
+	if best > medianBudget || worst > p95Budget {
+		t.Errorf("a frame costs %v at the median and %v at the 95th percentile, over the %v and %v of the budgets", best, worst, medianBudget, p95Budget)
 	}
 }

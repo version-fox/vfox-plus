@@ -149,6 +149,7 @@ func (s *Server) routeEnvironments(mux *Mux) {
 	environment.HandleFunc("/api/groups", s.serveGroups)
 	environment.HandleFunc("/api/groups/members", s.serveGroupMembers)
 	environment.HandleFunc("/api/groups/use", s.serveGroupUse)
+	environment.HandleFunc("/api/groups/versions", s.serveGroupVersions)
 	environment.HandleFunc("/api/plan", s.servePlan)
 	environment.HandleFunc("/api/plan/apply", s.servePlanApply)
 	environment.HandleFunc("/api/plan/cancel", s.servePlanCancel)

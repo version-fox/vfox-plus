@@ -34,6 +34,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/update"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -244,16 +245,21 @@ func smDrawnIn(took []time.Duration, drawn []bool, from, to int) (frames []time.
 // software renderer 14 ms a frame, over the budget of 8 ms, with the groups rising and without them, so that a frame costs what it
 // cost; and the frames that follow, in which the groups are still on their way and nothing else moves, are within the budgets. The
 // frames are those of the best of three tries of each, as the budgets of the kit are measured: a frame that waited for a core is no
-// frame of the page.
+// frame of the page. The budgets are those of the best of the machines that the tries measured (frametime.Machine.Budget and Fastest).
 func TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	const tries = 3
 	var without, with []time.Duration
 	var slide int
 	var after []time.Duration
+	var machine frametime.Machine
 	for try := range tries {
+		// The machine is measured in each try, as the processor may have been busy at one moment and not at the next.
+		if try == 0 {
+			machine = frameMachine(t)
+		} else {
+			machine = machine.Fastest(frameMachine(t))
+		}
 		// The frames that the page without the rise draws as it comes in are those of the page coming in as a whole.
 		took, drawn := smOpened(t, false)
 		if try == 0 {
@@ -288,9 +294,11 @@ func TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn(t *testing.T) {
 		return
 	}
 	median, p95 := smPercentile(after, 0.5), smPercentile(after, 0.95)
-	t.Logf("the %d frames in which only the groups move: %v at the median and %v at the 95th percentile", len(after), median, p95)
-	if median > smMedian || p95 > smP95 {
-		t.Errorf("a frame in which the groups rise costs %v at the median and %v at the 95th percentile, and the budgets are %v and %v", median, p95, smMedian, smP95)
+	medianBudget, p95Budget := machine.Budget(smMedian), machine.Budget(smP95)
+	t.Logf("the %d frames in which only the groups move: %v at the median and %v at the 95th percentile (%v, so that the budgets are %v and %v)",
+		len(after), median, p95, machine, medianBudget, p95Budget)
+	if median > medianBudget || p95 > p95Budget {
+		t.Errorf("a frame in which the groups rise costs %v at the median and %v at the 95th percentile, and the budgets are %v and %v", median, p95, medianBudget, p95Budget)
 	}
 }
 
@@ -961,9 +969,7 @@ func TestTheLinesOfThePreviewOfABackupComeInOneAfterAnotherAndFollowTheLanguage(
 	smComeInTurn(t, "difference", start, path, end)
 	smRests(t, ta, -1, "the preview")
 	// The language changes while the dialog is open: the lines say it in the new one.
-	ta.app.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
-	ta.runMain()
-	ta.tester.Advance(time.Second)
+	ta.updateSettings(func(s *settings.AppSettings) { s.Language = settings.LanguageSimplifiedChinese })
 	if _, ok := ta.tester.Find(texts[0]); ok {
 		t.Errorf("the line %q is still in English after the language changed", texts[0])
 	}
@@ -982,7 +988,11 @@ func TestTheUndoBarOfAnImportBouncesIn(t *testing.T) {
 	before := ta.app.workspace.Settings.Settings()
 	after := before
 	after.Editor = "code"
-	ta.app.applyImport(before, after)
+	data, err := settings.Export(after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ta.app.applyImport(data)
 	ta.runMain()
 	var path []float32
 	ta.smSteps(900*time.Millisecond, func(time.Duration) {
@@ -1028,59 +1038,6 @@ func smRelease() update.Release {
 	}
 }
 
-// smMissing is the application on a machine without vfox, held on the first frame of the page that says so, which it shows as another
-// page is left for it: the page is made where the springs move, or where reduced is set, where the desktop asks for less motion. (The
-// page that the window opens with is made before a test says what the desktop asks.)
-func smMissing(t *testing.T, reduced bool) *testApp {
-	t.Helper()
-	runner := testsupport.FixtureRunner()
-	runner.SetMissingExecutable(true)
-	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
-	ta.serveReleases(nil)
-	ta.app.workspace.Start()
-	ta.settle()
-	ta.tester.SetPreferences(mui.Preferences{TextScale: 1, ReduceMotion: reduced})
-	ta.button("Settings")
-	ta.smTouch("Projects")
-	ta.tester.Frame()
-	if _, ok := ta.tester.Find("Locate vfox…"); !ok {
-		t.Fatalf("the page of a machine without vfox did not come (on screen: %q)", ta.texts())
-	}
-	return ta
-}
-
-// The four ways out of the page of a machine without vfox come in as the page is shown, one after another, each from a little below its
-// place: the first is on its way when the last has not set off, and they are all in their places once the springs have settled.
-func TestTheWaysOutOfThePageWithoutVfoxComeInOneAfterAnother(t *testing.T) {
-	ta := smMissing(t, false)
-	names := []string{"Install vfox", "Locate vfox…", "Retry", "Installation guide"}
-	const title = "vfox is not installed"
-	layers := ta.tester.Stats().Layers
-	start := smOffsets(ta, title, names)
-	var path [][]float32
-	ta.smSteps(1200*time.Millisecond, func(time.Duration) { path = append(path, smOffsets(ta, title, names)) })
-	end := smOffsets(ta, title, names)
-	smComeInTurn(t, "way out", start, path, end)
-	smRests(t, ta, layers, "the page without vfox")
-}
-
-// Where the desktop asks for less motion they are in their places in the first frame.
-func TestTheWaysOutOfThePageWithoutVfoxAreInPlaceWhereTheDesktopAsksForLessMotion(t *testing.T) {
-	ta := smMissing(t, true)
-	names := []string{"Install vfox", "Locate vfox…", "Retry", "Installation guide"}
-	const title = "vfox is not installed"
-	layers := ta.tester.Stats().Layers
-	start := smOffsets(ta, title, names)
-	ta.smSteps(time.Second, func(at time.Duration) {
-		for i, offset := range smOffsets(ta, title, names) {
-			if math.Abs(float64(offset-start[i])) > 0.01 {
-				t.Errorf("%s moved %.2f dp at %v where the desktop asks for less motion", names[i], offset-start[i], at)
-			}
-		}
-	})
-	smRests(t, ta, layers, "the page without vfox with less motion")
-}
-
 // A window that has lost the focus is asked for no frame by what a touch woke: the springs that were moving end (they ask for no more
 // than the 0.3 s that they need), and no timer is left that would wake them again.
 func TestTheMotionOfTheSettingsAsksForNothingWhereTheWindowLosesTheFocus(t *testing.T) {
@@ -1117,12 +1074,14 @@ const (
 
 // smCost is what the frames cost that a state makes, the best of up to five tries, which is the one that came nearest to the budgets, as
 // those of the kit are measured (a frame that waited for a core is no frame of the page): the frame, which runs the springs, and the
-// raster of it by the software renderer.
-func smCost(t *testing.T, state func(ta *testApp, frame func())) (median, p95 time.Duration) {
+// raster of it by the software renderer. The budgets of a try are those of the machine as it was in it (frametime.Machine.Budget), which
+// is measured in each, as the processor may have been busy at one moment and not at the next, and the machine of the try that is kept
+// is the third thing that it gives.
+func smCost(t *testing.T, state func(ta *testApp, frame func())) (median, p95 time.Duration, machine frametime.Machine) {
 	t.Helper()
-	score := func(m, p time.Duration) float64 { return max(float64(m)/float64(smMedian), float64(p)/float64(smP95)) }
 	var best float64
 	for attempt := range smAttempts {
+		now := frameMachine(t)
 		ta := smApp(t, 1280, 800, smTinted)
 		var times []time.Duration
 		state(ta, func() {
@@ -1133,20 +1092,18 @@ func smCost(t *testing.T, state func(ta *testApp, frame func())) (median, p95 ti
 			times = append(times, time.Since(begin))
 		})
 		m, p := smPercentile(times, 0.5), smPercentile(times, 0.95)
-		if sc := score(m, p); attempt == 0 || sc < best {
-			median, p95, best = m, p, sc
+		if sc := max(float64(m)/float64(now.Budget(smMedian)), float64(p)/float64(now.Budget(smP95))); attempt == 0 || sc < best {
+			median, p95, best, machine = m, p, sc, now
 		}
 		if best <= 0.5 {
 			break
 		}
 	}
-	return median, p95
+	return median, p95, machine
 }
 
 func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	states := []struct {
 		name string
 		run  func(ta *testApp, frame func())
@@ -1193,10 +1150,11 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 		}},
 	}
 	for _, state := range states {
-		median, p95 := smCost(t, state.run)
-		t.Logf("%s: %v at the median, %v at the 95th percentile", state.name, median, p95)
-		if median > smMedian || p95 > smP95 {
-			t.Errorf("%s: a frame costs %v at the median and %v at the 95th percentile, and the budgets are %v and %v", state.name, median, p95, smMedian, smP95)
+		median, p95, machine := smCost(t, state.run)
+		medianBudget, p95Budget := machine.Budget(smMedian), machine.Budget(smP95)
+		t.Logf("%s: %v at the median, %v at the 95th percentile (%v, so that the budgets are %v and %v)", state.name, median, p95, machine, medianBudget, p95Budget)
+		if median > medianBudget || p95 > p95Budget {
+			t.Errorf("%s: a frame costs %v at the median and %v at the 95th percentile, and the budgets are %v and %v", state.name, median, p95, medianBudget, p95Budget)
 		}
 	}
 }

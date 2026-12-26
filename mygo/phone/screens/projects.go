@@ -220,12 +220,16 @@ func (r *Root) projectRow(k kit.Ctx, rows *pages.Rows, project remote.Project, n
 					return text
 				}
 				// Where tools are missing the number rolls as one is installed, in the colour of a problem, as the tile of the desktop's does and the
-				// web interface's line does; the line is named by the whole of it. Every other line is a text: how many tools a file names changes
-				// with the file and not while it is watched.
+				// web interface's line does; where none is, the number of the tools that the file names rolls as another computer, or the person,
+				// changes the file while the list is watched. The line is named by the whole of it. Every other line is a text: an error, a project that
+				// is being read and one that names no tools say no number.
 				ui.Show(func() bool { return projectMisses(now()) }, func() {
-					pages.Counted(k, state, func() int { return now().Missing }, kit.Type(kit.BodyMedium), cs.Error)
+					kit.Counted(k, state, func() int { return now().Missing }, kit.Type(kit.BodyMedium), cs.Error)
 				})
-				ui.Show(func() bool { return !projectMisses(now()) }, func() {
+				ui.Show(func() bool { return projectNamesTools(now()) }, func() {
+					kit.Counted(k, state, func() int { return len(now().Tools) }, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant)
+				})
+				ui.Show(func() bool { p := now(); return !projectMisses(p) && !projectNamesTools(p) }, func() {
 					kit.Label(k, state, kit.Type(kit.BodyMedium), color, kit.Lines(2), kit.Breakable())
 				})
 			})
@@ -255,6 +259,12 @@ func projectState(project remote.Project) (text string, bad bool) {
 // use, and some of them are not installed.
 func projectMisses(project remote.Project) bool {
 	return project.Error == "" && !project.Loading && asksForTools(project) && project.Missing > 0
+}
+
+// projectNamesTools reports whether the state of a project is how many tools it names: it has no error, is not being read, names versions to
+// use, and none of them is missing.
+func projectNamesTools(project remote.Project) bool {
+	return project.Error == "" && !project.Loading && asksForTools(project) && project.Missing <= 0
 }
 
 // asksForTools reports whether the project names versions to use: in its .vfox.toml, or in the version files such as

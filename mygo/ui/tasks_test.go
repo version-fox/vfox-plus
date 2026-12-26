@@ -34,6 +34,10 @@ import (
 // installCommand is the first row of the output of the task of these tests.
 const installCommand = "$ vfox install --yes maven@3.9.16"
 
+// copyOutput is the name of the button that copies the output of the task of these tests: every row of the list has the button,
+// so its name says whose output it copies.
+const copyOutput = "Copy output Install maven@3.9.16"
+
 // logLine is the line n of what the task of these tests prints.
 func logLine(n int) string {
 	return fmt.Sprintf("line %d: Preinstalling maven@3.9.16 and unpacking the archive into the cache of vfox", n)
@@ -242,7 +246,7 @@ func TestTheButtonThatCopiesTheOutputCopiesAllOfIt(t *testing.T) {
 	for n := 501; n <= 2500; n++ {
 		want = append(want, logLine(n))
 	}
-	o.button("Copy output")
+	o.button(copyOutput)
 	if len(o.desktop.copied) != 1 || o.desktop.copied[0] != strings.Join(want, "\n") {
 		got := strings.Join(o.desktop.copied, "|")
 		t.Fatalf("copied %d bytes, want %d; it starts %q and ends %q", len(got), len(strings.Join(want, "\n")), got[:min(len(got), 120)], got[max(0, len(got)-120):])
@@ -317,7 +321,7 @@ func TestTheOutputOfATaskSaysWhenThereIsNoneAndWhereTheFullLogIs(t *testing.T) {
 		o := newOutputApp(t, nil)
 		o.mustText(installCommand)
 		o.mustText("No output yet.")
-		o.button("Copy output")
+		o.button(copyOutput)
 		if len(o.desktop.copied) != 1 || o.desktop.copied[0] != installCommand+"\nNo output yet." {
 			t.Errorf("copied %q", o.desktop.copied)
 		}
@@ -345,7 +349,7 @@ func TestTheOutputOfATaskSaysWhenThereIsNoneAndWhereTheFullLogIs(t *testing.T) {
 		for _, row := range []string{"20 earlier lines dropped", "Full log: " + path} {
 			o.mustText(row)
 		}
-		o.button("Copy output")
+		o.button(copyOutput)
 		if len(o.desktop.copied) != 1 || o.desktop.copied[0] != strings.Join(want, "\n") {
 			t.Errorf("copied %q, want %q", o.desktop.copied, strings.Join(want, "\n"))
 		}

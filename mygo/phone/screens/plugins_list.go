@@ -173,11 +173,13 @@ func (r *Root) pluginsList(k kit.Ctx, st *pluginsState, shown func() []remote.Av
 				})
 			})
 			kit.Collapsible(k, "showMoreRow", func() bool { return rest() > 0 }, func() {
+				// The number rolls as the list is shown further, or the search or the filter changes what it lists.
 				kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
 						ID:      "showMore",
 						Kind:    kit.TonalButton,
 						Label:   tr("phoneShowMore", "count", rest()),
+						Count:   rest,
 						OnClick: func() { st.limit.Set(st.limit.Peek() + availPageStep) },
 					}
 				})

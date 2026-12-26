@@ -94,6 +94,14 @@ func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key f
 // (ui.Show, ui.DynamicOn), on the element that is made for it, which is gone, with the room that it took, once it has collapsed
 // out. What the window is made with does not move: the page that has it arrives as a whole. Where the theme moves nothing
 // (Theme.ReducedMotion), or the desktop asks for less motion, it comes and goes at once.
+//
+// What the part needs, as the screens that swap one tab for another found out:
+//
+//   - It needs a definite height. Grow(1) on the wrapper of the part defeats the collapse.
+//   - A wrapper that is as high as its content, around a list that scrolls, starts to collapse from the whole height of its content and not
+//     from the room that there is on the screen: from 1,580 dp where the room is 828 dp, which is a jump.
+//   - With Height(Fill) the part does not animate as it comes (its Enter is not seen): the tab that comes is already at its full height,
+//     and it is revealed by the collapse of the tab that goes, so that the height that shows in all stays the same through the change.
 func CollapseRoom(k Ctx) s.Attr { return rowCollapse(k.Env) }
 
 // Collapsible shows what build makes while open is true (a bool, or a function, signal or memo of one, which it follows), so

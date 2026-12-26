@@ -42,6 +42,16 @@ type ButtonSpec struct {
 	Kind ButtonKind
 	// Label is the text of the button.
 	Label string
+	// Count is the number that the Label says, which rolls as it changes (Counted): the label is the line as it is said for the count that
+	// is now (`Plan (3)`, `Plan (1,234)`), and the number is cut out of it (SplitNumber), with the separators of its groups of digits where
+	// the language writes them. A label that says no number, as `Plan` does for none, is a plain label, whatever the count is, and so is one
+	// that writes the count in more than one number (`jdk21 (21)` for 21), which cannot say which of them is the count: it has a number
+	// to roll again as soon as the count is one that it writes once. The button is named by the whole label, and is as wide as the label and the places of its number. The label is one paragraph with the number in
+	// it, which breaks where the plain label breaks, at every width of the button and every size of the text, but inside its number, which
+	// is a box that does not break; and the census reads the one text, the whole label, as it reads the plain label, and tells the number
+	// that the counter in it shows (Node.Counted). Whether the button has a count is read as it is made; the number follows the spec, and
+	// the line is not made again as it changes, which would end its roll. It is nil for a label that says no number that changes.
+	Count func() int
 	// Name is the accessible name of the button where it has to say more than its label does, as which of the rows that
 	// hold the same button it is of. It is empty for the label to be the name.
 	Name string
@@ -106,10 +116,13 @@ func (b ButtonSpec) colors() (container, content, border Color) {
 	return container, content, border
 }
 
-// ButtonWidth is the width in dp of a button that has the room for its label, as it is measured now: it follows the
-// language, the font and the text scale, which a binding that calls it follows.
+// ButtonWidth is the width in dp of a button that has the room for its label, as it is laid out now: it follows the
+// language, the font and the text scale, which a binding that calls it follows. A label that says a number that rolls (Count) is as wide as
+// the line that the button draws (saidWidth) and not as the text that says it whole: the number has each of its digits as wide as the widest,
+// which is the width of that text where the digits of the font are all that wide, and is not where they are not, or where a test has the text
+// set wider (Tracking), which the places of a number do not carry. It reads Count, which a binding that calls it follows.
 func ButtonWidth(k Ctx, b ButtonSpec) float32 {
-	text, _ := k.Measure(b.Label, Type(LabelLarge), k.TextScale(), 0)
+	text := k.saidWidth(b.Label, b.Count, Type(LabelLarge), k.TextScale())
 	width := 2*buttonPadding + text
 	if b.Icon != "" {
 		width += buttonIcon + buttonGap
@@ -167,7 +180,21 @@ func Button[B ButtonValue](k Ctx, spec B) ui.Element {
 			Icon(k, func() string { return b().Icon }, buttonIcon, contentInk, 0)
 		})
 		ui.Show(func() bool { return b().Label != "" }, func() {
-			Label(k, func() string { return b().Label }, Type(LabelLarge), contentInk, Breakable()).Style(s.Shrink(1))
+			label := func() string { return b().Label }
+			plain := func() { Label(k, label, Type(LabelLarge), contentInk, Breakable()).Style(s.Shrink(1)) }
+			if peek(b).Count == nil {
+				plain()
+				return
+			}
+			// A label that says its number rolls it, in a line that follows the label and the count, and is not made again as the number
+			// changes; a label that says none is a plain label.
+			count := func() int {
+				if c := b().Count; c != nil {
+					return c()
+				}
+				return -1
+			}
+			countedLabel(k, label, count, Type(LabelLarge), contentInk, 0, plain)
 		})
 		touchTarget(buttonHeight)
 	})

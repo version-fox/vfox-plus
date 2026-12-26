@@ -30,6 +30,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // A release is newer by the numbers of its version, and newer than a pre-release of it; a tag that is no version never
@@ -723,5 +724,40 @@ func TestTheNotesOfAReleaseAreReadyToShow(t *testing.T) {
 	}
 	if lines, truncated := (Release{}).Notes(); len(lines) != 0 || truncated {
 		t.Errorf("no notes: %q", lines)
+	}
+}
+
+// The notes of a release that its author wrote as one long line are the first characters of the line, and say that there is more:
+// they were none, and said the same.
+func TestTheNotesOfAReleaseThatIsOneLongLineAreCutAtACharacter(t *testing.T) {
+	for _, c := range []struct {
+		name, body, want string
+		truncated        bool
+	}{
+		{"as long as the notes may be", strings.Repeat("a", MaxNotes), strings.Repeat("a", MaxNotes), false},
+		{"one character more", strings.Repeat("a", MaxNotes+1), strings.Repeat("a", MaxNotes), true},
+		{"far more", strings.Repeat("a", 10*MaxNotes), strings.Repeat("a", MaxNotes), true},
+		// A cut is at a character: each of these has two bytes, and a cut at a byte would leave half of one.
+		{"of characters of two bytes", strings.Repeat("é", MaxNotes+7), strings.Repeat("é", MaxNotes), true},
+		{"of characters of four bytes", strings.Repeat("😀", MaxNotes+1), strings.Repeat("😀", MaxNotes), true},
+		{"after the blank lines", "\r\n\r\n" + strings.Repeat("a", MaxNotes+1) + "\r\nmore", strings.Repeat("a", MaxNotes), true},
+		{"with spaces where it is cut", strings.Repeat("a", MaxNotes-1) + "  b", strings.Repeat("a", MaxNotes-1), true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			lines, truncated := Release{Body: c.body}.Notes()
+			if truncated != c.truncated || len(lines) != 1 || lines[0] != c.want {
+				t.Errorf("%d lines, truncated %v, first line of %d characters; want 1 line of %d, truncated %v", len(lines), truncated, len([]rune(strings.Join(lines, ""))), len([]rune(c.want)), c.truncated)
+			}
+			for _, line := range lines {
+				if !utf8.ValidString(line) {
+					t.Errorf("a line that is cut inside a character: %q", line)
+				}
+			}
+		})
+	}
+	// A line that goes past the end comes after the first: it is left out, with the lines after it, as it was.
+	lines, truncated := Release{Body: "short\n" + strings.Repeat("a", MaxNotes) + "\nafter"}.Notes()
+	if !truncated || len(lines) != 1 || lines[0] != "short" {
+		t.Errorf("%q, truncated %v", lines, truncated)
 	}
 }

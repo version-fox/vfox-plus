@@ -287,7 +287,18 @@ func (r *Root) pairLastCard(k kit.Ctx, reading *pairReading, c *ui.Context) {
 					Children: func() {
 						ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
 							kit.Label(k, msg("phonePairLastComputer"), kit.Type(kit.TitleMedium), cs.OnSurface)
-							kit.Label(k, base, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable())
+							// The long press is for a finger that knows it; the button says that the address can be copied, to a
+							// person who does not, and to one who cannot hold (assistive technology reaches it by its name).
+							ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+								kit.Label(k, base, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable()).
+									Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
+								kit.IconButton(k, func() kit.IconButtonSpec {
+									return kit.IconButtonSpec{
+										ID: "copyLastComputer", Icon: "copy", Tooltip: tr("actionCopy"),
+										OnClick: func() { r.copied(ui.Untrack(base)) },
+									}
+								})
+							})
 							kit.Button(k, func() kit.ButtonSpec {
 								return kit.ButtonSpec{
 									ID:    "reconnect",

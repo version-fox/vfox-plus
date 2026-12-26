@@ -30,6 +30,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -222,8 +223,8 @@ type saIcons map[string]*ui.Animated
 func saRecord(t *testing.T) saIcons {
 	t.Helper()
 	icons := saIcons{}
-	settingsPulsing = func(icon string, scale *ui.Animated) { icons[icon] = scale }
-	t.Cleanup(func() { settingsPulsing = nil })
+	kit.PulsingIconSeen = func(icon string, scale *ui.Animated) { icons[icon] = scale }
+	t.Cleanup(func() { kit.PulsingIconSeen = nil })
 	return icons
 }
 
@@ -384,7 +385,7 @@ func saPulseWindow(t *testing.T, reduced bool, build func(k kit.Ctx)) *ui.Tester
 
 // saIcon is the box that an icon would be, with the pulse that value asks for.
 func saIcon[T comparable](k kit.Ctx, name string, value func() T, when func(now, before T) bool) {
-	settingsPulseOn(k, name, ui.Box().Style(s.Width(24), s.Height(24)), value, when)
+	kit.PulseIconOn(k, name, ui.Box().Style(s.Width(24), s.Height(24)), value, when)
 }
 
 // A setting that changes pulses once: its icon swells to kit.PulseScale on the fast spatial spring, is held for kit.PulseHold and goes back on
@@ -820,38 +821,38 @@ func TestThePulseOfAnIconOfTheSettingsAllocatesNothingPerFrameOfItsOwn(t *testin
 
 // saCost draws frames of the window, in each of which something moves, and says what each costs the software renderer, drawn as a frame
 // that is shown is (Image): the median and the 95th percentile of the best of five attempts, which is the one that came nearest the
-// budgets, as a frame that waited for a core is no frame of the page.
-func saCost(t *testing.T, attempt func() []time.Duration) (median, p95 time.Duration) {
+// budgets, as a frame that waited for a core is no frame of the page. The budgets of an attempt are those of the machine as it was in it
+// (frametime.Machine.Budget), which is measured in each, as the processor may have been busy at one moment and not at the next: the
+// machine of the attempt that is kept is the third thing that it gives.
+func saCost(t *testing.T, attempt func() []time.Duration) (median, p95 time.Duration, machine frametime.Machine) {
 	t.Helper()
 	budgetMedian, budgetP95 := 8*time.Millisecond, 16*time.Millisecond
-	score := func(m, p time.Duration) float64 {
-		return max(float64(m)/float64(budgetMedian), float64(p)/float64(budgetP95))
-	}
 	var best float64
 	for i := range 5 {
+		now := frameMachine(t)
 		times := attempt()
 		slices.Sort(times)
 		m, p := times[len(times)/2], times[min(len(times)*95/100, len(times)-1)]
-		if sc := score(m, p); i == 0 || sc < best {
-			median, p95, best = m, p, sc
+		if sc := max(float64(m)/float64(now.Budget(budgetMedian)), float64(p)/float64(now.Budget(budgetP95))); i == 0 || sc < best {
+			median, p95, best, machine = m, p, sc, now
 		}
 		if best <= 0.5 {
 			break
 		}
 	}
-	return median, p95
+	return median, p95, machine
 }
 
 // The frames of the settings coming in, and those of an icon that pulses, cost the software renderer what the budgets say: 8 ms at the
 // median and 16 ms at the 95th percentile (docs/en/dev/design-system.md#motion), in a window of the phone's size, and no more than 2.5
-// times what a frame costs where nothing moves, unless it costs a millisecond or less.
+// times what a frame costs where nothing moves, unless it costs a millisecond or less. The two times are those of the machine that the
+// budgets were set on, and stretch where the machine that draws is slower (frametime.Machine.Budget, up to three times), as the
+// millisecond does: the ratio is the same on every machine.
 func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	const ratio = 2.5
 	still := func(tt *ui.Tester) (median, p95 time.Duration) {
-		return saCost(t, func() []time.Duration {
+		median, p95, _ = saCost(t, func() []time.Duration {
 			var times []time.Duration
 			for range 60 {
 				start := time.Now()
@@ -861,17 +862,20 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 			}
 			return times
 		})
+		return median, p95
 	}
-	check := func(t *testing.T, what string, moves, rest [2]time.Duration) {
+	check := func(t *testing.T, what string, moves, rest [2]time.Duration, m frametime.Machine) {
 		t.Helper()
-		t.Logf("a frame of %s: %v at the median and %v at the 95th percentile; %v and %v where nothing moves", what, moves[0], moves[1], rest[0], rest[1])
-		if moves[0] > 8*time.Millisecond {
-			t.Errorf("a frame of %s costs %v at the median, over the 8 ms of the budget", what, moves[0])
+		medianBudget, p95Budget := m.Budget(8*time.Millisecond), m.Budget(16*time.Millisecond)
+		t.Logf("a frame of %s: %v at the median and %v at the 95th percentile; %v and %v where nothing moves (%v, so that the budgets are %v and %v)",
+			what, moves[0], moves[1], rest[0], rest[1], m, medianBudget, p95Budget)
+		if moves[0] > medianBudget {
+			t.Errorf("a frame of %s costs %v at the median, over the %v of the budget", what, moves[0], medianBudget)
 		}
-		if moves[1] > 16*time.Millisecond && float64(moves[1]) > ratio*float64(rest[1]) {
-			t.Errorf("a frame of %s costs %v at the 95th percentile (budget 16 ms), more than %.1f times the %v that it costs where nothing moves", what, moves[1], ratio, rest[1])
+		if moves[1] > p95Budget && float64(moves[1]) > ratio*float64(rest[1]) {
+			t.Errorf("a frame of %s costs %v at the 95th percentile (budget %v), more than %.1f times the %v that it costs where nothing moves", what, moves[1], p95Budget, ratio, rest[1])
 		}
-		if moves[0] > time.Millisecond && float64(moves[0]) > ratio*float64(rest[0]) {
+		if moves[0] > m.Budget(time.Millisecond) && float64(moves[0]) > ratio*float64(rest[0]) {
 			t.Errorf("a frame of %s costs %v at the median, more than %.1f times the %v that it costs where nothing moves", what, moves[0], ratio, rest[0])
 		}
 	}
@@ -958,7 +962,7 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 		tsWaitText(t, loaded, "legacyVersionFile.enable")
 		tsSettle(loaded)
 		restMedian, restP95 := still(loaded)
-		median, p95 := saCost(t, func() []time.Duration {
+		median, p95, _ := saCost(t, func() []time.Duration {
 			tt := part()
 			var times []time.Duration
 			for range 40 {
@@ -980,7 +984,7 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 		settingsWaitSections(t, tt)
 		restMedian, restP95 := still(tt)
 		on := false
-		median, p95 := saCost(t, func() []time.Duration {
+		median, p95, machine := saCost(t, func() []time.Duration {
 			f.mu.Lock()
 			on = !on
 			f.settings.VfoxExecutable = map[bool]string{true: "/opt/vfox/bin/vfox", false: "/usr/bin/vfox"}[on]
@@ -1005,6 +1009,6 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 			tt.Advance(time.Second)
 			return times
 		})
-		check(t, "the settings as an icon pulses", [2]time.Duration{median, p95}, [2]time.Duration{restMedian, restP95})
+		check(t, "the settings as an icon pulses", [2]time.Duration{median, p95}, [2]time.Duration{restMedian, restP95}, machine)
 	})
 }

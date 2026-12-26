@@ -19,8 +19,67 @@ import (
 	"testing"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
+
+// groupApp is the application with the projects that were made, each in a folder called as it is, all in the environment of the
+// computer, and the groups that were asked for, as the names of the group and its projects: the first of each is the name.
+func groupApp(t *testing.T, projects []string, groups ...[]string) (*testApp, *state.EnvModel, map[string]string) {
+	t.Helper()
+	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	model := ta.app.model()
+	folders := map[string]string{}
+	for _, name := range projects {
+		folders[name] = namedProject(t, name, "")
+		if _, err := model.Projects.Add(folders[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, group := range groups {
+		if err := model.CreateGroup(group[0]); err != nil {
+			t.Fatal(err)
+		}
+		for _, member := range group[1:] {
+			if _, err := model.AddToGroup(group[0], folders[member]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ta.settle()
+	return ta, model, folders
+}
+
+// undoBeside presses the Undo of the snack bar that says text. A snack bar that has a button stays, and several do at a time, each
+// with its own: the button that was asked for is the one on the line of the words that it follows.
+func (ta *testApp) undoBeside(text string) {
+	ta.t.Helper()
+	middle := func(n *kit.Node) float32 { return n.Rect.Y + n.Rect.H/2 }
+	apart := func(n, other *kit.Node) float32 { return max(middle(n)-middle(other), middle(other)-middle(n)) }
+	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
+		var said, best *kit.Node
+		for _, n := range nodes {
+			if n.Role == kit.RoleText && n.Text == text {
+				said = n
+			}
+		}
+		if said == nil {
+			return nil, false
+		}
+		// The button says Undo in the language of the window.
+		undo := ta.app.T("actionUndo")
+		for _, n := range nodes {
+			if n.Role == kit.RoleButton && n.Name == undo && (best == nil || apart(n, said) < apart(best, said)) {
+				best = n
+			}
+		}
+		return best, best != nil
+	}) {
+		ta.t.Fatalf("no snack bar says %q with a button that undoes it: %q", text, ta.texts())
+	}
+	ta.settle()
+}
 
 func TestAGroupOfProjectsIsMadeFilledAndUsesAVersionInItsProjects(t *testing.T) {
 	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))

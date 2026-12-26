@@ -23,8 +23,6 @@ package picture_test
 //     its own, and a picture at rest allocates nothing at all (allocations).
 
 import (
-	"fmt"
-	"math"
 	"runtime"
 	"slices"
 	"testing"
@@ -34,6 +32,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
@@ -47,7 +46,7 @@ const (
 	p95Budget    = 16 * time.Millisecond
 	// mapBudget is what a frame of the map may cost at the median: the map is the picture that costs most of those that draw at the rate of
 	// the display, 6.2 to 6.9 ms in the light theme and 7.8 ms in the dark on the machine of the budgets, which is 97 % of the 8 ms of the
-	// others, and a machine that is slower at what the map does than the work of the shapes (cpuWork) says, by as little as a thirtieth,
+	// others, and a machine that is slower at what the map does than the work of the shapes (frametime.Measure) says, by as little as a thirtieth,
 	// goes over it. The 95th percentile is the others' (16 ms: 8.1 to 11.4 ms there).
 	mapBudget = 10 * time.Millisecond
 	// crowdedBudget is what a frame of the map of every plugin of vfox may cost on the software renderer, whose water does not flow
@@ -59,89 +58,41 @@ const (
 	// picture.
 	measured = 120
 	attempts = 3
-	// emptyReference is what the software renderer takes to paint a window of 1280 by 800 dp that holds nothing, on the machine that the
-	// budgets were set on, a processor of 2023 with nothing else running on it (2.7 to 3.3 ms under a load of 2 to 4, which is a quiet
-	// hour there). A machine that is slower at the empty window is slower at what a picture asks of the processor as well, and a frame
-	// costs it as many times more, which is no cost of the picture: a runner of CI, whose cores are about 1.7 times slower, and a machine
-	// that other work keeps busy are held to the budgets stretched by that (stretch), and the machine of the budgets to the budgets.
-	emptyReference = 2200 * time.Microsecond
-	// cpuReference is what cpuWork takes on that machine: 5.7 to 5.9 ms the least of its tries, whatever else the machine is doing (a
-	// load of 12 to 15 on it moved the median, 5.9 to 7.7 ms, and not that). The budgets stretch by how many times a machine takes more.
-	cpuReference = 5600 * time.Microsecond
-	// stretchLimit is how many times the budgets are stretched at the most: a machine that paints the empty window more than three times
-	// slower than the machine of the budgets says nothing of the picture, and a picture that costs three times its budget is over it.
-	stretchLimit = 3
 )
 
-// cpuWork is what the processor takes for a fixed amount of what drawing a picture asks of it: it turns and scales the curves of a shape
-// (kit.BreathPath, which the avatars and the map make their shapes with) 30000 times, the least of five tries, so that what else the machine
-// does does not count. The empty window is the painting of the renderer, memory more than anything, and says nothing of how fast the code
-// that a picture draws with runs: a runner of CI paints it 1.2 to 1.5 times slower than the machine of the budgets and draws the pictures
-// 1.6 to 2 times slower, which is what this is for.
-func cpuWork() time.Duration {
-	cubics := kit.DecorativeShape("java").Cubics
-	var path mui.Path
-	box := mui.Rect{W: 100, H: 100}
-	least := time.Duration(math.MaxInt64)
-	for range 5 {
-		start := time.Now()
-		for i := range 30000 {
-			kit.BreathPath(&path, cubics, box, float64(i)*0.01, 1, float64(i)*0.03)
-		}
-		least = min(least, time.Since(start))
-	}
-	return least
-}
-
-// machine is how slow the machine that the budgets are held on is: what it takes to paint an empty window (emptyWindow) and to do the
-// work of a picture's code (cpuWork).
-type machine struct{ empty, cpu time.Duration }
-
-// String says what the machine takes and how much it stretches the budgets: what the budgets that are logged were stretched by.
-func (m machine) String() string {
-	return fmt.Sprintf("the empty window takes %v and the work of the shapes %v, which stretches the budgets %.2f times",
-		m.empty.Round(10*time.Microsecond), m.cpu.Round(10*time.Microsecond), stretch(m))
-}
-
-// machineOf measures the machine.
-func machineOf(t *testing.T, dark bool) machine {
+// machineOf measures the machine (frametime.Measure), with a window of the pictures that holds nothing in the theme that the frames are
+// drawn in. The empty window is the painting of the renderer, memory more than anything, and says nothing of how fast the code that a picture
+// draws with runs, which the work of the processor that the measure does says: a runner of CI paints the window 1.2 to 1.5 times slower than
+// the machine of the budgets and draws the pictures 1.6 to 2 times slower.
+func machineOf(t *testing.T, dark bool) frametime.Machine {
 	t.Helper()
-	return machine{empty: emptyWindow(t, dark), cpu: cpuWork()}
-}
-
-// stretch is how many times the budgets are stretched for the machine: once on the machine of the budgets or on a faster one, and up to
-// stretchLimit times on a slower, by the slower of what it takes to paint the empty window and to do the work of the code.
-func stretch(m machine) float64 {
-	return min(stretchLimit, max(1, float64(m.empty)/float64(emptyReference), float64(m.cpu)/float64(cpuReference)))
-}
-
-// budgetOf is budget for the machine.
-func budgetOf(budget time.Duration, m machine) time.Duration {
-	return time.Duration(float64(budget) * stretch(m))
+	d := draw(t, budgetWidth, budgetHeight, dark, false, func(kit.Ctx) {})
+	return frametime.Measure(t, d.tester.Frame, func() { d.tester.Image() })
 }
 
 // held is what the frames of a picture cost in the attempt that was kept, the budgets that they were held to and the machine that
 // gave them.
 type held struct {
 	median, p95, medianBudget, p95Budget time.Duration
-	m                                    machine
+	m                                    frametime.Machine
 }
 
 // within says whether the frames are within the budgets.
 func (h held) within() bool { return h.median <= h.medianBudget && h.p95 <= h.p95Budget }
 
-// holdToBudgets draws the frames of a picture, at most attempts times, until they are within the budgets that the machine has (stretch):
-// frames is given what the software renderer takes to paint an empty window, which it takes from the raster of each frame, and says what
-// each cost. The attempts after the first measure the machine again, as the processor may have been busy with something else.
-func holdToBudgets(t *testing.T, dark bool, median, p95 time.Duration, m machine, frames func(empty time.Duration) []time.Duration) held {
+// holdToBudgets draws the frames of a picture, at most attempts times, until they are within the budgets that the machine has
+// (frametime.Machine.Budget): frames is given what the software renderer takes to paint an empty window, which it takes from the raster of
+// each frame, and says what each cost. The attempts after the first measure the machine again, as the processor may have been busy with
+// something else.
+func holdToBudgets(t *testing.T, dark bool, median, p95 time.Duration, m frametime.Machine, frames func(empty time.Duration) []time.Duration) held {
 	t.Helper()
 	var got held
 	for attempt := range attempts {
 		if attempt > 0 {
 			m = machineOf(t, dark)
 		}
-		found := frames(m.empty)
-		got = held{percentile(found, 0.5), percentile(found, 0.95), budgetOf(median, m), budgetOf(p95, m), m}
+		found := frames(m.Empty)
+		got = held{frametime.Percentile(found, 0.5), frametime.Percentile(found, 0.95), m.Budget(median), m.Budget(p95), m}
 		if got.within() {
 			break
 		}
@@ -165,38 +116,13 @@ func (c cost) frames(empty time.Duration) []time.Duration {
 	return found
 }
 
-// percentile is the time that share of the frames took less than.
-func percentile(times []time.Duration, share float64) time.Duration {
-	if len(times) == 0 {
-		return 0
-	}
-	sorted := slices.Sorted(slices.Values(times))
-	return sorted[min(int(float64(len(sorted))*share), len(sorted)-1)]
-}
-
-// timedFrames skips the test where a frame cannot be held to a time: with the race detector, which draws many times slower, and with
-// the counters of the coverage, which the unit tests of CI count with, and which slow down the code of the pictures, that they count, and
-// not the painting of the window around it nor the work that the machine is measured with (cpuWork, in kit), which they do not: the budgets
-// stretch with those two, and cannot stretch for the counters. They are the budgets of frames that are not counted:
-// shared/scripts/test-mygo.sh runs the tests that measure a frame again without the counters, and
-// TestTheTestsThatHoldAFrameToATimeRunWithoutTheCoverage (shared/tooling) keeps its list whole, and sees that each function that times
-// the frames of a picture calls this first.
-func timedFrames(t testing.TB) {
-	t.Helper()
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
-	if testing.CoverMode() != "" {
-		t.Skip("the counters of the coverage slow down the code of the pictures, which the budgets cannot stretch for: they are held without them")
-	}
-}
-
 // measure draws frames frames of what build builds, in a window of 1280 by 800 dp of the light theme or of the dark, with the
 // pointer over it so that a picture that rests is awake as well, and says what they cost. The software renderer is the processor
-// of the Tester (the picture asks it nothing but what a window without a GPU asks).
+// of the Tester (the picture asks it nothing but what a window without a GPU asks). The frames are those of code that the counters of
+// the coverage do not count (frametime.Skip), as the budgets are held to them.
 func measure(t *testing.T, dark bool, build func(k kit.Ctx), frames int) cost {
 	t.Helper()
-	timedFrames(t)
+	frametime.Skip(t)
 	drawn := picture.TimedDrawings(t)
 	d := draw(t, budgetWidth, budgetHeight, dark, false, build)
 	d.tester.MoveTo(mui.Point{X: budgetWidth / 2, Y: 150})
@@ -222,38 +148,25 @@ func measure(t *testing.T, dark bool, build func(k kit.Ctx), frames int) cost {
 	return found
 }
 
-// emptyWindow is what the software renderer takes to paint a window of 1280 by 800 dp that holds nothing.
-func emptyWindow(t *testing.T, dark bool) time.Duration {
-	t.Helper()
-	d := draw(t, budgetWidth, budgetHeight, dark, false, func(kit.Ctx) {})
-	var times []time.Duration
-	for range measured {
-		d.tester.Frame()
-		start := time.Now()
-		d.tester.Image()
-		times = append(times, time.Since(start))
-	}
-	return percentile(times, 0.5)
-}
-
 // measureDraw is what a frame of what build builds costs the software renderer, at the median and at the 95th percentile, over
 // frames frames of a window of 1280 by 800 dp in the light theme, and the machine that it was measured on.
-func measureDraw(t *testing.T, build func(k kit.Ctx), frames int) (median, p95 time.Duration, m machine) {
+func measureDraw(t *testing.T, build func(k kit.Ctx), frames int) (median, p95 time.Duration, m frametime.Machine) {
 	t.Helper()
 	m = machineOf(t, false)
-	found := measure(t, false, build, frames).frames(m.empty)
-	return percentile(found, 0.5), percentile(found, 0.95), m
+	found := measure(t, false, build, frames).frames(m.Empty)
+	return frametime.Percentile(found, 0.5), frametime.Percentile(found, 0.95), m
 }
 
 // A measure tells a frame that costs more from one that costs less, and a frame of a picture from the window around it: the budgets
 // that the scenes that come keep themselves to are only as good as what they are measured with.
 func TestMeasureDrawTellsWhatAFrameCosts(t *testing.T) {
+	frametime.Skip(t)
 	cheap, _, m := measureDraw(t, func(k kit.Ctx) { picture.Activity(k, conveyorSpec(history())) }, 40)
 	dear, p95, _ := measureDraw(t, func(k kit.Ctx) {
 		picture.Atlas(k, picture.AtlasSpec{ID: "atlas", Map: officialMap(), Bands: [3]string{"Projects", "Versions", "Plugins"},
 			Global: "Global", Description: "Map of this computer"})
 	}, 40)
-	if cheap <= 0 || cheap > budgetOf(medianBudget, m) {
+	if cheap <= 0 || cheap > m.Budget(medianBudget) {
 		t.Errorf("a frame of the conveyor costs %v at the median", cheap)
 	}
 	if dear < 3*cheap {
@@ -300,6 +213,7 @@ func pictures(running bool) []pictureOf {
 // A frame of a picture costs the software renderer what the budgets say, in the light theme and in the dark, at the median and at
 // the 95th percentile. What each picture costs is logged, for the notes of the clock that name the numbers before and after.
 func TestTheFramesOfThePicturesAreWithinTheBudgets(t *testing.T) {
+	frametime.Skip(t)
 	for _, dark := range []bool{false, true} {
 		m := machineOf(t, dark)
 		for _, shown := range pictures(true) {

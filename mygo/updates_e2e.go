@@ -34,3 +34,13 @@ func checkRelease(environment map[string]string) func(context.Context) (update.R
 	}
 	return func(ctx context.Context) (update.Release, error) { return update.Check(ctx, nil, api) }
 }
+
+// checkReleaseEveryTime says that the server for other devices keeps nothing of what the address that VFOX_PLUS_E2E_UPDATE_API names
+// answered: the scenarios serve a release of their own and change it between two questions (GitHub that cannot be reached, then a newer
+// release with notes), and the page of each is to be answered with what is served then, and not with what an earlier page was told.
+// It is so exactly where checkRelease asks that address: GitHub, which the build asks without the variable, is asked no oftener than
+// by the other builds (see pair.HostOptions.CheckReleaseEveryTime). The desktop window has no such memory to turn off: it keeps no
+// answer, and each press of its button asks again (mygo/ui/update.go).
+func checkReleaseEveryTime(environment map[string]string) bool {
+	return checkRelease(environment) != nil
+}

@@ -15,7 +15,8 @@
 // The settings that move between computers: the preferences, the projects, their groups and the findings that the person
 // ignores, written to a file and read from one (see docs/en/dev/architecture.md#export-and-import-of-the-settings). What
 // belongs to the computer it was written on (the vfox executable, the other devices and their certificate, the SSH hosts, the
-// other environments) and what is secret (the paired devices, the variables that look like keys) is never in the file.
+// other environments) and what is secret (the paired devices, the variables that look like keys or whose value carries a user
+// name in an address) is never in the file.
 
 package settings
 
@@ -23,7 +24,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -43,6 +43,24 @@ const (
 	MaxExportSize = 1 << 20
 )
 
+// The most that an import takes of a list of the file. A file that has more is not an export (ErrNotExport), so that the work of
+// an import, and the lines that the preview of it lists, are bounded by what a person has and not by what a file of the largest
+// size holds: some dozens of projects, a few groups, a few variables.
+const (
+	// MaxImportedProjects is the most folders that the projects of a file list.
+	MaxImportedProjects = 5000
+	// MaxImportedFindings is the most findings that the ignored findings of a file list.
+	MaxImportedFindings = 5000
+	// MaxImportedVariables is the most variables that the extra environment of a file names.
+	MaxImportedVariables = 1000
+	// MaxImportedGroups is the most groups that a file has.
+	MaxImportedGroups = 200
+	// MaxImportedMembers is the most projects that one group of a file lists.
+	MaxImportedMembers = 5000
+	// MaxImportedSearches is the most choices of searches that a file names.
+	MaxImportedSearches = 1000
+)
+
 // ErrNotExport reports a file that is no export of the settings, or one of a newer format.
 var ErrNotExport = errors.New("this is not an export of the settings of vfox-plus")
 
@@ -52,11 +70,23 @@ var portableKeys = []string{
 	"lightweight", "editor", "updateMirror", "searches", "extraEnvironment", "projects", "ignoredFindings", "groups",
 }
 
-// secretName matches the name of an environment variable that holds a secret, which an export leaves out.
-var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|API_?KEY|ACCESS_?KEY|AUTH|(^|_)KEY($|_))`)
+// secretName matches the name of an environment variable that holds a secret, which an export leaves out. KEY and PAT (a personal
+// access token) are words of the name, between the underscores that it has: the names KEYBOARD_LAYOUT, PATH and PATHEXT are no secrets.
+var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|COOKIE|SESSION|API_?KEY|ACCESS_?KEY|AUTH|(^|_)(KEY|PAT)($|_))`)
+
+// addressWithUser matches an address that names a user, with a password or without: scheme://user:password@host. What follows
+// the host (a path, a query) is not looked at, and an @ after one of them is no user.
+var addressWithUser = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://[^/?#\s@]*@`)
 
 // IsSecretName reports whether the environment variable name looks like it holds a secret.
 func IsSecretName(name string) bool { return secretName.MatchString(name) }
+
+// IsSecretVariable reports whether the environment variable is one that holds a secret: by its name (IsSecretName), or by its
+// value, which names a user in an address such as http://alice:hunter2@proxy.corp:8080. A variable that no name of a secret says
+// is one all the same where an address carries the credentials of the person: a proxy, a registry.
+func IsSecretVariable(name, value string) bool {
+	return IsSecretName(name) || addressWithUser.MatchString(value)
+}
 
 // Export writes the portable settings as the file of an export: JSON with the keys in order.
 func Export(current AppSettings) ([]byte, error) {
@@ -70,7 +100,7 @@ func Export(current AppSettings) ([]byte, error) {
 		portable.Searches = map[string]string{}
 	}
 	for key, value := range current.ExtraEnvironment {
-		if !IsSecretName(key) {
+		if !IsSecretVariable(key, value) {
 			portable.ExtraEnvironment[key] = value
 		}
 	}
@@ -104,94 +134,28 @@ func Export(current AppSettings) ([]byte, error) {
 
 // Import reads an export and returns the settings that applying it to current gives: what the file says replaces the
 // preferences it names, adds the projects, the ignored findings, the variables and the choices of searches that current lacks,
-// and sets the groups of its names; nothing of current is taken away. current is not changed.
+// and adds its groups to those of the same names, or makes them. Nothing of current is taken away, but for a project that a
+// group of the file holds, which leaves the group that it was in, since a project is in one group. A key whose value is not one
+// that the setting can have is as if the file did not name it. The folders are cleaned, and a folder that is no absolute path
+// is left out; a member of a group is a project of the settings that are made. The versions of a group are those of a plugin and a
+// version that vfox takes, MaxGroupVersions at most (those of the file join the versions of a group of the same name as far as
+// that leaves room), and a choice of a search is kept for a plugin and a value that the command takes (see readSearches). A file
+// with more entries in a list than the Max... constants allow is no export (ErrNotExport). current is not changed.
+//
+// The person who applies it sits at the computer, and so may change everything that the file holds. What the file of another
+// device may change is ImportFromDevice's.
 func Import(data []byte, current AppSettings) (AppSettings, error) {
-	if len(data) > MaxExportSize {
-		return current, fmt.Errorf("%w: the file is larger than %d bytes", ErrNotExport, MaxExportSize)
-	}
-	var envelope struct {
-		App      string                 `json:"app"`
-		Kind     string                 `json:"kind"`
-		Version  int                    `json:"version"`
-		Settings map[string]interface{} `json:"settings"`
-	}
-	if err := json.Unmarshal(data, &envelope); err != nil || envelope.App != ExportApp || envelope.Kind != ExportKind || envelope.Settings == nil {
-		return current, ErrNotExport
-	}
-	if envelope.Version < 1 || envelope.Version > ExportVersion {
-		return current, fmt.Errorf("%w: the format %d is not one that this version reads", ErrNotExport, envelope.Version)
-	}
-	file := SettingsFromJSON(envelope.Settings)
-	has := func(key string) bool { _, ok := envelope.Settings[key]; return ok }
-	result := current.Clone()
-	if has("theme") {
-		result.Theme = file.Theme
-	}
-	if has("useSystemColor") {
-		result.UseSystemColor = file.UseSystemColor
-	}
-	if has("seedColor") {
-		result.SeedColor = file.SeedColor
-	}
-	if has("motion") {
-		result.Motion = file.Motion
-	}
-	if has("language") {
-		result.Language = file.Language
-	}
-	if has("railExpanded") {
-		result.RailExpanded = file.RailExpanded
-	}
-	if has("overviewList") {
-		result.OverviewList = file.OverviewList
-	}
-	// An export of an older version may name the choice of the picture of the installations (activityView): nobody chooses it
-	// now (the family of the task that the overview shows does), so the key is read, and nothing of it is taken in.
-	if has("lightweight") {
-		result.Lightweight = file.Lightweight
-	}
-	if has("editor") {
-		result.Editor = file.Editor
-	}
-	if has("updateMirror") {
-		result.UpdateMirror = file.UpdateMirror
-	}
-	if result.Searches == nil {
-		result.Searches = map[string]string{}
-	}
-	maps.Copy(result.Searches, file.Searches)
-	if result.ExtraEnvironment == nil {
-		result.ExtraEnvironment = map[string]string{}
-	}
-	for key, value := range file.ExtraEnvironment {
-		if !IsSecretName(key) {
-			result.ExtraEnvironment[key] = value
-		}
-	}
-	for _, folder := range file.Projects {
-		if !slices.Contains(result.Projects, folder) {
-			result.Projects = append(result.Projects, folder)
-		}
-	}
-	for _, id := range file.IgnoredFindings {
-		if !slices.Contains(result.IgnoredFindings, id) {
-			result.IgnoredFindings = append(result.IgnoredFindings, id)
-		}
-	}
-	for _, group := range file.Groups {
-		// A project is in one group: the group of the file takes it from the one that had it.
-		for i := range result.Groups {
-			if !strings.EqualFold(result.Groups[i].Name, group.Name) {
-				result.Groups[i].Projects = slices.DeleteFunc(result.Groups[i].Projects, func(folder string) bool { return slices.Contains(group.Projects, folder) })
-			}
-		}
-		if index := GroupNamed(result.Groups, group.Name); index >= 0 {
-			result.Groups[index] = group.Clone()
-		} else {
-			result.Groups = append(result.Groups, group.Clone())
-		}
-	}
-	return result, nil
+	return importSettings(data, current, false)
+}
+
+// ImportFromDevice is Import for a file that another device sends, which changes what a device may change and leaves what only
+// the person at the computer changes as it is: the editor, which the computer runs on "Open in editor", the variables of vfox,
+// which every task of it runs with, and the projects, which a device adds only where the computer suggests them (the vfox
+// executable is never in a file). The groups that the file names take as members the projects that current has, and no others,
+// and the mirror is taken when it is one that the web interface of a device may set (update.ValidMirror). The preview of an
+// import by a device lists the differences of this result, and so never one that its application would not make.
+func ImportFromDevice(data []byte, current AppSettings) (AppSettings, error) {
+	return importSettings(data, current, true)
 }
 
 // Difference is one thing that applying an import changes.
@@ -234,9 +198,11 @@ func Differences(before, after AppSettings) []Difference {
 	}
 	mapped("searches", before.Searches, after.Searches)
 	mapped("extraEnvironment", before.ExtraEnvironment, after.ExtraEnvironment)
+	// A set tells what was there: a search of the list for each entry of the other would take the square of their length.
 	listed := func(field string, was, now []string) {
+		known := setOf(was)
 		for _, one := range now {
-			if !slices.Contains(was, one) {
+			if !known.has(one) {
 				found = append(found, Difference{Field: field, Subject: one})
 			}
 		}

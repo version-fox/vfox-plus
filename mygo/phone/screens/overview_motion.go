@@ -18,7 +18,7 @@ package screens
 // desktop and of the web interface (mygo/ui/overview_motion.go, mygo/web/src/overview.ts): the page settles in part by part as it is
 // shown, what is marked collapses out and what follows it goes after it, the view of what is in use gives way to the other one on a
 // spring, the refresh button turns while it works and comes to rest with an overshoot, and the mark of what has nothing to do
-// breathes while a finger touches it. All of it is made of the primitives of the kit (Entrance, CollapseRoom, Awake, BreathPath) and
+// breathes while a finger touches it. All of it is made of the primitives of the kit (Arrivals, CollapseRoom, Awake, BreathPath) and
 // of the springs of its scheme; none of it asks for a frame once it has settled, and none of it makes a layer that the phone could
 // not afford (the phone draws no transition, Theme.Transitions).
 
@@ -32,50 +32,6 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
-
-// arrivalWindow is how long after the first part of a page was made a part may still be made and come in with it: what a page makes
-// as it is shown, and what its data brings while it is awake for its entrance (kit.EntranceBurst), settles in one after another, in
-// the order of the page, and what comes later (a section that a slow answer brings, a row that a change adds) is not part of the arrival
-// of the page: it grows in where it is a row of a list (kit.CollapseRoom), and is otherwise in its place at once.
-const arrivalWindow = kit.EntranceBurst
-
-// arrivals numbers the parts of a page that come in together, in the order that they are made in, which is the order of the page: the
-// first of them (kit.StaggerMax of them at the most) settles in first, kit.StaggerStep before the next. A page has one, which the
-// parts that it is made of ask for their turn.
-type arrivals struct {
-	made  int
-	first time.Time
-}
-
-// next is the index of the part that is made now among those that come in together, and whether it comes in with the page.
-func (n *arrivals) next() (int, bool) {
-	now := ui.Current().Now()
-	if n.made == 0 {
-		n.first = now
-	}
-	n.made++
-	return n.made - 1, now.Sub(n.first) <= arrivalWindow
-}
-
-// rise has the element, the next part of its page, come in on its turn (kit.RiseIn): it rises into its place on the default spatial
-// spring, kit.StaggerStep after the part before it, and is in its place at once where the theme or the system asks for less motion,
-// where it is one of those that come after the eighth, and where it comes after the page was shown. None of the parts fades: each is as
-// wide as the page, or as large as a picture, and a fade would draw it into a layer as large as it for as long as it fades, and leave the
-// toolkit's scratch image of that size behind (docs/en/dev/memory.md#motion-and-memory); the pictures of the overview are awake as
-// they come, and move as they please. The element may not have a pose of its own: what holds a control is given it, and not the control.
-func (n *arrivals) rise(k kit.Ctx, el ui.Element) ui.Element {
-	index, with := n.next()
-	if !with {
-		return el
-	}
-	return kit.RiseIn(k, el, index)
-}
-
-// block holds what build makes in a column that comes in on its turn, rising (rise), for what is large or has a pose of its own, such
-// as a picture.
-func (n *arrivals) block(k kit.Ctx, build func()) ui.Element { //nolint:unparam // It gives the column back, as rise gives the element.
-	return n.rise(k, ui.Column().Children(build))
-}
 
 // listKey is the key of a row of a list that comes in on its turn: the ID of its item, and how many items before it have that ID,
 // which tells apart items of one ID; an item without an ID is kept by its place. An item that starts or stops reacting to the finger
@@ -119,7 +75,7 @@ func sameListKeys(a, b []listKey) bool {
 // in on their turn: those that the page is made with settle in one after another, the first kit.StaggerMax of them, and a row that
 // comes later grows in, as the rows of a list do; a row that goes collapses out, and those after it follow. Each row is held by a
 // column that has its pose and its room: what holds a control is given the pose, as a pressed row has a pose of its own.
-func arrivingList(k kit.Ctx, in *arrivals, items func() []kit.ListItemSpec) ui.Element {
+func arrivingList(k kit.Ctx, in *kit.Arrivals, items func() []kit.ListItemSpec) ui.Element {
 	keys := ui.NewMemoFunc(func() []listKey { return listKeysOf(items()) }, sameListKeys)
 	// Where each key is in the list, so that a row finds its item at once.
 	places := ui.NewMemoFunc(func() map[listKey]int {
@@ -144,7 +100,7 @@ func arrivingList(k kit.Ctx, in *arrivals, items func() []kit.ListItemSpec) ui.E
 					return last
 				})
 			})
-			in.rise(k, holder)
+			in.Rise(k, holder)
 		})
 	})
 }

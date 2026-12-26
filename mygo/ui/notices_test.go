@@ -149,14 +149,14 @@ func TestAMarkTakesTheNoticeOutOfTheOverviewAndUndoPutsItBack(t *testing.T) {
 	if got := model.Notices.Snapshot().Unread; got != 12 {
 		t.Fatalf("%d notices are new, want 12", got)
 	}
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	ta.mustText(missingRow)
 	ta.click(kit.RoleButton, "Mark polyglot-monorepo as read")
 	if ta.text(missingRow) {
 		t.Errorf("the row of the notice that was marked stays: %q", ta.texts())
 	}
 	ta.mustText("Marked as read")
-	ta.mustText("Show all 11 new")
+	ta.mustSay("Show all 11 new")
 	if got := model.Notices.Snapshot().Unread; got != 11 {
 		t.Errorf("%d notices are new after the mark, want 11", got)
 	}
@@ -164,7 +164,7 @@ func TestAMarkTakesTheNoticeOutOfTheOverviewAndUndoPutsItBack(t *testing.T) {
 	ta.mustText(changedRowTitle(ta))
 	ta.button("Undo")
 	ta.mustText(missingRow)
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	if got := model.Notices.Snapshot().Unread; got != 12 {
 		t.Errorf("%d notices are new after Undo, want 12", got)
 	}
@@ -234,7 +234,7 @@ func TestMarkingEveryNoticeAsReadSaysSoOnceAndUndoPutsThemBack(t *testing.T) {
 		t.Errorf("%d notices are new, want none", got)
 	}
 	ta.button("Undo")
-	ta.mustText("Show all 12 new")
+	ta.mustSay("Show all 12 new")
 	if got := ta.app.model().Notices.Snapshot().Unread; got != 12 {
 		t.Errorf("%d notices are new after Undo, want 12", got)
 	}

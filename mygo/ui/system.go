@@ -24,7 +24,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -150,10 +149,11 @@ func (a *App) selectionBar(k kit.Ctx, model *state.EnvModel, selected func() []f
 				}}
 			})
 			kit.Button(k, func() kit.ButtonSpec {
+				chosen := len(selected())
 				return kit.ButtonSpec{
-					ID: "system-link", Kind: kit.FilledButton, Icon: "link", Label: a.T("systemLinkSelected", "count", len(selected())),
-					Disabled: a.readOnly(model),
-					OnClick:  func() { a.askLinkSelected(model, mui.Untrack(selected)) },
+					ID: "system-link", Kind: kit.FilledButton, Icon: "link", Label: a.T("systemLinkSelected", "count", chosen),
+					Count: func() int { return chosen }, Disabled: a.readOnly(model),
+					OnClick: func() { a.askLinkSelected(model, mui.Untrack(selected)) },
 				}
 			})
 		})
@@ -340,8 +340,15 @@ func (a *App) sourceFilter(k kit.Ctx, model *state.EnvModel) {
 			mui.For(shown, func(id string) string { return id }, func(id string) {
 				kit.FilterChip(k, func() kit.ChipSpec {
 					_, counts := sources()
+					name := a.sourceName(id)
 					return kit.ChipSpec{
-						ID: "source:" + id, Label: a.sourceName(id) + " " + strconv.Itoa(counts[id]), Selected: a.chosenSource(model) == id,
+						// The number of the installs of the source rolls as the scan finds more or fewer. The label says it as every counted
+						// label does, through the message, so that a thousand reads "1,234" in the language of the window. A name with a
+						// digit in it, as the id of a source of a profile of the person may have, holds a number of its own: the kit takes the
+						// count to be the one number of the label that writes it, so that where the name writes it too ("jdk8 8") the label
+						// is a line of words until the count is another.
+						ID: "source:" + id, Label: a.T("systemSourceChip", "name", name, "count", counts[id]),
+						Count: func() int { return counts[id] }, Selected: a.chosenSource(model) == id,
 						OnClick: func() {
 							if a.pages.systemSource.Peek() == id {
 								a.pages.systemSource.Set("")
@@ -355,11 +362,13 @@ func (a *App) sourceFilter(k kit.Ctx, model *state.EnvModel) {
 			mui.Show(func() bool { ids, _ := sources(); return len(ids) > shownSources+1 }, func() {
 				kit.Button(k, func() kit.ButtonSpec {
 					ids, _ := sources()
-					label := a.T("systemFewerSources")
+					// The number of the sources that are not shown rolls as sources are found; the label that folds them again says none.
+					label, more := a.T("systemFewerSources"), -1
 					if !a.pages.systemAllSources.Get() {
-						label = a.T("systemMoreSources", "count", len(ids)-len(shown()))
+						more = len(ids) - len(shown())
+						label = a.T("systemMoreSources", "count", more)
 					}
-					return kit.ButtonSpec{ID: "source-more", Kind: kit.TextButton, Label: label, OnClick: func() {
+					return kit.ButtonSpec{ID: "source-more", Kind: kit.TextButton, Label: label, Count: func() int { return more }, OnClick: func() {
 						a.pages.systemAllSources.Set(!a.pages.systemAllSources.Peek())
 					}}
 				})
@@ -608,7 +617,7 @@ func (a *App) installItem(k kit.Ctx, model *state.EnvModel, f foundSDK, adding f
 	}
 	parts := []string{f.install.Path}
 	if len(sources) > 0 {
-		parts = append(parts, strings.Join(sources, ", "))
+		parts = append(parts, strings.Join(sources, a.T("listSeparator")))
 	}
 	if f.install.Note != "" {
 		parts = append(parts, f.install.Note)

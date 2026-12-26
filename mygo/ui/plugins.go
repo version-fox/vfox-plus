@@ -99,11 +99,15 @@ func (a *App) pluginsPage(k kit.Ctx) {
 			},
 			func() {
 				kit.Tip(k, kit.Button(k, func() kit.ButtonSpec {
-					label := a.T("planOpen")
-					if picked := len(a.planNames()); picked > 0 {
+					label, picked := a.T("planOpen"), len(a.planNames())
+					if picked > 0 {
 						label = a.T("planOpenPicked", "count", picked)
 					}
-					return kit.ButtonSpec{ID: "plan", Kind: kit.TonalButton, Icon: "plan", Label: label, OnClick: func() { a.askPlan(model) }}
+					// The number of the plugins that are picked rolls as the person picks and unpicks them; with none the label says no number.
+					return kit.ButtonSpec{
+						ID: "plan", Kind: kit.TonalButton, Icon: "plan", Label: label, Count: func() int { return picked },
+						OnClick: func() { a.askPlan(model) },
+					}
 				}), func() string {
 					return a.T("navShortcut", "label", a.T("planTitle"), "keys", keysText(planMods, planKey))
 				})
@@ -265,9 +269,11 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 			})
 			mui.Spacer()
 			mui.Row().Children(func() {
+				// Every card has these buttons: the tooltip of each says what it does, and its name which plugin it is of.
 				kit.IconButton(k, func() kit.IconButtonSpec {
+					tooltip := a.T("actionOpenHomepage")
 					return kit.IconButtonSpec{
-						ID: "homepage", Icon: "openInNew", Tooltip: a.T("actionOpenHomepage"), Disabled: plugin().Homepage == "",
+						ID: "homepage", Icon: "openInNew", Tooltip: tooltip, Name: tooltip + " " + name, Disabled: plugin().Homepage == "",
 						OnClick: func() { a.openURL(plugin().Homepage) },
 					}
 				})
@@ -302,8 +308,9 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 						// A check, which says that it is there; a press opens it. It is stamped on where the work ends in it.
 						check := func() {
 							kit.IconButton(k, func() kit.IconButtonSpec {
+								tooltip := a.T("pluginsAdded")
 								return kit.IconButtonSpec{
-									ID: "added", Icon: "check", Tooltip: a.T("pluginsAdded"),
+									ID: "added", Icon: "check", Tooltip: tooltip, Name: tooltip + " " + name,
 									OnClick: func() { a.showSdk(name) },
 								}
 							})
@@ -315,8 +322,9 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 						}
 					default:
 						kit.IconButton(k, func() kit.IconButtonSpec {
+							tooltip := a.T("pluginsAdd")
 							return kit.IconButtonSpec{
-								ID: "add", Icon: "add", Tooltip: a.T("pluginsAdd"), Disabled: a.readOnly(model),
+								ID: "add", Icon: "add", Tooltip: tooltip, Name: tooltip + " " + name, Disabled: a.readOnly(model),
 								OnClick: func() { a.queueIn(model)(model.Cli.AddPlugin(name, "", "")) },
 							}
 						})

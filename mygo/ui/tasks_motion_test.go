@@ -174,6 +174,70 @@ func rowTitleIn(nodes []*kit.Node, sdk string) *kit.Node {
 	return nil
 }
 
+// taskPlace is where the title of a row is in a frame: shown, as the poses of the row and of the list show it, and laid, as the layout gave it. They differ for as long
+// as a row rises, glides or shakes and are the same where it is at rest, so that how far the pose still has a row from its place is what shown says more than laid.
+type taskPlace struct {
+	el          mui.Element
+	shown, laid mui.Rect
+}
+
+// off is how far the pose of the row has its title from its place, in dp, down being the way that the rows give way to a row that comes.
+func (p taskPlace) off() float64 { return float64(p.shown.Y - p.laid.Y) }
+
+// now is where the title is in the frame that was drawn last, which its element tells without a frame being drawn: the frame that a scroll draws is read this way.
+func (p taskPlace) now() taskPlace { return taskPlace{p.el, p.el.Bounds(), p.el.LayoutBounds()} }
+
+// places draws a frame and says where the titles of the rows that the list has made are in it, by the name of the SDK, the first of them where the dock has the title as
+// well. A row that comes is clear in the frame that shows it, and the registry gives a clear widget no rectangle, so that the places are the element's own; the rows that
+// the list made beyond the edges of its view, to be reached by Tab, are in them too, and a test of what the window shows goes by where they are (inView).
+func (c *taskScene) places() map[string]taskPlace {
+	c.t.Helper()
+	out := map[string]taskPlace{}
+	for _, n := range c.frame() {
+		if n.Role != kit.RoleText {
+			continue
+		}
+		for _, each := range sceneTasks {
+			if _, there := out[each.sdk]; !there && n.Text == titleOf(each.sdk) {
+				out[each.sdk] = taskPlace{n.El, n.El.Bounds(), n.El.LayoutBounds()}
+			}
+		}
+	}
+	return out
+}
+
+// inView says whether the title lies, by its place in the layout, within a window that is height dp high.
+func (p taskPlace) inView(height float32) bool {
+	return p.laid.H > 0 && p.laid.Y+p.laid.H > 0 && p.laid.Y < height
+}
+
+// titleBox is where the title of the row of the installation of sdk shows in nodes, as the poses of its row and of the list show it; the test is over where the page
+// has no such row.
+func (c *taskScene) titleBox(nodes []*kit.Node, sdk string) mui.Rect {
+	c.t.Helper()
+	n := rowTitleIn(nodes, sdk)
+	if n == nil {
+		c.t.Fatalf("the page has no row of %s: %q", sdk, c.texts())
+	}
+	return n.El.Bounds()
+}
+
+// taskGreens is the darkest and the lightest of the pixels of box in img, in their green channel: the text of a title is the darkest, and the card that it is written
+// on the lightest, the page being lighter than the card only where the box leaves it.
+func taskGreens(img *image.RGBA, box mui.Rect) (darkest, lightest int) {
+	b := img.Bounds()
+	x0, x1 := max(int(math.Floor(float64(box.X))), b.Min.X), min(int(math.Ceil(float64(box.X+box.W))), b.Max.X)
+	y0, y1 := max(int(math.Floor(float64(box.Y))), b.Min.Y), min(int(math.Ceil(float64(box.Y+box.H))), b.Max.Y)
+	darkest, lightest = 255, 0
+	for y := y0; y < y1; y++ {
+		for x := x0; x < x1; x++ {
+			g := int(img.Pix[img.PixOffset(x, y)+1])
+			darkest, lightest = min(darkest, g), max(lightest, g)
+		}
+	}
+	return darkest, lightest
+}
+
 // card is the card of the dock, which says what it shows by its name: the title, a comma and what it says of the task; or nil where the window has none.
 func dockCardIn(nodes []*kit.Node, title string) *kit.Node {
 	for _, n := range nodes {
@@ -210,17 +274,6 @@ func taskPixelOff(img *image.RGBA, x, y int, page [3]uint8) int {
 func taskPage(img *image.RGBA) [3]uint8 {
 	o := img.PixOffset(900, 94)
 	return [3]uint8{img.Pix[o], img.Pix[o+1], img.Pix[o+2]}
-}
-
-// topEdge is the first line from y0 to y1 where the window at x differs from the page by more than tol, or -1: where the card of a row begins.
-func taskTopEdge(img *image.RGBA, x, y0, y1, tol int) int {
-	page := taskPage(img)
-	for y := y0; y < y1; y++ {
-		if taskPixelOff(img, x, y, page) > tol {
-			return y
-		}
-	}
-	return -1
 }
 
 // leftEdge is the first column from x0 to x1 where the window at y differs from the page by more than tol, or -1.
@@ -280,70 +333,95 @@ func tasksPage(t *testing.T) *taskScene {
 }
 
 // The row of a task that is queued after the page of the tasks was shown comes up into the list: it begins below its place, which it comes up to on the default
-// spatial spring, and it is clear, and fades in on the default effects spring; and the rows that the page was shown with are in their places.
+// spatial spring, and it is clear, and fades in on the default effects spring; and the row that was there gives way to it (TestTheRowsBelowARowThatIsQueuedGlideDownToGiveWayToIt).
+// The row that comes is read by its title, as the poses of the row show it, and not by the edge of its card: the row that gives way is where the row that comes begins, so that
+// the first row of the list has the edge of the row that goes for the first frames.
 func TestARowQueuedAfterTheListWasShownRisesIntoItsPlaceAndFadesIn(t *testing.T) {
 	c := tasksPage(t)
 	c.settle()
-	rowEdge := func(img *image.RGBA) int { return taskTopEdge(img, 900, 90, 206, 2) }
-	resting := rowEdge(c.copyOfWindow())
-	if resting < 90 {
-		t.Fatalf("the first row of the list is at %d dp, before the page that holds it", resting)
-	}
-	// maven is the only row, at the top of the list; the row that comes is above it, which pushes it down.
+	// maven is the only row, at the top of the list; the row that comes is above it, which gives way to it.
 	layers := c.tester.Stats().Layers
 	c.run("nodejs")
 	c.runMain()
-	var edges []int
-	var masses []float64
-	var layersAt30 int
-	for i := range 70 {
-		c.frame()
-		img := c.tester.Image()
-		edges = append(edges, rowEdge(img))
-		masses = append(masses, taskStrip(img, 880, 920, 90, 150))
+	const frames = 70
+	var (
+		tops       []float32 // the top of the title of the row that comes, as the poses show it
+		darks      []int     // the darkest pixel in the box of that title
+		alone      []bool    // whether the title of the row that gives way is below that box, so that what shows in it is the row that comes alone
+		begins     *image.RGBA
+		layersAt30 int
+	)
+	for i := range frames {
+		nodes := c.frame()
+		box, gives := c.titleBox(nodes, "nodejs"), c.titleBox(nodes, "maven")
+		dark, _ := taskGreens(c.tester.Image(), box)
+		tops, darks, alone = append(tops, box.Y), append(darks, dark), append(alone, gives.Y >= box.Y+box.H)
+		if i == 0 {
+			begins = c.copyOfWindow()
+		}
 		if i == 29 {
 			layersAt30 = c.tester.Stats().Layers
 		}
 	}
 	c.settle()
-	final := c.copyOfWindow()
-	place, full := rowEdge(final), taskStrip(final, 880, 920, 90, 150)
-	first := slices.IndexFunc(masses, func(m float64) bool { return m > 0 })
-	if first < 0 || first > 3 {
-		t.Fatalf("the row that was queued is first seen in frame %d (masses %.0f)", first, masses[:6])
+	place := c.titleBox(c.frame(), "nodejs")
+	text, card := taskGreens(c.tester.Image(), place)
+	// It begins below its place, and clear. Its card is 12 dp lower than it will be, and reaches below the card of the row that gives way, which shows where it showed in
+	// that frame (and is below it altogether where the rows do not glide): the strip across its middle, from 9 to 29 dp under that card, is covered by no other row, and a row that
+	// showed would draw its card there.
+	if tops[0] < place.Y+6 {
+		t.Errorf("the row begins at %.1f dp, %.1f dp below its place at %.1f: it should begin at least 6 dp below it (%d)", tops[0], tops[0]-place.Y, place.Y, pages.RowRise)
 	}
-	if edges[first] < place+6 {
-		t.Errorf("the row begins at %d dp, %d dp below its place at %d: it should begin at least 6 dp below it (%d)", edges[first], edges[first]-place, place, pages.RowRise)
-	}
-	if masses[first] > 0.6*full {
-		t.Errorf("the row shows %.0f%% of itself as it begins: it should be clear", 100*masses[first]/full)
+	if got := taskStrip(begins, 600, 700, 185, 205); got != 0 {
+		t.Errorf("the row shows in the frame that shows it: the strip of its card that no other row covers differs from the page by %.0f, and the row should be clear", got)
 	}
 	// It comes up, and each frame it is no further from its place than the one before it, but for the overshoot of its spring: no more than two dp past it.
-	for i := first + 1; i < len(edges); i++ {
-		if edges[i] > edges[i-1]+1 {
-			t.Errorf("frame %d: the row went back from %d to %d dp", i, edges[i-1], edges[i])
+	for i := 1; i < frames; i++ {
+		if tops[i] > tops[i-1]+1 {
+			t.Errorf("frame %d: the row went back from %.1f to %.1f dp", i, tops[i-1], tops[i])
 		}
-		if edges[i] < place-2 {
-			t.Errorf("frame %d: the row is at %d dp, more than two dp past its place at %d", i, edges[i], place)
+		if tops[i] < place.Y-2 {
+			t.Errorf("frame %d: the row is at %.1f dp, more than two dp past its place at %.1f", i, tops[i], place.Y)
 		}
 	}
-	if got := edges[len(edges)-1]; got != place {
-		t.Errorf("the row is at %d dp after 70 frames, its place is %d", got, place)
+	if got := tops[frames-1]; math.Abs(float64(got-place.Y)) > 0.5 {
+		t.Errorf("the row is at %.1f dp after %d frames, its place is %.1f", got, frames, place.Y)
 	}
 	// And it is not there in a single frame: a spring has it between its start and its place in several.
 	between := 0
-	for _, e := range edges[first:] {
-		if e > place+1 && e < edges[first]-1 {
+	for _, top := range tops {
+		if top > place.Y+1 && top < tops[0]-1 {
 			between++
 		}
 	}
 	if between < 3 {
-		t.Errorf("the row was seen between where it began and its place in %d frames only: %v", between, edges[:20])
+		t.Errorf("the row was seen between where it began and its place in %d frames only: %.1f", between, tops[:20])
 	}
-	if got := masses[len(masses)-1]; math.Abs(got-full) > 0.02*full {
-		t.Errorf("the row shows %.0f of what it shows at rest (%.0f) after 70 frames", got, full)
+	// It fades in over several frames: the darkest pixel of its title goes from the card's to the text's, which is read where the title of the row that gives way is clear of
+	// it, and does not go back; and the text is whole once the row is in its place.
+	shows := func(i int) float64 { return max(0, float64(card-darks[i])/float64(card-text)) }
+	fading, was := 0, 0.0
+	for i := range frames {
+		if !alone[i] {
+			continue
+		}
+		if f := shows(i); f < was-0.05 {
+			t.Errorf("frame %d: the title shows %.0f%% of itself, and showed %.0f%% a frame before: it faded back", i, 100*f, 100*was)
+		} else {
+			was = max(was, f)
+			if f > 0.1 && f < 0.9 {
+				fading++
+			}
+		}
 	}
-	// The fade draws the row into a layer for as long as it fades (docs/en/dev/memory.md#motion-and-memory), a few frames, and none once it is in its place.
+	if fading < 2 {
+		t.Errorf("the title was seen between a tenth and nine tenths of itself in %d frames where it is clear of the row that gives way: it should fade in over several", fading)
+	}
+	if got := shows(frames - 1); got < 0.97 {
+		t.Errorf("the title shows %.0f%% of itself after %d frames: it should be whole", 100*got, frames)
+	}
+	// The fade draws the row into a layer for as long as it fades (docs/en/dev/memory.md#motion-and-memory), a few frames, and none once it is in its place; the rows that
+	// give way make none, as their glide is a pose.
 	if made := layersAt30 - layers; made > 24 {
 		t.Errorf("the row that came made %d layers in its first 30 frames: it should fade in a few", made)
 	}

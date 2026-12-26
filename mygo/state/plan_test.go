@@ -31,11 +31,12 @@ func planInput() state.PlanInput {
 			{Name: "nodejs", Versions: []string{"24.11.1", "22.21.0"}, Current: "22.21.0", HasCurrent: true,
 				Marks: map[string]core.VersionMarks{"22.21.0": {Aliases: []string{"lts"}}, "24.11.1": {LinkedTo: "/opt/node"}}},
 		},
-		Registry:      []core.AvailablePlugin{{Name: "nodejs", Official: true}, {Name: "java", Homepage: "https://github.com/version-fox/vfox-java", Official: true}},
-		RegistryKnown: true,
-		Shadows:       map[string]vfox.Shadow{"nodejs": {Version: "22.21.0", Winner: "/usr/bin/node"}},
-		Outside:       []state.OutsideSDK{{Plugin: "java", Commands: []vfox.CommandPath{{Name: "java", Path: "/usr/bin/java"}}}},
-		Projects:      []state.Project{{Path: "/work/app", Tools: []state.ProjectTool{{Sdk: "nodejs", Required: "lts"}}}},
+		InstalledKnown: true,
+		Registry:       []core.AvailablePlugin{{Name: "nodejs", Official: true}, {Name: "java", Homepage: "https://github.com/version-fox/vfox-java", Official: true}},
+		RegistryKnown:  true,
+		Shadows:        map[string]vfox.Shadow{"nodejs": {Version: "22.21.0", Winner: "/usr/bin/node"}},
+		Outside:        []state.OutsideSDK{{Plugin: "java", Commands: []vfox.CommandPath{{Name: "java", Path: "/usr/bin/java"}}}},
+		Projects:       []state.Project{{Path: "/work/app", Tools: []state.ProjectTool{{Sdk: "nodejs", Required: "lts"}}}},
 	}
 }
 
@@ -106,7 +107,11 @@ func TestAPlanRefusesWhatVfoxWouldAndWhatNoRegistryKnows(t *testing.T) {
 }
 
 func TestAPlanThatIsAppliedCanBeCancelledAndUndone(t *testing.T) {
-	model, _ := groupModel(t)
+	// The installation adds the version, as vfox does, which the queue reads around it: that is what its undo takes away.
+	world := newPlanWorld(planSdk{name: "nodejs", versions: []string{"24.11.1", "22.21.0"}, current: "22.21.0"})
+	world.installs("nodejs", "20.19.0")
+	world.uninstalls("nodejs", "20.19.0")
+	model := planModel(t, world.runner)
 	plan := state.ComputePlan(planInput(), []state.PlanEntry{{Sdk: "nodejs", Version: "20.19.0", Scope: core.UseScopeGlobal}})
 	run, err := model.ApplyPlan(plan)
 	if err != nil || len(run.Tasks) != 2 {

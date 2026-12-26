@@ -219,6 +219,9 @@ func (r *Root) settingsSwitchItem(
 	}
 	item := kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: key,
+		// The row has no icon to swell where its setting changes, as the rows of the connection have: the whole row does, which says
+		// that something changed in it, and not what, as the others say it. The pulse follows what the switch shows.
+		Parts: kit.PulsingParts(k, on),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: configName(key), Disabled: readOnly, OnChange: change}
@@ -238,6 +241,8 @@ func (r *Root) settingsChoiceItem(
 	title, widget := configTitle(k, key)
 	return kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: key,
+		// The row pulses as the choice that the dropdown shows changes: the one that was made, until the computer answers, and then what it says.
+		Parts: kit.PulsingParts(k, func() string { return chosenValue(choice, now().Value) }),
 		Below: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
 				choices := make([]kit.Choice, len(configChoices[key]))
@@ -272,6 +277,8 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry, now func(
 	}
 	item := kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: subtitle, SubtitleLines: lines,
+		// The spec is made anew with each value, but its pulse is made once with the row: it follows the value as the computer has it.
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
 	}
 	// Resetting a key that is not set changes nothing, as for an empty list.
 	set := value != "" && value != "[]" && value != "map[]"
@@ -422,6 +429,9 @@ func (r *Root) settingsStorageItem(
 	}
 	return kit.ListItemSpec{
 		ID: configStorageKey, Name: tr("configStorage"), Title: tr("configStorage"),
+		// The row pulses as the setting changes, which the move of the versions does at its end, and not as the folder that it shows is
+		// read (folder), which a row that is made with the setting would take for a change of its own.
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
 		SubtitleWidget: func(foreground func() kit.Color) {
 			ui.Column().Style(s.Gap(4)).Children(func() {
 				kit.Label(k, folder, kit.Type(kit.BodyMedium), foreground, kit.Monospace(), kit.Breakable(), kit.Selectable())
@@ -457,7 +467,8 @@ func (r *Root) settingsGithubItem(k kit.Ctx, now func() remote.ConfigEntry, read
 	}
 	item := kit.ListItemSpec{
 		ID: configGithubKey, Name: tr("configGithubBaseUrl"), Title: tr("configGithubBaseUrl"), Subtitle: subtitle, SubtitleLines: 3,
-		Wrap: true,
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
+		Wrap:  true,
 	}
 	if readOnly {
 		return item

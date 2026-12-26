@@ -21,6 +21,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/version-fox/vfox-plus/mygo/pair"
 )
 
 // The end-to-end build asks the address that VFOX_PLUS_E2E_UPDATE_API names for the newest release, and GitHub without it.
@@ -44,5 +46,34 @@ func TestTheNewestReleaseIsAskedOfTheAddressThatTheEnvironmentNames(t *testing.T
 	}
 	if release.Version() != "9.9.9" || release.Body != "## Notes" || asked != 1 {
 		t.Errorf("the release is %+v after %d questions, want 9.9.9 with its notes after one", release, asked)
+	}
+}
+
+// The end-to-end build has the newest release asked for at every request exactly where it asks the address that VFOX_PLUS_E2E_UPDATE_API
+// names, and not where it asks GitHub, which answers a computer that sends no token sixty times in an hour: the scenarios change what
+// their address serves between two questions, and the host of the application has that address and the way of asking it together.
+func TestTheNewestReleaseIsAskedForEveryRequestOnlyWhereTheEnvironmentNamesAnAddress(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		environment map[string]string
+		everyTime   bool
+	}{
+		{"no variable", map[string]string{}, false},
+		{"a variable that names nothing", map[string]string{"VFOX_PLUS_E2E_UPDATE_API": ""}, false},
+		{"an address", map[string]string{"VFOX_PLUS_E2E_UPDATE_API": "http://127.0.0.1:9/releases/latest"}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := checkReleaseEveryTime(test.environment); got != test.everyTime {
+				t.Errorf("the newest release is asked for at every request: %v, want %v", got, test.everyTime)
+			}
+			options := withReleaseCheck(pair.HostOptions{SettingsDir: "the settings"}, test.environment)
+			if (options.CheckRelease != nil) != test.everyTime || options.CheckReleaseEveryTime != test.everyTime {
+				t.Errorf("the host is given an address %v and every request asked %v, want both %v",
+					options.CheckRelease != nil, options.CheckReleaseEveryTime, test.everyTime)
+			}
+			if options.SettingsDir != "the settings" {
+				t.Errorf("the options that the check does not set are not kept: %+v", options)
+			}
+		})
 	}
 }

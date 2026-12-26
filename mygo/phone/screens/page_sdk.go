@@ -106,11 +106,19 @@ func (r *Root) sdkPage(k kit.Ctx, page app.Page) {
 				visit++
 				here := data
 				here.side, here.visit = side, visit
-				if shown == sdkTabOptions {
-					pages.Slide(k, side, 0, func() { r.sdkOptionsTab(k, here) }).Style(s.Grow(1), s.Shrink(1))
-					return
-				}
-				r.sdkVersionsTab(k, here)
+				// A tab is as tall as the room that the tabs share, whatever it lists, and its lists scroll in it. The tab that goes then
+				// collapses from the whole room, drawn as it was and clipped to what is left of it, and the tab that comes is under it
+				// and rises into the room as the one above collapses, the tabs and the page staying where they are. A tab that grew with
+				// its rows would collapse from the height of all of them, which a list that scrolls has not got in the room, and the
+				// tab that comes would start below the end of the window. Where the theme or the system asks for less motion the tab
+				// that goes is gone, and the one that comes is in its place, in the frame that the tab is pressed in.
+				ui.Column().Style(s.Height(s.Fill), kit.CollapseRoom(k)).Children(func() {
+					if shown == sdkTabOptions {
+						pages.Slide(k, side, 0, func() { r.sdkOptionsTab(k, here) }).Style(s.Grow(1), s.Shrink(1))
+						return
+					}
+					r.sdkVersionsTab(k, here)
+				})
 			})
 		})
 	})
@@ -290,18 +298,28 @@ func (r *Root) openDownload(name string) {
 // installed, once the computer has answered; the options tab is there when the plugin
 // has options. A plugin without options has no choice, and its versions have a title.
 func (r *Root) sdkTabs(k kit.Ctx, data sdkData, tab *ui.Signal[string], options func() bool) {
-	label := func() string {
+	// count is how many versions are installed once the computer has answered, which the tab says and rolls as one is installed or
+	// removed, and below none before: the label says no number then, and is a plain label (kit.Segment.Count).
+	count := func() int {
 		if _, loaded := data.inventory().Value(); loaded {
 			sdk, _ := data.installed()
-			return tr("sdkTabVersions", "count", len(sdk.Versions))
+			return len(sdk.Versions)
+		}
+		return -1
+	}
+	label := func() string {
+		if n := count(); n >= 0 {
+			return tr("sdkTabVersions", "count", n)
 		}
 		return tr("phoneVersionsTab")
 	}
 	size := ui.Current().Size()
 	ui.DynamicOn(options, func(options bool) {
 		if !options {
+			// The title says the same number that the tab does, and rolls it as a version is installed or removed on this page, as the tab does; before the
+			// computer has answered it says no number, and is the plain heading (kit.TitleCount).
 			ui.Column().Style(s.Padding(0, 16, 0, 16)).Children(func() {
-				kit.GroupHeader(k, label, nil)
+				kit.GroupHeader(k, label, nil, kit.TitleCount(count))
 			})
 			return
 		}
@@ -310,7 +328,7 @@ func (r *Root) sdkTabs(k kit.Ctx, data sdkData, tab *ui.Signal[string], options 
 				return kit.ButtonGroupSpec{
 					ID: "sdkTabs",
 					Segments: []kit.Segment{
-						{Value: sdkTabVersions, Label: label(), Icon: "storage"},
+						{Value: sdkTabVersions, Label: label(), Count: count, Icon: "storage"},
 						{Value: sdkTabOptions, Label: tr("sdkTabOptions"), Icon: "options"},
 					},
 					Selected: tab.Get(),

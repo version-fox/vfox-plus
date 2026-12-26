@@ -33,6 +33,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
@@ -143,6 +144,7 @@ func orbitPipelineOf(parcel scene.Parcel) scene.Pipeline {
 // own code, which is where it computes, a part of that: the rest is the renderer's, which paints the light of it by its area. The
 // task that runs is the one that the budgets of every picture measure, the moment of a task that comes in the one that costs most.
 func TestTheOrbitFrameCostsWhatTheDocsSay(t *testing.T) {
+	frametime.Skip(t)
 	for _, dark := range []bool{false, true} {
 		m := machineOf(t, dark)
 		for _, name := range []string{"running", "project", "unuse", "done", "unuseDone", "failed", "idle"} {
@@ -154,14 +156,14 @@ func TestTheOrbitFrameCostsWhatTheDocsSay(t *testing.T) {
 					m = machineOf(t, dark)
 				}
 				found := measure(t, dark, orbitBuild(orbitState(t, name)), measured)
-				total := found.frames(m.empty)
-				got = held{percentile(total, 0.5), percentile(total, 0.95), budgetOf(medianBudget, m), budgetOf(p95Budget, m), m}
-				callback = percentile(found.draw, 0.5)
-				if got.within() && callback <= budgetOf(orbitCallbackBudget, m) {
+				total := found.frames(m.Empty)
+				got = held{frametime.Percentile(total, 0.5), frametime.Percentile(total, 0.95), m.Budget(medianBudget), m.Budget(p95Budget), m}
+				callback = frametime.Percentile(found.draw, 0.5)
+				if got.within() && callback <= m.Budget(orbitCallbackBudget) {
 					break
 				}
 			}
-			callbackBudget := budgetOf(orbitCallbackBudget, got.m)
+			callbackBudget := got.m.Budget(orbitCallbackBudget)
 			t.Logf("dark=%v %s: a frame costs %v at the median and %v at the 95th percentile, %v of it in the draw of the orbit; %.1f times the %v that it cost before (%v, so that the budgets are %v, %v and %v)",
 				dark, name, got.median, got.p95, callback, float64(got.median)/float64(orbitBefore), orbitBefore, got.m, got.medianBudget, got.p95Budget, callbackBudget)
 			if !got.within() {

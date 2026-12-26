@@ -104,6 +104,9 @@ type HostOptions struct {
 	Version string
 	// CheckRelease asks for the newest release, update.Check when it is nil.
 	CheckRelease func(ctx context.Context) (update.Release, error)
+	// CheckReleaseEveryTime has the servers ask CheckRelease for every request for the newest release, and keep nothing of what it
+	// answered (see Options.CheckReleaseEveryTime): only a build whose scenarios change what they serve between two questions sets it.
+	CheckReleaseEveryTime bool
 }
 
 // webConfig is what the server for other devices is started for: the part of the
@@ -465,7 +468,9 @@ func (h *Host) startRemote(config webConfig, listener net.Listener) (server *Ser
 		Control:          h,
 		Version:          h.options.Version,
 		CheckRelease:     h.options.CheckRelease,
-		listener:         listener,
+		// A gateway shows the pages of this server, so the build that changes what it serves between two questions has it keep nothing.
+		CheckReleaseEveryTime: h.options.CheckReleaseEveryTime,
+		listener:              listener,
 	})
 	if err != nil {
 		return nil, "", false, err

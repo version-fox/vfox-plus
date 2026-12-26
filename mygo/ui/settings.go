@@ -101,7 +101,7 @@ func (a *App) settingsPage(k kit.Ctx) {
 		mui.ScrollView().Style(s.Grow(1)).Children(func() {
 			kit.PageHeader(k, func() string { return a.T("navSettings") }, "", nil)
 			kit.ContentWidth(k, 840, func() {
-				// Each group comes in on its turn, the first eight one after another (comesIn).
+				// Each group comes in on its turn, the first eight one after another (kit.RisingSection).
 				mui.Column().Style(s.Padding(0, gapXL, gapXXL, gapXL)).Children(func() {
 					for i, section := range []func(){
 						func() { a.appearanceSection(k) },
@@ -114,7 +114,11 @@ func (a *App) settingsPage(k kit.Ctx) {
 						func() { a.configSection(k, model) },
 						func() { a.aboutSection(k) },
 					} {
-						comesIn(k, i, section)
+						if groupsRise {
+							kit.RisingSection(k, i, section)
+						} else {
+							kit.SectionColumn(section)
+						}
 					}
 				})
 			})
@@ -163,7 +167,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 		items := []kit.ListItemSpec{
 			{
 				ID: "theme", Title: a.T("settingsTheme"), Wrap: wrap,
-				Leading: pulsingIcon(k, "darkMode", themeNow), Parts: kit.PulsingParts(k, themeNow),
+				Leading: kit.PulsingIcon(k, "darkMode", themeNow), Parts: kit.PulsingParts(k, themeNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -183,7 +187,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 			},
 			{
 				ID: "motion", Title: a.T("settingsMotion"), Wrap: wrap,
-				Leading: pulsingIcon(k, "motion", motionNow), Parts: kit.PulsingParts(k, motionNow),
+				Leading: kit.PulsingIcon(k, "motion", motionNow), Parts: kit.PulsingParts(k, motionNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -203,7 +207,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 			},
 			{
 				ID: "system-color", Title: a.T("settingsSystemColor"),
-				Leading: pulsingIcon(k, "systemMode", systemColorNow), Parts: kit.PulsingParts(k, systemColorNow),
+				Leading: kit.PulsingIcon(k, "systemMode", systemColorNow), Parts: kit.PulsingParts(k, systemColorNow),
 				Trailing: func() {
 					kit.Switch(k, func() kit.SwitchSpec {
 						return kit.SwitchSpec{
@@ -218,7 +222,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 			},
 			{
 				ID: "color", Title: a.T("settingsColor"),
-				Leading: pulsingIcon(k, "palette", seedNow), Parts: kit.PulsingParts(k, seedNow),
+				Leading: kit.PulsingIcon(k, "palette", seedNow), Parts: kit.PulsingParts(k, seedNow),
 				SubtitleWidget: func(func() kit.Color) {
 					mui.Row().Style(s.Wrap(true), s.Gap(gapS), s.Margin(gapS, 0, 0, 0)).Children(func() {
 						for i, seed := range seedColors {
@@ -243,7 +247,7 @@ func (a *App) appearanceSection(k kit.Ctx) {
 			},
 			{
 				ID: "language", Title: a.T("settingsLanguage"), Wrap: wrap,
-				Leading: pulsingIcon(k, "language", languageNow), Parts: kit.PulsingParts(k, languageNow),
+				Leading: kit.PulsingIcon(k, "language", languageNow), Parts: kit.PulsingParts(k, languageNow),
 				Trailing: func() {
 					kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 						return kit.ButtonGroupSpec{
@@ -394,7 +398,7 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 		return []kit.ListItemSpec{
 			{
 				ID: "executable", Title: a.T("settingsExecutable"), Subtitle: strings.Join(parts, " · "), Wrap: a.wideSettingsWrap(),
-				Leading: pulsingIcon(k, "terminal", executableNow), Parts: kit.PulsingParts(k, executableNow),
+				Leading: kit.PulsingIcon(k, "terminal", executableNow), Parts: kit.PulsingParts(k, executableNow),
 				Trailing: func() {
 					mui.Row().Style(s.Gap(gapXS)).Children(func() {
 						type mark int
@@ -439,7 +443,7 @@ func (a *App) vfoxSection(k kit.Ctx, model *state.EnvModel) {
 			},
 			{
 				ID: "environment", Title: a.T("settingsEnvironment"),
-				Leading: pulsingIcon(k, "environment", extraNow), Parts: kit.PulsingParts(k, extraNow),
+				Leading: kit.PulsingIcon(k, "environment", extraNow), Parts: kit.PulsingParts(k, extraNow),
 				SubtitleWidget: func(func() kit.Color) {
 					// The field has a width of its own: it was as wide as the line of help above it, and got narrower when the
 					// line did.
@@ -512,7 +516,7 @@ func (a *App) updateSection(k kit.Ctx) {
 		mirrorNow := func() string { return a.mirror.settings.Get().UpdateMirror }
 		return append(items, kit.ListItemSpec{
 			ID: "update-mirror", Title: a.T("updateMirror"),
-			Leading: pulsingIcon(k, "mirror", mirrorNow), Parts: kit.PulsingParts(k, mirrorNow), Wrap: wrap,
+			Leading: kit.PulsingIcon(k, "mirror", mirrorNow), Parts: kit.PulsingParts(k, mirrorNow), Wrap: wrap,
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					spec := kit.TextFieldSpec{
@@ -665,7 +669,7 @@ func (a *App) saveEnvironment(text string) {
 		for i, line := range parsed.InvalidLines {
 			lines[i] = itoa(line)
 		}
-		a.pages.environmentError.Set(a.T("settingsEnvironmentInvalid", "count", len(lines), "lines", strings.Join(lines, ", ")))
+		a.pages.environmentError.Set(a.T("settingsEnvironmentInvalid", "count", len(lines), "lines", strings.Join(lines, a.T("listSeparator"))))
 		return
 	}
 	a.pages.environmentError.Set("")
@@ -892,14 +896,6 @@ func (a *App) chosenValue(store *mui.Store[configView], key string) string {
 		return value
 	}
 	return store.Get().valueFor(key)
-}
-
-// configLeading is the leading icon of an item of the configuration, or the room of one.
-func configLeading(k kit.Ctx, iconName string) func(func() kit.Color) {
-	if iconName == "" {
-		return blank(k)
-	}
-	return icon(k, iconName)
 }
 
 // literal is the function of a text that is the same in every language, where the words of a message are expected.
@@ -1196,7 +1192,7 @@ func (a *App) editorSection(k kit.Ctx) {
 		editorNow := func() string { return a.mirror.settings.Get().Editor }
 		return []kit.ListItemSpec{{
 			ID: "editor", Title: a.T("settingsEditor"), Subtitle: a.T("settingsEditorHelp"), Wrap: a.wideSettingsWrap(),
-			Leading: pulsingIcon(k, "editor", editorNow), Parts: kit.PulsingParts(k, editorNow),
+			Leading: kit.PulsingIcon(k, "editor", editorNow), Parts: kit.PulsingParts(k, editorNow),
 			Trailing: func() {
 				kit.TextField(k, func() kit.TextFieldSpec {
 					return kit.TextFieldSpec{

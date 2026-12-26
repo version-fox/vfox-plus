@@ -101,6 +101,16 @@ func tmTitle(nodes []*kit.Node, task remote.Task) *kit.Node {
 	return nil
 }
 
+// tmRow is the node of the row of the task in nodes, whose box is the card of the row, or nil.
+func tmRow(nodes []*kit.Node, task remote.Task) *kit.Node {
+	for _, n := range nodes {
+		if n.Role == kit.RoleListItem && strings.HasPrefix(n.Name, "Install "+task.Sdk+"@"+task.Version) {
+			return n
+		}
+	}
+	return nil
+}
+
 // tmWave is the node that the wave of the task makes, which the page names by the task, or nil.
 func tmWave(nodes []*kit.Node, task remote.Task) *kit.Node {
 	for _, n := range nodes {
@@ -137,17 +147,6 @@ func tmOff(img *image.RGBA, x, y int, page [3]uint8) int {
 		}
 	}
 	return d
-}
-
-// tmTopEdge is the first line from y0 to y1 where the window at x differs from the page by more than tol, or -1: where the card of a row begins.
-func tmTopEdge(img *image.RGBA, x, y0, y1, tol int) int {
-	page := tmPageColour(img)
-	for y := y0; y < y1; y++ {
-		if tmOff(img, x, y, page) > tol {
-			return y
-		}
-	}
-	return -1
 }
 
 // tmLeftEdge is the first column from x0 to x1 where the window at y differs from the page by more than tol, or -1.
@@ -187,70 +186,111 @@ func tmRests(t *testing.T, tt *ui.Tester, what string) {
 	}
 }
 
-// A task that is queued after the list was shown rises into it: the row begins below its place and clear, comes up to its place on the default spatial spring and
-// fades in on the default effects spring; it fades in a layer for as long as it fades, and makes none once it is in its place.
+// A task that is queued after the list was shown rises into it: the row begins below its place, comes up to its place on the default spatial spring and lands, and
+// makes a layer for as long as it fades and none once it is in its place. The row is read by its title, as it shows, and not by the first line of pixels of the row:
+// the row that it displaces glides down from the place that it had (pages.RowGlide) and is drawn over it, so that the edge of the row that comes is not to be found in the
+// picture. The row that comes is not given the glide of the rows beside it, which would have it come down from above them: it rises from below its place, as it did before the
+// rows glided. The fade is read where nothing covers the row (TestARowQueuedUnderTheTasksThatRunFadesInWhereNothingCoversIt).
 func TestARowQueuedAfterTheListWasShownRisesIntoItsPlaceAndFadesIn(t *testing.T) {
 	done := tmTask(2, "maven", remote.TaskSucceeded, -1)
 	f, root, tt := tmWindow(t, false, done)
-	rowEdge := func(img *image.RGBA) int { return tmTopEdge(img, 300, 66, 170, 2) }
-	if got := rowEdge(tmCopy(tt)); got < 66 {
-		t.Fatalf("the first row of the list is at %d dp, before the page that holds it", got)
-	}
 	layers := tt.Stats().Layers
 	running := tmTask(6, "nodejs", remote.TaskRunning, 0.42)
 	f.tsSetTasks(running, done)
 	root.Service().Refresh()
-	tmUntil(t, root, tt, "the row of the task that was queued", func(nodes []*kit.Node) bool { return tmTitle(nodes, running) != nil })
-	var edges []int
-	var masses []float64
+	nodes := tmUntil(t, root, tt, "the row of the task that was queued", func(nodes []*kit.Node) bool { return tmTitle(nodes, running) != nil })
+	// below is how far under its place the title of the row shows in each frame in which the list has laid the row out: the list makes the row in one frame, and
+	// places it in the next.
+	var below []float32
 	var layersAt30 int
 	for i := range 70 {
-		img := tmCopy(tt)
-		edges = append(edges, rowEdge(img))
-		masses = append(masses, tmStrip(img, 280, 340, 66, 126))
-		tmNodes(root, tt)
+		if spot := tgSpots(nodes, running)[running.ID]; spot.placed {
+			below = append(below, spot.shown-spot.laid)
+		}
+		nodes = tmNodes(root, tt)
 		if i == 29 {
 			layersAt30 = tt.Stats().Layers
 		}
 	}
-	tsSettle(tt)
-	final := tmCopy(tt)
-	place, full := rowEdge(final), tmStrip(final, 280, 340, 66, 126)
-	first := slices.IndexFunc(masses, func(m float64) bool { return m > 0 })
-	if first < 0 || first > 3 {
-		t.Fatalf("the row that was queued is first seen in frame %d (masses %.0f)", first, masses[:6])
+	if len(below) < 60 {
+		t.Fatalf("the list laid the row out in %d of 70 frames only", len(below))
 	}
-	if edges[first] < place+6 {
-		t.Errorf("the row begins at %d dp, %d dp below its place at %d: it should begin at least 6 dp below it (%d)", edges[first], edges[first]-place, place, pages.RowRise)
+	if below[0] < 6 {
+		t.Errorf("the row begins %+.1f dp from its place, below it being positive: it should begin at least 6 dp below it (%d), and never above it, as the rows that glide come from above", below[0], pages.RowRise)
 	}
-	if masses[first] > 0.6*full {
-		t.Errorf("the row shows %.0f%% of itself as it begins: it should be clear", 100*masses[first]/full)
-	}
-	for i := first + 1; i < len(edges); i++ {
-		if edges[i] > edges[i-1]+1 {
-			t.Errorf("frame %d: the row went back from %d to %d dp", i, edges[i-1], edges[i])
+	for i := 1; i < len(below); i++ {
+		if below[i] > below[i-1]+1 {
+			t.Errorf("frame %d: the row went back from %.1f to %.1f dp below its place", i, below[i-1], below[i])
 		}
-		if edges[i] < place-2 {
-			t.Errorf("frame %d: the row is at %d dp, more than two dp past its place at %d", i, edges[i], place)
+		if below[i] < -2 {
+			t.Errorf("frame %d: the row is %.1f dp past its place, which is more than the two dp that the spring goes past it", i, -below[i])
 		}
 	}
-	if got := edges[len(edges)-1]; got != place {
-		t.Errorf("the row is at %d dp after 70 frames, its place is %d", got, place)
+	if got := below[len(below)-1]; math.Abs(float64(got)) > 0.2 {
+		t.Errorf("the row is %.1f dp from its place after 70 frames", got)
 	}
 	between := 0
-	for _, e := range edges[first:] {
-		if e > place+1 && e < edges[first]-1 {
+	for _, b := range below {
+		if b > 1 && b < below[0]-1 {
 			between++
 		}
 	}
 	if between < 3 {
-		t.Errorf("the row was seen between where it began and its place in %d frames only: %v", between, edges[:20])
+		t.Errorf("the row was seen between where it began and its place in %d frames only: %.1f", between, below[:20])
 	}
 	if made := layersAt30 - layers; made > 24 {
 		t.Errorf("the row that came made %d layers in its first 30 frames: it should fade in a few", made)
 	}
 	if got := tt.Stats().Layers - layersAt30; got != 0 {
 		t.Errorf("the row that came made %d layers after the first 30 frames: it is in its place, and none may be made", got)
+	}
+}
+
+// The row of a task that is queued while another one runs comes in under it, where nothing covers it and no row below it glides: it begins clear, fades in and is
+// whole as it lands. This is where the fade of the row is read in the picture; where the row comes above the others, those that give way to it are drawn over it
+// for the first frames.
+func TestARowQueuedUnderTheTasksThatRunFadesInWhereNothingCoversIt(t *testing.T) {
+	running := tmTask(6, "nodejs", remote.TaskRunning, 0.42)
+	f, root, tt := tmWindow(t, false, running)
+	// The strip is what lies under the card of the row that runs, which nothing but the row that comes is drawn in, and it holds the card from where it begins, under
+	// its place, to where it lands.
+	card := tmRow(tmNodes(root, tt), running)
+	if card == nil {
+		t.Fatalf("the window shows no row of the task that runs: %q", tt.Texts())
+	}
+	from := int(card.Rect.Y + card.Rect.H)
+	to := from + 100
+	queued := tmTask(7, "python", remote.TaskQueued, -1)
+	f.tsSetTasks(running, queued)
+	root.Service().Refresh()
+	tmUntil(t, root, tt, "the row of the task that was queued", func(nodes []*kit.Node) bool { return tmTitle(nodes, queued) != nil })
+	var masses []float64
+	for range tgFrames {
+		masses = append(masses, tmStrip(tmCopy(tt), 280, 340, from, to))
+		tmNodes(root, tt)
+	}
+	tsSettle(tt)
+	full := tmStrip(tmCopy(tt), 280, 340, from, to)
+	if full == 0 {
+		t.Fatalf("the card of the row at its place shows nothing in the strip from %d to %d dp", from, to)
+	}
+	first := slices.IndexFunc(masses, func(m float64) bool { return m > 0 })
+	if first < 0 || first > 3 {
+		t.Fatalf("the row that was queued is first seen in frame %d (masses %.0f)", first, masses[:6])
+	}
+	if masses[first] > 0.6*full {
+		t.Errorf("the row shows %.0f%% of itself as it begins: it should be clear", 100*masses[first]/full)
+	}
+	for i := first + 1; i < len(masses); i++ {
+		if masses[i] < masses[i-1]-0.02*full {
+			t.Errorf("frame %d: the row faded from %.0f%% to %.0f%% of itself as it came", i, 100*masses[i-1]/full, 100*masses[i]/full)
+		}
+		if masses[i] > 1.05*full {
+			t.Errorf("frame %d: the row shows %.0f%% of itself, more than it does at rest", i, 100*masses[i]/full)
+		}
+	}
+	if got := masses[len(masses)-1]; math.Abs(got-full) > 0.01*full {
+		t.Errorf("the row shows %.0f%% of itself after %d frames", 100*got/full, tgFrames)
 	}
 }
 

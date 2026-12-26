@@ -25,6 +25,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/skip2/go-qrcode"
 
+	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
@@ -58,6 +59,9 @@ type settingsPairing struct {
 	// for its own.
 	answer  *ui.Signal[settingsPairingAnswer]
 	pending *ui.Signal[bool]
+	// cancelled says that the app's going to the background cancelled the request that pending waits for: the dialog asks
+	// again as the app comes back (Root.resumed). closed says that the dialog is gone, and nothing is asked for then.
+	cancelled, closed bool
 }
 
 // settingsPairingAnswer is what the computer answered for an address: the link and its
@@ -85,25 +89,41 @@ func (r *Root) settingsOpenPairing(k kit.Ctx) {
 
 // settingsRequestPairing asks the computer for a pairing link for host, in the
 // background. The answer is shown by the dialog; a failure is also a notice, which
-// the window shows as a snack bar. It is called on the main thread.
+// the window shows as a snack bar. A request that the app's going to the background
+// cancels is no failure: the dialog goes on waiting, and asks again as the app comes
+// back. It is called on the main thread.
 func (r *Root) settingsRequestPairing(st *settingsPairing, host string) {
 	st.gen++
 	gen := st.gen
+	st.cancelled = false
 	st.host.Set(host)
 	st.pending.Set(true)
 	before := st.answer.Peek()
 	st.answer.Set(settingsPairingAnswer{code: before.code, matrix: before.matrix, expires: before.expires})
+	resumes := r.service.Resumes()
 	r.Do(func(ctx context.Context) error {
 		code, err := r.service.WebPairing(ctx, host)
 		var matrix [][]bool
 		if err == nil {
 			matrix, err = settingsQRMatrix(code.URL)
 		}
+		// A call that failed once the app had gone to the background was cancelled by it, whatever its error says.
+		cancelled := err != nil && (ctx.Err() != nil || app.KindOf(err) == app.KindCanceled)
 		r.later(func() {
-			if st.gen == gen {
-				st.answer.Set(settingsPairingAnswer{code: code, matrix: matrix, expires: r.clock().Add(pairingLifetime), err: err})
-				st.pending.Set(false)
+			if st.gen != gen || st.closed {
+				return
 			}
+			if cancelled {
+				// The app may have come back before this runs, and then nothing tells the dialog: it asks again at once.
+				if r.service.Resumes() != resumes {
+					r.settingsRequestPairing(st, host)
+				} else {
+					st.cancelled = true
+				}
+				return
+			}
+			st.answer.Set(settingsPairingAnswer{code: code, matrix: matrix, expires: r.clock().Add(pairingLifetime), err: err})
+			st.pending.Set(false)
 		})
 		return err
 	}, "")
@@ -146,6 +166,12 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 	}
 	stop = window.After(time.Second, tick)
 	ui.OnCleanup(func() { stop() })
+	// The request that the app's going to the background cancelled is asked again as the app comes back.
+	ui.Watch(r.resumed.Get, func(int, int) {
+		if st.cancelled && !st.closed {
+			r.settingsRequestPairing(st, st.host.Peek())
+		}
+	})
 	state := func() int {
 		answer := st.answer.Get()
 		switch {
@@ -176,6 +202,7 @@ func (r *Root) settingsPairingDialog(c kit.Ctx, st *settingsPairing, closeDialog
 	}
 	return kit.DialogSpec{
 		Icon: "qrCode", TitleFunc: msg("webPair"), MaxWidth: settingsPairingWidth,
+		OnClose: func() { st.closed = true },
 		Content: func() {
 			ui.Column().Style(s.Gap(12), s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 				ui.DynamicOn(state, func(state int) {

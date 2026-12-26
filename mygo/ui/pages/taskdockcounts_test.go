@@ -19,6 +19,7 @@ import (
 	"image"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -279,4 +280,196 @@ func TestWithLessMotionTheCountOfTheDockChangesAtOnce(t *testing.T) {
 	if drawn := tt.Stats().Frames - frames; drawn > 1 || tt.FrameRequested() {
 		t.Errorf("with less motion the dock draws %d frames (requested %v) after the number changed", drawn, tt.FrameRequested())
 	}
+}
+
+// grouped is n as the line of the dock writes it, with the separators of its groups of three digits (`1,234`).
+func grouped(n int) string {
+	digits := strconv.Itoa(n)
+	for i := len(digits) - 3; i > 0; i -= 3 {
+		digits = digits[:i] + "," + digits[i:]
+	}
+	return digits
+}
+
+// dockCount is a place of the line of the dock that says a number: how many other tasks run beside the one that the dock shows (tasksDockRunning), and how many wait
+// (tasksDockQueued). The line is made of the words before the number, the number and the words after it, each a text of its own for the census, as every line that
+// kit.Counted makes is, and it is named by the whole line.
+type dockCount struct {
+	// key is the key of the line in the translations.
+	key string
+	// queue is the tasks of a dock whose line says that n others are of the kind. The dock shows the same task whatever n is, so that what comes before the number and what
+	// comes after it stays where it is as the number changes.
+	queue func(n int) []pages.TaskInfo
+	// line is what the dock says, whole, where n others are of the kind.
+	line func(language i18n.SupportedLanguage, n int) string
+	// awake says that the window of such a dock draws frames by itself where the springs move: a task that runs draws its progress on a clock of its own, and a task that
+	// waits holds nothing awake.
+	awake bool
+}
+
+// dockCounts are the two places of the line of the dock that say a number.
+var dockCounts = map[string]dockCount{
+	"tasksDockRunning": {
+		key: "tasksDockRunning",
+		// The dock shows the newest of the tasks that run, and the others that run are older.
+		queue: func(n int) []pages.TaskInfo {
+			tasks := []pages.TaskInfo{task(1_000_000, pages.Running, "Install nodejs@24.11.0", "Ubuntu", 0.42)}
+			for i := range n {
+				tasks = append(tasks, task(1+i, pages.Running, fmt.Sprintf("Install tool%d@1", i), "", -1))
+			}
+			return tasks
+		},
+		line: func(language i18n.SupportedLanguage, n int) string {
+			if language == i18n.SimplifiedChinese {
+				return "下载中 42% · 另有 " + grouped(n) + " 个运行中"
+			}
+			return "Downloading 42% · " + grouped(n) + " more running"
+		},
+		awake: true,
+	},
+	"tasksDockQueued": {
+		key: "tasksDockQueued",
+		// Where none runs the dock shows the first of the tasks that wait, which is next to run, and the others wait behind it.
+		queue: func(n int) []pages.TaskInfo {
+			tasks := []pages.TaskInfo{task(10, pages.Queued, "Install nodejs@24.11.0", "Ubuntu", -1)}
+			for i := range n {
+				tasks = append(tasks, task(11+i, pages.Queued, fmt.Sprintf("Install tool%d@1", i), "", -1))
+			}
+			return tasks
+		},
+		line: func(language i18n.SupportedLanguage, n int) string {
+			if language == i18n.SimplifiedChinese {
+				return "排队中 · 还有 " + grouped(n) + " 个排队"
+			}
+			return "Queued · " + grouped(n) + " queued"
+		},
+	},
+}
+
+// check changes the number of others of the kind from from to to, and follows the dock frame by frame: the line says the new number whole from the first frame that shows
+// it; the counter, which has the separators that the line has, rolls over several frames, and is in its place at once where the theme asks for less motion; the picture
+// after it is that of a dock that always said the new number; no layer and no timer is made; and the dock draws no more frames at rest than it drew before, which are
+// none where nothing else in it moves.
+func (c dockCount) check(t *testing.T, from, to int, still bool) {
+	t.Helper()
+	text := textIn(t, i18n.English)
+	rest := func(n int) (*image.RGBA, image.Rectangle) {
+		tt, env := countsWindow(t, text, newQueue(c.queue(n)...), still)
+		tt.Advance(4 * time.Second)
+		return pictureOf(tt), around(counter(t, tt, env, grouped(n)))
+	}
+	was, boxWas := rest(from)
+	now, boxNow := rest(to)
+	// A number that loses a place or gains one is as wide as the longer of the two while it rolls, so that the box is the one that holds both.
+	box := boxWas.Union(boxNow)
+
+	queue := newQueue(c.queue(from)...)
+	tt, env := countsWindow(t, text, queue, still)
+	tt.Advance(4 * time.Second)
+	tt.Advance(partsAfter(kit.DesktopTail))
+	says := func(n int) {
+		t.Helper()
+		if !shows(tt, c.line(i18n.English, n)) {
+			t.Fatalf("the dock does not say %q, whole: %s", c.line(i18n.English, n), showing(tt))
+		}
+		counter(t, tt, env, grouped(n))
+	}
+	idle := func() int {
+		frames := tt.Stats().Frames
+		tt.Advance(3 * time.Second)
+		return tt.Stats().Frames - frames
+	}
+	says(from)
+	before := idle()
+	if (still || !c.awake) && (before != 0 || tt.FrameRequested()) {
+		t.Fatalf("the dock draws %d frames (requested %v) in 3 s before the number changes: it asks for none at rest", before, tt.FrameRequested())
+	}
+	layers, timers := tt.Stats().Layers, tt.Timers()
+
+	queue.update(func([]pages.TaskInfo) []pages.TaskInfo { return c.queue(to) })
+	const tol = 24
+	moved, moving := 0, 0
+	for i := 1; i <= 90; i++ {
+		tt.Frame()
+		if tt.Animating() {
+			moving++
+		}
+		img := pictureOf(tt)
+		fromWas, fromNow := pixDiffer(img, was, box, tol), pixDiffer(img, now, box, tol)
+		switch {
+		case i == 1 && still:
+			if fromNow > 4 {
+				t.Errorf("with less motion the number differs from the new one by %d pixels in the frame that shows it", fromNow)
+			}
+		case i == 1:
+			// The frame that shows the new number is a frame into the roll: the counter has not jumped to its place.
+			if fromNow < 20 {
+				t.Errorf("frame 1: the number differs from the new one by %d pixels: it has jumped to its place", fromNow)
+			}
+		}
+		if i == 1 && (!shows(tt, c.line(i18n.English, to)) || shows(tt, c.line(i18n.English, from))) {
+			t.Fatalf("the dock does not say the new count, whole, in the frame that shows it: %s", showing(tt))
+		}
+		if fromWas > 20 && fromNow > 20 {
+			moved++
+		}
+	}
+	switch {
+	case still && (moving != 0 || moved != 0):
+		t.Errorf("with less motion the number moved in %d frames, and was between the two in %d", moving, moved)
+	case !still && moved < 6:
+		t.Errorf("the number was between the old and the new in %d frames, want at least 6: the digits do not roll", moved)
+	}
+	if left := pixDiffer(pictureOf(tt), now, box, tol); left > 4 {
+		t.Errorf("the number differs from that of a dock that always said it by %d pixels once it has rolled", left)
+	}
+	says(to)
+
+	tt.Advance(partsAfter(kit.DesktopTail))
+	if after := idle(); after > before+1 || (still || !c.awake) && (after != 0 || tt.FrameRequested()) {
+		t.Errorf("the dock draws %d frames (requested %v) in 3 s after the number rolled, where it drew %d before it changed", after, tt.FrameRequested(), before)
+	}
+	if made := tt.Stats().Layers - layers; made != 0 {
+		t.Errorf("%d layers were made as the number rolled, and the roll moves poses only", made)
+	}
+	if got := tt.Timers(); got != timers {
+		t.Errorf("the dock holds %d timers after the number rolled, and held %d before", got, timers)
+	}
+}
+
+// run holds the place to what the docs say of a counted line: it says its number with the separators of its language where the number is a thousand and more, in each
+// language, and it rolls the number as it changes by one digit, as it loses a place and its separator, and as it gains them.
+func (c dockCount) run(t *testing.T) {
+	t.Helper()
+	for _, language := range []i18n.SupportedLanguage{i18n.English, i18n.SimplifiedChinese} {
+		for _, n := range []int{3, 1000, 12345} {
+			tt, env := countsWindow(t, textIn(t, language), newQueue(c.queue(n)...), true)
+			tt.Advance(2 * time.Second)
+			if !shows(tt, c.line(language, n)) {
+				t.Errorf("%s: the dock does not say %q, whole: %s", language, c.line(language, n), showing(tt))
+			}
+			// The counter reads the number as the line does, with its separators, and is not a text that holds the whole line.
+			counter(t, tt, env, grouped(n))
+		}
+	}
+	for _, change := range []struct{ from, to int }{{3, 2}, {1000, 999}, {999, 1000}} {
+		for _, still := range []bool{false, true} {
+			motion := "moving"
+			if still {
+				motion = "still"
+			}
+			t.Run(fmt.Sprintf("%d to %d, %s", change.from, change.to, motion), func(t *testing.T) { c.check(t, change.from, change.to, still) })
+		}
+	}
+}
+
+// The number of the other tasks that run, in the line of the dock (tasksDockRunning), is a counter of the line that kit.Counted makes: it rolls as the number changes, with
+// the separators of a thousand and more, and the dock rests as it did, whatever else it draws by itself while a task runs.
+func TestTheLineOfTheDockRollsTheNumberOfTheOtherTasksThatRun(t *testing.T) {
+	dockCounts["tasksDockRunning"].run(t)
+}
+
+// The number of the tasks that wait behind the one that the dock shows (tasksDockQueued) is the same, and a dock of tasks that wait rests altogether.
+func TestTheLineOfTheDockRollsTheNumberOfTheTasksThatWait(t *testing.T) {
+	dockCounts["tasksDockQueued"].run(t)
 }

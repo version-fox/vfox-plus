@@ -37,10 +37,13 @@ func textScale(k kit.Ctx) float32 { return min(max(k.TextScale(), 1), textLimit)
 // text as at 100 %: it sets no line of a canvas lower than a line of the text of
 // the theme, which grows with the text of the system without limit, while the text
 // of a picture, which the picture scales itself, grows to 130 % at the most
-// (textLimit).
+// (textLimit). The theme of mygo's that it is given is that of the theme that was
+// chosen (kit.Env.Chosen): while the colours of the window flow to it the picture
+// is drawn again in each frame, in the colours of the theme of the window as they are
+// (present), and no theme of mygo's is made for it in each of them.
 func canvas(k kit.Ctx) ui.Element {
 	return ui.Themed(func() *ui.Theme {
-		kt := k.Theme()
+		kt := k.Env.Chosen()
 		theme := *kt.UI()
 		theme.FontSize /= max(kt.TextScale, 1)
 		return &theme
@@ -79,6 +82,12 @@ func present(k kit.Ctx, el ui.Element, name func() string, clicks bool, draw fun
 	})
 	ui.Effect(func() {
 		el.FocusVisible()
+		el.Repaint()
+	})
+	// The pictures take their colours from the theme as they draw: each frame of a flow of colours, in which the theme is another one, paints them
+	// again, where the theme of mygo's that they are given (canvas) stays that of the chosen theme.
+	ui.Effect(func() {
+		k.Theme()
 		el.Repaint()
 	})
 }

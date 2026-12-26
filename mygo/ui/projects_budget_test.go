@@ -30,12 +30,12 @@ package ui
 import (
 	"math"
 	"runtime"
-	"slices"
 	"testing"
 	"time"
 
 	mui "github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -108,15 +108,6 @@ func rowsUnderThePointer(t *testing.T, ta *testApp) []mui.Point {
 	return points
 }
 
-// percentile is the time that share of the frames took less than.
-func percentile(times []time.Duration, share float64) time.Duration {
-	if len(times) == 0 {
-		return 0
-	}
-	sorted := slices.Sorted(slices.Values(times))
-	return sorted[min(int(float64(len(sorted))*share), len(sorted)-1)]
-}
-
 // projectsMeasure draws frames of the window, each as the toolkit draws it and the software renderer puts it on a picture, and gives
 // what each took. The pointer is on another of the rows in each frame, which keeps the tile of every row awake at its full energy:
 // the frames are those of the busiest page that a person makes, and the move of the pointer is not what is timed.
@@ -139,23 +130,26 @@ func projectsMeasure(ta *testApp, rows []mui.Point, frames int) []time.Duration 
 func restFrame(ta *testApp, frames int) time.Duration {
 	ta.tester.MoveTo(mui.Point{X: 5, Y: 5})
 	ta.tester.Advance(20 * time.Second)
-	return percentile(projectsMeasure(ta, nil, frames), 0.5)
+	return frametime.Percentile(projectsMeasure(ta, nil, frames), 0.5)
 }
 
-// within says whether the frames are within the budgets, and by how much the median is more than 2.5 times what it was before the
-// tiles were alive (projectsCostBefore), which only counts where the window at rest was not slower than it was then as well: a
-// machine that is slower is slower at everything, and the share that the tiles take of a frame is what is kept.
-func within(t *testing.T, what string, found []time.Duration, rest time.Duration, before float64) bool {
+// within says whether the frames are within the budgets of the machine that drew them (frametime.Machine.Budget, which stretch where it
+// is slower than the one that they were set on), and by how much the median is more than 2.5 times what it was before the tiles were
+// alive (projectsCostBefore), which only counts where the window at rest was not slower than it was then as well: a machine that is
+// slower is slower at everything, and the share that the tiles take of a frame is what is kept.
+func within(t *testing.T, what string, found []time.Duration, rest time.Duration, before float64, m frametime.Machine) bool {
 	t.Helper()
-	median, p95 := percentile(found, 0.5), percentile(found, 0.95)
-	t.Logf("%s: %.2f ms at the median, %.2f ms at the 95th percentile; the window at rest: %.2f ms", what, float64(median)/1e6, float64(p95)/1e6, float64(rest)/1e6)
+	median, p95 := frametime.Percentile(found, 0.5), frametime.Percentile(found, 0.95)
+	medianBudget, p95Budget := m.Budget(projectsMedianBudget), m.Budget(projectsP95Budget)
+	t.Logf("%s: %.2f ms at the median, %.2f ms at the 95th percentile; the window at rest: %.2f ms (%v, so that the budgets are %v and %v)",
+		what, float64(median)/1e6, float64(p95)/1e6, float64(rest)/1e6, m, medianBudget, p95Budget)
 	ok := true
-	if median > projectsMedianBudget {
-		t.Logf("%s: a frame costs %v at the median, over the %v of the budget", what, median, projectsMedianBudget)
+	if median > medianBudget {
+		t.Logf("%s: a frame costs %v at the median, over the %v of the budget", what, median, medianBudget)
 		ok = false
 	}
-	if p95 > projectsP95Budget {
-		t.Logf("%s: a frame costs %v at the 95th percentile, over the %v of the budget", what, p95, projectsP95Budget)
+	if p95 > p95Budget {
+		t.Logf("%s: a frame costs %v at the 95th percentile, over the %v of the budget", what, p95, p95Budget)
 		ok = false
 	}
 	if allowed := time.Duration(projectsFactor * before * float64(time.Millisecond)); median > allowed && median > 2*rest {
@@ -168,20 +162,20 @@ func within(t *testing.T, what string, found []time.Duration, rest time.Duration
 // Every row has the pointer in turn, one after the other in each frame, which wakes the tile of each at its full energy: the frames of
 // the page are those of the breath, the lean and the springs of ten tiles at once, which is more than a person makes.
 func TestTheFramesOfTheProjectsAreWithinTheBudgetsWhileTheirTilesAreAwake(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	ta := projectsWindow(t)
 	rows := rowsUnderThePointer(t, ta)
 	var found []time.Duration
 	ok := false
 	for attempt := 1; attempt <= projectsAttempts && !ok; attempt++ {
+		// The machine is measured in each attempt, as the processor may have been busy at one moment and not at the next.
+		m := frameMachine(t)
 		before := ta.tester.Stats().Frames
 		found = projectsMeasure(ta, rows, projectsMeasured)
 		if drawn := ta.tester.Stats().Frames - before; drawn < projectsMeasured {
 			t.Fatalf("the tiles are not awake: %d frames were drawn in %d", drawn, projectsMeasured)
 		}
-		ok = within(t, "the tiles awake", found, restFrame(ta, projectsMeasured), projectsAwakeBefore)
+		ok = within(t, "the tiles awake", found, restFrame(ta, projectsMeasured), projectsAwakeBefore, m)
 	}
 	if !ok {
 		t.Error("the frames of the page with its tiles awake are over the budgets in every attempt")
@@ -191,17 +185,17 @@ func TestTheFramesOfTheProjectsAreWithinTheBudgetsWhileTheirTilesAreAwake(t *tes
 // The page as it is shown is the busiest that it is: the page slides in, its rows rise one after the other, the tiles are at their
 // entrance and those of the projects that miss tools shake.
 func TestTheFramesOfTheProjectsAreWithinTheBudgetsAsThePageIsShown(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	var found []time.Duration
 	ok := false
 	for attempt := 1; attempt <= projectsAttempts && !ok; attempt++ {
+		// The machine is measured in each attempt, as the processor may have been busy at one moment and not at the next.
+		m := frameMachine(t)
 		ta := livingAppOn(t, projectsWidth, projectsHeight, false, tenProjects...)
 		ta.showProjects()
 		// The frames are drawn from the click on: the entrance of the page, its rows, the tiles and the shakes, for 1.4 s.
 		found = projectsMeasure(ta, nil, 90)
-		ok = within(t, "the page as it is shown", found, restFrame(ta, projectsMeasured), projectsEntranceBefore)
+		ok = within(t, "the page as it is shown", found, restFrame(ta, projectsMeasured), projectsEntranceBefore, m)
 	}
 	if !ok {
 		t.Error("the frames of the page as it is shown are over the budgets in every attempt")

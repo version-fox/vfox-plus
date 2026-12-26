@@ -30,6 +30,16 @@ type ChipSpec struct {
 	ID string
 	// Label is the text of the chip.
 	Label string
+	// Count is the number that the Label says, which rolls as it changes, as that of a button does (ButtonSpec.Count): the label is the
+	// line as it is said for the count that is now (`Nodes (3)`, `Nodes (1,234)`), and the number is cut out of it (SplitNumber). A label
+	// that says no number is a plain label, whatever the count is, and so is one that writes the count in more than one number (`jdk21 21`
+	// for 21, where the name of the source holds the digits of its count). The chip is named by the whole label, keeps its looks and its pose
+	// whether it is selected, disabled or pressed, and is as wide as its label and the places of its number: a number that gains a place
+	// makes the chip wider by it, and the chips after it follow, as the width of a button does. The label is one paragraph with the number
+	// in it, which breaks where the plain label breaks and is read by the census as the one text that it is, with the number that it rolls
+	// as its Node.Counted (ButtonSpec.Count). Whether the chip has a count is read as it is made; the number follows the spec, and the line
+	// is not made again as it changes, which would end its roll. It is nil for a label that says no number that changes.
+	Count func() int
 	// Selected tells whether the filter is on.
 	Selected bool
 	// OnClick runs when the user flips the filter.
@@ -109,7 +119,21 @@ func FilterChip[C ChipValue](k Ctx, spec C) ui.Element {
 				})
 			})
 		})
-		Label(k, func() string { return c().Label }, Type(LabelLarge), ink, Breakable()).Style(s.Shrink(1))
+		label := func() string { return c().Label }
+		plain := func() { Label(k, label, Type(LabelLarge), ink, Breakable()).Style(s.Shrink(1)) }
+		if peek(c).Count == nil {
+			plain()
+		} else {
+			// A label that says its number rolls it, in a line that follows the label and the count and is not made again as the number
+			// changes; a label that says none is a plain label. The chip is the same element, so its looks and its press are the same.
+			count := func() int {
+				if n := c().Count; n != nil {
+					return n()
+				}
+				return -1
+			}
+			countedLabel(k, label, count, Type(LabelLarge), ink, 0, plain)
+		}
 		touchTarget(chipHeight)
 	})
 }

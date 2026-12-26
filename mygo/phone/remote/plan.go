@@ -126,9 +126,33 @@ type PlanRun struct {
 	Tasks []Task `json:"tasks"`
 }
 
-// PlanTasks are the tasks that cancelling or undoing a run touched.
+// PlanTasks are the tasks that cancelling or undoing a run touched. For an undo, Undone are the IDs of the tasks of the run that this
+// undo dealt with, which an undo that comes later does not deal with again, and Skipped the tasks of the run that succeeded and that
+// it does not take back, with why. A computer from before the undo told of them says neither.
 type PlanTasks struct {
-	Tasks []Task `json:"tasks"`
+	Tasks   []Task        `json:"tasks"`
+	Undone  []int         `json:"undone,omitempty"`
+	Skipped []PlanSkipped `json:"skipped,omitempty"`
+}
+
+// The reasons that the undo of a plan does not take back a task that succeeded (PlanSkipped.Reason). A computer that is newer may
+// give another: the client then shows its Message.
+const (
+	// PlanSkipUnknown is that what was there before the task was not read, so that what to put back is not known.
+	PlanSkipUnknown = "unknown"
+	// PlanSkipAmbiguous is an installation that did not add exactly one version, so that which of them is the plan's is not known.
+	PlanSkipAmbiguous = "ambiguous"
+	// PlanSkipInvalid is a name that vfox does not take, which Message says in vfox's own words.
+	PlanSkipInvalid = "invalid"
+)
+
+// PlanSkipped is a task of a run that succeeded and that its undo does not take back, as a wrong guess of what to put back would
+// take away what the person had. Line is its command, and Message, which the computer writes in English, says why in words.
+type PlanSkipped struct {
+	Task    int    `json:"task"`
+	Line    string `json:"line"`
+	Reason  string `json:"reason"`
+	Message string `json:"message,omitempty"`
 }
 
 type planRequest struct {
@@ -155,8 +179,8 @@ func (c *Client) CancelPlan(ctx context.Context, id string) ([]Task, error) {
 	return answer.Tasks, err
 }
 
-// UndoPlan queues what takes back what the tasks of the run did (POST /api/plan/undo).
-func (c *Client) UndoPlan(ctx context.Context, id string) ([]Task, error) {
-	answer, err := result[PlanTasks](ctx, c, http.MethodPost, "/api/plan/undo", nil, planRunRequest{ID: id})
-	return answer.Tasks, err
+// UndoPlan queues what takes back what the tasks of the run did (POST /api/plan/undo), and answers the tasks that it queued, those of
+// the run that it dealt with, and those that it does not take back. A run with no task left to deal with is refused with 409.
+func (c *Client) UndoPlan(ctx context.Context, id string) (PlanTasks, error) {
+	return result[PlanTasks](ctx, c, http.MethodPost, "/api/plan/undo", nil, planRunRequest{ID: id})
 }

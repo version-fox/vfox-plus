@@ -822,6 +822,7 @@ func dirtyNames(svc *Service) []string {
 	}
 	add("settings", svc.settings.dirty)
 	add("web", svc.web.dirty)
+	add("devices", svc.devices.dirty)
 	add("inventory", svc.inventory.dirty)
 	add("tasks", svc.tasks.dirty)
 	for id, e := range svc.task.entries {
@@ -856,6 +857,7 @@ func dirtyNames(svc *Service) []string {
 
 func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 	d := newDesktop(t)
+	d.devices = pairedDevices()
 	svc := paired(t, d)
 	startRun(t, svc)
 	waitFor(t, "the event stream", func() bool { return d.openStreams() == 1 })
@@ -868,6 +870,7 @@ func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 		loaded(t, func() Resource[string] { return svc.TaskLog(1) })
 		loaded(t, svc.Inventory)
 		loaded(t, svc.Web)
+		loaded(t, svc.Devices)
 		loaded(t, svc.Settings)
 		loaded(t, func() Resource[remote.DoctorReport] { return svc.Doctor("", "") })
 		loaded(t, func() Resource[*remote.Profile] { return svc.Profile("nodejs") })
@@ -880,7 +883,7 @@ func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 	}
 	reloadAll()
 	all := []string{
-		"aliases:nodejs", "detection:nodejs", "doctor:|", "info:nodejs", "inventory", "log:1",
+		"aliases:nodejs", "detection:nodejs", "devices", "doctor:|", "info:nodejs", "inventory", "log:1",
 		"pictures", "profile:nodejs", "projects", "settings", "task:1", "tasks", "versions:nodejs|", "web",
 	}
 	for _, tt := range []struct {
@@ -893,7 +896,7 @@ func TestEventsMarkOnlyWhatTheyName(t *testing.T) {
 		}},
 		{remote.EventVfox, []string{"detection:nodejs", "doctor:|", "inventory", "pictures", "projects"}},
 		{remote.EventProjects, []string{"pictures", "projects"}},
-		{remote.EventWeb, []string{"web"}},
+		{remote.EventWeb, []string{"devices", "web"}},
 		{remote.EventSettings, []string{"doctor:|", "settings"}},
 		{remote.EventHello, all},
 	} {

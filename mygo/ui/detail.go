@@ -66,9 +66,11 @@ type detailState struct {
 	view  *mui.Store[detailView]
 	stops []func()
 	// scroll is where the list of the details is scrolled to, and places where it was in each of the versions installed,
-	// those to download and the options, which it goes back to.
-	scroll *mui.ScrollState
-	places map[string]float32
+	// those to download and the options, which it goes back to: restore is what the view that shows them brings it back with, as the tab
+	// that it swaps to grows in, and is nil where no view shows them.
+	scroll  *mui.ScrollState
+	places  map[string]float32
+	restore *placeRestore
 }
 
 // detailView is what the details show of the controller of a plugin.
@@ -177,29 +179,32 @@ func (a *App) browse(d *detailState) {
 
 // modeOrder is the order of what the list of the details shows, which the rows that come in follow: they come from the end where
 // what is shown now comes after what was shown, and from the start where it comes before.
-var modeOrder = map[string]int{tabInstalled: 0, tabOptions: 1, "browsing": 2}
+var modeOrder = map[string]int{tabInstalled: 0, tabOptions: 1, modeBrowsing: 2}
 
-// detailRow is a row of the list of the details: of what is above the versions, a version installed or to download, the
-// options, or the room at the end.
+// modeBrowsing is what the list of the details shows while it shows the versions to download, in place of the tabs.
+const modeBrowsing = "browsing"
+
+// detailRow is a row of the list of the details: of what is above the versions, the tab that is shown (the versions installed or
+// the options), a version to download, or the room at the end.
 type detailRow struct {
 	kind string
 	key  string
 }
 
-// The kinds of the rows of the details.
+// The kinds of the rows of the details. The tab that is shown is one row, and not a row for each version or option: a row that
+// leaves a virtual list is gone at once, whereas what is inside a row, a part that goes with its room collapsing
+// (kit.CollapseRoom), is there until it has collapsed (detailTab).
 const (
 	rowHeader       = "header"
 	rowAdd          = "add"
 	rowTabs         = "tabs"
 	rowDownload     = "download"
-	rowNoVersions   = "empty"
-	rowInstalled    = "installed"
+	rowTab          = "tab"
 	rowActions      = "actions"
 	rowStatus       = "status"
 	rowToolbar      = "toolbar"
 	rowNoneMatching = "no-match"
 	rowAvailable    = "available"
-	rowOptions      = "options"
 	rowEnd          = "end"
 )
 
@@ -259,17 +264,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 			if view.HasEffective {
 				list = append(list, detailRow{kind: rowTabs})
 			}
-			if d.tab.Get() == tabOptions {
-				list = append(list, detailRow{kind: rowOptions})
-				break
-			}
-			versions := a.sdkOf(d).Versions
-			if len(versions) == 0 {
-				list = append(list, detailRow{kind: rowNoVersions})
-			}
-			for _, version := range versions {
-				list = append(list, detailRow{kind: rowInstalled, key: version})
-			}
+			list = append(list, detailRow{kind: rowTab})
 		}
 		return append(list, detailRow{kind: rowEnd})
 	}, sameRows)
@@ -294,7 +289,7 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 	// The versions installed, those to download and the options are each where they were left.
 	mode := func() string {
 		if d.browsing.Get() {
-			return "browsing"
+			return modeBrowsing
 		}
 		return d.tab.Get()
 	}
@@ -303,19 +298,40 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 	// tabs lead the way: those of the tab after come from the end, those of the tab before from the start.
 	var arrival pages.Arrival
 	side := float32(1)
+	// The place of the list is put back as the tab comes: while the tab grows in, it is asked for in each frame (placeRestore.begin), as the
+	// page that the list holds is not as tall as it will be until the room has grown; the versions to download, and the tab that comes back
+	// from them, are there with all their rows in the first frame, and it is asked for once.
+	restore := newPlaceRestore(d.scroll)
+	d.restore = restore
+	// The details stay as the page is left: what they kept of the view would hold on to its list.
+	mui.OnCleanup(func() {
+		if d.restore == restore {
+			d.restore = nil
+		}
+	})
 	mui.Watch(mode, func(now, before string) {
 		if before == "" {
 			return
 		}
-		d.places[before] = d.scroll.Y()
-		d.scroll.ScrollTo(0, d.places[now])
+		d.places[before] = restore.place()
+		if now == modeBrowsing || before == modeBrowsing {
+			restore.once(d.places[now])
+		} else {
+			restore.begin(d.places[now])
+		}
 		side = 1
 		if modeOrder[now] < modeOrder[before] {
 			side = -1
 		}
 	})
 	var width listWidth
-	width.sized(mui.List(rows, func(row detailRow) detailRow { return row }, func(row detailRow, _ mui.ListRow) {
+	var list *mui.ListElement[detailRow, detailRow]
+	// The rows of the versions installed scroll the list by what those above what shows turn out to be taller or shorter (nearRows).
+	scrollBy := func(dy float32) { list.ScrollBy(dy) }
+	list = mui.List(rows, func(row detailRow) detailRow { return row }, func(row detailRow, lr mui.ListRow) {
+		// The wheel, a touchpad or a finger over a row takes the place of the list from the restore. A list is a scroll container, which takes
+		// the wheel itself and cannot be given a handler for it, so the rows hear it first; the keys and the presses are heard below.
+		lr.Element().OnScroll(restore.scrolled)
 		width.wide(func() {
 			switch row.kind {
 			case rowHeader:
@@ -326,34 +342,14 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 				a.detailTabs(k, d)
 			case rowDownload:
 				a.downloadHeader(k, d)
-			case rowNoVersions:
-				mui.Column().Children(func() {
-					a.detectedSection(k, d)
-					kit.StatusMessage(k, func() kit.StatusSpec {
-						return kit.StatusSpec{
-							Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty"),
-							Actions: []func(){func() {
-								kit.Button(k, func() kit.ButtonSpec {
-									return kit.ButtonSpec{
-										ID: "browse", Kind: kit.FilledButton, Icon: "install", Label: a.T("sdkBrowseVersions"),
-										OnClick: func() { a.browse(d) },
-									}
-								})
-							}},
-						}
-					}).Style(s.MinHeight(300))
-				})
-			case rowInstalled:
-				arrival.Hold(k, mui.Untrack(mode), side, func() {
-					a.installedVersionRow(k, d, row.key, func() kit.Position { return position(row) }, func() bool { return !arrival.Open() }).
-						Style(s.Margin(0, gapXL, hairline, gapXL))
-				})
+			case rowTab:
+				a.detailTab(k, d, &arrival, mode, func() float32 { return side }, scrollBy)
 			case rowActions:
 				a.availableActions(k, d)
 			case rowStatus:
 				a.versionsStatus(k, d)
 			case rowToolbar:
-				a.availableToolbar(k, d)
+				a.availableToolbar(k, d, func() int { return len(visible.Get()) })
 			case rowNoneMatching:
 				a.noMatchingVersion(k, d)
 			case rowAvailable:
@@ -371,13 +367,73 @@ func (a *App) detailView(k kit.Ctx, name string, onBack func()) {
 					a.availableVersionRow(k, d, version, func() kit.Position { return position(row) }).
 						Style(s.Margin(0, gapXL, hairline, gapXL))
 				})
-			case rowOptions:
-				arrival.Hold(k, mui.Untrack(mode), side, func() { a.optionsBody(k, d) })
 			default:
 				kit.Gap(k, 0, gapXL)
 			}
 		})
-	}).Style(s.Grow(1)).TrackScroll(d.scroll))
+	}).Style(s.Grow(1))
+	// How tall the rows are together tells how far the room of the tab has grown, as how far the list scrolls does not while they are not as
+	// tall as its window; and a key that scrolls it, or a press that may start the drag of its bar, takes the place from the restore too.
+	restore.content = list.ContentHeight
+	width.sized(list.TrackScroll(d.scroll).OnKey(restore.keyed).OnPressInside(restore.pressed))
+}
+
+// detailTab is the tab that is shown, the versions installed or the options: one row of the list of the details, with each tab in a
+// part of its own that takes the room of its content. The tab that goes collapses out, drawn as it was and clipped to what is left of
+// its room, as the tab that comes grows in, the rows after them following, so that the page does not jump as the tabs swap
+// (kit.CollapseRoom). The list drops a row that goes at once, as it does a row of the versions to download, whatever the row says
+// of its exit, which is why each tab is not a row of its own; the rows of the tab come in on their turns, from the side that the tab
+// is on (pages.Arrival).
+func (a *App) detailTab(k kit.Ctx, d *detailState, arrival *pages.Arrival, mode func() string, side func() float32, scrollBy func(dy float32)) {
+	mui.Column().Children(func() {
+		mui.Show(func() bool { return d.tab.Get() != tabOptions }, func() {
+			mui.Column().Style(kit.CollapseRoom(k)).Children(func() { a.installedTab(k, d, arrival, mode, side, scrollBy) })
+		})
+		mui.Show(func() bool { return d.tab.Get() == tabOptions }, func() {
+			mui.Column().Style(kit.CollapseRoom(k)).Children(func() {
+				arrival.Hold(k, mui.Untrack(mode), side(), func() { a.optionsBody(k, d) })
+			})
+		})
+	})
+}
+
+// installedTab is the tab of the versions installed: what the plugin finds on the computer and the button that downloads a version
+// where there is none, or the versions, each with the corners that its place among them gives it.
+//
+// The tab is one row of the list of the details (detailTab), so that it collapses and grows as a whole, and a plugin may have hundreds of
+// versions: the rows are made only near what shows of them (nearRows).
+func (a *App) installedTab(k kit.Ctx, d *detailState, arrival *pages.Arrival, mode func() string, side func() float32, scrollBy func(dy float32)) {
+	versions := func() []string { return a.sdkOf(d).Versions }
+	mui.Show(func() bool { return len(versions()) == 0 }, func() {
+		mui.Column().Children(func() {
+			a.detectedSection(k, d)
+			kit.StatusMessage(k, func() kit.StatusSpec {
+				return kit.StatusSpec{
+					Icon: "install", Shape: shapes.ShapePill, Title: a.T("sdkInstalledEmpty"),
+					Actions: []func(){func() {
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID: "browse", Kind: kit.FilledButton, Icon: "install", Label: a.T("sdkBrowseVersions"),
+								OnClick: func() { a.browse(d) },
+							}
+						})
+					}},
+				}
+			}).Style(s.MinHeight(300))
+		})
+	})
+	newNearRows(versions, scrollBy, func(version string) mui.Element {
+		position := func() kit.Position {
+			list := versions()
+			return kit.PositionOf(max(slices.Index(list, version), 0), len(list))
+		}
+		// The margin of the row is the padding of what holds it, as a Placer places what it is given and no margin around it.
+		return mui.Column().Style(s.Padding(0, gapXL, hairline, gapXL)).Children(func() {
+			arrival.Hold(k, mui.Untrack(mode), side(), func() {
+				a.installedVersionRow(k, d, version, position, func() bool { return !arrival.Open() })
+			})
+		})
+	})
 }
 
 // noMatchingVersion is what the versions to download say where none matches the search: that, and, for a name that was typed,
@@ -406,10 +462,15 @@ func (a *App) noMatchingVersion(k kit.Ctx, d *detailState) {
 // detailTabs are the tabs of the details: the versions, and the options.
 func (a *App) detailTabs(k kit.Ctx, d *detailState) {
 	kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
+		// The number of the versions rolls as one is installed or removed.
+		versions := len(a.sdkOf(d).Versions)
 		return kit.ButtonGroupSpec{
 			ID: "tabs", Selected: d.tab.Get(), OnSelect: func(tab string) { a.showTab(d, tab) },
 			Segments: []kit.Segment{
-				{Value: tabInstalled, Label: a.T("sdkTabVersions", "count", len(a.sdkOf(d).Versions)), Icon: "versions"},
+				{
+					Value: tabInstalled, Label: a.T("sdkTabVersions", "count", versions), Icon: "versions",
+					Count: func() int { return versions },
+				},
 				{Value: tabOptions, Label: a.T("sdkTabOptions"), Icon: "options"},
 			},
 			MaxWidth: a.detailWidth() - 2*gapXL, Collapse: true,
@@ -500,10 +561,11 @@ func (a *App) versionsStatus(k kit.Ctx, d *detailState) {
 	})
 }
 
-// availableToolbar is what narrows the versions to download: a field that searches them, the filters, the count of those
-// that show, and the chips of the facets.
-func (a *App) availableToolbar(k kit.Ctx, d *detailState) {
+// availableToolbar is what narrows the versions to download, a field that searches them, the filters and the chips of the facets, and under
+// them, as in the web interface, how many versions show: a status that rolls its number place by place as they are narrowed.
+func (a *App) availableToolbar(k kit.Ctx, d *detailState, count func() int) {
 	controller := d.controller
+	cs := k.Colors()
 	mui.Column().Children(func() {
 		mui.Row().Style(s.Wrap(true), s.Gap(gapM), s.GapY(gapS), s.Margin(0, gapXL, gapM, gapXL)).Children(func() {
 			kit.TextField(k, func() kit.TextFieldSpec {
@@ -527,6 +589,9 @@ func (a *App) availableToolbar(k kit.Ctx, d *detailState) {
 			})
 		})
 		a.facetRow(k, d)
+		say := func() string { return a.T("availableCount", "count", count()) }
+		kit.Counted(k, say, count, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant).
+			Role(mui.RoleStatus).Style(s.Margin(0, gapXL, gapM, gapXL))
 	})
 }
 

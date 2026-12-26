@@ -15,6 +15,8 @@
 package kit
 
 import (
+	"sync/atomic"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -38,8 +40,14 @@ func (k Ctx) Colors() *Scheme { return &scheme }
 // a view's body it is read once, which Tester.Untracked reports.
 func (k Ctx) Theme() *Theme { return k.Env.theme.Get() }
 
-// TextScale is how many times larger than usual the theme sets text, which a binding follows as it follows Theme.
-func (k Ctx) TextScale() float32 { return k.Env.theme.Get().TextScale }
+// TextScale is how many times larger than usual the theme sets text, which a binding follows as it follows Theme, but for a flow of colours,
+// whose theme is another one in each of its frames and whose size of text is the same: the binding runs again as the size changes.
+func (k Ctx) TextScale() float32 {
+	if scale := k.Env.scale; scale != nil {
+		return scale.Get()
+	}
+	return k.Env.theme.Get().TextScale
+}
 
 // Color is the colour of c in the theme of the window, as a function that a binding calls, which then follows the theme:
 // for a style of a page of its own, s.Background(k.Color(cs.Pane)).
@@ -110,12 +118,24 @@ type Env struct {
 	// such as the water of a map or a loading indicator; nil where nothing asks.
 	Painting func()
 
+	// theme is the theme that the window shows: the one that was chosen, or, while the colours of the window flow to it (see
+	// themeflow.go), a copy of it in the colours between the two.
 	theme *ui.Signal[*Theme]
+	// target is the theme that the application chose last (SetTheme, SetThemes); chosen says that it chose one.
+	target *ui.Signal[*Theme]
+	chosen bool
+	// flow is the flow of the colours of the window to the chosen theme, nil while no window is made; painted says that the window
+	// painted a frame, which a theme that is chosen before it does not flow from.
+	flow    *themeFlow
+	painted atomic.Bool
 	// pair holds the themes of a window that follows the appearance of the system (SetThemes), and is empty for one whose
 	// theme the application chooses (SetTheme).
 	pair *ui.Signal[themePair]
 	// ctx is the context of the window that Window made, nil before and after.
 	ctx *ui.Context
+	// scale is the size of the text of theme, which Window makes of it for what follows the size alone (Ctx.TextScale) and not to be worked
+	// out again as the colours flow, and which is the window's own, nil before and after it.
+	scale *ui.Memo[float32]
 	// typing holds the number of the input of a text field or a search bar that has the keyboard, 0 where none has it
 	// (Typing), and inputs counts the inputs that were numbered.
 	typing *ui.Signal[int]
@@ -135,7 +155,7 @@ type Env struct {
 // NewEnv creates the environment of a window, in a theme.
 func NewEnv(theme *Theme) *Env {
 	return &Env{
-		Reg: &Registry{}, theme: ui.NewSignal(theme), pair: ui.NewSignal(themePair{}),
+		Reg: &Registry{}, theme: ui.NewSignal(theme), target: ui.NewSignal(theme), pair: ui.NewSignal(themePair{}),
 		Compact: ui.NewSignal(false), SnackbarRoom: ui.NewSignal[float32](0), Dock: ui.NewSignal[float32](0),
 		Software: ui.NewSignal(false),
 		dialogs:  ui.NewSignalFunc[[]*dialogEntry](nil, nil),
@@ -166,31 +186,44 @@ func (e *Env) holdInput(input ui.Element) {
 // then its own, and no shortcuts.
 func (e *Env) Typing() bool { return e.typing.Get() != 0 }
 
-// Theme is the theme of the window, read like a signal (Ctx.Theme).
+// Theme is the theme of the window, read like a signal (Ctx.Theme): the one that it shows, which is the one that was chosen
+// (Chosen) once the colours have flowed to it, and, while they flow, a copy of it in the colours between the two.
 func (e *Env) Theme() *Theme { return e.theme.Get() }
 
-// SetTheme gives the window another theme: the components take its colours, its springs and its size of text where they
-// are, and keep what they show. It is called on the main thread, as signals are written: in a handler, a Watch's apply, or
-// what is posted to it. The window then has this theme whatever the appearance of the system is, as the desktop, whose
-// settings choose between light and dark, has it.
+// Chosen is the theme that the application chose last (SetTheme, SetThemes), or the one that the environment was made with
+// where it chose none, read like a signal. The theme of the window (Theme) is the same pointer wherever the colours do not
+// flow to it, which they do not as the window takes it at once (see SetTheme).
+func (e *Env) Chosen() *Theme { return e.target.Get() }
+
+// SetTheme gives the window another theme: the components take its springs and its size of text where they are, and keep
+// what they show, and its colours flow from those that the window shows to the new ones, on the slow spring of effects, as
+// those of the web interface do: Theme is a copy of the new theme in the colours between the two (blended in OKLab, as
+// Palette.Mix does) until the flow has arrived, and then the new theme itself, the same pointer. There is no flow, and no frame
+// asked for, where the window has painted none, where this is the first theme that is chosen, where the theme moves nothing
+// (Theme.Still), where the desktop asks for less motion, or where the colours are those that the window shows: the window has
+// the new theme at once. A theme that is chosen as another one flows takes the colours on from where they are. It is called
+// on the main thread, as signals are written: in a handler, a Watch's apply, or what is posted to it. The window then has this
+// theme whatever the appearance of the system is, as the desktop, whose settings choose between light and dark, has it.
 func (e *Env) SetTheme(t *Theme) {
 	e.pair.Set(themePair{})
-	e.theme.Set(t)
+	e.choose(t)
 }
 
 // themePair is a light theme and a dark one, of a window that follows the appearance of the system.
 type themePair struct{ light, dark *Theme }
 
 // SetThemes has the window follow the appearance of the system, as the phone does: it is in light while the system is light,
-// and in dark while it is dark, and the theme of the environment (Theme) is the one that it is in. It is called on the main
-// thread, as SetTheme is, again when what the themes depend on changes, as the size of text; light and dark must not be nil.
+// and in dark while it is dark, and the theme of the environment (Theme) is the one that it is in, which its colours flow to
+// as the system changes its appearance, as they do for SetTheme. It is called on the main thread, as SetTheme is, again when
+// what the themes depend on changes, as the size of text; light and dark must not be nil.
 func (e *Env) SetThemes(light, dark *Theme) {
 	e.pair.Set(themePair{light: light, dark: dark})
-	// Until the window says which it is in, the theme stays of the same appearance.
-	if e.theme.Peek().Dark {
-		e.theme.Set(dark)
+	// Until the window says which it is in, the theme stays of the same appearance, which the chosen theme has at once, as the
+	// theme that is shown does.
+	if e.target.Peek().Dark {
+		e.choose(dark)
 	} else {
-		e.theme.Set(light)
+		e.choose(light)
 	}
 }
 
@@ -201,9 +234,15 @@ func (e *Env) SetThemes(light, dark *Theme) {
 func (e *Env) Window(content func()) {
 	c := ui.Current()
 	e.ctx = c
+	e.scale = ui.NewMemo(func() float32 { return e.theme.Get().TextScale })
 	ui.OnCleanup(func() {
 		if e.ctx == c {
-			e.ctx = nil
+			// A window that is closed while the colours flow takes nothing of the flow along: the environment keeps the theme that was chosen, not
+			// one half way to it, which a window that is made on the environment would otherwise show until another theme was chosen.
+			e.endFlow()
+			e.theme.Set(e.target.Peek())
+			e.ctx, e.flow, e.scale = nil, nil, nil
+			e.painted.Store(false)
 		}
 	})
 	e.followTheme(c)
@@ -213,6 +252,9 @@ func (e *Env) Window(content func()) {
 		if cpu := !accelerated(p); cpu != software.Peek() {
 			c.Post(func() { software.Set(cpu) })
 		}
+		// The window shows its theme from the first frame on, which a theme that is chosen from then on flows from. Painting may be
+		// done off the main thread.
+		e.painted.Store(true)
 		e.PaintsAgain()
 	})
 	content()
@@ -224,22 +266,19 @@ func (e *Env) Window(content func()) {
 // tests of what scales say that a GPU paints them.
 var accelerated = (*ui.Painter).Accelerated
 
-// followTheme keeps the theme of mygo's own widgets in the window of c in step with the theme of the environment: the
-// theme the application chose (SetTheme), or the two between which mygo chooses as the appearance of the system changes
-// (SetThemes), whose choice the theme of the environment then follows.
+// followTheme keeps the theme of mygo's own widgets in the window of c in step with the theme that the application chose
+// (SetTheme), or the two between which mygo chooses as the appearance of the system changes (SetThemes), whose choice the
+// theme of the environment then follows; and shows the colours that flow to the chosen theme (themeflow.go).
 func (e *Env) followTheme(c *ui.Context) {
+	e.flow = &themeFlow{progress: ui.NewAnimated(1, ui.Smooth)}
+	// The widgets of mygo follow the chosen theme, and not the one that is shown: they take it once as a flow starts, where the
+	// shown theme changes in each of its frames, which would make mygo resolve its styles again in each of them.
 	ui.Watch(func() themeChoice {
 		if pair := e.pair.Get(); pair.light != nil {
 			return themeChoice{pair: pair}
 		}
-		return themeChoice{one: e.theme.Get()}
-	}, func(choice, _ themeChoice) {
-		if choice.one != nil {
-			c.SetTheme(choice.one.UI())
-			return
-		}
-		c.SetThemes(choice.pair.light.UI(), choice.pair.dark.UI())
-	})
+		return themeChoice{one: e.target.Get()}
+	}, func(themeChoice, themeChoice) { e.applyTheme(c) })
 	ui.Watch(func() *Theme {
 		pair := e.pair.Get()
 		switch {
@@ -251,9 +290,10 @@ func (e *Env) followTheme(c *ui.Context) {
 		return pair.light
 	}, func(t, _ *Theme) {
 		if t != nil {
-			e.theme.Set(t)
+			e.choose(t)
 		}
 	})
+	ui.Watch(e.flow.progress.Get, func(progress, _ float32) { e.step(progress) })
 	// How much the window moves follows the theme too.
 	ui.Watch(func() ui.MotionSetting { return e.theme.Get().Setting }, func(setting, _ ui.MotionSetting) { c.SetMotion(setting) })
 }

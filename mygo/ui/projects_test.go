@@ -177,7 +177,7 @@ func TestAProjectThatAsksForAPathOffersNoInstallOfIt(t *testing.T) {
 	ta.mustText("gradle x?/../../../../Documents")
 	ta.mustText("Refused: with a path as a name or version, vfox could delete other folders")
 	ta.mustText("Refused: vfox takes no such plugin name or version")
-	ta.mustText("Install missing (1)")
+	ta.mustSay("Install missing (1)")
 	for _, n := range ta.nodes() {
 		if n.Role == kit.RoleButton && n.Name == "Install" && (n.Scope == "gradle x?/../../../../Documents" || n.Scope == "nodejs -x") {
 			t.Errorf("%s offers Install", n.Scope)

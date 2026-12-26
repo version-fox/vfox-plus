@@ -257,7 +257,10 @@ func systemChips(k kit.Ctx, sources func() []systemSource, source func() string,
 			kit.FilterChip(k, func() kit.ChipSpec {
 				s := at()
 				return kit.ChipSpec{
-					ID: "source/" + id, Label: tr("phoneSystemSourceChip", "name", s.label, "count", s.count),
+					// The number rolls as the scan finds another install that the source made. The name is the source's own and may hold digits,
+					// as `jdk21` does: where it writes the count too, the words cannot tell which number is the count, and the chip is a plain
+					// label (kit.SplitNumber).
+					ID: "source/" + id, Label: tr("systemSourceChip", "name", s.label, "count", s.count), Count: func() int { return at().count },
 					Selected: source() == id,
 					OnClick: func() {
 						if ui.Untrack(source) == id {
@@ -271,12 +274,14 @@ func systemChips(k kit.Ctx, sources func() []systemSource, source func() string,
 		})
 		ui.Show(folds, func() {
 			kit.Button(k, func() kit.ButtonSpec {
-				label, icon := tr("systemMoreSources", "count", len(sources())-len(shown())), "expandMore"
+				hidden := func() int { return len(sources()) - len(shown()) }
+				label, icon := tr("systemMoreSources", "count", hidden()), "expandMore"
 				if choice.allSources.Get() {
 					label, icon = tr("systemFewerSources"), "expandLess"
 				}
 				return kit.ButtonSpec{
-					ID: "sourcesFold", Kind: kit.TextButton, Icon: icon, Label: label,
+					// The number rolls as the scan finds another source; the label that says fewer says no number, and is a plain label.
+					ID: "sourcesFold", Kind: kit.TextButton, Icon: icon, Label: label, Count: hidden,
 					OnClick: func() { choice.allSources.Set(!choice.allSources.Peek()) },
 				}
 			})
@@ -620,7 +625,8 @@ func (r *Root) systemToolbar(k kit.Ctx, choice *systemChoice, picks func() []sys
 	link := func() kit.ButtonSpec {
 		return kit.ButtonSpec{
 			ID: "systemLinkSelected", Kind: kit.FilledButton, Icon: "link",
-			Label: tr("systemLinkSelected", "count", count.Get()), Disabled: len(picks()) == 0,
+			// The number rolls as an install is picked or put back, and keeps what it said while the toolbar closes (count).
+			Label: tr("systemLinkSelected", "count", count.Get()), Count: count.Get, Disabled: len(picks()) == 0,
 			OnClick: func() {
 				r.confirmLinkSelected(env, picks(), func() { choice.selected.Clear() })
 			},

@@ -508,6 +508,56 @@ func TestThePauseMovesTheEntranceWithIt(t *testing.T) {
 	}
 }
 
+// The age of a region is the time that the window has shown it, and a pause is not that time: a window that loses the focus in the
+// middle of the entrance of the map comes back to the water where it was (Pulse.Age is what the reveal of the water is a function
+// of), and not to the water at the end of its reveal, which an age that counted the pause would give it. It holds while the region is
+// paused, goes on from where it stopped, and ends the entrance as late as the pause was long.
+func TestThePauseIsNotCountedInTheAgeOfTheEntrance(t *testing.T) {
+	for _, pause := range []int{2_000, 5_000, 600_000} {
+		a := NewAwake(AwakeSpec{Entrance: EntranceBurst})
+		a.Advance(at(1000), false)
+		stopped := a.Advance(at(1400), false)
+		if math.Abs(stopped.Age-0.4) > 1e-9 || !stopped.Awake {
+			t.Fatalf("400 ms into the entrance: %+v", stopped)
+		}
+		a.Pause(true, at(1400))
+		for _, ms := range []int{pause / 4, pause / 2, pause - 1} {
+			if p := a.Advance(at(1400+ms), false); p.Age != stopped.Age || p.Awake {
+				t.Fatalf("a pause of %d ms, %d ms into it: %+v, the age was %v when it stopped", pause, ms, p, stopped.Age)
+			}
+		}
+		a.Pause(false, at(1400+pause))
+		if p := a.Advance(at(1400+pause), false); math.Abs(p.Age-stopped.Age) > 1e-9 || !p.Awake {
+			t.Fatalf("a pause of %d ms: the age is %+v as the window is back, it was %v when it stopped", pause, p, stopped.Age)
+		}
+		if p := a.Advance(at(1400+pause+300), false); math.Abs(p.Age-0.7) > 1e-9 {
+			t.Errorf("a pause of %d ms: the age is %v 300 ms after it, want 0.7", pause, p.Age)
+		}
+		// The entrance has the time that it has left, and the region rests as it ends, not before and not a pause later.
+		left := int(EntranceBurst.Milliseconds()) - 400
+		if !a.Awake(at(1400 + pause + left - 120)) {
+			t.Errorf("a pause of %d ms: the entrance ended before its time", pause)
+		}
+		if a.Advance(at(1400+pause+left+60), false).Awake {
+			t.Errorf("a pause of %d ms: the region is awake after its entrance", pause)
+		}
+		// The age goes on growing at rest, from where the pause left it.
+		if p := a.Advance(at(1400+pause+10_000), false); math.Abs(p.Age-(0.4+10)) > 1e-9 {
+			t.Errorf("a pause of %d ms: the age is %v 10 s after it, want 10.4", pause, p.Age)
+		}
+	}
+	// Pausing twice and going on twice change nothing: the pause that counts is the first and its end.
+	a := NewAwake(AwakeSpec{Entrance: EntranceBurst})
+	a.Advance(at(0), false)
+	a.Pause(true, at(300))
+	a.Pause(true, at(900))
+	a.Pause(false, at(3300))
+	a.Pause(false, at(5000))
+	if p := a.Advance(at(3300), false); math.Abs(p.Age-0.3) > 1e-9 {
+		t.Errorf("paused twice, and gone on twice: the age is %v, want 0.3", p.Age)
+	}
+}
+
 // With less motion nothing moves and the region is never awake, however it is touched; its energy and its tail are gone
 // when the motion comes back, and a touch is held through.
 func TestARegionThatMovesLessIsNeverAwake(t *testing.T) {

@@ -260,5 +260,5 @@ func availSourceName(version remote.AvailableVersion) string {
 
 // versionCount says how many versions there are.
 func versionCount(n int) string {
-	return tr("phoneVersionCount", "count", n)
+	return tr("availableCount", "count", n)
 }

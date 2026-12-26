@@ -103,7 +103,9 @@ const MaxNotes = 4000
 
 // Notes are the lines of the notes of the release, ready to show: the line ends of every system are the same, the comments of
 // HTML that GitHub keeps in a body are gone, so are the blank lines at the ends and every blank line after another, and what is
-// beyond MaxNotes characters is cut at a line, with a last line that says so (truncated). An empty body has none.
+// beyond MaxNotes characters is cut at a line, with a last line that says so (truncated). A first line that is longer than
+// that is itself cut, at a character: the notes of a release that is written as one line are its first characters, and not
+// none. An empty body has none.
 func (r Release) Notes() (lines []string, truncated bool) {
 	text := strings.ReplaceAll(strings.ReplaceAll(r.Body, "\r\n", "\n"), "\r", "\n")
 	for {
@@ -132,6 +134,10 @@ func (r Release) Notes() (lines []string, truncated bool) {
 		size += utf8.RuneCountInString(line)
 		if size > MaxNotes {
 			truncated = true
+			// Nothing comes before the first line, so that a cut at a line would leave no notes of a release that has them.
+			if len(lines) == 0 {
+				lines = append(lines, cutCharacters(line, MaxNotes))
+			}
 			break
 		}
 		lines = append(lines, line)
@@ -140,6 +146,18 @@ func (r Release) Notes() (lines []string, truncated bool) {
 		lines = lines[:len(lines)-1]
 	}
 	return lines, truncated
+}
+
+// cutCharacters is the first count characters of text, cut where a character ends and never inside one, without the spaces that
+// the cut leaves at its end.
+func cutCharacters(text string, count int) string {
+	for i := range text {
+		if count == 0 {
+			return strings.TrimRight(text[:i], " \t")
+		}
+		count--
+	}
+	return text
 }
 
 // NewerThan reports whether the release is newer than current: by the numbers

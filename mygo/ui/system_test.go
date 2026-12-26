@@ -78,6 +78,7 @@ func TestTheSnackBarsKeepAboveTheToolbarOfASelection(t *testing.T) {
 		t.Fatalf("no text %q on screen: %q", text, ta.texts())
 		return nil
 	}
+	// The button says its number as a counter inside its label (ButtonSpec.Count), which is the one text of the button.
 	said, bar := text("Link flutter@3.38.5: done"), text("Link 2 selected")
 	// A snack bar is at least 48 dp high, around its text.
 	if bottom := said.Rect.Y + said.Rect.H + 14; bottom > bar.Rect.Y-gapS {
@@ -474,5 +475,43 @@ func TestAnInstallOfAPluginThatWasAddedMeanwhileIsLinkedOnTheDesktop(t *testing.
 			shown = append(shown, name)
 		}
 		t.Fatalf("the other install offers %q", shown)
+	}
+}
+
+// findsInstall has the machine of the application find one install more than it found until now, and has the application scan it again.
+func (ta *testApp) findsInstall(more installs.Install) {
+	ta.t.Helper()
+	found := *ta.installs.Load()
+	with := func(root string, rules map[string][]profile.InstallRule) (installs.Machine, []installs.Install, error) {
+		machine, all, err := found(root, rules)
+		return machine, append(slices.Clone(all), more), err
+	}
+	ta.installs.Store(&with)
+	ta.app.model().System.RescanInstalls()
+}
+
+// What installed an SDK, where more than one place says so, is a list, which the language writes with its own separator, as the other
+// lists of the window.
+func TestTheSourcesOfAnInstallAreListedWithTheSeparatorOfTheLanguage(t *testing.T) {
+	for _, c := range []struct {
+		language settings.LanguagePreference
+		sources  string
+	}{
+		{settings.LanguageEnglish, "SDKMAN!, Homebrew"},
+		{settings.LanguageSimplifiedChinese, "SDKMAN!、Homebrew"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			ta := machineApp(t, testsupport.SystemRunner())
+			// openFound waits for what the page says in English, so that the language is chosen after it.
+			ta.openFound()
+			ta.inLanguage(c.language)
+			ta.settle()
+			// The plugin of this install is the first by name, so that its row is at the top of the list.
+			ta.findsInstall(installs.Install{
+				Plugin: "aaa", Sources: []string{"sdkman", "homebrew"}, Version: "1.0", Path: "/opt/aaa/1.0", Resolved: "/opt/aaa/1.0",
+			})
+			want := "/opt/aaa/1.0 · " + c.sources
+			ta.until("the install of two sources", func() bool { return ta.containing(want) > 0 })
+		})
 	}
 }

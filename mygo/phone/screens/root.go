@@ -76,6 +76,9 @@ type Root struct {
 	// that asks to trust a computer was asked for, which a dialog that is open asks about the link anew by.
 	linkText  *ui.Signal[string]
 	pairAsked *ui.Signal[int]
+	// resumed is how many times the app came back from the background (Service.Resumes), which a dialog that asked the computer
+	// for something in a call of its own, as the pairing dialog, asks again by where the going away cancelled the call.
+	resumed *ui.Signal[int]
 	// starting holds the environments that the phone asked the computer to start, and
 	// that it has not answered about yet.
 	starting *ui.Set[string]
@@ -88,8 +91,12 @@ type Root struct {
 	// quiet says that the strip says nothing yet of a connection that broke while the
 	// phone was paired; see sessionStrip.
 	quiet *ui.Signal[bool]
-	// planPicked are the plugins that the registry picked for the plan.
+	// planPicked are the plugins that the registry picked for the plan, and planRuns the plans that the phone applied and whose
+	// tasks have not all ended, which sync says the end of (announcePlans). Both are of the place that sync last saw, planPlace:
+	// another environment has another registry, and the Undo of a run acts only where the run was applied (followPlanPlace).
 	planPicked *ui.Signal[string]
+	planRuns   []planRun
+	planPlace  app.Place
 	// quietEnds takes away the timer that ends the quiet of the break before.
 	quietEnds func()
 	// overview are the choices of how the overview shows.
@@ -216,10 +223,12 @@ func New() (*Root, error) {
 	root.screenLanguage = ui.NewSignal(loadUILanguage())
 	root.linkText = ui.NewSignal("")
 	root.pairAsked = ui.NewSignal(0)
+	root.resumed = ui.NewSignal(service.Resumes())
 	root.starting = ui.NewSet[string]()
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
 	root.planPicked = ui.NewSignal("")
+	root.planPlace = service.Place()
 	root.allNotices = ui.NewSignal(false)
 	root.markButtons = map[markKey]*focusHandle{}
 	root.backs = map[string]*focusHandle{}
@@ -460,11 +469,13 @@ func (r *Root) syncOnce() {
 	}
 	r.status.Set(status)
 	r.place.Set(r.service.Place())
+	r.resumed.Set(r.service.Resumes())
 	r.screen.Set(r.app.Screen())
 	r.tab.Set(r.app.Tab())
 	page, ok := r.app.Top()
 	r.top.Set(shownPage{page: page, ok: ok})
 	r.leaveAGoneEnvironment()
+	r.followPlanPlace(r.place.Peek())
 	// The shells that the person asked to see are those of the overview of the
 	// computer.
 	if r.app.Tab() != app.TabOverview || r.service.Selected() != remote.LocalEnvironment {
@@ -559,6 +570,13 @@ func noticeTextBy(say sayer, kind app.Kind) string {
 func (r *Root) shows(scope any) bool {
 	page, ok := scope.(*pageScope)
 	return !ok || page == nil || ui.Untrack(r.router.Path) == page.path
+}
+
+// showing is shows for a binding, which follows the router by it and so runs again as
+// another page comes to show in place of that of scope, or goes.
+func (r *Root) showing(scope any) bool {
+	page, ok := scope.(*pageScope)
+	return !ok || page == nil || r.router.Path() == page.path
 }
 
 // route makes the page of one route of the router, once, as the router first shows

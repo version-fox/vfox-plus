@@ -26,7 +26,9 @@ package kit
 //     what it was (TestAControlThatNothingTouchedKeepsNoBreath), and the surfaces draw no image that they keep.
 
 import (
+	"cmp"
 	"fmt"
+	"maps"
 	"math"
 	"runtime"
 	"slices"
@@ -35,6 +37,9 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 )
 
 // The budgets of a frame.
@@ -97,21 +102,22 @@ func crowdedWindow(t *testing.T) *tested {
 	return h
 }
 
-// percentile is the time that share of the frames took less than.
-func percentile(times []time.Duration, share float64) time.Duration {
-	sorted := slices.Sorted(slices.Values(times))
-	return sorted[min(int(float64(len(sorted))*share), len(sorted)-1)]
-}
-
 // surfaceCost is what a frame costs where each frame is made by step: the frame, which runs the springs and what the controls paint,
 // and the raster of it by the software renderer, which is the processor of the Tester. Each of the two numbers is the best of the
 // attempts, as a frame that waited for a core is not a frame of the surfaces, and the 95th percentile of sixty frames is the third
 // worst of them: one busy moment of the machine of the tests (a menu once cost 16.9 ms and a switch 21.5 ms at that point, with the
-// load at 12, and 10.8 ms at most on the same code again) is not what the budget is about.
-func surfaceCost(t *testing.T, step func(h *tested, frame func())) (median, p95 time.Duration) {
+// load at 12, and 10.8 ms at most on the same code again) is not what the budget is about. The machine that the budgets are for is the
+// best of the machines that the attempts measured, as the frames are (frametime.Machine.Fastest): it is measured in each attempt, as the
+// processor may have been busy at one moment and not at the next.
+func surfaceCost(t *testing.T, step func(h *tested, frame func())) (median, p95 time.Duration, m frametime.Machine) {
 	t.Helper()
 	for attempt := range surfaceAttempts {
 		h := crowdedWindow(t)
+		if attempt == 0 {
+			m = frameMachine(t)
+		} else {
+			m = m.Fastest(frameMachine(t))
+		}
 		var times []time.Duration
 		step(h, func() {
 			start := time.Now()
@@ -119,25 +125,25 @@ func surfaceCost(t *testing.T, step func(h *tested, frame func())) (median, p95 
 			h.tester.Image()
 			times = append(times, time.Since(start))
 		})
-		if got := percentile(times, 0.5); attempt == 0 || got < median {
+		if got := frametime.Percentile(times, 0.5); attempt == 0 || got < median {
 			median = got
 		}
-		if got := percentile(times, 0.95); attempt == 0 || got < p95 {
+		if got := frametime.Percentile(times, 0.95); attempt == 0 || got < p95 {
 			p95 = got
 		}
-		if median <= surfaceMedian/2 && p95 <= surfaceP95/2 {
+		if median <= m.Budget(surfaceMedian)/2 && p95 <= m.Budget(surfaceP95)/2 {
 			break
 		}
 	}
-	return median, p95
+	return median, p95, m
 }
 
 // A frame of the window, while the pointer moves over its buttons, while a press spreads its ripple, while a field takes the focus and
-// grows its outline, while a menu opens, and while a switch is turned, costs the software renderer what the budgets say.
+// grows its outline, while a menu opens, and while a switch is turned, costs the software renderer what the budgets say: those of the
+// machine that draws it, which stretch where it is slower than the one that they were set on (frametime.Machine.Budget, up to three
+// times).
 func TestTheFramesOfTheSurfacesAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	states := []struct {
 		name string
 		run  func(h *tested, frame func())
@@ -188,16 +194,22 @@ func TestTheFramesOfTheSurfacesAreWithinTheBudgets(t *testing.T) {
 		}},
 	}
 	for _, state := range states {
-		median, p95 := surfaceCost(t, state.run)
-		t.Logf("%-36s %6.2f ms at the median, %6.2f ms at the 95th percentile", state.name, float64(median)/1e6, float64(p95)/1e6)
-		if median > surfaceMedian {
-			t.Errorf("%s: a frame costs %v at the median, over the %v of the budget", state.name, median, surfaceMedian)
+		median, p95, m := surfaceCost(t, state.run)
+		medianBudget, p95Budget := m.Budget(surfaceMedian), m.Budget(surfaceP95)
+		t.Logf("%-36s %6.2f ms at the median, %6.2f ms at the 95th percentile (%v, so that the budgets are %v and %v)",
+			state.name, float64(median)/1e6, float64(p95)/1e6, m, medianBudget, p95Budget)
+		if median > medianBudget {
+			t.Errorf("%s: a frame costs %v at the median, over the %v of the budget", state.name, median, medianBudget)
 		}
-		if p95 > surfaceP95 {
-			t.Errorf("%s: a frame costs %v at the 95th percentile, over the %v of the budget", state.name, p95, surfaceP95)
+		if p95 > p95Budget {
+			t.Errorf("%s: a frame costs %v at the 95th percentile, over the %v of the budget", state.name, p95, p95Budget)
 		}
 	}
 }
+
+// breathAllocations is how many times a frame with the breath awake may allocate on Linux: the 2 of the gradient of the light under the
+// pointer, and one more of room. Where a system allocates more than that, the allocations are traced (traceTheBreath).
+const breathAllocations = 3.0
 
 // A window at rest allocates nothing in a frame, and the frames in which a control is awake allocate what the toolkit allocates to
 // draw the light under the pointer, a gradient (two allocations a frame, of the toolkit's own, only while the pointer is over a control
@@ -241,19 +253,49 @@ func TestAnAwakeControlAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 		awake = min(awake, got)
 	}
 	t.Logf("allocations per frame on %s: %.0f at rest, %.0f with the breath awake", runtime.GOOS, rest, awake)
+	// Where the allocations are made, where there are more than Linux makes (breathAllocations): a count says how many there are and not
+	// which line of the toolkit or of the kit makes them, which is what the runners of Windows and of macOS are to tell. Linux counts 2,
+	// says nothing more, and pays nothing for it. The trace only logs: it changes neither what the test counts nor what it holds.
+	if awake > breathAllocations {
+		traceTheBreath(t, h, at)
+	}
 	if rest != 0 {
 		t.Errorf("a frame of a window at rest allocates %.0f times", rest)
 	}
 	// The kit is the same code on every system, with no build tag, and a frame of it allocates 2 times on Linux, the gradient. On the
 	// runners of Windows and of macOS the frame was found to allocate 8 and 10 times (the toolkit that draws it, or the system that
-	// draws the text of it, which are not the kit's: the allocations have not been traced), so their limit is those with some room
-	// for the system, and what the breath itself would allocate in each frame, a closure or a slice, is looked for on Linux.
-	limit := 3.0
+	// draws the text of it, which are not the kit's: the trace above says which lines make them), so their limit is those with some
+	// room for the system, and what the breath itself would allocate in each frame, a closure or a slice, is looked for on Linux.
+	limit := breathAllocations
 	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
 		limit = 16
 	}
 	if awake > limit {
 		t.Errorf("a frame with the breath awake allocates %.0f times on %s, where the gradient of the light under the pointer takes 2 (and the limit is %.0f)", awake, runtime.GOOS, limit)
+	}
+}
+
+// traceTheBreath logs where the allocations of 41 frames of the awake breath are made, by the line of the toolkit or of the kit that asks
+// for each (testsupport.Allocations), the most of them first: the pointer comes to the button again, as it does for the count, and the
+// frames that follow are the breath and nothing else. It is for the system whose frames allocate more than the gradient of the light,
+// and is not run on Linux, where they do not.
+func traceTheBreath(t *testing.T, h *tested, at func(dx float32) ui.Point) {
+	t.Helper()
+	const frames = 41
+	h.tester.MoveTo(at(0))
+	h.tester.MoveTo(at(1))
+	h.tester.Advance(50 * time.Millisecond)
+	before := h.tester.Stats().Frames
+	sites := testsupport.Allocations(func() {
+		for range frames {
+			h.tester.Advance(0)
+		}
+	})
+	t.Logf("the breath allocated %d times in %d frames that were drawn of %d, at these lines:", sites.Total(), h.tester.Stats().Frames-before, frames)
+	for _, site := range slices.SortedFunc(maps.Keys(sites), func(a, b string) int {
+		return cmp.Or(cmp.Compare(sites[b], sites[a]), cmp.Compare(a, b))
+	}) {
+		t.Logf("%6d  %s", sites[site], site)
 	}
 }
 

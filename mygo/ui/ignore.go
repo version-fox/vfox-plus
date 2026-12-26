@@ -140,8 +140,10 @@ func (a *App) ignoredSection(k kit.Ctx, model *state.EnvModel) {
 					if open.Get() {
 						icon = "expandLess"
 					}
+					ignored := count()
 					return kit.ButtonSpec{
-						ID: "ignored-findings", Kind: kit.TextButton, Icon: icon, Label: a.T("findingsIgnored", "count", count()),
+						ID: "ignored-findings", Kind: kit.TextButton, Icon: icon, Label: a.T("findingsIgnored", "count", ignored),
+						Count:   func() int { return ignored },
 						OnClick: func() { open.Set(!open.Peek()) },
 					}
 				})

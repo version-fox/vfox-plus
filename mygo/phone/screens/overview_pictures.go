@@ -46,9 +46,9 @@ const (
 )
 
 // activityHeader is the title of the work that the computer runs, with the button
-// that shows all tasks. It comes in as one part of its page (overview_motion.go).
-func (r *Root) activityHeader(k kit.Ctx, in *arrivals) {
-	in.rise(k, kit.GroupHeader(k, msg("overviewActivity"), func() {
+// that shows all tasks. It comes in as one part of its page (kit.Arrivals).
+func (r *Root) activityHeader(k kit.Ctx, in *kit.Arrivals) {
+	in.Rise(k, kit.GroupHeader(k, msg("overviewActivity"), func() {
 		r.allTasksButton(k)
 	}).Style(s.Align(s.Center)))
 }
@@ -70,9 +70,9 @@ func stageWords() picture.StageWords {
 // task that it shows chooses (picture.FamilyModes) and which opens the list of tasks,
 // and, under the conveyor, the stages of the installation that it shows. It follows
 // pictured. The picture has a pose of its own, as it is touched: it is held by a
-// column that comes in on its turn as a part of its page (overview_motion.go).
-func (r *Root) activity(k kit.Ctx, in *arrivals, pictured func() scene.Picture) {
-	in.block(k, func() {
+// column that comes in on its turn as a part of its page (kit.Arrivals.Block).
+func (r *Root) activity(k kit.Ctx, in *kit.Arrivals, pictured func() scene.Picture) {
+	in.Block(k, func() {
 		picture.Activity(k, func() picture.ActivitySpec {
 			p := pictured()
 			return picture.ActivitySpec{

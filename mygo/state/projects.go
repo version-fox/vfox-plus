@@ -23,8 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -61,6 +59,62 @@ func (r ProjectRef) Name() string {
 		return name
 	}
 	return r.Path
+}
+
+// NamesApart are the names that tell the projects in the folders apart, in the order of the folders: the name of each (see
+// ProjectRef.Name) and, for projects of one name (`~/a/app` and `~/b/app`), the folders that hold it after the name, as few of them
+// as make the projects differ and all of them where no fewer do ("app · a", "app · x/a"). A list that shows the bare names of two such
+// projects shows one twice, which a menu that asks the person to pick one of them must not do. It reads no folder: the paths are all
+// that it knows. The web interface says the names the same way (namesApart of project-model.ts), and each keeps the cases of the other.
+func NamesApart(paths []string) []string {
+	names := make([]string, len(paths))
+	named := map[string][]int{}
+	for at, path := range paths {
+		names[at] = ProjectRef{Path: path}.Name()
+		named[names[at]] = append(named[names[at]], at)
+	}
+	// The projects of one name are told apart among themselves, and those of another name are no concern of theirs.
+	for _, same := range named {
+		if len(same) < 2 {
+			continue
+		}
+		holders := make([][]string, len(same))
+		deepest := 0
+		for one, at := range same {
+			holders[one] = foldersHolding(paths[at])
+			deepest = max(deepest, len(holders[one]))
+		}
+		for depth := 1; depth <= deepest; depth++ {
+			tails := make([]string, len(same))
+			distinct := map[string]struct{}{}
+			for one, held := range holders {
+				tails[one] = strings.Join(held[max(0, len(held)-depth):], "/")
+				distinct[tails[one]] = struct{}{}
+			}
+			// The folders that are nearest are enough where they differ in each project; where no number of them does, all are said,
+			// and the project that no folder holds says none.
+			if depth < deepest && len(distinct) < len(tails) {
+				continue
+			}
+			for one, at := range same {
+				if tails[one] != "" {
+					names[at] += " · " + tails[one]
+				}
+			}
+			break
+		}
+	}
+	return names
+}
+
+// foldersHolding are the folders that hold the folder at path, from the root: "/work/a/app" is held by "work" and "a". Either
+// separator divides a path, as a computer with Windows takes both, and a run of them, or one at the end, divides nothing more.
+func foldersHolding(path string) []string {
+	parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) == 0 {
+		return nil
+	}
+	return parts[:len(parts)-1]
 }
 
 // ProjectTool is a version that a project asks for, and how vfox answers it.
@@ -133,8 +187,9 @@ func (p Project) Missing() int {
 // ErrNoDirectory reports that the folder of a project is not there.
 var ErrNoDirectory = errors.New("the folder is not there")
 
-// ErrNotAbsolute reports that a folder is not named by an absolute path.
-var ErrNotAbsolute = errors.New("a project folder needs an absolute path")
+// ErrNotAbsolute reports that a folder is not named by an absolute path: the error of settings.CleanFolder, which adding a
+// project and the import of the settings both clean a folder by.
+var ErrNotAbsolute = settings.ErrNotAbsolute
 
 // ProjectsController keeps the projects of one environment and what vfox says of
 // each. Its listeners are told when the list changes, and when what vfox says of
@@ -156,12 +211,14 @@ const (
 	forgottenFor = 10 * time.Minute
 )
 
-// forgottenProject is a project that was removed, when, and where it was in the
-// list of those that the person added.
+// forgottenProject is a project that was removed, when, where it was in the
+// list of those that the person added, and the group that it was in, by name,
+// empty for none.
 type forgottenProject struct {
 	folder string
 	at     time.Time
 	index  int
+	group  string
 }
 
 // now is the time of the clock of the workspace, which tests set: that of the wall clock, without the reading of the
@@ -192,27 +249,27 @@ func (c *ProjectsController) Forgotten(folder string) (string, bool) {
 	return c.forgotten[i].folder, true
 }
 
-// removedAt is where the project in folder was in the list, if it was removed
-// lately, which is where its removal is undone to.
-func (c *ProjectsController) removedAt(folder string) (int, bool) {
+// removedAt is where the project in folder was in the list, and the group that it
+// was in, if it was removed lately, which is where its removal is undone to.
+func (c *ProjectsController) removedAt(folder string) (index int, group string, removed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	for _, f := range c.forgotten {
 		if f.folder == folder && now.Sub(f.at) <= forgottenFor {
-			return f.index, true
+			return f.index, f.group, true
 		}
 	}
-	return 0, false
+	return 0, "", false
 }
 
-// forget remembers that the project in folder, which was at index, was removed,
-// so that its removal can be undone.
-func (c *ProjectsController) forget(folder string, index int) {
+// forget remembers that the project in folder, which was at index and in the group
+// called group (empty for none), was removed, so that its removal can be undone.
+func (c *ProjectsController) forget(folder string, index int, group string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
-	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now(), index: index})
+	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now(), index: index, group: group})
 	if extra := len(c.forgotten) - maxForgotten; extra > 0 {
 		c.forgotten = slices.Clone(c.forgotten[extra:])
 	}
@@ -294,7 +351,7 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	folder, err = cleanFolder(goos, folder)
+	folder, err = settings.CleanFolder(goos, folder)
 	if err != nil {
 		return "", err
 	}
@@ -305,9 +362,11 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 }
 
 // Keep adds the folder that Find returned to the projects, unless it is one of
-// them.
+// them. The undo of a removal (a folder that was removed lately, whoever adds it
+// again) puts it back where it was in the list and in the group that it was in,
+// which may be gone since, and then it is in none.
 func (c *ProjectsController) Keep(folder string) {
-	index, undone := c.removedAt(folder)
+	index, group, undone := c.removedAt(folder)
 	c.remembered(folder)
 	if slices.ContainsFunc(c.List(), func(ref ProjectRef) bool { return ref.Path == folder }) {
 		return
@@ -323,26 +382,11 @@ func (c *ProjectsController) Keep(folder string) {
 		}
 		return current
 	})
+	if undone && group != "" {
+		// A group that was deleted since is no reason to refuse the project: it is back, in none.
+		_, _ = c.model.AddToGroup(group, folder)
+	}
 	c.NotifyListeners()
-}
-
-// cleanFolder is folder, an absolute path of a machine of goos, without what
-// does not matter in it.
-func cleanFolder(goos, folder string) (string, error) {
-	folder = strings.TrimSpace(folder)
-	if goos == "windows" {
-		// The drive of a path of Windows is no volume to the filepath of another
-		// system, where the application runs for a distribution.
-		drive := len(folder) > 2 && folder[1] == ':'
-		if filepath.VolumeName(folder) == "" && !strings.HasPrefix(folder, `\\`) && !drive {
-			return "", ErrNotAbsolute
-		}
-		return filepath.Clean(folder), nil
-	}
-	if !strings.HasPrefix(folder, "/") {
-		return "", ErrNotAbsolute
-	}
-	return path.Clean(folder), nil
 }
 
 // Remove forgets the project in folder that the user added; its files stay.
@@ -353,10 +397,10 @@ func (c *ProjectsController) Remove(folder string) {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
-	c.model.forgetInGroups(folder)
+	group := c.model.forgetInGroups(folder)
 	if added {
-		// What was removed may be put back for a while: the undo of a removal never asks.
-		c.forget(folder, index)
+		// What was removed may be put back for a while, in its place and in its group: the undo of a removal never asks.
+		c.forget(folder, index, group)
 	}
 	c.mu.Lock()
 	resource := c.resources[folder]

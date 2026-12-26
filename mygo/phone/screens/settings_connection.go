@@ -120,7 +120,7 @@ func (r *Root) settingsConnectionSection(k kit.Ctx) {
 func (r *Root) settingsRemoteItem(k kit.Ctx, web func() remote.WebState, choice *ui.Signal[asked[bool]]) kit.ListItemSpec {
 	on := func() bool { return chosenValue(choice, web().Remote) }
 	return kit.ListItemSpec{
-		ID: "remote", Leading: settingsPulsingLeading(k, "otherDevices", on), Parts: kit.PulsingParts(k, on), Title: tr("settingsRemote"),
+		ID: "remote", Leading: kit.PulsingIcon(k, "otherDevices", on), Parts: kit.PulsingParts(k, on), Title: tr("settingsRemote"),
 		OnClick: func() { r.settingsAskRemote(k, choice, web().Remote, !ui.Untrack(on)) },
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
@@ -282,7 +282,7 @@ func (r *Root) settingsLightItem(k kit.Ctx, web func() remote.WebState, choice *
 	lightNow := func() bool { return chosenValue(choice, web().Lightweight) }
 	return kit.ListItemSpec{
 		ID: "light", Title: tr("settingsLightweight"),
-		Leading:  settingsPulsingLeading(k, "lightweight", lightNow),
+		Leading:  kit.PulsingIcon(k, "lightweight", lightNow),
 		Parts:    kit.PulsingParts(k, lightNow),
 		Subtitle: tr("phoneWebLightHelp"),
 		Trailing: func() {

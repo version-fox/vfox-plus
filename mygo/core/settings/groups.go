@@ -20,6 +20,16 @@ import (
 	"strings"
 )
 
+// MaxGroupName is the longest name of a group, in characters. The groups that the person makes are held to it, and so are
+// those that an import brings in.
+const MaxGroupName = 48
+
+// MaxGroupVersions is how many versions a group holds, one for each plugin: far more than a person keeps in one, and what bounds
+// what another device, or a file that is imported, may have the group hold. The versions that are set, those that an undo puts back
+// and those that an import brings in are all held to it, and state.MaxGroupVersions is this constant, and no other that has to be
+// kept equal to it.
+const MaxGroupVersions = 100
+
 // A ProjectGroup is projects that the user keeps on the same versions: the versions
 // of its SDKs are those of every project in it. Changing a version of the group uses
 // it in each of its projects (`vfox use --project`); the group itself only

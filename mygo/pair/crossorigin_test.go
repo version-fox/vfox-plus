@@ -151,6 +151,7 @@ func TestEveryRequestThatChangesSomethingRefusesAPageOfAnotherSite(t *testing.T)
 		"/api/groups":                           {{path: "/api/groups", changes: []string{http.MethodPost, http.MethodPut, http.MethodDelete}}},
 		"/api/groups/members":                   {{path: "/api/groups/members", changes: []string{http.MethodPut, http.MethodDelete}}},
 		"/api/groups/use":                       {{path: "/api/groups/use", changes: post}},
+		"/api/groups/versions":                  {{path: "/api/groups/versions", changes: put}},
 		"/api/plan":                             {{path: "/api/plan", changes: post}},
 		"/api/plan/apply":                       {{path: "/api/plan/apply", changes: post}},
 		"/api/plan/cancel":                      {{path: "/api/plan/cancel", changes: post}},

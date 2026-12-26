@@ -102,10 +102,14 @@ type VfoxTask struct {
 	// taken is the value and project link option that the command actually took
 	// away, read while the task held the locks and before vfox started. An Undo
 	// writes this back rather than what a page showed before it was refreshed.
-	taken        TakenValue
-	takenKnown   bool
-	takenReady   bool
-	takenDone    chan struct{}
+	taken      TakenValue
+	takenKnown bool
+	takenReady bool
+	takenDone  chan struct{}
+	// watch asks the queue to read the installed SDKs of the environment before the command starts and once it has succeeded,
+	// with the locks held (see TaskView.EnqueueWatched), and around is what it read; the mutex of the task guards it.
+	watch        bool
+	around       InstalledAround
 	lane         *lane
 	maxLogLines  int
 	keptLogLines int
@@ -185,6 +189,47 @@ func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, lo
 // been told. That of a task that the disposal of the queue drops before it ran
 // stays open.
 func (t *VfoxTask) Done() <-chan struct{} { return t.done }
+
+// InstalledAround is what the installed SDKs of the environment were just before a watched task started and just after it
+// succeeded, as read with the locks of the task held: what the task changed, whatever a list that was loaded earlier says,
+// and whatever the name that the command was given resolves to (`latest`, `22`).
+type InstalledAround struct {
+	Before, After []core.InstalledSdk
+	// BeforeKnown and AfterKnown say that the list was read: a list that could not be read is no empty one, and what is
+	// taken back by the difference of the two is not taken back where one of them is unknown.
+	BeforeKnown, AfterKnown bool
+}
+
+// Around returns the installed SDKs that the queue read around a watched task. It is the zero value for a task that was not
+// watched, and has no After before the task has been announced as finished.
+func (t *VfoxTask) Around() InstalledAround {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.around
+}
+
+func (t *VfoxTask) setBefore(installed []core.InstalledSdk, known bool) {
+	t.mu.Lock()
+	t.around.Before, t.around.BeforeKnown = installed, known
+	t.mu.Unlock()
+}
+
+func (t *VfoxTask) setAfter(installed []core.InstalledSdk, known bool) {
+	t.mu.Lock()
+	t.around.After, t.around.AfterKnown = installed, known
+	t.mu.Unlock()
+}
+
+// finished reports whether the task has been announced as finished: its status is final, and what the queue reads of it
+// after it ended is in.
+func (t *VfoxTask) finished() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
+}
 
 // Taken is the value and project link option that the command actually took
 // away, as read under the locks before vfox started, whether it is ready, and
@@ -980,16 +1025,19 @@ type Remake func() (vfox.VfoxCommand, func(), error)
 // EnqueueWithRemake queues command like EnqueueWithFinalizer, and keeps remake
 // for Retry, which makes the command again instead of running the same one.
 func (q *TaskQueue) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
-	return q.enqueueTask(q.local, command, finalizer, remake, nil)
+	return q.enqueueTask(q.local, command, finalizer, remake, nil, false)
 }
 
 func (q *TaskQueue) enqueue(in *lane, command vfox.VfoxCommand, finalizer func()) *VfoxTask {
-	return q.enqueueTask(in, command, finalizer, nil, nil)
+	return q.enqueueTask(in, command, finalizer, nil, nil, false)
 }
 
 // enqueueTask queues command in a lane. origin is the first task of those that a
-// retry made of one another, nil for the first of them.
-func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask) *VfoxTask {
+// retry made of one another, nil for the first of them; watch has the queue read
+// the installed SDKs around the task (see VfoxTask.Around), which a task that an
+// identical one stands for does not have: that one was queued for another reason,
+// and what is read around it is not read for this one.
+func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer func(), remake Remake, origin *VfoxTask, watch bool) *VfoxTask {
 	q.mu.Lock()
 	// Nothing is pumped once the queue is disposed, so a task queued now would never run and never finish.
 	if q.IsDisposed() {
@@ -1007,7 +1055,7 @@ func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer fu
 		return task
 	}
 	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
-	task.lane, task.Environment = in, in.environment
+	task.lane, task.Environment, task.watch = in, in.environment, watch
 	if finalizer != nil {
 		task.finalizer = finalizer
 	}
@@ -1073,7 +1121,7 @@ func (q *TaskQueue) Retry(task *VfoxTask) *VfoxTask {
 	if err != nil {
 		return q.enqueueFailed(task.lane, task.Command, task.remake, task.origin, errorMessage(err))
 	}
-	return q.enqueueTask(task.lane, command, finalizer, task.remake, task.origin)
+	return q.enqueueTask(task.lane, command, finalizer, task.remake, task.origin, false)
 }
 
 // activeFrom is the task, queued or running, that is the first one of origin or a
@@ -1364,6 +1412,15 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			return
 		}
 	}
+	// What a watched task changes is told by the SDKs that are there before it and after it, read under the same locks.
+	if task.watch {
+		before, known := readInstalled(task)
+		task.setBefore(before, known)
+		if task.Status() == TaskCancelled || q.IsDisposed() {
+			task.abandon()
+			return
+		}
+	}
 	output := &taskOutput{task: task}
 	command := task.Command
 	// The command of another environment than the computer holds the locks of the
@@ -1390,6 +1447,31 @@ func (q *TaskQueue) run(task *VfoxTask) {
 		return
 	}
 	task.settle(code)
+	// The task is announced as finished once this is done, so that whoever waits for it finds both lists.
+	if task.watch && task.Status() == TaskSucceeded {
+		after, known := readInstalled(task)
+		task.setAfter(after, known)
+	}
+}
+
+// readInstalled reads the installed SDKs of the environment of task, and gives up as soon as the task is ended for good
+// (the queue is disposed of): a list that could not be read is not an empty one, which the second result says.
+func readInstalled(task *VfoxTask) ([]core.InstalledSdk, bool) {
+	type answer struct {
+		installed []core.InstalledSdk
+		err       error
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		installed, err := task.lane.cli.WithContext(task.ctx).InstalledSdks()
+		answered <- answer{installed, err}
+	}()
+	select {
+	case got := <-answered:
+		return got.installed, got.err == nil
+	case <-task.ctx.Done():
+		return nil, false
+	}
 }
 
 // announce tells the listeners that task has finished.

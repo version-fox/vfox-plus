@@ -312,7 +312,7 @@ func TestTheToolchainOpensAPluginNextToTheListAndTheChoiceOfTheUserWins(t *testi
 	ta := defaultApp(t)
 	ta.button("Toolchain")
 	// Nothing was chosen: the first plugin that has a version in use is open, and is the one that the list marks.
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	ta.until("the details of maven", func() bool { return ta.app.pages.detail != nil && ta.app.pages.detail.name == "maven" })
 	if ta.app.shell.selectedSdk.Peek() != "" {
 		t.Errorf("the page opens a plugin without making it the choice: %q", ta.app.shell.selectedSdk.Peek())
@@ -330,7 +330,7 @@ func TestTheRailNavigatesBetweenThePages(t *testing.T) {
 		{"Projects", "No projects yet"}, {"Toolchain", "Versions (2)"}, {"Settings", "Appearance"}, {"Overview", "In use"},
 	} {
 		ta.button(page[0])
-		ta.mustText(page[1])
+		ta.mustSay(page[1])
 	}
 	// The registry of the plugins is a page of the toolchain, which its back button returns to.
 	ta.openRegistry()
@@ -338,16 +338,16 @@ func TestTheRailNavigatesBetweenThePages(t *testing.T) {
 	ta.settle()
 	ta.mustText("Add from source…")
 	ta.button("Back")
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	// So does choosing the toolchain in the rail.
 	ta.openRegistry()
 	ta.button("Toolchain")
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	// The list of the tasks is over the page that it was opened from.
 	ta.openTasks()
 	ta.mustText("Nothing is running")
 	ta.button("Back")
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	// The menu button shows the labels.
 	ta.button("Show labels")
 	if !ta.app.workspace.Settings.Settings().RailExpanded {
@@ -388,7 +388,7 @@ func TestTheDockShowsTheWorkUntilAFailureIsSeen(t *testing.T) {
 	// The list says how far it has come as the web interface and the phone say it (pages.TaskInfo.StatusLine), the dock as they do.
 	ta.mustText("Running · 42%")
 	ta.button("Back")
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	process.Exit(1)
 	ta.until("the failure", func() bool { return running.Status() == state.TaskFailed })
 	ta.settle()
@@ -417,7 +417,8 @@ func TestTheSdkPageSearchesAndShowsTheVersionsOfThePluginThatWasChosen(t *testin
 	ta.item("nodejs")
 	ta.until("the plugin information", func() bool { _, ok := ta.app.detailFor("nodejs").controller.Info.Value(); return ok })
 	ta.settle()
-	for _, text := range []string{"Versions (2)", "24.11.1", "22.21.0"} {
+	ta.mustSay("Versions (2)")
+	for _, text := range []string{"24.11.1", "22.21.0"} {
 		ta.mustText(text)
 	}
 	// What the plugin says of itself is not repeated under its name, and the global version is a mark, named by its tip.
@@ -616,9 +617,10 @@ func TestThePluginRegistryListsAndAddsPlugins(t *testing.T) {
 	ta.mustText("No plugin matches your search.")
 	ta.app.pages.pluginsQuery.Set("")
 	ta.settle()
-	add, ok := ta.find(kit.RoleButton, "Add")
+	// Every card has the button, so its name says which plugin it adds.
+	add, ok := ta.find(kit.RoleButton, "Add dotnet")
 	if !ok {
-		t.Fatalf("no Add button: %q", ta.texts())
+		t.Fatalf("no Add button of dotnet: %q", ta.texts())
 	}
 	ta.pressNode(add)
 	ta.until("the plugin to be added", func() bool { return len(ta.runner.Calls("add ")) >= 1 })
@@ -703,7 +705,7 @@ func TestTasksShowTheirStateAndOutput(t *testing.T) {
 	ta.mustText("$ vfox install --yes maven@3.9.16")
 	ta.mustText("Preinstalling maven@3.9.16...")
 	ta.snapshot("tasks")
-	ta.button("Copy output")
+	ta.button("Copy output Install maven@3.9.16")
 	if len(ta.desktop.copied) != 1 || ta.desktop.copied[0] != "$ vfox install --yes maven@3.9.16\nPreinstalling maven@3.9.16..." {
 		t.Errorf("got %q", ta.desktop.copied)
 	}
@@ -890,7 +892,7 @@ func TestCompactWindowsGetTheBottomBarAndOnePaneAtATime(t *testing.T) {
 	ta.mustText("nodejs")
 	ta.item("nodejs")
 	ta.settle()
-	ta.mustText("Versions (2)")
+	ta.mustSay("Versions (2)")
 	ta.snapshot("compact-detail")
 	// The back button leads to the list again.
 	ta.button("Back")
@@ -962,7 +964,7 @@ func TestTheLanguageFollowsTheDesktopLocale(t *testing.T) {
 	ta.start()
 	ta.settle()
 	ta.mustText("在用版本")
-	if got := ta.app.T("availableCount", "count", 1); got != "1 个版本" {
+	if got := ta.app.T("projectGroupProjects", "count", 1); got != "1 个项目" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -1314,9 +1316,9 @@ func TestTheCardsOfTheRegistryFollowAWindowThatIsResized(t *testing.T) {
 		var add, home *kit.Node
 		for _, n := range ta.nodes() {
 			switch {
-			case n.Role == kit.RoleButton && n.Name == "Add":
+			case n.Role == kit.RoleButton && n.Name == "Add clang":
 				add = n
-			case n.Role == kit.RoleButton && n.Name == "Open homepage":
+			case n.Role == kit.RoleButton && n.Name == "Open homepage clang":
 				home = n
 			}
 		}

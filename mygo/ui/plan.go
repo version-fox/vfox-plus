@@ -246,7 +246,7 @@ func (a *App) planBody(k kit.Ctx, plan state.Plan) {
 					for i, path := range one.UsedBy {
 						names[i] = state.ProjectRef{Path: path}.Name()
 					}
-					text += " " + a.T("planUsedBy", "projects", strings.Join(names, ", "))
+					text += " " + a.T("planUsedBy", "projects", strings.Join(names, a.T("listSeparator")))
 				}
 				return text
 			}, cs.OnSurface)
@@ -355,11 +355,17 @@ func (a *App) applyPlan(model *state.EnvModel, plan state.Plan) {
 			}
 			a.env.ShowSnackbar(kit.Snack{Text: a.T("planDone", "count", done), Action: a.T("actionUndo"), OnAction: func() {
 				tasks, err := model.UndoPlan(run)
+				// An undo is not all or nothing: what it took back is on the page of the tasks all the same, and what it left as it is
+				// is said after that, where it stays. Where there was nothing to take back, such as after the installation of a version
+				// that was there already, it says so, for the press has closed the message that held the button.
+				if len(tasks) > 0 {
+					a.navigate(destTasks)
+				}
 				switch {
 				case err != nil:
 					a.mustSee(a.describeError(err))
-				case len(tasks) > 0:
-					a.navigate(destTasks)
+				case len(tasks) == 0:
+					a.mustSee(a.T("planUndoneNothing"))
 				}
 			}})
 		})

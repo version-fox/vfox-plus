@@ -30,8 +30,9 @@ import (
 // the row giving a little and settling, and which the rows round it are not covered by more than the 2 dp between them.
 const PulseRowScale = 1.02
 
-// Pulsing is the pulse of one part: its scale, which is 1 at rest. A nil Pulsing is the pulse of a part that moves nothing, and all
-// its methods are made for it.
+// Pulsing is the pulse of one part: its scale, which is 1 at rest. NewPulse and NewRowPulse make one for every part that is given to them,
+// also where nothing is to move, whose scale then stays at 1 as what the part holds changes (NewPulse). A nil *Pulsing is that of a part
+// that has none, and its methods take it: Part gives the zero Part, and Scale nil.
 type Pulsing struct {
 	scale *ui.Animated
 }
@@ -92,7 +93,7 @@ func (p *Pulsing) Part() Part {
 }
 
 // Scale is the scale of the part as the pulse has it, which a drawing that is no element reads (a ring that is drawn round a swatch
-// keeps its size as the swatch swells); nil for a pulse that moves nothing.
+// keeps its size as the swatch swells): 1 at rest, and where nothing is to move, too. It is nil for a nil *Pulsing and for no other.
 func (p *Pulsing) Scale() *ui.Animated {
 	if p == nil {
 		return nil
@@ -103,10 +104,34 @@ func (p *Pulsing) Scale() *ui.Animated {
 // PulseOn has the element pulse whenever value changes (NewPulse), and returns it: the way to call it for an element that no other
 // motion moves, such as the icon that leads a row. The scale is the pose of the element as the spring moves it, with no binding to run.
 func PulseOn[T comparable](k Ctx, el ui.Element, value func() T, when func(now, before T) bool) ui.Element {
-	if scale := NewPulse(k, value, when).Scale(); scale != nil {
-		el.Style(ui.LivePose(ui.AnimatedPose{Scale: scale}))
-	}
+	el.Style(ui.LivePose(ui.AnimatedPose{Scale: NewPulse(k, value, when).Scale()}))
 	return el
+}
+
+// PulsingIconSeen is, where a test sets it, told as an icon that pulses is made (PulseIconOn, PulsingIcon), of its name and of the scale that
+// moves it: the icons of the application are not drawn in the tests, so a test reads the scale of the icon that it follows instead. It is nil
+// outside of the tests, and nothing else writes it.
+var PulsingIconSeen func(name string, scale *ui.Animated)
+
+// PulseIconOn has the icon el, the one that leads a row or a card, pulse once whenever value, the setting that the row holds, changes (and
+// when says that the change is one to pulse for, where it is not nil), as PulseOn does, and tells PulsingIconSeen of the scale that moves
+// it, by name. It is made as the view of the icon is, and nothing moves where the theme or the desktop asks for less motion (NewPulse): the
+// row shows what changed at once.
+func PulseIconOn[T comparable](k Ctx, name string, el ui.Element, value func() T, when func(now, before T) bool) {
+	scale := NewPulse(k, value, when).Scale()
+	el.Style(ui.LivePose(ui.AnimatedPose{Scale: scale}))
+	if PulsingIconSeen != nil {
+		PulsingIconSeen(name, scale)
+	}
+}
+
+// PulsingIcon is the leading of a row (ListItemSpec.Leading) that is the icon with the name, 24 dp, which pulses once whenever value, the
+// setting that the row holds, changes (PulseIconOn): the row says that what it holds was changed, and by what, without a word. The row as a
+// whole pulses with it where it has PulsingParts. The row builds it as it builds its leading, and it is made with the row.
+func PulsingIcon[T comparable](k Ctx, name string, value func() T) func(foreground func() Color) {
+	return func(foreground func() Color) {
+		PulseIconOn(k, name, Icon(k, name, 24, foreground, 0), value, nil)
+	}
 }
 
 // PulsingParts is ListItemSpec.Parts for a row that pulses as a whole whenever value, the setting that it holds, changes (NewRowPulse):

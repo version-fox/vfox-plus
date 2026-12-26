@@ -589,21 +589,16 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 	return state, nil
 }
 
-// Devices lists the devices that are paired with the computer. A computer with an older vfox+
-// has no list, and answers remote.ErrNotFound.
-func (s *Service) Devices(ctx context.Context) ([]remote.Device, error) {
-	var devices []remote.Device
-	err := s.call(func(c *remote.Client) (err error) {
-		devices, err = c.Devices(ctx)
-		return err
-	})
-	return devices, err
+// RefreshDevices marks the list of the paired devices out of date, so that the next read asks the computer for it again.
+func (s *Service) RefreshDevices() {
+	s.touch(func() { s.devices.dirty = true })
 }
 
 // RevokeDevice revokes the device with id, and the devices that it invited, and returns the IDs
 // of those that ended. current is the ID of the device that the phone is, as the list of the devices
 // says it; where it is among those that ended, the phone forgets its session and must pair again,
-// as after a change of the port (PutWeb).
+// as after a change of the port (PutWeb). The list of the devices is marked out of date whether
+// the computer revoked it or not: the device may be gone already, and what the phone has is old then.
 func (s *Service) RevokeDevice(ctx context.Context, id, current string) ([]string, error) {
 	computer, _ := s.webOfNow()
 	var revoked []string
@@ -611,6 +606,7 @@ func (s *Service) RevokeDevice(ctx context.Context, id, current string) ([]strin
 		revoked, err = c.RevokeDevice(ctx, id)
 		return err
 	})
+	s.RefreshDevices()
 	if err != nil {
 		return nil, err
 	}

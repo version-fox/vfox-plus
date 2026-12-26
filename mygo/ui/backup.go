@@ -18,13 +18,16 @@
 package ui
 
 import (
+	"fmt"
 	"io"
 	"os"
+	"strconv"
 
 	s "github.com/egoist/mygo/style"
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/internal/atomicfile"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
@@ -68,7 +71,9 @@ func (a *App) exportSettings() {
 		if path == "" {
 			return
 		}
-		if err := os.WriteFile(path, data, 0o600); err != nil {
+		// The file may be the last export, which the person picked again: it is replaced whole, or left as it is, and never cut short by a
+		// write that fails half way. A new file is for its owner only, and one that was there keeps the mode that its owner gave it.
+		if err := atomicfile.WriteFile(path, data, atomicfile.Options{Perm: 0o600, KeepPerm: true}); err != nil {
 			a.mustSee(a.T("backupFailed", "reason", err.Error()))
 			return
 		}
@@ -102,19 +107,73 @@ func (a *App) importSettings() {
 	})
 }
 
+// differenceNames are the messages that name what an import changes, by the name that the file gives it: the title of the row of
+// the settings where there is one, and else a word of its own.
+var differenceNames = map[string]string{
+	"theme": "settingsTheme", "useSystemColor": "settingsSystemColor", "seedColor": "settingsColor", "motion": "settingsMotion",
+	"language": "settingsLanguage", "railExpanded": "navExpand", "overviewList": "navOverview", "lightweight": "settingsLightweight",
+	"editor": "settingsEditor", "updateMirror": "updateMirror", "searches": "backupSearches", "extraEnvironment": "settingsEnvironment",
+	"projects": "navProjects", "ignoredFindings": "backupIgnored", "groups": "projectGroups",
+}
+
+// differenceChoices are the messages that say a value of a setting that is one of a few, by the value that the file has.
+var differenceChoices = func() map[string]map[string]string {
+	onOff := map[string]string{"true": "backupOn", "false": "backupOff"}
+	return map[string]map[string]string{
+		"theme":          {"system": "themeSystem", "light": "themeLight", "dark": "themeDark"},
+		"motion":         {"system": "motionSystem", "full": "motionFull", "reduced": "motionReduced"},
+		"language":       {"system": "languageSystem"},
+		"overviewList":   {"true": "viewList", "false": "viewMap"},
+		"useSystemColor": onOff, "railExpanded": onOff, "lightweight": onOff,
+	}
+}()
+
+// differenceName says what an import changes as the page of the settings does, and as the file says it where the page has no word for it.
+func (a *App) differenceName(field string) string {
+	if key, ok := differenceNames[field]; ok {
+		return a.T(key)
+	}
+	return field
+}
+
+// differenceValue says a value that an import sets as the page of the settings shows it: a colour as the #RRGGBB that the pickers of
+// colours write, a choice by its words, and a switch as on or off. What the person typed is as it was typed.
+func (a *App) differenceValue(field, value string) string {
+	switch field {
+	case "seedColor":
+		// The file holds the colour as ARGB, of which the person knows the RGB.
+		if argb, err := strconv.ParseUint(value, 16, 32); err == nil {
+			return fmt.Sprintf("#%06X", argb&0xFFFFFF)
+		}
+	case "language":
+		// The languages are called as they call themselves, as the page of the settings does.
+		switch settings.LanguagePreference(value) {
+		case settings.LanguageEnglish:
+			return "English"
+		case settings.LanguageSimplifiedChinese:
+			return "简体中文"
+		}
+	}
+	if key, ok := differenceChoices[field][value]; ok {
+		return a.T(key)
+	}
+	return value
+}
+
 // differenceText is a change of an import in a line.
 func (a *App) differenceText(d settings.Difference) string {
+	field := a.differenceName(d.Field)
 	switch {
 	case d.Subject == "" || d.Was != "":
-		subject := d.Field
+		what := field
 		if d.Subject != "" {
-			subject += " " + d.Subject
+			what += " " + d.Subject
 		}
-		return a.T("backupSet", "what", subject, "was", dash(d.Was), "now", dash(d.Now))
+		return a.T("backupSet", "what", what, "was", dash(a.differenceValue(d.Field, d.Was)), "now", dash(a.differenceValue(d.Field, d.Now)))
 	case d.Now == "":
-		return a.T("backupAdded", "field", d.Field, "subject", d.Subject)
+		return a.T("backupAdded", "field", field, "subject", d.Subject)
 	}
-	return a.T("backupSet", "what", d.Field+" "+d.Subject, "was", "—", "now", d.Now)
+	return a.T("backupSet", "what", field+" "+d.Subject, "was", "—", "now", a.differenceValue(d.Field, d.Now))
 }
 
 // dash is text, or a dash for none.
@@ -133,6 +192,8 @@ func (a *App) previewImport(data []byte) {
 		a.mustSee(a.T("backupNotExport"))
 		return
 	}
+	// These are what the settings were as the dialog opened, which the person judged: what is applied is worked out again from the
+	// settings as they are by then (applyImport).
 	differences := settings.Differences(before, after)
 	a.env.ShowDialog("backup-import", func(k kit.Ctx, closeDialog func()) kit.DialogSpec {
 		cs := k.Colors()
@@ -164,7 +225,7 @@ func (a *App) previewImport(data []byte) {
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{ID: "backup-apply", Kind: kit.FilledButton, Icon: "check", Label: a.T("backupApply"), Disabled: len(differences) == 0, OnClick: func() {
 							closeDialog()
-							a.applyImport(before, after)
+							a.applyImport(data)
 						}}
 					})
 				},
@@ -173,17 +234,41 @@ func (a *App) previewImport(data []byte) {
 	})
 }
 
-// applyImport makes the settings those of after, and says so with the button that takes it back: it gives the settings back
-// as they were, unless they changed since.
-func (a *App) applyImport(before, after settings.AppSettings) {
-	if !a.updateSettings(func(current *settings.AppSettings) { *current = after }) {
-		return
-	}
-	a.env.ShowSnackbar(kit.Snack{Text: a.T("backupApplied"), Action: a.T("actionUndo"), OnAction: func() {
-		if !a.workspace.Settings.Settings().Equal(after) {
-			a.mustSee(a.T("undoChangedSince"))
-			return
+// applyImport imports data into the settings as they are now, and says so with the button that takes it back: it gives the settings
+// back as they were, unless they changed since. The import is worked out inside the change, which is made on the settings that the
+// change before it left: what another device changed while the dialog was open (a paired device, a host of SSH, a project) is still
+// there, as the file asks for nothing of it. The button is shown before a failure to save is, as the settings are used all the same
+// and a save that works later keeps them, so that the import can be taken back where it could not be written.
+func (a *App) applyImport(data []byte) {
+	var before, after settings.AppSettings
+	var failure error
+	a.workspace.Settings.Update(func(current settings.AppSettings) settings.AppSettings {
+		before = current
+		if after, failure = settings.Import(data, current); failure != nil {
+			return current
 		}
-		a.updateSettings(func(current *settings.AppSettings) { *current = before })
-	}})
+		return after
+	})
+	switch {
+	case failure != nil:
+		a.mustSee(a.T("backupNotExport"))
+	case before.Equal(after):
+		// What the file says is so already, as another device imported it while the dialog was open.
+		a.notify(a.T("backupNothing"))
+	default:
+		a.env.ShowSnackbar(kit.Snack{Text: a.T("backupApplied"), Action: a.T("actionUndo"), OnAction: func() {
+			changed := false
+			a.updateSettings(func(current *settings.AppSettings) {
+				// Whether they are those that the import left is asked where they are changed, not before it.
+				if changed = !current.Equal(after); !changed {
+					*current = before
+				}
+			})
+			if changed {
+				a.mustSee(a.T("undoChangedSince"))
+			}
+		}})
+	}
+	// A change that was not kept says so after the import does, and in its place (removeProject).
+	a.settingsSaved()
 }

@@ -36,6 +36,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
@@ -647,15 +648,22 @@ func TestThePartsOfATaskAllocateNothingOfTheirOwnInAFrame(t *testing.T) {
 
 // The frames in which the parts of a task move cost the software renderer what the budgets say (as those of the surfaces do,
 // docs/en/dev/design-system.md#motion): the median of a frame of eight running tasks, in a window of 1280 by 800 dp, and its 95th percentile, and not more than
-// two and a half times what the parts that they replace cost (a spinner and a wavy bar for a task that runs).
+// two and a half times what the parts that they replace cost (a spinner and a wavy bar for a task that runs). The two times are those of the machine that the
+// budgets were set on, and stretch where the machine that draws is slower (frametime.Machine.Budget, up to three times), as the half of the median does that
+// the ratio is held from: the machine that they are stretched for is the best of the machines that the attempts measured, as the frames are.
 func TestTheFramesOfThePartsAreWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	const median, p95, frames, attempts = 8 * time.Millisecond, 16 * time.Millisecond, 90, 3
+	var machine frametime.Machine
 	measure := func(build func() *ui.Tester) (time.Duration, time.Duration) {
 		var best, tail time.Duration
 		for attempt := range attempts {
+			// The machine is measured in each attempt, as the processor may have been busy at one moment and not at the next.
+			if now := frameMachine(t); machine == (frametime.Machine{}) {
+				machine = now
+			} else {
+				machine = machine.Fastest(now)
+			}
 			tt := build()
 			var times []time.Duration
 			for range frames {
@@ -705,15 +713,16 @@ func TestTheFramesOfThePartsAreWithinTheBudgets(t *testing.T) {
 		tt.Advance(2 * time.Second)
 		return tt
 	})
-	t.Logf("a frame of eight running tasks: %.2f ms at the median and %.2f ms at the 95th percentile; the spinner and the bar that they replace: %.2f ms and %.2f ms",
-		float64(newMedian)/1e6, float64(newTail)/1e6, float64(oldMedian)/1e6, float64(oldTail)/1e6)
-	if newMedian > median {
-		t.Errorf("a frame costs %v at the median, over the %v of the budget", newMedian, median)
+	medianBudget, p95Budget := machine.Budget(median), machine.Budget(p95)
+	t.Logf("a frame of eight running tasks: %.2f ms at the median and %.2f ms at the 95th percentile; the spinner and the bar that they replace: %.2f ms and %.2f ms (%v, so that the budgets are %v and %v)",
+		float64(newMedian)/1e6, float64(newTail)/1e6, float64(oldMedian)/1e6, float64(oldTail)/1e6, machine, medianBudget, p95Budget)
+	if newMedian > medianBudget {
+		t.Errorf("a frame costs %v at the median, over the %v of the budget", newMedian, medianBudget)
 	}
-	if newTail > p95 {
-		t.Errorf("a frame costs %v at the 95th percentile, over the %v of the budget", newTail, p95)
+	if newTail > p95Budget {
+		t.Errorf("a frame costs %v at the 95th percentile, over the %v of the budget", newTail, p95Budget)
 	}
-	if oldMedian > 0 && newMedian > oldMedian*5/2 && newMedian > median/2 {
+	if oldMedian > 0 && newMedian > oldMedian*5/2 && newMedian > medianBudget/2 {
 		t.Errorf("a frame costs %v where what it replaces cost %v: over two and a half times, and over half of the budget", newMedian, oldMedian)
 	}
 }

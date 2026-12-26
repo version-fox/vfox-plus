@@ -453,9 +453,14 @@ func SettingsFromJSON(data interface{}) AppSettings {
 func readProjects(value interface{}) []string {
 	list, _ := value.([]interface{})
 	var projects []string
+	// A set tells whether one was read, as a search of the list would take the square of its length.
+	read := make(map[string]struct{}, len(list))
 	for _, item := range list {
-		if path, ok := item.(string); ok && path != "" && !slices.Contains(projects, path) {
-			projects = append(projects, path)
+		if path, ok := item.(string); ok && path != "" {
+			if _, again := read[path]; !again {
+				read[path] = struct{}{}
+				projects = append(projects, path)
+			}
 		}
 	}
 	return projects

@@ -32,6 +32,52 @@
   "@undoNothingToRestore": {
     "description": "Shown where the computer read what an Undo would restore, but nothing was set."
   },
+  "undoUnknown": "Not undone for {projects}: what was used before was not read",
+  "@undoUnknown": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose version before it was not read, since putting back nothing would take away a version that may be there.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
+  "undoChangedProjects": "Not undone for {projects}: changed since then",
+  "@undoChangedProjects": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose file asks for another version by now, since putting back what they asked for before the change would overwrite what was done after it.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
+  "groupUndoMore": "and {count} more",
+  "@groupUndoMore": {
+    "description": "The last item of a list of the projects that the undo of a change of a group left as they are, for the ones after the first four that it lists by name.",
+    "placeholders": {"count": {"type": "int", "example": "6"}}
+  },
+  "undoRunning": "Undoing…",
+  "@undoRunning": {
+    "description": "Shown while the Undo of the use of a version in a group reads its projects again, which takes a while for a group, until it says what it did."
+  },
+  "planUndoSkipped": "Not undone: {list}",
+  "@planUndoSkipped": {
+    "description": "Undo of a plan, which leaves as they are the commands whose effect it cannot tell, since taking back the wrong thing takes away what the person had.",
+    "placeholders": {"list": {"type": "String", "example": "vfox install nodejs@22: it added more than one version"}}
+  },
+  "planUndoSkip": "{line}: {reason}",
+  "@planUndoSkip": {
+    "description": "A command of a plan that its undo leaves as it is, and why.",
+    "placeholders": {"line": {"type": "String", "example": "vfox install nodejs@22"}, "reason": {"type": "String"}}
+  },
+  "planUndoSkipUnknown": "what was there before was not read",
+  "@planUndoSkipUnknown": {
+    "description": "Why the undo of a plan leaves a command as it is: the versions that were installed, or the version in effect, before it ran were not read."
+  },
+  "planUndoSkipAmbiguous": "it added more than one version",
+  "@planUndoSkipAmbiguous": {
+    "description": "Why the undo of a plan leaves an installation as it is: it added more than one version, and which of them is the plan's is not known."
+  },
+  "planUndoSkipMore": "and {count} more",
+  "@planUndoSkipMore": {
+    "description": "The end of the list of the commands that the undo of a plan left as they are, where there are more of them than the message lists (the first four), so that the message never grows taller than a window.",
+    "placeholders": {"count": {"type": "int", "example": "3"}}
+  },
+  "planUndoneNothing": "Nothing was left to undo.",
+  "@planUndoneNothing": {
+    "description": "Undo of a plan whose commands left nothing to take back, such as the installation of a version that was already there."
+  },
   "actionClose": "Close",
   "@actionClose": {
     "description": "Closes a dialog or panel."
@@ -672,7 +718,7 @@
   "projectGroups": "Groups",
   "@projectGroups": {"description": "Heading of the groups of projects."},
   "projectGroupProjects": "{count, plural, =1{1 project} other{{count} projects}}",
-  "@projectGroupProjects": {"description": "How many projects a group holds.", "placeholders": {"count": {"type": "int"}}},
+  "@projectGroupProjects": {"description": "How many projects a group holds.", "placeholders": {"count": {"type": "int", "example": "3"}}},
   "projectGroupNew": "New group",
   "@projectGroupNew": {"description": "Makes a group of projects."},
   "projectGroupRenameTitle": "Rename group",
@@ -683,12 +729,6 @@
   "@projectGroupCreate": {"description": "Button that makes a group."},
   "projectGroupNameLabel": "Name",
   "@projectGroupNameLabel": {"description": "Label of the name of a group."},
-  "projectGroupNameEmpty": "Give the group a name.",
-  "@projectGroupNameEmpty": {"description": "A group has no name."},
-  "projectGroupNameLong": "The name is too long.",
-  "@projectGroupNameLong": {"description": "The name of a group is too long."},
-  "projectGroupNameTaken": "Another group has this name.",
-  "@projectGroupNameTaken": {"description": "The name of a group is taken."},
   "projectGroupMissing": "The folder is missing.",
   "@projectGroupMissing": {"description": "A project of a group has no folder."},
   "projectGroupReadOnly": "The folder cannot be written.",
@@ -705,9 +745,9 @@
   "@projectGroupSkip": {"description": "A project that a group change left out, and why.", "placeholders": {"name": {"type": "String"}, "reason": {"type": "String"}}},
   "projectGroupSkipped": "Left out: {list}",
   "@projectGroupSkipped": {"description": "The projects that a group change left out.", "placeholders": {"list": {"type": "String"}}},
-  "projectGroupUsing": "Using {sdk}@{version} in {count} projects.",
+  "projectGroupUsing": "{count, plural, =1{Using {sdk}@{version} in 1 project.} other{Using {sdk}@{version} in {count} projects.}}",
   "@projectGroupUsing": {"description": "A group change was queued.", "placeholders": {"sdk": {"type": "String"}, "version": {"type": "String"}, "count": {"type": "int"}}},
-  "projectGroupUsed": "{sdk}@{version} is used in {count} projects.",
+  "projectGroupUsed": "{count, plural, =1{{sdk}@{version} is used in 1 project.} other{{sdk}@{version} is used in {count} projects.}}",
   "@projectGroupUsed": {"description": "A group change is done.", "placeholders": {"sdk": {"type": "String"}, "version": {"type": "String"}, "count": {"type": "int"}}},
   "projectGroupVersionTitle": "Set a version for {name}",
   "@projectGroupVersionTitle": {"description": "Title of the dialog that sets a version of a group.", "placeholders": {"name": {"type": "String"}}},
@@ -791,6 +831,14 @@
   "@backupApply": {"description": "Applies an import."},
   "backupApplied": "Settings imported.",
   "@backupApplied": {"description": "An import was applied."},
+  "backupSearches": "Searches",
+  "@backupSearches": {"description": "Name of the searches that plugins remember, in what an import changes."},
+  "backupIgnored": "Ignored findings",
+  "@backupIgnored": {"description": "Name of the findings that are ignored, in what an import changes."},
+  "backupOn": "On",
+  "@backupOn": {"description": "A switch that an import sets is on."},
+  "backupOff": "Off",
+  "@backupOff": {"description": "A switch that an import sets is off."},
   "planOpen": "Plan",
   "@planOpen": {"description": "Opens the plan."},
   "planOpenPicked": "Plan ({count})",
@@ -1489,16 +1537,6 @@
   "@sdksNoCurrent": {
     "description": "Shown when an SDK has no current version."
   },
-  "sdksVersionCount": "{count, plural, =0{No version installed} =1{1 version installed} other{{count} versions installed}}",
-  "@sdksVersionCount": {
-    "description": "Number of installed versions of an SDK.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
-  },
   "sdksLoadError": "Could not list the installed SDKs.",
   "@sdksLoadError": {
     "description": "Shown when vfox list or vfox current fails."
@@ -1697,16 +1735,6 @@
       "name": {
         "type": "String",
         "example": "nodejs"
-      }
-    }
-  },
-  "availableCount": "{count, plural, =1{1 version} other{{count} versions}}",
-  "@availableCount": {
-    "description": "Number of listed versions.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "872"
       }
     }
   },
@@ -2293,16 +2321,6 @@
   "@settingsLightweight": { "description": "Title of the switch that keeps the application running without its window." },
   "settingsLightweightHelp": "Keeps running in the background when closed.",
   "@settingsLightweightHelp": { "description": "Explains what the lightweight mode does." },
-  "settingsNeedsOtherDevices": "Turn on other devices first.",
-  "@settingsNeedsOtherDevices": { "description": "Says why a switch cannot be flipped: it depends on other devices being allowed." },
-  "settingsHelpAndReason": "{help} {reason}",
-  "@settingsHelpAndReason": {
-    "description": "What a switch does, followed by why it cannot be flipped: two sentences.",
-    "placeholders": {
-      "help": { "type": "String", "example": "Keeps running in the background when closed." },
-      "reason": { "type": "String", "example": "Turn on other devices first." }
-    }
-  },
   "settingsRemote": "Other devices",
   "@settingsRemote": { "description": "Title of the switch that lets phones and other computers connect to the web interface." },
   "webRemoteListening": "Listening on port {port}",
@@ -2796,9 +2814,6 @@
   },
   "@updateMirror": {
     "description": "Mirror prefix for GitHub downloads."
-  },
-  "@updateMirrorHelp": {
-    "description": "Help for the update mirror field."
   },
   "taskInstallUse": "Install and use {subject}",
   "@taskInstallUse": {
@@ -4838,13 +4853,13 @@
   "@phoneSearch": {
     "description": "Phone app: hint of the field that searches the available versions."
   },
-  "phoneVersionCount": "{count, plural, =1{1 version} other{{count} versions}}",
-  "@phoneVersionCount": {
-    "description": "Phone app: how many versions a list of available versions has.",
+  "availableCount": "{count, plural, =1{1 version} other{{count} versions}}",
+  "@availableCount": {
+    "description": "How many versions the list of versions to download has: the same words on the desktop, the phone app and the web interface.",
     "placeholders": {
       "count": {
         "type": "int",
-        "example": "3"
+        "example": "872"
       }
     }
   },
@@ -5222,9 +5237,9 @@
       }
     }
   },
-  "phoneSystemSourceChip": "{name} ({count})",
-  "@phoneSystemSourceChip": {
-    "description": "Phone app: chip of a source of SDKs, with the number of its SDKs.",
+  "systemSourceChip": "{name} {count}",
+  "@systemSourceChip": {
+    "description": "Chip of a source of SDKs, with the number of its SDKs: the same words on the desktop, the phone app and the web interface.",
     "placeholders": {
       "name": {
         "type": "String",
@@ -5264,7 +5279,7 @@
   "@refusalRequestTooSlow": {
     "description": "Phone app: why the computer refused a request, by the code requestTooSlow of the remote protocol: the body of the request did not arrive in time."
   },
-  "refusalTimeout": "The computer did not answer in time. What you asked for may still happen.",
+  "refusalTimeout": "The computer did not answer in time. If you asked for a change, it may still happen.",
   "@refusalTimeout": {
     "description": "Phone app: why the computer refused a request, by the code timeout of the remote protocol: the computer did not answer in time; what the request changes may still change."
   },

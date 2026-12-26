@@ -25,3 +25,7 @@ import (
 // checkRelease is nil: the server for other devices asks GitHub for the newest release of the application (see
 // pair.HostOptions.CheckRelease).
 func checkRelease(map[string]string) func(context.Context) (update.Release, error) { return nil }
+
+// checkReleaseEveryTime is false: the server for other devices keeps what GitHub answered, as GitHub answers a computer that sends no
+// token sixty times in an hour (see pair.HostOptions.CheckReleaseEveryTime).
+func checkReleaseEveryTime(map[string]string) bool { return false }

@@ -333,6 +333,23 @@ func (a *App) noticeTime(n notice.Notice, now time.Time) string {
 	return pages.Ago(a.T, now, at)
 }
 
+// noticeCount is the number that the title of the row of n says where it is a count that changes while the row is watched, which rolls as
+// it does (ListItemSpec.TitleCount): how many SDKs of the system vfox does not manage, and how many global versions are not installed.
+// It is nil for the title that says none, and for the others: a project's title holds its name beside its count (`overviewMissing`),
+// whose digits could be taken for the number, and a finding's title is what vfox found.
+func noticeCount(n notice.Notice) func() int {
+	var count int
+	switch n.Kind {
+	case notice.KindSystem:
+		count = n.Found
+	case notice.KindMissing:
+		count = len(n.Missing)
+	default:
+		return nil
+	}
+	return func() int { return count }
+}
+
 // noticeItem is the row of a notice, as the overview and the page of the notices have it: what it is about and how bad it is
 // by its leading visual, its title, and the line under it. What a press on it opens, and what the end of the row holds, are the
 // page's to say.
@@ -341,7 +358,7 @@ func (a *App) noticeItem(k kit.Ctx, n notice.Notice) kit.ListItemSpec {
 	title := pages.Title(a.T, n)
 	style := look.title
 	item := kit.ListItemSpec{
-		ID: n.ID, Title: title, TitleStyle: &style, Subtitle: a.noticeLine(n), Tone: look.tone,
+		ID: n.ID, Title: title, TitleCount: noticeCount(n), TitleStyle: &style, Subtitle: a.noticeLine(n), Tone: look.tone,
 		Leading: a.noticeLeading(k, n, look),
 	}
 	if n.Kind == notice.KindFinding {
@@ -701,6 +718,9 @@ func (a *App) noticeGroup(model *state.EnvModel, state notice.State) pages.Group
 func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.State) {
 	cs := k.Colors()
 	title := func() string { return a.noticeGroup(model, state).Title }
+	// The number of the notices of the group rolls as they are marked, come and go: the title is the line as it is said for the count that
+	// is now (`New · 12`), and the group keeps its row as long as it has a notice.
+	count := func() int { return len(a.noticeGroup(model, state).Notices) }
 	// How a notice gets into the group and out of it is an icon beside the title, which says it where it is looked for.
 	note := func() {
 		mui.Show(func() bool { return a.noticeGroup(model, state).Note != "" }, func() {
@@ -709,7 +729,7 @@ func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.S
 		})
 	}
 	if state != notice.StateResolved {
-		kit.GroupHeader(k, title, note).Style(s.Margin(0, gapXL, 0, gapXL))
+		kit.GroupHeader(k, title, note, kit.TitleCount(count)).Style(s.Margin(0, gapXL, 0, gapXL))
 		return
 	}
 	// With no other group the notices are listed, and the title says only what they are.
@@ -722,7 +742,8 @@ func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.S
 	turn := k.Animate(func() float32 { return kit.Flag(open()) }, kit.FastSpatial)
 	mui.Show(folds, func() {
 		mui.Row().Style(s.Margin(gapL, gapXL, gapXS, gapXL), s.Align(s.Center), s.Gap(gapS)).Children(func() {
-			kit.Label(k, title, kit.Type(kit.TitleSmall), cs.Primary, kit.Breakable(), kit.Heading()).Style(s.Shrink(1))
+			// The title of a group, whose room here is the row's: it keeps beside the controls, and does not grow to push them to the end.
+			kit.GroupHeader(k, title, nil, kit.TitleCount(count), kit.InRow())
 			note()
 			kit.Discloses(kit.IconButton(k, func() kit.IconButtonSpec {
 				return kit.IconButtonSpec{
@@ -732,7 +753,7 @@ func (a *App) noticeGroupHeader(k kit.Ctx, model *state.EnvModel, state notice.S
 			}), open, nil)
 		})
 	}, func() {
-		kit.GroupHeader(k, title, note).Style(s.Margin(0, gapXL, 0, gapXL))
+		kit.GroupHeader(k, title, note, kit.TitleCount(count)).Style(s.Margin(0, gapXL, 0, gapXL))
 	})
 }
 

@@ -42,8 +42,8 @@ const (
 )
 
 // activityHeader is the title of the work that the application runs, with the way to all tasks.
-func (a *App) activityHeader(k kit.Ctx, in *arrivals) {
-	in.rise(k, kit.SectionHeader(k, func() string { return a.T("overviewActivity") }, func() {
+func (a *App) activityHeader(k kit.Ctx, in *kit.Arrivals) {
+	in.Rise(k, kit.SectionHeader(k, func() string { return a.T("overviewActivity") }, func() {
 		a.allTasksButton(k)
 	}).Style(style.Align(style.Center)))
 }
@@ -73,10 +73,10 @@ func (a *App) hasPicture() bool { return a.pictured().Family != scene.FamilyNone
 
 // activityCard is the picture of the work that the application runs, which the family of the task that it shows chooses, and,
 // under the conveyor, the stages of the installation that it shows.
-func (a *App) activityCard(k kit.Ctx, in *arrivals) {
+func (a *App) activityCard(k kit.Ctx, in *kit.Arrivals) {
 	pictured := mui.NewMemoFunc(a.pictured, nil)
 	// The picture has a pose of its own, as it is touched: it is held by a column that comes in on its turn.
-	in.block(k, func() {
+	in.Block(k, func() {
 		picture.Activity(k, func() picture.ActivitySpec {
 			current := pictured.Get()
 			return picture.ActivitySpec{
@@ -153,7 +153,7 @@ func (a *App) inUseMap(model *state.EnvModel) scene.Map {
 
 // inUseSection is what is in use: the global version of each plugin, and the
 // versions that each project uses, drawn as a map or listed.
-func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
+func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, in *kit.Arrivals) {
 	atlas := mui.NewMemoFunc(func() scene.Map { return a.inUseMap(model) }, nil)
 	// A map of nothing says less than the list, which says that nothing is in use.
 	drawable := func() bool { return len(atlas.Get().Links) > 0 }
@@ -163,7 +163,7 @@ func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
 		}
 		return viewMap
 	}
-	in.rise(k, kit.SectionHeader(k, func() string { return a.T("overviewInUse") }, func() {
+	in.Rise(k, kit.SectionHeader(k, func() string { return a.T("overviewInUse") }, func() {
 		mui.Show(drawable, func() {
 			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 				return kit.ButtonGroupSpec{
@@ -180,7 +180,7 @@ func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
 		})
 	}))
 	// What is in use comes in on its turn, and the view that the choice picks rises into its place as the one that was there goes.
-	in.block(k, func() {
+	in.Block(k, func() {
 		switchView(k, view, func(view string) {
 			if view == viewList {
 				a.inUseList(k, model)

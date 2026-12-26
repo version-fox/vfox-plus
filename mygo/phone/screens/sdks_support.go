@@ -227,11 +227,14 @@ func (r *Root) sdkFailed(k kit.Ctx, reason func() string) {
 // shows; the caller shows the button only while some rows are left, which remaining
 // counts. id identifies the button among the others of its parent.
 func sdkShowMore(k kit.Ctx, id string, remaining func() int, limit *ui.Signal[int]) {
+	// The number rolls as the list is shown further, or the search or the filter changes what it lists.
+	next := func() int { return min(remaining(), sdkPageSize) }
 	kit.Button(k, func() kit.ButtonSpec {
 		return kit.ButtonSpec{
 			ID:      id,
 			Kind:    kit.TextButton,
-			Label:   tr("phoneShowMore", "count", min(remaining(), sdkPageSize)),
+			Label:   tr("phoneShowMore", "count", next()),
+			Count:   next,
 			OnClick: func() { limit.Set(limit.Peek() + sdkPageSize) },
 		}
 	})

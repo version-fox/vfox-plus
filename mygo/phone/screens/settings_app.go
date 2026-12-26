@@ -189,7 +189,7 @@ func settingsHeaderSaying(k kit.Ctx, icon string, title, help func() string, sai
 	ui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 		el := kit.Icon(k, icon, 24, cs.OnSurfaceVariant, 0)
 		if said != nil {
-			settingsPulseOn(k, icon, el, said, settingsChanged)
+			kit.PulseIconOn(k, icon, el, said, settingsChanged)
 		}
 		kit.Label(k, title, kit.Type(kit.TitleMedium), cs.OnSurface, kit.Breakable()).Style(s.Grow(1), s.Shrink(1))
 	})

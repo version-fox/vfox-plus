@@ -57,11 +57,25 @@ func (ta *testApp) openSettings() {
 // listItem is the item of a list, if the user can reach it.
 func (ta *testApp) listItem(name string) (*kit.Node, bool) { return ta.find(kit.RoleListItem, name) }
 
-// updateSettings changes the settings, as the page of a browser would.
+// updateSettings changes the settings, as the page of a browser would, and waits for the window to show them. The window reads
+// them as the state tells of them, through the main thread; where a read that covers them is on its way already, which a goroutine
+// that told of a load asked for and has not put on the queue yet, the change asks for none of its own, so that the window reads
+// them a moment after the first frame, and a test that looks once, right after, finds the window as it was.
 func (ta *testApp) updateSettings(change func(*settings.AppSettings)) {
 	ta.t.Helper()
 	ta.app.updateSettings(change)
 	ta.settle()
+	if !ta.settingsRead() {
+		ta.until("the window to read the settings", ta.settingsRead)
+		ta.settle()
+	}
+}
+
+// settingsRead reports whether the window has read the settings as the state has them now. A window that is gone, as it is while
+// the application runs in the tray, follows nothing, and has nothing to read them with.
+func (ta *testApp) settingsRead() bool {
+	m := ta.app.mirror
+	return m == nil || m.gone || m.settings.Peek().Equal(ta.app.workspace.Settings.Settings())
 }
 
 func (ta *testApp) waitFor(description string, condition func(pair.Status) bool) {

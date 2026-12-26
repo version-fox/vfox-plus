@@ -25,6 +25,11 @@ type Segment struct {
 	Value string
 	// Label is the text of the button.
 	Label string
+	// Count is the number that the Label says, which rolls as it changes, as that of a button does (ButtonSpec.Count): a tab that says
+	// how many it holds (`Versions (3)`). The segment is named by the whole label, and fits as wide as the label and the places of its
+	// number are. Whether the segment has a count is read as it is made; the number follows the spec. It is nil for a label that says no
+	// number that changes.
+	Count func() int
 	// Icon is shown before the label, if any.
 	Icon string
 	// Tooltip describes the segment.
@@ -88,7 +93,7 @@ func (g ButtonGroupSpec) fit(k Ctx) (segmentFit, bool) {
 	scale := k.TextScale()
 	labels := make([]float32, len(g.Segments))
 	for i, seg := range g.Segments {
-		labels[i], _ = k.Measure(seg.Label, Type(LabelLarge), scale, 0)
+		labels[i] = k.saidWidth(seg.Label, seg.Count, Type(LabelLarge), scale)
 	}
 	for _, fit := range segmentFits {
 		width := float32(segmentGap * (len(g.Segments) - 1))
@@ -291,7 +296,20 @@ func connectedButton(k Ctx, g func() ButtonGroupSpec, at func() (Segment, bool, 
 		ui.Show(func() bool { return fit().icons && segment().Icon != "" }, func() {
 			Icon(k, func() string { return segment().Icon }, buttonIcon, content, 0)
 		})
-		Line(k, func() string { return segment().Label }, Type(LabelLarge), content).Style(s.Shrink(1))
+		label := func() string { return segment().Label }
+		plain := func() { Line(k, label, Type(LabelLarge), content).Style(s.Shrink(1)) }
+		if peek(segment).Count == nil {
+			plain()
+		} else {
+			// The number of the label rolls, as that of a button does: in a single line, as the label of a segment is.
+			count := func() int {
+				if c := segment().Count; c != nil {
+					return c()
+				}
+				return -1
+			}
+			countedLabel(k, label, count, Type(LabelLarge), content, 1, plain)
+		}
 		touchTarget(buttonHeight)
 	})
 }

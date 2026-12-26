@@ -218,7 +218,7 @@ func optionsOf(plugin string) func(ta *testApp) {
 	return func(ta *testApp) {
 		ta.button("Toolchain")
 		ta.item(plugin)
-		ta.openTab("Options")
+		ta.openOptionsTab()
 		ta.until("the configuration", func() bool { return ta.app.model().VfoxConfig.HasValue() })
 		ta.loaded()
 		ta.settle()
@@ -491,7 +491,7 @@ var censusScenes = []censusScene{
 		ta.settle()
 		ta.openPlugin("maven")
 	}},
-	{name: "mirror", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Change") }},
+	{name: "mirror", modal: true, reach: func(ta *testApp) { optionsOf("nodejs")(ta); ta.button("Change Download mirror") }},
 	{name: "use-in-project", modal: true, reach: func(ta *testApp) {
 		ta.button("Toolchain")
 		ta.item("nodejs")

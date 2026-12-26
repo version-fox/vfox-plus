@@ -861,8 +861,10 @@ func (a *App) variableItem(k kit.Ctx, model *state.EnvModel, p profile.Profile, 
 		},
 		Trailing: func() {
 			kit.IconButton(k, func() kit.IconButtonSpec {
+				// Every variable has the button: the name says which one it changes.
+				tooltip := a.T("optionsVariableChange")
 				return kit.IconButtonSpec{
-					ID: "change:" + variable.Key, Icon: "edit", Tooltip: a.T("optionsVariableChange"),
+					ID: "change:" + variable.Key, Icon: "edit", Tooltip: tooltip, Name: tooltip + " " + a.text(variable.Label),
 					OnClick: func() { a.askVariable(model, p, variable) },
 				}
 			})
@@ -1070,8 +1072,9 @@ func (a *App) aliasList(k kit.Ctx, d *detailState, aliases func() resource[[]vfo
 					ID: "alias:" + alias.Alias, Title: alias.Alias, Subtitle: alias.Target,
 					Trailing: func() {
 						kit.IconButton(k, func() kit.IconButtonSpec {
+							tooltip := a.T("aliasUnset")
 							return kit.IconButtonSpec{
-								ID: "unset:" + alias.Alias, Icon: "close", Tooltip: a.T("aliasUnset"),
+								ID: "unset:" + alias.Alias, Icon: "close", Tooltip: tooltip, Name: tooltip + " " + alias.Alias,
 								Disabled: a.readOnly(d.model),
 								OnClick: func() {
 									model, name, was, target := d.model, d.name, alias.Alias, alias.Target

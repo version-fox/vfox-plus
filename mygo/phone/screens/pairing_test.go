@@ -1076,6 +1076,42 @@ func TestPasteFillsTheFieldFromTheClipboard(t *testing.T) {
 	pairWaitFor(t, tt, i18n.TextIn(i18n.English, "phonePairClipboardEmpty"))
 }
 
+// A clipboard that holds more than a pairing link can be is not pasted: the field is not filled with a document, and says that the text
+// is not a pairing link, as of a shorter text that is none, and not in the words of the camera, which speak of a code, since nothing was
+// scanned. A link that fills the limit is pasted.
+func TestPasteTakesNoTextOfMoreThanTwoKilobytes(t *testing.T) {
+	root := newRoot(t)
+	tt := newTester(t, root, 480, 900)
+	notLink := i18n.TextIn(i18n.English, "phoneErrNotLink")
+	tt.SetClipboard("https://192.168.1.10:8369/auth/connect/abc123\n" + strings.Repeat("a document ", 400))
+	tt.Frame()
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste): %v", err)
+	}
+	pairWaitFor(t, tt, notLink)
+	if got := root.linkText.Peek(); got != "" {
+		t.Errorf("the field holds %d bytes of the clipboard, want none of a text over 2 KB", len(got))
+	}
+
+	// The limit counts bytes, which are not what a person counts in a language whose letters take three of them: 700 of them are
+	// over it as 2 100 bytes, and 600 are under it as 1 800.
+	tt.SetClipboard(strings.Repeat("链", 700))
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste) of 2 100 bytes: %v", err)
+	}
+	if got := root.linkText.Peek(); got != "" {
+		t.Errorf("the field holds %d bytes of a clipboard of 2 100 bytes, want none", len(got))
+	}
+	tt.SetClipboard(strings.Repeat("链", 600))
+	if err := tt.Click("Paste"); err != nil {
+		t.Fatalf("Click(Paste) of 1 800 bytes: %v", err)
+	}
+	tt.Frame()
+	if got := root.linkText.Peek(); len(got) != 1800 {
+		t.Errorf("the field holds %d bytes of a clipboard of 1 800 bytes, want all of them", len(got))
+	}
+}
+
 // The note of a read that gave no link is of the text that the field held then: it goes as the field changes, typed, pasted with
 // the pair again or the last computer, or filled by a deep link.
 func TestTheNoteOfAnEarlierReadGoesAsTheLinkChanges(t *testing.T) {

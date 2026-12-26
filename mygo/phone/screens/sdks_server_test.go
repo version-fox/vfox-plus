@@ -114,7 +114,9 @@ type sdkFake struct {
 
 	mu   sync.Mutex
 	gate chan struct{}
-	// releases let go of what Hold holds, each once, which the end of the test does for the ones that it did not.
+	// held are the gates of the paths whose answers HoldPath holds.
+	held map[string]chan struct{}
+	// releases let go of what Hold and HoldPath hold, each once, which the end of the test does for the ones that it did not.
 	releases []func()
 	calls    []sdkCall
 }
@@ -194,6 +196,21 @@ func (f *sdkFake) Hold() func() {
 	return release
 }
 
+// HoldPath is Hold for GET path, whichever it is: the answers of the computer to it wait until the returned function is called.
+func (f *sdkFake) HoldPath(path string) func() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.held == nil {
+		f.held = map[string]chan struct{}{}
+	}
+	gate := make(chan struct{})
+	f.held[path] = gate
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	f.releases = append(f.releases, release)
+	return release
+}
+
 // Requests returns the requests of method whose path starts with prefix, in the
 // order they came.
 func (f *sdkFake) Requests(method, prefix string) []sdkCall {
@@ -238,6 +255,7 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	f.mu.Lock()
 	f.calls = append(f.calls, sdkCall{Method: req.Method, Path: requested, Body: string(body)})
 	gate := f.gate
+	held := f.held[req.URL.Path]
 	failure, failing := f.Fail[req.Method+" "+req.URL.Path]
 	f.mu.Unlock()
 
@@ -253,6 +271,9 @@ func (f *sdkFake) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	if req.Method == http.MethodGet && req.URL.Path == "/api/inventory" && gate != nil {
 		<-gate
+	}
+	if req.Method == http.MethodGet && held != nil {
+		<-held
 	}
 	f.mu.Lock()
 	readAnew(f.outside, req)

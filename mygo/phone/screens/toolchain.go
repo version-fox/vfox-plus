@@ -227,7 +227,7 @@ func (r *Root) sdkRow(k kit.Ctx, name string, plugins func() []remote.InstalledS
 		},
 		// The number of versions rolls as one is installed or removed while the list is watched.
 		SubtitleWidget: func(func() kit.Color) {
-			pages.Counted(k, func() string { return versionCount(len(sdk().Versions)) }, func() int { return len(sdk().Versions) },
+			kit.Counted(k, func() string { return versionCount(len(sdk().Versions)) }, func() int { return len(sdk().Versions) },
 				kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant)
 		},
 		Trailing: func() {

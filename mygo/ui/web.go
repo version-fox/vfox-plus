@@ -87,10 +87,13 @@ type pairingState struct {
 func (a *App) webSection(k kit.Ctx) {
 	current, web := a.mirror.settings, a.mirror.web
 	a.followWebFields()
+	// The row of the other devices has its parts made anew as the server says that it listens, which comes with the switch, so its pulse is
+	// the section's.
+	devices := holdPulse(k, func() bool { return current.Get().WebRemote })
 	kit.GroupHeader(k, func() string { return a.T("settingsRemote") }, nil)
 	kit.ListGroup(k, func() []kit.ListItemSpec {
 		settings, status := current.Get(), web.Get().Status
-		items := []kit.ListItemSpec{a.remoteItem(k, status)}
+		items := []kit.ListItemSpec{a.remoteItem(k, status, devices)}
 		if settings.WebRemote {
 			items = append(items, a.portItem(k), a.publicAddressItem(k), a.publishItem(k, status))
 			if status.Remote {
@@ -215,10 +218,11 @@ func (a *App) confirmRevoke(device pair.Device) {
 
 // switchItem is an item of a list with a switch at its end. A switch that cannot be
 // flipped now is left out of the interaction. A binding makes it; the switch follows on, enabled and label, which read
-// what the binding reads.
+// what the binding reads. The icon and the row pulse whenever on changes, whoever flips the switch.
 func (a *App) switchItem(k kit.Ctx, id, title, subtitle, iconName string, on, enabled func() bool, label func() string, change func(on bool)) kit.ListItemSpec {
 	return kit.ListItemSpec{
-		ID: id, Title: title, Subtitle: subtitle, Leading: icon(k, iconName), Wrap: a.wideSettingsWrap(),
+		ID: id, Title: title, Subtitle: subtitle, Wrap: a.wideSettingsWrap(),
+		Leading: kit.PulsingIcon(k, iconName, on), Parts: kit.PulsingParts(k, on),
 		OnClick: func() { change(!mui.Untrack(on)) }, Unavailable: !enabled(),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
@@ -239,7 +243,7 @@ func (a *App) lightweightItem(k kit.Ctx) kit.ListItemSpec {
 	return item
 }
 
-func (a *App) remoteItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
+func (a *App) remoteItem(k kit.Ctx, status pair.Status, pulse heldPulse) kit.ListItemSpec {
 	subtitle := ""
 	switch {
 	case status.RemoteError != "":
@@ -248,9 +252,12 @@ func (a *App) remoteItem(k kit.Ctx, status pair.Status) kit.ListItemSpec {
 		subtitle = a.T("webRemoteListening", "port", itoa(status.Port))
 	}
 	settingsNow := a.mirror.settings
-	return a.switchItem(k, "web-remote", a.T("settingsRemote"), subtitle, "otherDevices",
+	item := a.switchItem(k, "web-remote", a.T("settingsRemote"), subtitle, "otherDevices",
 		func() bool { return settingsNow.Get().WebRemote }, func() bool { return true }, func() string { return a.T("settingsRemote") },
 		a.allowOtherDevices)
+	// The subtitle comes and goes with the switch, and the item makes its parts anew then: the pulse is the section's, not the parts'.
+	item.Leading, item.Parts = pulse.leading(k, "otherDevices"), pulse.parts()
+	return item
 }
 
 // allowOtherDevices lets other devices connect, after the user has confirmed, or stops them, which asks first while
@@ -342,8 +349,12 @@ func (a *App) portItem(k kit.Ctx) kit.ListItemSpec {
 		}
 		a.setWebPort(port)
 	}
+	// The port that the server listens on pulses the row where it changes, the one of the settings and not the text of the field, which
+	// follows it and holds what the person typed meanwhile.
+	listening := func() int { return a.mirror.settings.Get().EffectiveWebPort() }
 	return kit.ListItemSpec{
-		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(),
+		ID: "web-port", Title: a.T("settingsWebPort"), Subtitle: a.T("settingsWebPortHelp"), Wrap: a.wideSettingsWrap(),
+		Leading: kit.PulsingIcon(k, "proxy", listening), Parts: kit.PulsingParts(k, listening),
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
 				ID: "web-port.field", Hint: itoa(settings.DefaultWebPort), Text: a.pages.portText, Dense: true, Monospace: true, Keyboard: mui.KeyboardNumber,
@@ -367,9 +378,10 @@ func (a *App) publicAddressItem(k kit.Ctx) kit.ListItemSpec {
 		a.pages.publicAddressSeen = address
 		a.changeWeb(func(s *settings.AppSettings) { s.WebPublicAddress = address })
 	}
+	published := func() string { return a.mirror.settings.Get().EffectiveWebAddress() }
 	return kit.ListItemSpec{
 		ID: "web-public-address", Title: a.T("settingsWebPublicAddress"), Subtitle: a.T("settingsWebPublicAddressHelp"),
-		Leading: icon(k, "proxy"), Wrap: a.wideSettingsWrap(),
+		Leading: kit.PulsingIcon(k, "proxy", published), Parts: kit.PulsingParts(k, published), Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			kit.TextField(k, kit.TextFieldSpec{
 				ID: "web-public-address.field", Hint: "https://vfox.example.com", Text: a.pages.publicAddressText,
@@ -506,8 +518,11 @@ func (a *App) certificateItem(k kit.Ctx) kit.ListItemSpec {
 	cs := k.Colors()
 	current, web := a.mirror.settings, a.mirror.web
 	custom := func() bool { now := current.Get(); return now.WebCertificate != "" || now.WebKey != "" }
+	// The certificate and its key are the setting: the row pulses when either changes, and not as the server takes the certificate.
+	chosen := func() [2]string { now := current.Get(); return [2]string{now.WebCertificate, now.WebKey} }
 	return kit.ListItemSpec{
-		ID: "web-certificate", Title: a.T("webCertificate"), Leading: icon(k, "certificate"), Wrap: a.wideSettingsWrap(),
+		ID: "web-certificate", Title: a.T("webCertificate"), Wrap: a.wideSettingsWrap(),
+		Leading: kit.PulsingIcon(k, "certificate", chosen), Parts: kit.PulsingParts(k, chosen),
 		// The fingerprint is to be compared with the one that the other device shows, so it is
 		// text that can be selected, in lines that fit the item: a line of colons does not break.
 		SubtitleWidget: func(func() kit.Color) {

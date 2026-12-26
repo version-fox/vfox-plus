@@ -26,3 +26,10 @@ import (
 func directoryWritable(path string, _ os.FileInfo) bool {
 	return unix.Access(path, unix.W_OK|unix.X_OK) == nil
 }
+
+// fileWritable asks the system whether this process may write the file, which the mode of the file does not say: its owner
+// bit is set for a file of another user that is 0644, which is none that this process may write, and a file on a volume
+// that is mounted read-only has it as well.
+func fileWritable(path string, _ os.FileInfo) bool {
+	return unix.Access(path, unix.W_OK) == nil
+}

@@ -21,8 +21,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -53,9 +55,17 @@ type GroupUseDTO struct {
 	Tasks []TaskDTO `json:"tasks"`
 	// Skipped are the projects that cannot take the version, with why.
 	Skipped []GroupMemberDTO `json:"skipped"`
-	// Before is what each project asked for before, by its path, left out for a project that asked for nothing: the version
-	// that undoes the change by a use in the project (an unuse for one that is not there).
+	// Before is what each project of the tasks asked for before, by its path: the version that undoes the change by a use in the
+	// project, and an empty one for a project that asked for nothing, which is undone by an unuse. A project that is not in it was
+	// not read, so that what it asked for is not known: an undo leaves it as it is, for what it would put back there is a guess
+	// that takes away a version that may be the person's.
 	Before map[string]string `json:"before"`
+	// Unlink are the projects that asked for the version that they had without a symlink (`--unlink`), by their paths, only
+	// those that did: putting such a project back keeps the option.
+	Unlink map[string]bool `json:"unlink,omitempty"`
+	// Remembered is what the group held as the version of the plugin before the change, left out where it held none. An undo puts
+	// it back (PUT /api/groups/versions), and takes the plugin out of the versions of the group where there is none.
+	Remembered string `json:"remembered,omitempty"`
 }
 
 func groupsDTO(model *state.EnvModel) GroupsDTO {
@@ -86,6 +96,8 @@ func refuseGroup(writer http.ResponseWriter, err error) bool {
 		refuse(writer, http.StatusConflict, CodeGroupNameTaken, "Another group has this name.")
 	case errors.Is(err, state.ErrNoGroup):
 		refuse(writer, http.StatusNotFound, CodeNoSuchGroup, "No such group.")
+	case errors.Is(err, state.ErrGroupFull):
+		refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "A group holds at most "+strconv.Itoa(state.MaxGroupVersions)+" versions.")
 	default:
 		return false
 	}
@@ -254,7 +266,7 @@ func (s *Server) serveGroupUse(writer http.ResponseWriter, request *http.Request
 		}
 		return
 	}
-	dto := GroupUseDTO{Tasks: []TaskDTO{}, Skipped: []GroupMemberDTO{}, Before: map[string]string{}}
+	dto := GroupUseDTO{Tasks: []TaskDTO{}, Skipped: []GroupMemberDTO{}, Before: map[string]string{}, Remembered: use.Remembered}
 	for _, task := range use.Tasks {
 		dto.Tasks = append(dto.Tasks, taskDTO(task, 50))
 	}
@@ -262,9 +274,69 @@ func (s *Server) serveGroupUse(writer http.ResponseWriter, request *http.Request
 		dto.Skipped = append(dto.Skipped, GroupMemberDTO{Path: skipped.Path, Name: state.ProjectRef{Path: skipped.Path}.Name(), Problem: string(skipped.Problem)})
 	}
 	for folder, before := range use.Before {
-		if before.Version != "" {
-			dto.Before[folder] = before.Version
+		// What a project asked for is said only where it was read: an entry without a version is "asked for nothing".
+		if !before.Known {
+			continue
+		}
+		dto.Before[folder] = before.Version
+		if before.Unlink {
+			if dto.Unlink == nil {
+				dto.Unlink = map[string]bool{}
+			}
+			dto.Unlink[folder] = true
 		}
 	}
 	writeJSONStatus(writer, http.StatusCreated, dto)
+}
+
+// serveGroupVersions replaces the versions that a group holds (PUT {name, versions}), as they are by the name of the plugin: a
+// plugin with an empty version is one that the group holds none of. It puts back what a change of a version of the group
+// replaced (GroupUseDTO.Remembered), which the change of one does by itself, and a use of a version does not take back. A plugin
+// or a version that vfox does not take refuses the request, as do more than a hundred plugins, and nothing is changed then.
+func (s *Server) serveGroupVersions(writer http.ResponseWriter, request *http.Request) {
+	if !s.requireSession(writer, request) {
+		return
+	}
+	if request.Method != http.MethodPut {
+		refuseMethod(writer)
+		return
+	}
+	if !s.requireSameOrigin(writer, request) {
+		return
+	}
+	model := s.modelOf(request)
+	var req struct {
+		Name string `json:"name"`
+		// Versions is a map that is there, empty to hold none: a request without it does not take every version away.
+		Versions map[string]string `json:"versions"`
+	}
+	if err := json.NewDecoder(request.Body).Decode(&req); err != nil || req.Name == "" || req.Versions == nil {
+		refuseBody(writer, err, CodeMissingFields, "A group and its versions are required.")
+		return
+	}
+	if len(req.Versions) > state.MaxGroupVersions {
+		refuse(writer, http.StatusBadRequest, CodeInvalidRequest, "A group holds at most "+strconv.Itoa(state.MaxGroupVersions)+" versions.")
+		return
+	}
+	if err := model.SetGroupVersions(req.Name, req.Versions); err != nil {
+		var invalid *state.InvalidVersionError
+		switch {
+		case errors.As(err, &invalid):
+			// The name is asked as the client of vfox asks it, as it is: an empty one, or one with a space around it, is refused
+			// as a name, and invalidInput, which reads a name with the spaces taken off, would blame the version for it (or, for
+			// an empty name with an empty version, none of them).
+			if !vfox.IsValidPluginName(invalid.Sdk) {
+				writeTaskError(writer, rejected(CodeInvalidPluginName, err.Error(), "name", invalid.Sdk))
+			} else {
+				writeTaskError(writer, invalidInput(err, invalid.Sdk, "", invalid.Version))
+			}
+		case !refuseGroup(writer, err):
+			writeTaskError(writer, &userError{err.Error()})
+		}
+		return
+	}
+	if refuseUnsaved(writer, model.Settings) {
+		return
+	}
+	writeJSON(writer, groupsDTO(model))
 }

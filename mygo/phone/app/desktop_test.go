@@ -79,7 +79,9 @@ type desktop struct {
 	variables map[string]string
 	settings  remote.AppSettings
 	web       remote.WebState
-	requests  map[string]int
+	// devices are the devices that GET /api/devices lists; none answers 404, as a computer with an older vfox+ does.
+	devices  []remote.Device
+	requests map[string]int
 	// queries are the query of the last request of each method and path.
 	queries map[string]string
 	// agents are the User-Agent of the last request of each method and path.
@@ -492,6 +494,9 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		if i > 0 && parts[i-1] == "sdks" {
 			shape[i] = ":name"
 		}
+		if i > 0 && parts[i-1] == "devices" {
+			shape[i] = ":id"
+		}
 	}
 	var id int
 	if len(parts) > 2 && parts[1] == "tasks" && shape[2] == ":id" {
@@ -562,6 +567,10 @@ func (d *desktop) route(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, d.web)
 	case "PUT api/web":
 		d.putWeb(w, r)
+	case "GET api/devices":
+		d.listDevices(w)
+	case "DELETE api/devices/:id":
+		d.revokeDevice(w, parts[2])
 	case "POST api/web/pairing":
 		token := fmt.Sprintf("web-%d", time.Now().UnixNano())
 		d.mu.Lock()

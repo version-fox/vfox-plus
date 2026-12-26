@@ -80,7 +80,15 @@ func (v *TaskView) EnqueueWithFinalizer(command vfox.VfoxCommand, finalizer func
 // EnqueueWithRemake queues command like Enqueue, with a finalizer and a way to make
 // the command again for a retry (see TaskQueue.EnqueueWithRemake).
 func (v *TaskView) EnqueueWithRemake(command vfox.VfoxCommand, finalizer func(), remake Remake) *VfoxTask {
-	return v.queue.enqueueTask(v.lane, command, finalizer, remake, nil)
+	return v.queue.enqueueTask(v.lane, command, finalizer, remake, nil, false)
+}
+
+// EnqueueWatched queues command like Enqueue, and has the queue read the installed SDKs of the environment just before it
+// starts and just after it succeeded, with its locks held (see VfoxTask.Around): what an installation or the addition of a
+// plugin changed, which the undo of a plan takes back and nothing else. An identical command that is queued already stands
+// for this one, as for Enqueue, and has nothing read around it.
+func (v *TaskView) EnqueueWatched(command vfox.VfoxCommand) *VfoxTask {
+	return v.queue.enqueueTask(v.lane, command, nil, nil, nil, true)
 }
 
 // ActiveTask returns the active task of the environment matching the given

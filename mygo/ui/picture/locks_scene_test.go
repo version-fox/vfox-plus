@@ -34,6 +34,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
@@ -774,9 +775,7 @@ func TestTheMemoryOfTheLocksIsLetGoOfWithThePicture(t *testing.T) {
 // A frame of the locks costs what the budgets say while the task runs and the pointer plays with them, at 1280 by 800 on the
 // software renderer.
 func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
-	if raceDetector {
-		t.Skip("the race detector draws many times slower")
-	}
+	frametime.Skip(t)
 	for _, dark := range []bool{false, true} {
 		name := "light"
 		if dark {
@@ -786,7 +785,7 @@ func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
 			var got held
 			for attempt := range attempts {
 				median, p95, m := lockPlayedCost(t, dark)
-				got = held{median, p95, budgetOf(medianBudget, m), budgetOf(p95Budget, m), m}
+				got = held{median, p95, m.Budget(medianBudget), m.Budget(p95Budget), m}
 				if got.within() {
 					break
 				}
@@ -806,9 +805,9 @@ func TestTheLocksPlayedWithStayWithinTheBudgets(t *testing.T) {
 
 // lockPlayedCost is what the frames of the locks cost the software renderer while a task runs and the pointer crosses the picture
 // and presses it, and what the renderer takes to paint a window that holds nothing.
-func lockPlayedCost(t *testing.T, dark bool) (median, p95 time.Duration, m machine) {
+func lockPlayedCost(t *testing.T, dark bool) (median, p95 time.Duration, m frametime.Machine) {
 	t.Helper()
-	timedFrames(t)
+	frametime.Skip(t)
 	drawn := picture.TimedDrawings(t)
 	d := lockShow(t, budgetWidth, budgetHeight, dark, false, lockPipelineOf("running"))
 	d.elapse(time.Second)
@@ -832,9 +831,9 @@ func lockPlayedCost(t *testing.T, dark bool) (median, p95 time.Duration, m machi
 		}
 		start := time.Now()
 		d.tester.Image()
-		found = append(found, times[len(times)-1]+max(time.Since(start)-m.empty, 0))
+		found = append(found, times[len(times)-1]+max(time.Since(start)-m.Empty, 0))
 	}
-	return percentile(found, 0.5), percentile(found, 0.95), m
+	return frametime.Percentile(found, 0.5), frametime.Percentile(found, 0.95), m
 }
 
 // A frame of the locks allocates the same objects whatever the pointer does: its springs, its ripples and its birds are fixed in

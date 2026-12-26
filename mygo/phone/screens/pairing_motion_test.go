@@ -403,6 +403,53 @@ func TestTheCardOfTheLastComputerTakesTheShapeOfAHeldOneWhileAFingerHoldsIt(t *t
 	}
 }
 
+// The address of the computer is copied by a button as well as by the long press, which a person who does not know of the press, and one
+// who cannot hold a finger down, would not find: the button has a name and a role for assistive technology, is as large as a finger needs,
+// and says that it copied, as the long press does.
+func TestTheAddressOfTheLastComputerIsCopiedByAButtonToo(t *testing.T) {
+	_, tt, fd := lastComputerWindow(t, ui.TesterOptions{})
+	info, ok := tt.AccessByRole(ui.RoleButton, "Copy")
+	if !ok || info.Disabled {
+		t.Fatalf("the card of the last computer has no enabled button named Copy; the frame shows %q", tt.Texts())
+	}
+	if info.Bounds.W < 48 || info.Bounds.H < 48 {
+		t.Errorf("the button is %.0f by %.0f dp, which is less than a finger needs (48)", info.Bounds.W, info.Bounds.H)
+	}
+	if got := tt.Clipboard(); got != "" {
+		t.Fatalf("the clipboard holds %q before anything was copied", got)
+	}
+	if err := tt.Click("Copy"); err != nil {
+		t.Fatalf("Click(Copy): %v", err)
+	}
+	pairWaitFor(t, tt, "Copied.")
+	if got := tt.Clipboard(); got != fd.server.URL {
+		t.Errorf("the button copied %q, want the address %q", got, fd.server.URL)
+	}
+}
+
+// At the narrowest window and the largest text the button stays inside the card and the window, and the address wraps in the room that
+// is left, none of it cut off.
+func TestTheAddressOfTheLastComputerAndItsButtonFitTheNarrowestWindow(t *testing.T) {
+	fd := newPairDesktop(t)
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, false)
+	root.env.Reg.CollectText = true
+	window := narrowestWindow
+	tt := newTesterWith(t, root, float32(window.width), float32(window.height), ui.TesterOptions{
+		Preferences: ui.Preferences{TextScale: window.scale, ReduceMotion: true},
+	})
+	settle(tt)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Copy"); !ok {
+		t.Fatalf("the card of the last computer has no button named Copy; the frame shows %q", tt.Texts())
+	}
+	census := kit.TakeCensus(nodes(root, tt), ui.Rect{W: float32(window.width), H: float32(window.height)}, tt.Image())
+	if census.Overflow {
+		t.Errorf("something of the card is outside the window: %q", census.Overflowing)
+	}
+	if len(census.Cut) > 0 {
+		t.Errorf("the card cuts text off at large text: %q", census.Cut)
+	}
+}
+
 // A hold that ends before it is a long press lets the card spring back to its size, a little past it, and copies nothing.
 func TestTheCardOfTheLastComputerSpringsBackWhenTheFingerLifts(t *testing.T) {
 	_, tt, _ := lastComputerWindow(t, ui.TesterOptions{})

@@ -25,6 +25,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // taskListing is what the list of tasks shows: the IDs of the tasks in the order of
@@ -35,6 +36,9 @@ type taskListing struct {
 	cut    int
 	places map[int]int
 }
+
+// taskListHead is the key of the empty row that the list of tasks begins with (tasksPage), which no task has: the IDs of the tasks are positive.
+const taskListHead = -1
 
 // The states of a list of tasks: its tasks, or why it has none.
 const (
@@ -102,16 +106,28 @@ func (r *Root) tasksPage(k kit.Ctx) {
 						kit.Label(k, note, kit.Type(kit.BodySmall), k.Colors().OnSurfaceVariant, kit.Lines(2)).Style(s.Margin(0, 16, 8, 16))
 					})
 					ids := func() []int { return listing.Get().ids }
-					// A task that is queued after the list was shown rises into it; those that were there are in their places.
+					// The first row of the list is an empty one, as the desktop's list has its header, and for the same reason: a row that is made as the
+					// tasks change above all the rows that glide comes down from above with them, where one made between rows that glide shows at its
+					// place and rises (the engine's glideIn), so that a task that is queued at the top would not rise without a row above it.
+					rows := ui.NewMemoFunc(func() []int { return append([]int{taskListHead}, listing.Get().ids...) }, slices.Equal[[]int])
+					// A task that is queued after the list was shown rises into it; those that were there are in their places. The rows below a
+					// row that comes glide down to give way to it, those below a row that goes glide up into its room, and a row that moves in the
+					// order, as a task begins or ends, glides to its place (pages.RowGlide), as the rows of the desktop do; a scroll is not glided.
 					arrives := newcomers(func() []int { return ui.Untrack(ids) })
-					ui.List(ids, func(id int) int { return id }, func(id int, _ ui.ListRow) {
+					ui.List(rows.Get, func(id int) int { return id }, func(id int, row ui.ListRow) {
+						if id == taskListHead {
+							// It has no height, and is not in the accessibility tree, which would read a list item with no name.
+							row.Element().AccessHidden(true)
+							ui.Box().Style(s.Height(0))
+							return
+						}
 						position := func() kit.Position {
 							l := listing.Get()
 							return kit.PositionOf(slices.Index(l.ids, id), len(l.ids))
 						}
 						place := ui.NewMemo(func() int { return listing.Get().places[id] })
 						r.taskRow(k, id, position, place.Get, arrives(id)).Style(s.Margin(0, 16, 2, 16))
-					}).Style(s.Grow(1))
+					}).Style(s.Grow(1)).MoveAnimation(pages.RowGlide(k))
 				}
 			})
 		})
@@ -145,8 +161,8 @@ func newcomers(ids func() []int) func(id int) bool {
 // statuses. sync calls it each time the window comes up to the service, so the message
 // of a task that ends is shown once, on whatever page is shown. The list of the tasks
 // and its pages say a success themselves, and a page whose dock shows a failure says
-// that one; a failure stays until it is dismissed. It does nothing until the tasks of
-// every environment of the computer have loaded.
+// that one; a failure stays until it is dismissed. It also says what a plan that the phone applied did once its tasks have
+// ended (announcePlans). It does nothing until the tasks of every environment of the computer have loaded.
 func (r *Root) announceTasks() {
 	st := r.tasks.Peek()
 	if !st.Loaded {
@@ -168,6 +184,7 @@ func (r *Root) announceTasks() {
 		}
 		r.env.ShowSnackbar(snack)
 	}
+	r.announcePlans(st)
 }
 
 // taskClearButton forgets the finished tasks of the computer; it is out of use while there is none.

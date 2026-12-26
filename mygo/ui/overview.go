@@ -58,11 +58,11 @@ func (a *App) overviewPage(k kit.Ctx) {
 	a.askAboutProjects(model)
 	has := em.installed.Select(func(r *resource[[]core.InstalledSdk]) bool { return r.Has })
 	// The parts of the page come in one after another, in the order that they are made in (overview_motion.go).
-	in := &arrivals{}
+	in := &kit.Arrivals{}
 	kit.Pane(k, func() {
 		mui.Show(has, func() {
 			mui.ScrollView().Style(s.Grow(1)).TrackScroll(a.pages.overviewScroll).Children(func() {
-				in.rise(k, kit.PageHeader(k, func() string { return a.T("navOverview") }, "", nil, func() {
+				in.Rise(k, kit.PageHeader(k, func() string { return a.T("navOverview") }, "", nil, func() {
 					a.overviewRefresh(k, "refresh", func() bool { return em.installed.Get().Loading }, func() { a.refreshOverview(model) })
 				}))
 				kit.ContentWidth(k, 1080, func() {
@@ -124,7 +124,7 @@ func (a *App) recentTasks() []taskView {
 
 // activitySection is the work that the application runs, in its picture (that of the family of the task that it shows), and the
 // tasks that run and wait; none without either.
-func (a *App) activitySection(k kit.Ctx, in *arrivals) {
+func (a *App) activitySection(k kit.Ctx, in *kit.Arrivals) {
 	type shape struct{ picture, active bool }
 	mui.DynamicOn(func() shape {
 		return shape{picture: a.hasPicture(), active: len(a.activeTasks()) > 0}
@@ -135,13 +135,13 @@ func (a *App) activitySection(k kit.Ctx, in *arrivals) {
 				a.activityHeader(k, in)
 				a.activityCard(k, in)
 				if now.active {
-					in.rise(k, a.atWork(k).Style(s.Margin(gapM, 0, 0, 0)))
+					in.Rise(k, a.atWork(k).Style(s.Margin(gapM, 0, 0, 0)))
 				}
 			})
 		case now.active:
 			mui.Column().Key("activity").Children(func() {
 				a.tasksHeader(k, in, func() string { return a.T("overviewActivity") })
-				in.rise(k, a.atWork(k))
+				in.Rise(k, a.atWork(k))
 			})
 		}
 	})
@@ -155,18 +155,18 @@ func (a *App) atWork(k kit.Ctx) mui.Element {
 
 // taskSection is a group of tasks of the overview, under the way to all of them;
 // none without a task.
-func (a *App) taskSection(k kit.Ctx, in *arrivals, id string, title func() string, tasks func() []taskView) {
+func (a *App) taskSection(k kit.Ctx, in *kit.Arrivals, id string, title func() string, tasks func() []taskView) {
 	mui.Show(func() bool { return len(tasks()) > 0 }, func() {
 		mui.Column().Key(id).Children(func() {
 			a.tasksHeader(k, in, title)
-			in.rise(k, a.taskList(k, tasks))
+			in.Rise(k, a.taskList(k, tasks))
 		})
 	})
 }
 
 // tasksHeader is the title of a group of tasks, with the way to all of them.
-func (a *App) tasksHeader(k kit.Ctx, in *arrivals, title func() string) {
-	in.rise(k, kit.SectionHeader(k, title, func() { a.allTasksButton(k) }))
+func (a *App) tasksHeader(k kit.Ctx, in *kit.Arrivals, title func() string) {
+	in.Rise(k, kit.SectionHeader(k, title, func() { a.allTasksButton(k) }))
 }
 
 // allTasksButton is the way to all tasks.
@@ -217,7 +217,7 @@ func (a *App) taskListAndMore(k kit.Ctx, list func() ([]taskView, int)) mui.Elem
 			cs := k.Colors()
 			kit.ListItem(k, func() kit.ListItemSpec {
 				return kit.ListItemSpec{
-					ID: "queued-more", Position: position(entry), Title: a.T("tasksMoreQueued", "count", more.Get()),
+					ID: "queued-more", Position: position(entry), Title: a.T("tasksMoreQueued", "count", more.Get()), TitleCount: more.Get,
 					Leading: func(func() kit.Color) {
 						mui.Box().Style(s.Width(32), s.Height(32), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 							kit.Icon(k, "queued", 24, cs.OnSurfaceVariant, 0)
@@ -324,7 +324,7 @@ func (a *App) wideItems() bool { return a.pageWidth() >= a.wrapItemWidth() }
 // wrong with itself and the installed SDKs. It lists the first pages.OverviewShown of them, and the rest on request. Each has the
 // button of what puts it right, and one that marks it as read, which says so in a snack bar that can be undone; the page of all of
 // them, with those that were read and those that are resolved, is one press away.
-func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
+func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *kit.Arrivals) {
 	em := a.mirror.env(model)
 	ready := func() bool { return em.vfox.Get().Availability == state.VfoxReady }
 	a.followNoticeSources(model)
@@ -437,7 +437,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
 	}
 	mui.Show(func() bool { l := list(); return ready() || len(l.Shown) > 0 || l.Read > 0 }, func() {
 		// The title keeps its words whole, and the buttons go under it where the window is too narrow for both.
-		in.rise(k, kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
+		in.Rise(k, kit.SectionHeader(k, func() string { return a.T("overviewAttention") }, func() {
 			a.attentionActions(k, model, ready, func() int { return list().Unread })
 		}, kit.WrapTrailing(), kit.Beside(func() {
 			// The check is a small picture of a shape that breathes while it is touched (calmMark).
@@ -454,14 +454,16 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *arrivals) {
 		})
 	})
 	mui.Show(func() bool { return list().Unread > pages.OverviewShown }, func() {
-		in.rise(k, mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
+		in.Rise(k, mui.Row().Style(s.Margin(gapS, 0, 0, 0)).Children(func() {
 			kit.Button(k, func() kit.ButtonSpec {
-				label, icon := a.T("noticesShowAll", "count", list().Unread), "expandMore"
+				// The number of the notices that are new rolls as they come and are read; the label that folds the list again says none.
+				unread := list().Unread
+				label, icon, count := a.T("noticesShowAll", "count", unread), "expandMore", unread
 				if a.pages.allNotices.Get() {
-					label, icon = a.T("findingsShowFewer"), "expandLess"
+					label, icon, count = a.T("findingsShowFewer"), "expandLess", -1
 				}
 				return kit.ButtonSpec{
-					ID: "findings-all", Kind: kit.TextButton, Icon: icon, Label: label,
+					ID: "findings-all", Kind: kit.TextButton, Icon: icon, Label: label, Count: func() int { return count },
 					OnClick: func() { a.pages.allNotices.Set(!a.pages.allNotices.Peek()) },
 				}
 			})

@@ -354,9 +354,10 @@ func (a *Awake) touchTime(now time.Time) time.Time {
 }
 
 // Pause stops the region at once while the window is hidden or has lost the focus (on), and lets it go on from where it
-// stopped when the window is back: the time that it was paused is not counted, so that what was settling goes on settling.
-// A paused region is never awake, and its pulse stays what it was. The caller repaints the element of the region when the
-// window comes back, which draws the next frame.
+// stopped when the window is back: the time that it was paused is not counted, so that what was settling goes on settling,
+// and the age of the region (Pulse.Age) goes on from where it was, which a reveal that is a function of the age, as the water of
+// the map is, needs not to jump to its end as the window comes back. A paused region is never awake, and its pulse stays what it
+// was. The caller repaints the element of the region when the window comes back, which draws the next frame.
 func (a *Awake) Pause(on bool, now time.Time) {
 	if on == a.paused {
 		return
@@ -368,12 +369,18 @@ func (a *Awake) Pause(on bool, now time.Time) {
 		return
 	}
 	a.paused = false
+	// Every time that the region counts from moves on by the time that it was paused: the end of the touch, the end of the
+	// arrival and of the change, and the start of the entrance, which the age and the held entrance of a touch count from.
+	away := at.Sub(a.pausedAt)
 	if !a.until.IsZero() {
-		a.until = a.until.Add(at.Sub(a.pausedAt))
+		a.until = a.until.Add(away)
 	}
 	if !a.changeEnd.IsZero() {
-		a.arrivalEnd = a.arrivalEnd.Add(at.Sub(a.pausedAt))
-		a.changeEnd = a.changeEnd.Add(at.Sub(a.pausedAt))
+		a.arrivalEnd = a.arrivalEnd.Add(away)
+		a.changeEnd = a.changeEnd.Add(away)
+	}
+	if !a.born.IsZero() {
+		a.born = a.born.Add(away)
 	}
 	a.last = at
 }

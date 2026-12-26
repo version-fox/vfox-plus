@@ -263,22 +263,12 @@ func (a *App) projectItems(k kit.Ctx, model *state.EnvModel, selected func() str
 	folded := len(look) > 0 && needle == "" && len(ready) > 0
 	if folded {
 		open := a.pages.readyOpen.Get()
-		// The number of what is ready rolls as a project comes to miss nothing while the list is watched: the row is made once, and reads the
-		// projects as they are.
-		readyNow := func() int {
-			count := 0
-			for _, view := range a.projectViews(model) {
-				if !view.needsLook() {
-					count++
-				}
-			}
-			return count
-		}
+		// The number of what is ready rolls as a project comes to miss nothing while the list is watched: the title says the whole text
+		// that names the row, and its number is the count of the projects that the list is made of as the binding makes it again, which
+		// the row follows without being made again.
 		items = append(items, kit.ListItemSpec{
 			ID: "projects-ready", OnClick: func() { a.pages.readyOpen.Set(!a.pages.readyOpen.Peek()) },
-			TitleWidget: func(func() kit.Color) {
-				pages.Counted(k, func() string { return a.T("projectsReady", "count", readyNow()) }, readyNow, kit.Type(kit.BodyLarge), k.Colors().OnSurface)
-			},
+			Title: a.T("projectsReady", "count", len(ready)), TitleCount: func() int { return len(ready) },
 			Leading: icon(k, "current"),
 			Trailing: func() {
 				kit.Discloses(kit.Icon(k, "expandMore", 24, k.Colors().OnSurfaceVariant, 0), a.pages.readyOpen.Get, nil)
@@ -603,7 +593,7 @@ func (a *App) projectTools(k kit.Ctx, model *state.EnvModel, folder string) {
 						state := installing()
 						return kit.ButtonSpec{
 							ID: "installMissing", Kind: kit.FilledButton, Icon: "install", Disabled: state.Idle() || a.readOnly(model),
-							Label:   a.T("projectsInstallMissing", "count", state.Count),
+							Label: a.T("projectsInstallMissing", "count", state.Count), Count: func() int { return state.Count },
 							OnClick: func() { a.installMissing(mui.Untrack(project)) },
 						}
 					})

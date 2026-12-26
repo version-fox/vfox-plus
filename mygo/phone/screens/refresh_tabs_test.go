@@ -108,6 +108,39 @@ func TestAPullOfTheProjectsReadsThemAgainAndSpinsWhileTheyAreRead(t *testing.T) 
 	}
 }
 
+// A page that covers a tab keeps it, hidden, where a sync passes by what only hidden pages read, but for a copy that says that it loads,
+// which it follows to the end of the load (source.sync): the indicator of a pull of the tab is let go there too, and does not spin, asking
+// the window for frames, until the tab shows again. The page that covers the projects here is the list of the tasks, which reads none of
+// them: a page that reads them, as that of a project, has the sync follow them as it follows anything that shows.
+func TestTheIndicatorOfAPullOfATabThatAPageCoversGoesOnceTheTabHasLoaded(t *testing.T) {
+	var made []*pull
+	pullsMade = func(p *pull) { made = append(made, p) }
+	t.Cleanup(func() { pullsMade = nil })
+	fake := tenProjectsFake(t)
+	root := sdkRoot(t, fake)
+	root.App().SelectTab(app.TabProjects)
+	tt := sdkWindow(t, root)
+	untilShown(t, tt, "alpha")
+	sdkSettle(tt)
+	if len(made) != 1 {
+		t.Fatalf("the tab made %d pulls, want one", len(made))
+	}
+	release := holdPath(fake, "/api/projects")
+	t.Cleanup(release)
+	pullFarEnough(made[0], tt)
+	sdkWait(t, tt, "the projects are not being read", func() bool { return ui.Untrack(made[0].busy) })
+	root.App().Push(app.Page{Kind: app.PageTasks})
+	tt.Advance(3 * refreshHold)
+	if !made[0].refreshing.Peek() {
+		t.Fatal("the indicator went while the projects were still being read")
+	}
+	release()
+	sdkWait(t, tt, "the indicator still spins on the tab that a page covers", func() bool {
+		tt.Advance(100 * time.Millisecond)
+		return !made[0].refreshing.Peek()
+	})
+}
+
 func TestAPullOfTheToolchainReadsThePluginsAgainAndSpinsWhileTheyAreRead(t *testing.T) {
 	made, fake, tt := tabPulls(t, app.TabToolchain, func(t *testing.T, tt *ui.Tester) { sdkWaitText(t, tt, "nodejs") })
 	before := requestsOf(fake, "/api/inventory?refresh=")

@@ -24,7 +24,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -46,11 +45,18 @@ const (
 	planUseProject = "project:"
 )
 
-// planPoll is how often the phone asks whether the tasks of an applied plan have ended, and planWatchFor how long it asks.
-var (
-	planPoll     = 2 * time.Second
-	planWatchFor = 30 * time.Minute
-)
+// planRunsKept is how many applied plans the phone waits for the end of: the newest. A plan whose tasks the computer never lists, as
+// one that forgot them when it started again, would be waited for until the phone shows another place.
+const planRunsKept = 8
+
+// planRun is a plan that the phone applied, which sync says the end of once its tasks have ended (announcePlans): the place that it
+// was applied at, where its Undo acts, the ID that cancels and undoes it as a whole, and the tasks that it queued. A task is told
+// from every other by its identity, as the computer numbers its tasks from one again each time that its application starts.
+type planRun struct {
+	place app.Place
+	id    string
+	tasks []app.TaskIdentity
+}
 
 // parsePlanLines reads the entries of the field of the plan: a plugin on each line, or several on one, separated by spaces or
 // commas, each `plugin` or `plugin@version`; blank lines and those that start with # are left out.
@@ -283,7 +289,7 @@ func (r *Root) planBody(k kit.Ctx, plan remote.Plan) {
 					for i, path := range one.UsedBy {
 						names[i] = planProjectName(path)
 					}
-					text += " " + tr("planUsedBy", "projects", strings.Join(names, ", "))
+					text += " " + tr("planUsedBy", "projects", strings.Join(names, tr("listSeparator")))
 				}
 				return text
 			}, cs.OnSurface)
@@ -365,7 +371,9 @@ func (r *Root) planBody(k kit.Ctx, plan remote.Plan) {
 }
 
 // applyPlan has the computer of place queue the plan of the entries as one run, and says so with the button that cancels what has
-// not run; once the tasks have ended, what they did, with the button that takes it back.
+// not run. The run is kept, and once its tasks have ended, what they did is said, with the button that takes it back
+// (announcePlans). Nothing waits for them here: the call is cancelled as the app goes to the background, and the person who locks
+// the phone while the plan installs is told when the phone comes back.
 func (r *Root) applyPlan(place app.Place, entries []remote.PlanEntry) {
 	r.Do(func(ctx context.Context) error {
 		run, err := r.service.ApplyPlanAt(ctx, place, entries)
@@ -380,33 +388,67 @@ func (r *Root) applyPlan(place app.Place, entries []remote.PlanEntry) {
 					r.Do(func(ctx context.Context) error { return r.sayRefusal(r.service.CancelPlanAt(ctx, place, run.ID)) }, "")
 				},
 			})
+			// Kept after the snack bar that says it was queued, which the one that says it is done takes the place of (the same
+			// group): a plan whose tasks have ended already is said at once.
+			r.keepPlanRun(place, run)
 		})
-		return r.watchPlan(ctx, place, run)
+		return nil
 	}, "")
 }
 
-// watchPlan waits for the tasks of the run to end, and says how many succeeded, with the Undo that takes them back. A phone that
-// shows another place meanwhile, or whose connection ends, stops asking.
-func (r *Root) watchPlan(ctx context.Context, place app.Place, run remote.PlanRun) error {
-	ids := make([]int, len(run.Tasks))
-	for i, task := range run.Tasks {
-		ids[i] = task.ID
+// keepPlanRun remembers the run that the computer of place queued, for announcePlans. A phone that shows another place by now
+// keeps nothing: the Undo of the run acts only where it was applied (Service.changeIn). It is called on the main thread.
+func (r *Root) keepPlanRun(place app.Place, run remote.PlanRun) {
+	if r.service.Place() != place || len(run.Tasks) == 0 {
+		return
 	}
-	for waited := time.Duration(0); waited < planWatchFor; waited += planPoll {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-time.After(planPoll):
+	kept := planRun{place: place, id: run.ID, tasks: make([]app.TaskIdentity, len(run.Tasks))}
+	for i, task := range run.Tasks {
+		kept.tasks[i] = app.IdentityOf(task)
+	}
+	r.planRuns = append(r.planRuns, kept)
+	if extra := len(r.planRuns) - planRunsKept; extra > 0 {
+		r.planRuns = slices.Delete(r.planRuns, 0, extra)
+	}
+	// The list may have been read, and its tasks ended, before the run was kept: it is looked at again now.
+	r.notify()
+}
+
+// followPlanPlace forgets what the plan holds of the place that the phone showed before, once it shows another: the plugins that
+// the registry picked, which are those of one environment's registry and would otherwise be previewed and applied in the next
+// one, and the runs that were applied there, whose Undo would be refused. A phone paired with another computer shows another
+// place too. sync calls it, on the main thread.
+func (r *Root) followPlanPlace(place app.Place) {
+	if place == r.planPlace {
+		return
+	}
+	r.planPlace = place
+	r.planPicked.Set("")
+	r.planRuns = nil
+}
+
+// announcePlans says what each plan that the phone applied did, once none of its tasks waits or runs in the list of tasks that the
+// window holds: how many of its commands succeeded, with the Undo that takes them back, and nothing where none did, as when the
+// plan was cancelled. It asks the computer for nothing. sync calls it each time that the list is read again, as announceTasks
+// does, which is also the first thing that a phone that comes back from the background does (Service.Resume), so the end of a
+// plan that installed while the person was away is said when they return, once. A plan whose tasks the list does not show yet is
+// waited for. It is called on the main thread.
+func (r *Root) announcePlans(st taskState) {
+	if len(r.planRuns) == 0 {
+		return
+	}
+	waiting := r.planRuns[:0]
+	for _, run := range r.planRuns {
+		// The tasks of the list are of the computer that the phone shows now: a run of another one is of no use.
+		if run.place.Computer != st.Computer {
+			continue
 		}
-		tasks, err := r.service.TasksAt(ctx, place)
-		if err != nil {
-			return nil
-		}
-		done, active := 0, false
-		for _, task := range tasks {
-			if !slices.Contains(ids, task.ID) {
+		done, active, listed := 0, false, false
+		for _, task := range st.Tasks {
+			if !slices.Contains(run.tasks, app.IdentityOf(task)) {
 				continue
 			}
+			listed = true
 			switch {
 			case taskActive(task.Status):
 				active = true
@@ -414,36 +456,80 @@ func (r *Root) watchPlan(ctx context.Context, place app.Place, run remote.PlanRu
 				done++
 			}
 		}
-		if active {
+		if active || !listed {
+			waiting = append(waiting, run)
 			continue
 		}
 		if done > 0 {
-			r.later(func() {
-				r.env.ShowSnackbar(kit.Snack{
-					Text: once("planDone", "count", done), Action: once("actionUndo"), Group: undoGroup(place, "plan", run.ID),
-					OnAction: func() { r.undoPlan(place, run.ID) },
-				})
+			r.env.ShowSnackbar(kit.Snack{
+				Text: once("planDone", "count", done), Action: once("actionUndo"), Group: undoGroup(run.place, "plan", run.id),
+				OnAction: func() { r.undoPlan(run.place, run.id) },
 			})
 		}
-		return nil
 	}
-	return nil
+	r.planRuns = waiting
 }
 
-// undoPlan has the computer queue what takes back what the plan did, and says where there was nothing left to take back.
+// undoPlan has the computer queue what takes back what the plan did, and says what it left as it is. A command that succeeded and
+// whose effect the computer cannot tell is not taken back, since a wrong guess would take away what the person had, and the person
+// is told which, and why, in a snack bar that stays (Keep): beside the page of the tasks that take the rest back, or alone where
+// nothing could be taken back. Where there was nothing to take back and nothing left, it says that nothing was left to undo.
 func (r *Root) undoPlan(place app.Place, id string) {
 	r.Do(func(ctx context.Context) error {
-		tasks, err := r.service.UndoPlanAt(ctx, place, id)
+		undo, err := r.service.UndoPlanAt(ctx, place, id)
 		if err != nil {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			if len(tasks) == 0 {
-				r.env.ShowSnackbar(kit.Snack{Text: once("undoNothingToRestore"), Keep: true})
-				return
+			switch {
+			case len(undo.Tasks) > 0:
+				r.app.Push(app.Page{Kind: app.PageTasks})
+			case len(undo.Skipped) == 0:
+				r.env.ShowSnackbar(kit.Snack{Text: once("planUndoneNothing"), Keep: true})
 			}
-			r.app.Push(app.Page{Kind: app.PageTasks})
+			if len(undo.Skipped) > 0 {
+				r.env.ShowSnackbar(kit.Snack{Text: planSkippedText(undo.Skipped), Keep: true})
+			}
 		})
 		return nil
 	}, "")
+}
+
+// planSkipListed is how many of the commands that the undo of a plan left as they are the message names, the first ones. The rest are
+// counted ("and 5 more"), since a message that named them all grew with them, to 1092 dp at nine of them in the narrowest window at
+// the largest text, which is taller than the window (plan_undo_more_test.go). The desktop and the web interface name as many
+// (maxSkippedListed there).
+const planSkipListed = 4
+
+// planSkippedText says which commands the undo of a plan left as they are, and why: "Not undone: vfox install nodejs@22: it added
+// more than one version". It names the first planSkipListed of them, in the order that the computer gives them, and says how many more
+// there are where there are more ("..., and 2 more"), as one more item of the list. It is said once, in the language of the screens
+// as it is made, as the other snack bars of an undo are.
+func planSkippedText(skipped []remote.PlanSkipped) string {
+	listed := skipped[:min(len(skipped), planSkipListed)]
+	items := make([]string, len(listed), len(listed)+1)
+	for i, skip := range listed {
+		items[i] = once("planUndoSkip", "line", skip.Line, "reason", planSkippedReason(skip))
+	}
+	if more := len(skipped) - len(listed); more > 0 {
+		items = append(items, once("planUndoSkipMore", "count", more))
+	}
+	return once("planUndoSkipped", "list", strings.Join(items, once("listSeparator")))
+}
+
+// planSkippedReason is why the undo of a plan left a command as it is. The reasons that the phone has words for are said in them,
+// in either language. A name that vfox does not take is said in vfox's own words, as is a reason that a newer computer adds, which
+// its message says better than a gap; they come on one line, as they stand in a list. Where the computer gives no message, what was
+// there before is said not to have been read, which is the one thing that is true of a command that is left as it is.
+func planSkippedReason(skip remote.PlanSkipped) string {
+	switch skip.Reason {
+	case remote.PlanSkipUnknown:
+		return once("planUndoSkipUnknown")
+	case remote.PlanSkipAmbiguous:
+		return once("planUndoSkipAmbiguous")
+	}
+	if message := strings.Join(strings.Fields(skip.Message), " "); message != "" {
+		return message
+	}
+	return once("planUndoSkipUnknown")
 }

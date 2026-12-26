@@ -17,7 +17,8 @@ package pages
 // What a row of the list of the tasks does as its task comes, ends and fails (docs/en/dev/design-system.md#the-tasks-and-the-dock), in the desktop
 // application and in the phone app alike:
 //
-//   - a row that comes after the list was shown rises into its place and fades in, on the default spatial spring (Live);
+//   - a row that comes after the list was shown rises into its place and fades in, on the default spatial spring (Live), while the rows below it glide down
+//     to give way to it, on the same spring, and glide up where a row goes (RowGlide);
 //   - what shows how far a task has come stays for a moment after the task ended, its mark ringing the check, and then folds away (Linger);
 //   - the row of a task that fails shakes once, a few kicks of the fast spatial spring that die out (Live, RowShakeKicks), as the tile of a project that
 //     misses tools does.
@@ -141,4 +142,24 @@ func Live(k kit.Ctx, row ui.Element, arrives bool, failed func() bool) {
 			loop.Start()
 		}
 	})
+}
+
+// RowGlide is the animation with which the rows of the list of the tasks glide to their places as the tasks change, for the list's MoveAnimation
+// (`ui.List(...).MoveAnimation(pages.RowGlide(k))`): the rows below a row that comes slide down to give way to it while it rises into its place and fades in (Live),
+// those below a row that goes slide up into the room that it leaves, and a row that moves in the order, as a task begins or ends, glides to its new place. They
+// glide on the default spatial spring, which goes a little past the place and settles, as the rise of a row does, so that the row that comes and the rows that give
+// way to it move as one thing.
+//
+// The rows of a virtual list cannot take room as they grow in (kit.CollapseRoom does nothing in it), which is how the rows of the lists of the projects give way;
+// this is what the engine's own list does instead: a row in view whose place changed because the items changed shows where it showed and goes on from there, as a
+// pose, which is drawn without a layer, so that the glide costs no memory, and no frame follows once the rows are in their places. A row that is made as the
+// items change is not given the glide of its neighbours: it is the row that comes, whose own rise is Live's.
+//
+// It is not a Position transition of each row, which is what comes to mind first: the list places its rows on every layout, and the engine glides every
+// placement of an element with a Position transition, a scroll too, so that the rows trail the wheel for some eight frames. The glide of the list follows a change of
+// its items alone, and a scroll is not animated. Where the window asks for less motion the engine puts the rows in their places at once, and the setting of the
+// application is one way that the window is asked (kit.Env.Window tells it to the engine), so that nothing of the theme is read here but the spring. The one
+// place that says which spring the rows of the tasks glide on is this, in the desktop application and in the phone app alike.
+func RowGlide(k kit.Ctx) ui.Animation {
+	return ui.Untrack(k.Theme).Motion.DefaultSpatial.RiseAnim()
 }

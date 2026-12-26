@@ -149,7 +149,8 @@ func (r *Root) ignoredSection(k kit.Ctx, ignored func() []remote.DoctorFinding, 
 						icon = "expandLess"
 					}
 					return kit.ButtonSpec{
-						ID: "ignoredFindings", Kind: kit.TextButton, Icon: icon, Label: tr("findingsIgnored", "count", count()),
+						// The number rolls as a finding is ignored, or taken back.
+						ID: "ignoredFindings", Kind: kit.TextButton, Icon: icon, Label: tr("findingsIgnored", "count", count()), Count: count,
 						OnClick: func() { open.Set(!open.Peek()) },
 					}
 				}), open.Get, expandedWords)

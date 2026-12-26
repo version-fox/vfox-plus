@@ -396,10 +396,12 @@ func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(
 // give way to; alone, it is a title as the others are, and the group is open.
 func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notice.State) (pages.Group, bool), open *ui.Signal[bool], only func() bool) {
 	title := func() string { g, _ := group(state); return g.Title }
+	// The number in the title rolls as a notice is marked, comes or is put right; the group is not shown once it has none.
+	count := func() int { g, _ := group(state); return len(g.Notices) }
 	folds := func() bool { return state == notice.StateResolved && !only() }
 	ui.DynamicOn(folds, func(folds bool) {
 		if !folds {
-			kit.GroupHeader(k, title, nil)
+			kit.GroupHeader(k, title, nil, kit.TitleCount(count))
 			return
 		}
 		ui.Row().Style(s.Padding(16, 0, 0, 0)).Children(func() {
@@ -409,7 +411,7 @@ func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notic
 					icon = "expandLess"
 				}
 				return kit.ButtonSpec{
-					ID: "resolved", Kind: kit.TextButton, Icon: icon, Label: title(),
+					ID: "resolved", Kind: kit.TextButton, Icon: icon, Label: title(), Count: count,
 					OnClick: func() { open.Set(!open.Peek()) },
 				}
 			}), open.Get, expandedWords)

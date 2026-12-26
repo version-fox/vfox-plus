@@ -77,7 +77,7 @@ func healthOf(data overviewData) healthNow {
 // could not be read, or vfox does not run, a row says why, with the button that checks again. The phone still has the computer read the
 // projects, the SDKs of the system and the health (the overview reads them), which is what the notices are made of, and works out nothing of
 // them itself.
-func (r *Root) overviewAttention(k kit.Ctx, data overviewData, in *arrivals) {
+func (r *Root) overviewAttention(k kit.Ctx, data overviewData, in *kit.Arrivals) {
 	cs := k.Colors()
 	snapshot := snapshotOf(data.notices)
 	by := noticesByID(snapshot)
@@ -138,7 +138,7 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData, in *arrivals) {
 	}
 	ui.Show(func() bool { return !silent() }, func() {
 		ui.Column().Key("attention").Style(s.Gap(8)).Children(func() {
-			in.rise(k, kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center)))
+			in.Rise(k, kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center)))
 			ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 				// The notices come in one after another, a notice that is marked collapses out and those after it follow, on a spring
 				// that draws no layer (kit.CollapseRoom).
@@ -179,16 +179,17 @@ func (r *Root) attentionActions(k kit.Ctx, list func() pages.OverviewList, state
 }
 
 // noticesToggle is the button under the notices of the overview that lists all of those that are new, or the first ones only. unread is how
-// many are new. It comes in on its turn, as the part of its page that it is (overview_motion.go).
-func (r *Root) noticesToggle(k kit.Ctx, in *arrivals, unread func() int) {
-	in.rise(k, ui.Row().Children(func() {
+// many are new. It comes in on its turn, as the part of its page that it is (kit.Arrivals).
+func (r *Root) noticesToggle(k kit.Ctx, in *kit.Arrivals, unread func() int) {
+	in.Rise(k, ui.Row().Children(func() {
 		kit.Button(k, func() kit.ButtonSpec {
 			label, icon := tr("noticesShowAll", "count", unread()), "expandMore"
 			if r.allNotices.Get() {
 				label, icon = tr("findingsShowFewer"), "expandLess"
 			}
 			return kit.ButtonSpec{
-				ID: "notices-all", Kind: kit.TextButton, Icon: icon, Label: label,
+				// The number rolls as a notice comes or is read; the label that says fewer says no number, and is a plain label.
+				ID: "notices-all", Kind: kit.TextButton, Icon: icon, Label: label, Count: unread,
 				OnClick: func() { r.allNotices.Set(!r.allNotices.Peek()) },
 			}
 		}).Expanded(r.allNotices)

@@ -39,53 +39,20 @@ const (
 	swatchRingWidth = 2
 )
 
-// comesIn makes a group of the page, the title of a section and its list in one column, and has it come in with its turn among
-// the groups: the first eight rise into their places one after another (rises), and the others are in theirs from the start. It
-// returns the column.
-func comesIn(k kit.Ctx, index int, build func()) mui.Element {
-	return rises(k, mui.Column().Style(s.Width(s.Fill)).Children(build), index)
-}
-
-// groupsRise says that the groups of a page rise as it is shown. It is a variable so that a test can have the page come in without
-// them, to measure what they add to a page that comes in (TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn).
+// groupsRise says that the groups of a page rise as it is shown (kit.RisingSection, which settingsPage calls for each of them). It is a
+// variable so that a test can have the page come in without them, to measure what they add to a page that comes in as a whole, which
+// every page does (kit.SwitchView) and which costs the software renderer 14 ms of each frame of its own, with the groups' rise and
+// without it (TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn).
 var groupsRise = true
 
-// rises has the element, the group with the index among those of a page, come in on its turn as kit.RiseIn has it: it rises from
-// kit.StaggerRise dp below its place into it, on the default spatial spring, kit.StaggerDelay after the first, and without a fade, which
-// would be a layer as large as the group (docs/en/dev/memory.md#motion-and-memory). A rise is a pose, which asks the processor to paint the
-// groups again where they are, 3 ms for the whole of the page at 1280 by 800 dp and 5 to 7 ms in the frames in which the groups are still
-// on their way once the page has come in as a whole, as every page does (kit.SwitchView), which costs the software renderer 14 ms of each
-// frame of its own, with the groups' rise and without it. It is in its place at once where the theme or the desktop asks for less motion,
-// and for a group after the eighth.
-func rises(k kit.Ctx, el mui.Element, index int) mui.Element {
-	if !groupsRise {
-		return el
-	}
-	return kit.RiseIn(k, el, index)
-}
-
-// comesInBox is comesIn for what builds without returning an element (a button of another file), and is as wide as what it holds: the
-// part of a page that comes in on its turn, in a holder of its own.
-func comesInBox(k kit.Ctx, index int, build func()) mui.Element { //nolint:unparam // It gives the holder back, as comesIn gives the element.
-	return kit.Stagger(k, mui.Row().Children(build), index)
-}
-
-// pulsingIcon is the icon that leads a row, which pulses once whenever value, the setting that the row holds, changes (kit.PulseOn): the
-// row says that what it holds was changed, and by what, without a word. The row builds it as it builds its leading
-// (kit.ListItemSpec.Leading), and the row as a whole pulses with it (kit.ListItemSpec.Parts, kit.PulsingParts).
-func pulsingIcon[T comparable](k kit.Ctx, name string, value func() T) func(func() kit.Color) {
-	return func(foreground func() kit.Color) {
-		kit.PulseOn(k, kit.Icon(k, name, 24, foreground, 0), value, nil)
-	}
-}
-
-// configLeadingFor is configLeading for an item of the configuration whose icon pulses (pulsingIcon) whenever value, the setting that
-// the item holds, changes; the room of an icon that it has none of, which has nothing to pulse.
+// configLeadingFor is the leading icon of an item of the configuration, which pulses (kit.PulsingIcon) whenever value, the setting that
+// the item holds, changes; the room of an icon that it has none of, which has nothing to pulse. The pulse is the kit's: what is the
+// desktop's is that a key of the configuration may have no icon.
 func configLeadingFor[T comparable](k kit.Ctx, iconName string, value func() T) func(func() kit.Color) {
 	if iconName == "" {
 		return blank(k)
 	}
-	return pulsingIcon(k, iconName, value)
+	return kit.PulsingIcon(k, iconName, value)
 }
 
 // configPartsFor is configLeadingFor for the row as a whole: it pulses (kit.PulsingParts) whenever value, the setting that the item holds,
@@ -95,6 +62,36 @@ func configPartsFor[T comparable](k kit.Ctx, iconName string, value func() T) fu
 		return nil
 	}
 	return kit.PulsingParts(k, value)
+}
+
+// heldPulse is the pulse of a row whose parts the item makes anew as its text comes and goes (kit.ListItemSpec says which changes do it).
+// kit.PulsingIcon and kit.PulsingParts make their pulse with the parts, so they cannot follow such a row: the pulse that is made with
+// them is made with the new value, and a value that a pulse is made with is no change. The row of the other devices is one, since it
+// says on which port the server listens while it does, which begins as the switch is flipped. The pulse of a held one is made with the
+// section, which stays, and the parts take it.
+type heldPulse struct{ icon, row *kit.Pulsing }
+
+// holdPulse makes the pulses of the icon and of the row of the setting that value follows, in the scope that it is called in: one that
+// stays, the body of the section, and not the function that gives the items, which runs again.
+func holdPulse[T comparable](k kit.Ctx, value func() T) heldPulse {
+	return heldPulse{icon: kit.NewPulse(k, value, nil), row: kit.NewRowPulse(k, value, nil)}
+}
+
+// leading is the leading icon of the row (ListItemSpec.Leading): the icon with the name, 24 dp, which swells with the pulse, as the icon
+// of kit.PulsingIcon does with its own.
+func (h heldPulse) leading(k kit.Ctx, name string) func(foreground func() kit.Color) {
+	return func(foreground func() kit.Color) {
+		scale := h.icon.Scale()
+		kit.Icon(k, name, 24, foreground, 0).Style(mui.LivePose(mui.AnimatedPose{Scale: scale}))
+		if kit.PulsingIconSeen != nil {
+			kit.PulsingIconSeen(name, scale)
+		}
+	}
+}
+
+// parts is ListItemSpec.Parts: the row swells with the pulse, as the row of kit.PulsingParts does with its own.
+func (h heldPulse) parts() func() []kit.Part {
+	return func() []kit.Part { return []kit.Part{h.row.Part()} }
 }
 
 // swatchSlot is the room of the colour swatch of seed in the appearance, whose build makes the swatch in it: the swatch pops in with its

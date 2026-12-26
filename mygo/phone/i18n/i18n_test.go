@@ -117,8 +117,8 @@ func TestTheArgumentsOfAMessageArePutInTheWayOfTheLanguage(t *testing.T) {
 		{English, "projectsTools", []any{"count", 3}, "3 tools"},
 		{English, "projectsTools", []any{"count", 1234}, "1,234 tools"},
 		{Chinese, "projectsTools", []any{"count", 1}, "1 个工具"},
-		{English, "phoneVersionCount", []any{"count", 1}, "1 version"},
-		{English, "phoneVersionCount", []any{"count", 24}, "24 versions"},
+		{English, "availableCount", []any{"count", 1}, "1 version"},
+		{English, "availableCount", []any{"count", 24}, "24 versions"},
 		{English, "webPortConfirmTitle", []any{"port", "9000"}, "Use port 9000?"},
 		{English, "phonePairOtherComputer", []any{"address", "{x} $1 'a'"},
 			"This is not the computer that this phone is paired with ({x} $1 'a'). Pairing replaces that one."},
@@ -198,8 +198,11 @@ func TestResolveFollowsThePreference(t *testing.T) {
 // the arguments are literals too, they are the names that the message has, all of them and no other. A key that
 // the catalogues lack would show as its name, and an argument that the call leaves out would show as {name}.
 // Keys and arguments computed at run time are not checked here: the tests of the screens fail on a key that is
-// missing (Missing).
+// missing (Missing). Nor does the phone ask for a message of its own where the desktop and the web interface
+// have one for the same words (replaced): a message that is kept twice is corrected in one of the two.
 func TestTheCodeAsksForMessagesThatTheCataloguesHave(t *testing.T) {
+	// replaced are the keys that the phone had for what the desktop and the web interface say, which it says with theirs now.
+	replaced := map[string]string{"phoneSystemSourceChip": "systemSourceChip", "phoneVersionCount": "availableCount"}
 	root := ".."
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -256,6 +259,10 @@ func TestTheCodeAsksForMessagesThatTheCataloguesHave(t *testing.T) {
 				return true
 			}
 			checked++
+			if by, ok := replaced[key]; ok {
+				t.Errorf("%s: the key %q says what %q says for the desktop and the web interface, which the phone says it with", path, key, by)
+				return true
+			}
 			if !Has(English, key) {
 				t.Errorf("%s: the key %q is not in the catalogues", path, key)
 				return true

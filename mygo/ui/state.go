@@ -92,6 +92,10 @@ type pageStates struct {
 	opens  map[string]mui.Element
 	wanted *opening
 
+	// undoing is how many undos of a change of a group are reading the projects: the message that says so stays while one is. It is
+	// the main thread's.
+	undoing int
+
 	// systemSelected are the SDKs of the system that are selected, by their key.
 	systemSelected *mui.Signal[map[string]bool]
 	// systemSource is the source whose installs the page of the SDKs of the system

@@ -81,12 +81,11 @@ func RollDuration(places int, spatial Spring) time.Duration {
 	return spatial.SettleTime() + time.Duration(max(places, 1)-1)*RollStep
 }
 
-// counting is what a counter holds of the number that it shows.
+// counting is what a counter holds of the characters that it shows.
 type counting struct {
 	// from and to are the characters that the roll goes from and to; they are one while the counter rests.
 	from, to []rune
-	value    int
-	// up says that the digits travel upwards, as they do where the number grows.
+	// up says that the characters travel upwards, as they do where the number grows.
 	up     bool
 	places []RollPlace
 	// widths and layouts are what the characters measure and shape to, at the scale of the text that they were made at.
@@ -151,40 +150,62 @@ func (c *counting) glyph(p *ui.Painter, style TextStyle, ch rune) *ui.TextLayout
 	return l
 }
 
-// Counter shows the number that value gives, which it follows, in a style and a colour of the scheme, and rolls its digits as it
-// changes. It is as wide as its digits, and as high as a line of its style; a number that grows a place or loses one is as wide
-// as the longer of the two while it rolls, and takes its width once it has. It is named for assistive technology, and read by the
-// census of the screens, by the number itself, whole. It draws itself again in each frame that it rolls, and in none when it
-// rests; where the theme or the desktop asks for less motion the number changes at once.
-func Counter(k Ctx, value func() int, style TextStyle, color Color) ui.Element {
+// rollSpec is what the builder of a text that rolls is told of it: what it shows and what its roll follows, in what style and colour, and how
+// a change of it rolls.
+type rollSpec[T comparable] struct {
+	// value is what the text shows, and source what its roll follows: the value itself, or the value and the theme besides.
+	value, source func() T
+	// say is what a value says, in the characters that are the places of the text.
+	say func(T) string
+	// later says that next is beyond last, which has the characters travel upwards: a number that grows, a text that is greater.
+	later func(next, last T) bool
+	style TextStyle
+	// ink is the colour of the characters, which it follows.
+	ink func() Color
+	// scale gives the scale of the text that the characters are measured and drawn at, from the scale that the theme asks for: that scale
+	// itself where nothing caps it.
+	scale func(float32) float32
+	// fade, where it is not nil, is how strongly the characters are drawn, from 0 to 1, which they follow.
+	fade func() float32
+	// unregistered says that the text is one piece of a text that the census reads as one, and registers none of its own.
+	unregistered bool
+}
+
+// grows says that a number is beyond another, which has the digits of a counter travel upwards.
+func grows(next, last int) bool { return next > last }
+
+// rolling is the text that rolls the characters of a value as it changes, which is what a counter, the badge of a destination and a short
+// token of text are made of: their places, the clock of the places, their width, their picture and the name that the census and assistive
+// technology read, which is the value whole. It follows spec.source, draws itself again in each frame that it rolls and in none while it
+// rests, and where the theme or the desktop asks for less motion the value changes at once.
+func rolling[T comparable](k Ctx, spec rollSpec[T]) ui.Element {
 	env, preferences := k.Env, ui.Current().Preferences
-	words := func() string { return strconv.Itoa(value()) }
-	first := []rune(strconv.Itoa(ui.Untrack(value)))
-	c := &counting{
-		from: first, to: first, value: ui.Untrack(value),
-		widths: map[rune]float32{}, layouts: map[rune]*ui.TextLayout{},
-	}
-	// The seconds since the roll set off, which is the clock of its places; it is at its end while the counter rests.
+	style, ink, scaleOf, fade := spec.style, spec.ink, spec.scale, spec.fade
+	words := func() string { return spec.say(spec.value()) }
+	last := ui.Untrack(spec.value)
+	first := []rune(spec.say(last))
+	c := &counting{from: first, to: first, widths: map[rune]float32{}, layouts: map[rune]*ui.TextLayout{}}
+	// The seconds since the roll set off, which is the clock of its places; it is at its end while the text rests.
 	clock := ui.NewAnimated(0, ui.Animation{Duration: time.Millisecond, Ease: ui.Linear})
 	changed := ui.NewSignal(0)
 	started := false
-	ui.Watch(value, func(v, _ int) {
+	ui.Watch(spec.source, func(v, _ T) {
 		if !started {
 			started = true
 			return
 		}
 		theme := env.theme.Peek()
 		if theme.Still(ui.Untrack(preferences).ReduceMotion) {
-			// Nothing moves: the number is the new one in this frame, and the counter rests.
-			c.to = []rune(strconv.Itoa(v))
-			c.from, c.value = c.to, v
+			// Nothing moves: the text is the new one in this frame, and it rests.
+			c.to = []rune(spec.say(v))
+			c.from, last = c.to, v
 			clock.Jump(0)
 			changed.Set(changed.Peek() + 1)
 			return
 		}
 		old := c.to
 		if !ui.Untrack(clock.Settled) {
-			// A number that changes while it rolls goes on from what shows: each place is at the character that it is nearer to.
+			// A text that changes while it rolls goes on from what shows: each place is at the character that it is nearer to.
 			old = make([]rune, 0, len(c.places))
 			for _, place := range c.places {
 				shown := place.Old
@@ -196,9 +217,9 @@ func Counter(k Ctx, value func() int, style TextStyle, color Color) ui.Element {
 				}
 			}
 		}
-		c.from, c.to = old, []rune(strconv.Itoa(v))
-		c.up = v > c.value
-		c.value = v
+		c.from, c.to = old, []rune(spec.say(v))
+		c.up = spec.later(v, last)
+		last = v
 		duration := RollDuration(max(len(c.from), len(c.to)), theme.Motion.FastSpatial)
 		clock.Jump(0)
 		clock.Animate(float32(duration.Seconds()), ui.Animation{Duration: duration, Ease: ui.Linear})
@@ -206,35 +227,41 @@ func Counter(k Ctx, value func() int, style TextStyle, color Color) ui.Element {
 	})
 	box := ui.Box().Style(
 		s.NoShrink(true),
-		s.Height(func() float32 { return style.Line * k.TextScale() }),
+		s.Height(func() float32 { return style.Line * scaleOf(k.TextScale()) }),
 		s.Width(func() float32 {
 			changed.Get()
 			from := c.from
 			if clock.Settled() {
 				from = c.to
 			}
-			return c.total(k, style, k.TextScale(), from, c.to)
+			return c.total(k, style, scaleOf(k.TextScale()), from, c.to)
 		}),
 	)
 	box.Label(words)
-	en := k.register(box, Node{Role: RoleText, Size: style.Size, Weight: style.Weight}, liveNode{
-		text: words, color: func() s.Color { return color.In(env.theme.Get()) },
-	})
+	var en *entry
+	if !spec.unregistered {
+		en = k.register(box, Node{Role: RoleText, Size: style.Size, Weight: style.Weight}, liveNode{
+			text: words, color: func() s.Color { return ink().In(env.theme.Get()) },
+		})
+	}
 	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
 		theme := env.theme.Peek()
-		scale := theme.TextScale
+		scale := scaleOf(theme.TextScale)
 		from := c.from
 		if ui.Untrack(clock.Settled) {
 			from = c.to
 		}
 		c.places = AppendRoll(c.places, from, c.to, float64(clock.Peek()), theme.Motion.FastSpatial, theme.Motion.FastEffects)
-		ink := k.Now(color)
+		colour := ui.Untrack(ink).In(theme)
+		if fade != nil {
+			colour = colour.Alpha(clamp01(ui.Untrack(fade)))
+		}
 		x := r.X
 		for _, place := range c.places {
 			cell := ui.Rect{X: x, Y: r.Y, W: max(c.width(k, style, scale, place.Old), c.width(k, style, scale, place.New)), H: r.H}
 			x += cell.W
 			if place.Old == place.New {
-				c.paintGlyph(p, style, cell, place.New, 0, ink)
+				c.paintGlyph(p, style, cell, place.New, 0, colour)
 				continue
 			}
 			up := float32(1)
@@ -242,25 +269,51 @@ func Counter(k Ctx, value func() int, style TextStyle, color Color) ui.Element {
 				up = -1
 			}
 			p.Clip(cell, 0, func() {
-				c.paintGlyph(p, style, cell, place.Old, -up*float32(place.Travel)*cell.H, ink.Alpha(float32(1-place.Fade)))
-				c.paintGlyph(p, style, cell, place.New, up*(1-float32(place.Travel))*cell.H, ink.Alpha(float32(place.Fade)))
+				c.paintGlyph(p, style, cell, place.Old, -up*float32(place.Travel)*cell.H, colour.Alpha(float32(1-place.Fade)))
+				c.paintGlyph(p, style, cell, place.New, up*(1-float32(place.Travel))*cell.H, colour.Alpha(float32(place.Fade)))
 			})
 		}
 	}, nil)
-	// The digits are drawn, not styled: what they follow paints the counter again.
+	// The characters are drawn, not styled: what they follow paints the text again.
 	ui.Effect(func() {
 		clock.Get()
 		changed.Get()
 		env.theme.Get()
+		ink()
+		if fade != nil {
+			fade()
+		}
 		box.Repaint()
 	})
 	return box
 }
 
+// Counter shows the number that value gives, which it follows, in a style and a colour of the scheme, and rolls its digits as it
+// changes. It is as wide as its digits, and as high as a line of its style; a number that grows a place or loses one is as wide
+// as the longer of the two while it rolls, and takes its width once it has. It is named for assistive technology, and read by the
+// census of the screens, by the number itself, whole. It draws itself again in each frame that it rolls, and in none when it
+// rests; where the theme or the desktop asks for less motion the number changes at once.
+func Counter(k Ctx, value func() int, style TextStyle, color Color) ui.Element {
+	return counterOf(k, value, style, func() Color { return color })
+}
+
+// counterOf is Counter in a colour that it follows, as the number in the label of a button is, whose colour changes with its state.
+func counterOf(k Ctx, value func() int, style TextStyle, ink func() Color) ui.Element {
+	return rolling(k, rollSpec[int]{
+		value: value, source: value, say: strconv.Itoa, later: grows,
+		style: style, ink: ink,
+		scale: func(scale float32) float32 { return scale },
+	})
+}
+
 // paintGlyph draws a character centred in a cell, moved down by shift dp, in a colour; nothing for none or for a colour that cannot
-// be seen. Text puts the baseline of a text on a whole pixel, so the character is put there, and moved by whole pixels: a character
-// that is a few hundredths of a pixel from its place, as the tail of a spring is, is in it, and does not come to rest a pixel away
-// from where it was a frame before.
+// be seen. Text puts the baseline of a text on a whole pixel, in the way that the text stack of the system does, and that is not the
+// same way on each system (Pango takes the pixel above a baseline that is between two, DirectWrite the nearest one, CoreText the pixel
+// below): the character is given the place that a label of it would be given, and the stack puts its baseline where it puts the
+// baseline of the label, so that the number of a line that rests is drawn on the row of pixels of the text that says the line whole,
+// at a text that is twice as large as well. It is moved by whole pixels, which keep that baseline on a pixel: a character that is a few
+// hundredths of a pixel from its place, as the tail of a spring is, is in it, and does not come to rest a pixel away from where it was
+// a frame before.
 func (c *counting) paintGlyph(p *ui.Painter, style TextStyle, cell ui.Rect, ch rune, shift float32, ink s.Color) {
 	if ch == 0 || ink.A == 0 {
 		return
@@ -268,10 +321,5 @@ func (c *counting) paintGlyph(p *ui.Painter, style TextStyle, cell ui.Rect, ch r
 	l := c.glyph(p, style, ch)
 	scale := p.Scale()
 	whole := func(v float32) float32 { return float32(math.Round(float64(v*scale))) / scale }
-	var baseline float32
-	if len(l.Lines) > 0 {
-		baseline = l.Lines[0].Baseline
-	}
-	y := whole(cell.Y+(cell.H-l.Height)/2+baseline) - baseline
-	p.Text(l, cell.X+(cell.W-l.Width)/2, y+whole(shift), ink)
+	p.Text(l, cell.X+(cell.W-l.Width)/2, cell.Y+(cell.H-l.Height)/2+whole(shift), ink)
 }

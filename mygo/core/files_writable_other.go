@@ -18,7 +18,13 @@ package core
 
 import "os"
 
-// directoryWritable reports whether the directory is not marked read-only.
-func directoryWritable(_ string, info os.FileInfo) bool {
+// directoryWritable says yes for every directory: the read-only attribute of a folder is not one that stops a file from
+// being written in it, and Explorer sets it on a folder that has a custom view, which is a folder of a project as much as
+// any other.
+func directoryWritable(string, os.FileInfo) bool { return true }
+
+// fileWritable reports whether the file is not marked read-only, which is the one thing that stops it from being
+// written (Go reads the attribute as the owner write bit of the mode).
+func fileWritable(_ string, info os.FileInfo) bool {
 	return info.Mode().Perm()&0o200 != 0
 }

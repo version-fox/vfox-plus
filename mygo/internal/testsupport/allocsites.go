@@ -43,7 +43,10 @@ func Allocations(run func()) AllocationSites {
 	after := allocationProfile()
 	sites := AllocationSites{}
 	for stack, now := range after {
-		if made := now.objects - before[stack].objects; made > 0 {
+		// What the helper allocates in reading the profile (the first reading, whose objects are in the second) is not the run's, and
+		// no more is what no line of the application or of the toolkit asked for (the runtime's own, which has no site): a total of
+		// none is a run that made nothing at those lines, which the tests that fail where nothing was recorded count on.
+		if made := now.objects - before[stack].objects; made > 0 && now.site != "" && !strings.Contains(now.site, "/internal/testsupport/allocsites.go:") {
 			sites[now.site] += made
 		}
 	}

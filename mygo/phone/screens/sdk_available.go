@@ -259,7 +259,9 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 		ui.Column().Style(s.Padding(0, 16, 16, 16), s.Gap(12)).Children(func() {
 			availKinds(k, st)
 			availFacetRows(k, st, groups.Get)
-			kit.Label(k, func() string { return versionCount(len(rows.Get())) }, kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
+			// The number rolls as the search, the filter or the kind of version changes what the list shows, and as the registry brings more.
+			kit.Counted(k, func() string { return versionCount(len(rows.Get())) }, func() int { return len(rows.Get()) },
+				kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
 			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
 				r.availNothing(k, name, st, prof, readOnly)
 			}, func() {
@@ -278,11 +280,13 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 					return items
 				})
 				ui.Show(func() bool { return rest() > 0 }, func() {
+					// The number rolls as the list is shown further, or the search or the filter changes what it lists.
 					kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID:      "showMore",
 							Kind:    kit.TonalButton,
 							Label:   tr("phoneShowMore", "count", rest()),
+							Count:   rest,
 							OnClick: func() { st.limit.Set(st.limit.Peek() + availPageStep) },
 						}
 					})

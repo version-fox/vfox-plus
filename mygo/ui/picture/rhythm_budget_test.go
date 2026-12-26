@@ -32,6 +32,7 @@ import (
 	mui "github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/internal/testsupport/frametime"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/picture"
 )
@@ -117,7 +118,7 @@ func (sc rhythmScenario) begin(d *drawing, pipeline *mui.Signal[scene.Pipeline])
 // measureRhythm is measure (budget_test.go) of a scenario: what the frames that begin at it cost.
 func measureRhythm(t *testing.T, dark bool, sc rhythmScenario, frames int) cost {
 	t.Helper()
-	timedFrames(t)
+	frametime.Skip(t)
 	drawn := picture.TimedDrawings(t)
 	d, pipeline := sc.show(t, dark)
 	sc.begin(d, pipeline)
@@ -143,6 +144,7 @@ func measureRhythm(t *testing.T, dark bool, sc rhythmScenario, frames int) cost 
 // A frame of the rhythm costs what the budgets say in each state that it shows and at each event that it throws something at, light
 // and dark. The first 40 frames of an end are measured, which hold the last chord, the stutter and the sparks.
 func TestTheFramesOfTheRhythmAreWithinTheBudgetsInEveryStateAndAtEveryEvent(t *testing.T) {
+	frametime.Skip(t)
 	for _, dark := range []bool{false, true} {
 		m := machineOf(t, dark)
 		for _, sc := range rhythmScenarios() {
