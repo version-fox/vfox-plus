@@ -84,3 +84,26 @@ func TestWhatNoLineOfTheApplicationAskedForIsNotTheRuns(t *testing.T) {
 		t.Fatalf("%d objects were recorded at no line of this file, where the standard library made them: %v", elsewhere, sites)
 	}
 }
+
+// The runtime keeps a bucket for each size that a stack asked for: a place that made objects of more than one size is one place, and its
+// objects are those of all its buckets. Counting one of them alone misses the others, and, as which of them was read last changes between
+// the two readings, makes objects up where nothing was made.
+func TestAPlaceThatMadeObjectsOfTwoSizesIsCountedWhole(t *testing.T) {
+	made := make([][]byte, 5)
+	sites := testsupport.Allocations(func() {
+		for i := range made {
+			// Two sizes of large objects, which the runtime makes on one path: their stacks are the same, call for call.
+			size := 40 << 10
+			if i >= 3 {
+				size = 80 << 10
+			}
+			made[i] = make([]byte, size)
+		}
+	})
+	sized = made
+	if here := sites.In("/internal/testsupport/allocsites_test.go"); here.Total() != len(made) {
+		t.Errorf("%d objects of two sizes made at one line are %d in the count: %v", len(made), here.Total(), here)
+	}
+}
+
+var sized [][]byte

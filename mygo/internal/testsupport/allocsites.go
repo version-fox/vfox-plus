@@ -86,7 +86,9 @@ var (
 	frameLine  = regexp.MustCompile(`^#\s+0x[0-9a-f]+\s+(\S+?)(?:\+0x[0-9a-f]+)?\s+(\S+:\d+)$`)
 )
 
-// allocationProfile is the allocations so far, by the stack of the call. The runtime counts up to the last collection.
+// allocationProfile is the allocations so far, by the stack of the call. The runtime counts up to the last collection. It keeps them in a
+// bucket for each stack and size, so a stack that asked for more than one size has more than one record, in an order that changes with what
+// is in use: the objects of a stack are the sum of its records, or two readings would count different buckets, and make objects up.
 func allocationProfile() map[string]allocationSample {
 	runtime.GC()
 	var text bytes.Buffer
@@ -99,6 +101,7 @@ func allocationProfile() map[string]allocationSample {
 	var found bool
 	flush := func() {
 		if key != "" {
+			sample.objects += samples[key].objects
 			samples[key] = sample
 		}
 	}
