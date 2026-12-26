@@ -36,6 +36,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakevfox"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/screenshots"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
@@ -65,7 +66,9 @@ import (
 //     but for the failed requests that a step causes on purpose.
 //
 // The application plays the machine of every official plugin of the fixtures, with the SDKs of other tools and the five
-// projects of the pictures, so that the pages are as full as a person's.
+// projects of the pictures, so that the pages are as full as a person's. Its fake vfox remembers what it installs, uninstalls,
+// adds and removes (VFOX_PLUS_FAKE_STATE): a version that a flow installs is on the machine afterwards, and the undo of the
+// plan takes back what the plan did.
 
 const webUsage = "Usage: web-check --binary FILE [--output DIR] [--chrome FILE] [--no-sandbox] <application command...>"
 
@@ -111,8 +114,26 @@ var censusScenes = []string{"project", "java-choose", "options", "alias-set", "c
 	"plan-preview", "palette-plan", "release-notes", "group-sheet", "backup-preview"}
 
 // installed is the version that the flow of the installation installs: one that the machine of every official plugin does
-// not have, and that the versions of Node.js that can be downloaded list.
+// not have, and that the versions of Node.js that can be downloaded list. The fake vfox remembers it (VFOX_PLUS_FAKE_STATE), so
+// that the machine has it from then on and the page offers no installation of it.
 const installed = "24.11.0"
+
+// refused is the version that the flows of the refusal try to install, after the flow of the installation has installed the
+// other: one that the machine does not have either, that the versions that can be downloaded list, and that no other flow
+// installs (nothing is installed of it: the request is answered by the page of a proxy).
+const refused = "24.10.0"
+
+// webApplicationEnv is what the application of a web check is given besides its sandbox: the file that it writes the link that
+// pairs it to, the machine of every official plugin, with the SDKs of other tools, the file that its fake vfox remembers what it
+// installs and adds in (so that the undo of a plan takes back what the plan did), the temporary directory that it makes the
+// folders of those SDKs in, and the address that it asks for its newest release, which is GitHub's in no run
+// (mygo/updates_e2e.go).
+func webApplicationEnv(linkFile, state, temporary, updateAPI string) []string {
+	return []string{
+		"VFOX_PLUS_E2E_LINK=" + linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary,
+		fakevfox.StateVariable + "=" + state, "VFOX_PLUS_E2E_UPDATE_API=" + updateAPI,
+	}
+}
 
 // statusDone is what the list of the tasks says of a task that succeeded, in English: statusDone of
 // mygo/web/src/i18n-en.ts.
@@ -208,10 +229,8 @@ func Web(args []string) error {
 			Name: "web-check", Command: command, Fixtures: appsession.FixturesDir(root),
 			// The settings that a person switches on: other devices, on a port of their own; and the projects of the pictures.
 			Settings: map[string]any{"webRemote": true, "webPort": port, "projects": projects},
-			// The machine of every official plugin, with the SDKs of other tools; and the address that the application asks for its
-			// newest release, which is GitHub's in no run (mygo/updates_e2e.go).
-			Env: []string{"VFOX_PLUS_E2E_LINK=" + w.linkFile, "VFOX_PLUS_FAKE_INVENTORY=official", "VFOX_PLUS_E2E_MACHINE=1", "TMPDIR=" + temporary,
-				"VFOX_PLUS_E2E_UPDATE_API=" + github.address()},
+			// The state of the fake vfox is a file of the directory of the run, which goes with it.
+			Env: webApplicationEnv(w.linkFile, filepath.Join(dir, "vfox-state.jsonl"), temporary, github.address()),
 			// Ends the application also where the run is interrupted while it starts.
 			Make: steps.Make,
 		})
@@ -436,13 +455,13 @@ func (w *webCheck) load(tab context.Context, route, language string, dark bool) 
 }
 
 // install installs a version of Node.js as a person does, from the versions that can be downloaded, and waits for the task to
-// succeed in the list of the tasks. (The fake vfox keeps nothing: the version is not installed afterwards.)
+// succeed in the list of the tasks. (The fake vfox remembers it: the machine has the version afterwards, as a person's does.)
 func (w *webCheck) install(tab context.Context) error {
 	if err := w.load(tab, "toolchain", "en", false); err != nil {
 		return err
 	}
 	p := w.pages(tab)
-	return p.run(append(w.versions(p),
+	return p.run(append(w.versions(p, installed),
 		p.press(fmt.Sprintf(`#vList [data-install=%q]`, installed)),
 		p.script(`location.hash = "#/tasks"`),
 		// A row starts with its status while the task waits, runs or failed, and with the avatar of its plugin once it is done.
@@ -452,16 +471,17 @@ func (w *webCheck) install(tab context.Context) error {
 	)...)
 }
 
-// versions opens the versions of Node.js that can be downloaded, and finds the one that the flows install.
-func (w *webCheck) versions(p *pages) []step {
+// versions opens the versions of Node.js that can be downloaded, and finds the one that a flow is to install, which the page
+// offers to install where the machine does not have it.
+func (w *webCheck) versions(p *pages, version string) []step {
 	return []step{
 		p.until("the plugin nodejs in the toolchain", `!!document.querySelector('#sdkList [data-sdk="nodejs"]')`),
 		p.press(`#sdkList [data-sdk="nodejs"]`),
 		p.until("the details of nodejs", `document.querySelector("#sdkDetail .t-title-l code")?.textContent === "nodejs" && !!document.getElementById("addVersionButton")`),
 		p.press("#addVersionButton"),
 		p.until("the versions that can be downloaded", `!!document.querySelector("#vSearch") && !!document.querySelector("#vList .vrow")`),
-		p.fill("#vSearch", installed),
-		p.until("the version "+installed, fmt.Sprintf(`!!document.querySelector('#vList [data-install=%q]')`, installed)),
+		p.fill("#vSearch", version),
+		p.until("the version "+version, fmt.Sprintf(`!!document.querySelector('#vList [data-install=%q]')`, version)),
 	}
 }
 
@@ -479,7 +499,7 @@ func (w *webCheck) refusal(tab context.Context, language string) (err error) {
 		return err
 	}
 	p := w.pages(tab)
-	if err := p.run(append(w.versions(p), p.press(fmt.Sprintf(`#vList [data-install=%q]`, installed)))...); err != nil {
+	if err := p.run(append(w.versions(p, refused), p.press(fmt.Sprintf(`#vList [data-install=%q]`, refused)))...); err != nil {
 		return err
 	}
 	if err := p.run(p.until("the error of the installation", `getComputedStyle(document.getElementById("error")).display !== "none" && document.getElementById("error").textContent !== ""`)); err != nil {

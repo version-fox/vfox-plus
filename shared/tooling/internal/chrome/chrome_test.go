@@ -32,6 +32,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 )
 
 // commandLine is what chromedp would start Chrome with, given the options. The binary of the options does not exist, so
@@ -141,10 +143,7 @@ func TestChromeGoesWithoutItsSandboxWhereItCannotHaveIt(t *testing.T) {
 // The browser reaches every form of the loopback interface of this computer, and no other name: what it asks of its own
 // finds no server. A computer without a network fails the other name anyway.
 func TestChromeReachesNothingBeyondThisComputer(t *testing.T) {
-	binary, err := Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, Find)
 	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "<!doctype html><title>here</title>")
 	})
@@ -180,10 +179,7 @@ func TestChromeReachesNothingBeyondThisComputer(t *testing.T) {
 // A name that only begins as the loopback address is none of this computer's: the rules do not let it through. A rule of
 // the test that gives it the server of the test shows whether they do, as a rule that lets a name through comes first.
 func TestChromeDoesNotLetThroughANameThatBeginsAsTheLoopbackAddress(t *testing.T) {
-	binary, err := Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, Find)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, "<!doctype html><title>here</title>")
 	}))

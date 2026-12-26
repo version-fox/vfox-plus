@@ -16,11 +16,27 @@ package e2erun
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakevfox"
 )
+
+// The files of the two projects as vfox leaves them: after it used Node.js 22.21.0 in them, and after it put each back on what it asked
+// for before (alpha on Node.js 24.11.1, beta, which asked for none, on none), which is how addFeaturesProjects made them.
+const (
+	alphaUsed, alphaBack = "[tools]\nnodejs = \"22.21.0\"\n", "[tools]\nnodejs = \"24.11.1\"\n"
+	betaUsed, betaBack   = "[tools]\nmaven = \"3.9.16\"\nnodejs = \"22.21.0\"\n", "[tools]\nmaven = \"3.9.16\"\n"
+)
+
+// vfoxWrites plays what vfox does to the .vfox.toml of a project that it uses a version in, or takes one out of, which the fake vfox does
+// not: it keeps no state. The undo of the application puts a project back only while its file still asks for the version that the change
+// set, so the files have to say what vfox would have made of them.
+func vfoxWrites(s *appsession.Session, folder, content string) {
+	s.Check(os.WriteFile(filepath.Join(folder, ".vfox.toml"), []byte(content), 0o644) == nil, "the .vfox.toml of "+filepath.Base(folder)+" can be written")
+}
 
 // groupsScenario is a group of projects, from its making to its undoing: it is named, the two projects join it, a version is set
 // for the group, which runs `vfox use --project` in the folder of each of them (the fake vfox says where each ran), and undoing
@@ -73,6 +89,10 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 	s.Step("undoing it puts each project back on what it asked for")
 	s.PressDialogKey("close")
 	s.WaitForKeyGone("group-set-version")
+	// The files say what the version that was used there is, as vfox leaves them: the undo reads them anew, and puts back only a project
+	// that still asks for it.
+	vfoxWrites(s, projects.alpha, alphaUsed)
+	vfoxWrites(s, projects.beta, betaUsed)
 	before = len(s.Calls())
 	s.ClickSnackAction("nodejs@22.21.0 is used in 2 projects.", "Undo")
 	undone := s.WaitForCalls("the projects put back", before, 2, func(call fakevfox.Call) bool {
@@ -81,6 +101,9 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 	s.Check(len(undone) == 2 && undone[0].Is("use", "--project", "nodejs@24.11.1") && samePath(undone[0].Dir, projects.alpha) &&
 		undone[1].Is("unuse", "--project", "nodejs") && samePath(undone[1].Dir, projects.beta),
 		fmt.Sprintf("alpha is put back on Node.js 24.11.1, and beta, which asked for none, on none: %+v", undone))
+	// And the files are as vfox leaves them once it did, which is how the projects were made for the rest of the scenario.
+	vfoxWrites(s, projects.alpha, alphaBack)
+	vfoxWrites(s, projects.beta, betaBack)
 	waitForSettings(s, "the group without the version in the settings", func(settings map[string]any) bool {
 		one, found := groupNamed(settings, "backend")
 		return found && len(one.Versions) == 0

@@ -82,11 +82,12 @@ func TestTheStageMakesTheStandInsAndNamesWhatTheApplicationWritesTo(t *testing.T
 		t.Errorf("the PATH of the application starts with %q, want the folder of the stand-ins %q", first, stage.Bin())
 	}
 	for name, want := range map[string]string{
-		fakevfox.LogVariable: filepath.Join(stage.Directory(), "vfox-calls.jsonl"),
-		fakelaunch.EnvLog:    filepath.Join(stage.Directory(), "launches.jsonl"),
-		ClipboardVariable:    filepath.Join(stage.Directory(), "clipboard.txt"),
-		ChooserVariable:      filepath.Join(stage.Directory(), "chooser"),
-		UpdateVariable:       "http://127.0.0.1:9/releases",
+		fakevfox.LogVariable:   filepath.Join(stage.Directory(), "vfox-calls.jsonl"),
+		fakevfox.StateVariable: filepath.Join(stage.Directory(), "vfox-state.jsonl"),
+		fakelaunch.EnvLog:      filepath.Join(stage.Directory(), "launches.jsonl"),
+		ClipboardVariable:      filepath.Join(stage.Directory(), "clipboard.txt"),
+		ChooserVariable:        filepath.Join(stage.Directory(), "chooser"),
+		UpdateVariable:         "http://127.0.0.1:9/releases",
 	} {
 		if got, _ := valueOf(env, name); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
@@ -157,6 +158,50 @@ func TestTheSessionReadsTheCommandsOfTheFakeVfox(t *testing.T) {
 	})
 	if !failed || !strings.Contains(message, "three uses") {
 		t.Errorf("waiting for a third use ended with %q (failed: %t), want a failure that names what was waited for", message, failed)
+	}
+}
+
+// The stage has the fake vfox remember what it is asked to install and add, in a file of the stage that each session makes anew, so
+// that what the session lists is what the application did in it and not what an earlier one did.
+func TestTheSessionListsWhatTheApplicationInstalledAndAdded(t *testing.T) {
+	root, err := FindRepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _, env := staged(t)
+	s.env = append(env, "VFOX_PLUS_FIXTURES="+FixturesDir(root))
+	capture, err := fakevfox.Listed(FixturesDir(root), "", "")
+	if err != nil || !strings.HasPrefix(capture, "All installed sdk versions\n") {
+		t.Fatalf("the capture of the list is %q (%v)", capture, err)
+	}
+	if got := s.Listed(); got != capture {
+		t.Errorf("the session lists %q before the application changed anything, want the capture", got)
+	}
+
+	state := filepath.Join(s.Stage().Directory(), "vfox-state.jsonl")
+	changes := `{"op":"add","sdk":"golang"}` + "\n" + `{"op":"install","sdk":"golang","version":"1.25.0"}` + "\n"
+	if err := os.WriteFile(state, []byte(changes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Listed(); !strings.HasSuffix(got, "└─┬golang\n  └──1.25.0\n\n") || got == capture {
+		t.Errorf("the session lists %q after golang was added and installed from", got)
+	}
+	// The machine that the session plays is the one that the application was given: that of every official plugin has golang
+	// already, which gets the version below the ones that it has.
+	s.env = append(s.env, "VFOX_PLUS_FAKE_INVENTORY=official")
+	if got := s.Listed(); !strings.HasPrefix(got, "All installed sdk versions\n├─┬clang\n") || !strings.Contains(got, "│ ├──1.25.9\n│ └──1.25.0\n") {
+		t.Errorf("the session lists %q for the machine of every official plugin", got)
+	}
+
+	// The next session starts with none of it, and a session that has no fake vfox has nothing to list.
+	next, _, _ := staged(t)
+	next.env = []string{"VFOX_PLUS_FIXTURES=" + FixturesDir(root)}
+	if got := next.Listed(); got != capture {
+		t.Errorf("the next session lists %q, want the capture", got)
+	}
+	message, failed := failsWith(t, func() { (&Session{stage: next.stage}).Listed() })
+	if !failed || !strings.Contains(message, "no fixtures") {
+		t.Errorf("a session that has no fixtures ended with %q (failed: %t)", message, failed)
 	}
 }
 
@@ -244,6 +289,7 @@ func TestAScenarioThatNeededNoStageSaysSoWhenItAsksForOne(t *testing.T) {
 	s, _ := newSession(t)
 	for name, ask := range map[string]func(){
 		"calls":     func() { s.Calls() },
+		"listed":    func() { s.Listed() },
 		"launches":  func() { s.Launches() },
 		"clipboard": func() { s.Clipboard() },
 		"chooser":   func() { s.Chooser() },
@@ -263,6 +309,7 @@ func TestTheFailureReportSaysWhatTheApplicationDidOutsideOfItsWindow(t *testing.
 	directory := s.Stage().Directory()
 	for name, content := range map[string]string{
 		"vfox-calls.jsonl": `{"dir":"/work/alpha","args":["use","--project","nodejs@22.21.0"]}` + "\n",
+		"vfox-state.jsonl": `{"op":"add","sdk":"golang"}` + "\n" + `{"op":"install","sdk":"golang","version":"1.25.0"}` + "\n",
 		"launches.jsonl":   `{"program":"fake-editor","args":["/work/alpha"],"dir":"/work/alpha"}` + "\n",
 		"clipboard.txt":    "copied text",
 	} {
@@ -277,6 +324,7 @@ func TestTheFailureReportSaysWhatTheApplicationDidOutsideOfItsWindow(t *testing.
 	s.dump()
 	for _, want := range []string{
 		"the fake vfox was asked 1 commands", "in /work/alpha: vfox use --project nodejs@22.21.0",
+		"the fake vfox remembers 2 changes of what it lists", "  add golang", "  install golang 1.25.0",
 		"the application started 1 programs", `fake-editor ["/work/alpha"]`, `the clipboard holds "copied text"`,
 		"the file chooser is waiting for an answer", "Import settings",
 	} {

@@ -118,9 +118,10 @@ func backupScenario(s *appsession.Session, projects featuresProjects) {
 	for _, key := range lines {
 		said = append(said, appsession.ValueOf(tree, key))
 	}
-	wantGroup := "groups backend: — → nodejs@22.21.0, " + projects.alpha + ", " + projects.beta
-	s.Check(slices.Contains(said, "theme: dark → system"), fmt.Sprintf("the import says that the theme goes back: %q", said))
-	s.Check(slices.Contains(said, "editor: other-editor → "+editor), fmt.Sprintf("the import says that the editor goes back: %q", said))
+	// The lines are said as the page of the settings says what they change: its titles and the words of its choices.
+	wantGroup := "Groups backend: — → nodejs@22.21.0, " + projects.alpha + ", " + projects.beta
+	s.Check(slices.Contains(said, "Theme: Dark → System"), fmt.Sprintf("the import says that the theme goes back: %q", said))
+	s.Check(slices.Contains(said, "Editor command: other-editor → "+editor), fmt.Sprintf("the import says that the editor goes back: %q", said))
 	s.Check(slices.ContainsFunc(said, func(line string) bool { return samePathLine(line, wantGroup) }), fmt.Sprintf("the import says that the group comes back: %q, not %q", said, wantGroup))
 	s.Check(settingsOf(s)["theme"] == "dark", "the settings are not changed before the import is applied")
 

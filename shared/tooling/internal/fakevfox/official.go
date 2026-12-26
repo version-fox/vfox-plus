@@ -50,8 +50,6 @@ var officialDetections = map[string]struct {
 func official(args []string, wd, fixtures string, reply func(string) int, out io.Writer) (code int, answered bool) {
 	joined := strings.Join(args, " ")
 	switch {
-	case joined == "list":
-		return reply("list-official"), true
 	case joined == "current" && hasProjectFile(wd):
 		return projectCurrent(wd, fixtures, out), true
 	case joined == "current":

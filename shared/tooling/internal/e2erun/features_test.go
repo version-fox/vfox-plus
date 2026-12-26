@@ -170,18 +170,18 @@ func TestALineOfAnImportIsTheSameWhereItsFoldersAre(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	want := "groups backend: — → nodejs@22.21.0, " + alpha + ", " + beta
+	want := "Groups backend: — → nodejs@22.21.0, " + alpha + ", " + beta
 	if !samePathLine(want, want) {
 		t.Error("a line is not the line")
 	}
-	if !samePathLine("groups backend: — → nodejs@22.21.0, "+alpha+string(os.PathSeparator)+", "+beta, want) {
+	if !samePathLine("Groups backend: — → nodejs@22.21.0, "+alpha+string(os.PathSeparator)+", "+beta, want) {
 		t.Error("a folder with a separator at its end is another folder")
 	}
 	for _, line := range []string{
-		"groups backend: — → nodejs@22.21.0, " + beta + ", " + alpha,
-		"groups backend: — → nodejs@22.21.0, " + alpha,
-		"groups backend: — → nodejs@24.11.1, " + alpha + ", " + beta,
-		"groups frontend: — → nodejs@22.21.0, " + alpha + ", " + beta,
+		"Groups backend: — → nodejs@22.21.0, " + beta + ", " + alpha,
+		"Groups backend: — → nodejs@22.21.0, " + alpha,
+		"Groups backend: — → nodejs@24.11.1, " + alpha + ", " + beta,
+		"Groups frontend: — → nodejs@22.21.0, " + alpha + ", " + beta,
 		"",
 	} {
 		if samePathLine(line, want) {

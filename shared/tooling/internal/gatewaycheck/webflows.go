@@ -55,7 +55,7 @@ import (
 var words = map[string]map[string]string{
 	"en": {
 		"paletteOpen": "Search", "paletteGroupCommands": "Commands",
-		"planTitle": "Preview a plan", "planPick": "Add to plan", "namedAction": "{action}: {name}", "planOpenPicked": "Plan ({count})",
+		"planTitle": "Preview a plan", "planPick": "Add to plan", "namedAction": "{action} {name}", "planOpenPicked": "Plan ({count})",
 		"planUseGlobal": "Use globally", "planPreview": "Preview", "planApply": "Apply",
 		"planVersions": "Versions", "planUses": "In effect", "planConflicts": "May stand in the way", "planCommands": "Commands",
 		"planVersionInstall": "Install {name}", "planVersionHave": "{name} is installed; skipped",
@@ -67,12 +67,16 @@ var words = map[string]map[string]string{
 		"projectGroupSetVersion": "Set version", "projectGroupApply": "Use in the group", "projectGroupDelete": "Delete group",
 		"projectGroupDeleted": "Deleted group {name}.", "projectGroupRemoveMember": "Remove from group", "projectGroupLeft": "{project} left {group}.",
 		"projectGroupOne": "1 project", "projectGroupMany": "{n} projects", "projectGroupUsedMany": "{sdk}@{version} is used in {n} projects.",
+		// The preview of an import says a change of the groups as "Groups services: …", by the name that the settings give them
+		// (backup.ts: differenceName), and not by the field that the file has ("groups").
+		"projectGroups": "Groups", "backupSet": "{what}: {was} → {now}",
 		"backupExportAction": "Export", "backupPreviewTitle": "Import these changes?", "backupApply": "Apply", "backupApplied": "Settings imported.",
 		"updateAvailable": "Update {version} available", "updateUpToDate": "Up to date", "updateNotesTitle": "What's new in {version}",
 		"updateCurrent": "Current version {version}",
 	},
 	"zh": {
 		"paletteOpen": "搜索", "paletteGroupCommands": "命令", "planTitle": "预演安装计划", "cancel": "取消",
+		"projectGroups": "分组", "backupSet": "{what}：{was} → {now}",
 	},
 }
 
@@ -88,7 +92,8 @@ func say(language, key string, holes ...string) string {
 	return text
 }
 
-// named is what the page calls a button that acts on a thing, as the label that names it for a screen reader: "Add to plan: nodejs".
+// named is what the page calls a button that acts on a thing, as the label that names it for a screen reader: "Add to plan nodejs",
+// the action and the name with a space between, as the desktop names the buttons of its rows.
 func named(language, action, name string) string {
 	return say(language, "namedAction", "action", action, "name", name)
 }
@@ -103,8 +108,29 @@ func lead(language, key string) string {
 // finder is what the expressions of the flows have of the page: the words on an element, the control that has a label in a
 // part of the page (the words on it, or the label that names it where it has none, as an icon button has), and the snack bar
 // whose words match a pattern.
+//
+// The words on an element are what a person reads of it: its rendered text (innerText, which leaves out what is not shown and
+// has the line breaks and the case of what is), each run of blanks made one space, and nothing of what is hidden from assistive
+// technology (aria-hidden="true"). A text that says a count that rolls (countedText of the page) is drawn twice: whole, in a
+// transparent text that is read aloud, and again in the pieces that the eye follows, which a reader of the screen does not hear;
+// the page means one of them, and innerText reads both ("Plan (2) Plan ( 2 2 )"). The parts that have text and are hidden from
+// assistive technology are made invisible, which innerText leaves out, for the length of the read, and are put back as they
+// were, their style attribute too, before the script goes on (nothing is drawn in between, and `visibility`, unlike `display`,
+// ends no animation that runs in them). The style is written and put back as the attribute, and not through the CSSOM
+// (style.setProperty), which leaves an empty style="" in a part that had none. The parts that have no text, as an icon has
+// none, are not touched. Only the parts below the element are left out: the element itself, and an ancestor of it that is hidden
+// from assistive technology, do not change what it reads (find does not look at either).
 const finder = `
-	const words = (e) => (e?.innerText ?? "").replace(/\s+/g, " ").trim();
+	const words = (e) => {
+		const hidden = [...(e?.querySelectorAll?.('[aria-hidden="true"]') ?? [])].filter((part) => part.textContent.trim() !== "");
+		const styles = hidden.map((part) => part.getAttribute("style"));
+		hidden.forEach((part, at) => part.setAttribute("style", (styles[at] ? styles[at] + ";" : "") + "visibility:hidden!important"));
+		try {
+			return (e?.innerText ?? "").replace(/\s+/g, " ").trim();
+		} finally {
+			hidden.forEach((part, at) => (styles[at] === null ? part.removeAttribute("style") : part.setAttribute("style", styles[at])));
+		}
+	};
 	const controls = 'button, a[href], [role="option"], [role="menuitem"]';
 	const find = (scope, label) => {
 		for (const box of document.querySelectorAll(scope)) {
@@ -527,7 +553,7 @@ func (w *webCheck) plan(tab context.Context) error {
 		p.sees("the install of "+version+" in the list of the tasks", taskDone(titled("install")), tasks),
 		p.tapSnack("undo the plan", donePattern, say(language, "actionUndo")),
 		p.sees("the uninstall of "+version+" in the list of the tasks", taskDone(titled("uninstall")), tasks),
-		p.holds("the page not to say that nothing was left to undo", fmt.Sprintf(`!document.getElementById("snacks").innerText.includes(%q)`, say(language, "planUndoneNothing"))),
+		p.holds("the page not to say that nothing was left to undo", fmt.Sprintf(`!words(document.getElementById("snacks")).includes(%q)`, say(language, "planUndoneNothing"))),
 	); err != nil {
 		return err
 	}
@@ -669,10 +695,11 @@ func groupRow(name string, projects int, version string) string {
 const groupRows = `JSON.stringify([...document.querySelectorAll("#groupList .rowopen")].map((row) => row.getAttribute("aria-label")))`
 
 // memberNames is the expression that gives the names of the projects that the sheet of a group lists, in their order, as the
-// labels of the buttons that take them out of the group say them.
+// labels of the buttons that take them out of the group say them: what is left of the label once its beginning, which is what
+// named says with no name, is taken off.
 func memberNames() string {
-	prefix := say("en", "projectGroupRemoveMember") + ": "
-	return fmt.Sprintf(`JSON.stringify([...document.querySelectorAll("#groupMembers button[aria-label]")].map((button) => button.getAttribute("aria-label").slice(%d)))`, len(prefix))
+	prefix := named("en", say("en", "projectGroupRemoveMember"), "")
+	return fmt.Sprintf(`JSON.stringify([...document.querySelectorAll("#groupMembers button[aria-label]")].map((button) => button.getAttribute("aria-label").slice(%s.length)))`, jsString(prefix))
 }
 
 // groups makes a group that holds nothing and then two groups of projects, so that the empty one is the first of three (see
@@ -849,6 +876,38 @@ type exported struct {
 	} `json:"settings"`
 }
 
+// groupLine tells how the preview of an import says a change of a group, which is backupSet with the name that the settings give
+// the groups ("Groups") before the name of the group: what the line begins with ("Groups services: "), and what it has between
+// what the group was and what it becomes (" → ").
+func groupLine(language, group string) (lead, arrow string) {
+	lead, rest, _ := strings.Cut(say(language, "backupSet", "what", say(language, "projectGroups")+" "+group), "{was}")
+	arrow, _, _ = strings.Cut(rest, "{now}")
+	return lead, arrow
+}
+
+// previewsTheGroup reads what the sheet of the import lists and holds it to the one change that the flow made: a line for the
+// group firstGroup that says what the group is now, without the project that the flow took out of it, and what it becomes, with
+// it. It gives the line.
+func (p *pages) previewsTheGroup(language string) (string, error) {
+	changes, err := evaluate[[]string](p, ofPage(`[...document.querySelectorAll("#backupDifferences .item")].map(words)`))
+	if err != nil {
+		return "", err
+	}
+	// One difference, to the group: the file has the project and the settings now lack it. The page says what the group is and
+	// what it becomes, the version and the folders of its projects each time.
+	if len(changes) != 1 {
+		return "", fmt.Errorf("the preview of the import lists %d changes, want the one of the group %s: %q", len(changes), firstGroup, changes)
+	}
+	lead, arrow := groupLine(language, firstGroup)
+	was, now, ok := strings.Cut(strings.TrimPrefix(changes[0], lead), arrow)
+	if !strings.HasPrefix(changes[0], lead) || !ok || strings.Contains(was, secondProject) || !strings.Contains(now, secondProject) ||
+		!strings.Contains(was, firstProject) || !strings.Contains(now, firstProject) || !strings.Contains(was, groupSdk+"@"+groupVersion) {
+		return "", fmt.Errorf("the preview of the import says %q of the group %s, want %q and then what it is now, without %s, and %q and what it becomes, with it",
+			changes[0], firstGroup, lead, secondProject, arrow)
+	}
+	return changes[0], nil
+}
+
 // backup exports the settings to a file, takes a project out of a group, and imports the file: the sheet shows the one
 // difference that it makes, to that group, before it is applied; applying it puts the group back as it was, and the button of the
 // snack bar takes the import back.
@@ -938,21 +997,11 @@ func (w *webCheck) backup(tab context.Context) (err error) {
 	); err != nil {
 		return err
 	}
-	changes, err := evaluate[[]string](p, ofPage(`[...document.querySelectorAll("#backupDifferences .item")].map(words)`))
+	said, err := p.previewsTheGroup(language)
 	if err != nil {
 		return err
 	}
-	// One difference, to the group: it had the project and the settings now lack it. The page says what the group was and what
-	// it becomes, the version and the folders of its projects each time.
-	if len(changes) != 1 {
-		return fmt.Errorf("the preview of the import lists %d changes, want the one of the group %s: %q", len(changes), firstGroup, changes)
-	}
-	was, now, ok := strings.Cut(strings.TrimPrefix(changes[0], "groups "+firstGroup+": "), " → ")
-	if !strings.HasPrefix(changes[0], "groups "+firstGroup+": ") || !ok || strings.Contains(was, secondProject) || !strings.Contains(now, secondProject) ||
-		!strings.Contains(was, firstProject) || !strings.Contains(now, firstProject) || !strings.Contains(was, groupSdk+"@"+groupVersion) {
-		return fmt.Errorf("the preview of the import says %q of the group %s, want what it is now, without %s, and then what it becomes, with it", changes[0], firstGroup, secondProject)
-	}
-	appsession.Report("the preview of the import says: %s", changes[0])
+	appsession.Report("the preview of the import says: %s", said)
 	// Nothing is changed until the import is applied.
 	if _, text, err := p.groups(); err != nil || text != changedText {
 		return fmt.Errorf("the application keeps %s while the import is only previewed (%v), want what it kept before: %s", text, err, changedText)

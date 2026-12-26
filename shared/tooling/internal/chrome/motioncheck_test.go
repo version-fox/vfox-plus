@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 )
 
 // A series that a spring made is eased: it began far from its end, was seen between its places in several frames, and did not go back;
@@ -148,13 +150,10 @@ func TestAPageIsAtRestWhereItRunsNoMoreAnimationsThanItDidBefore(t *testing.T) {
 	}
 }
 
-// serve opens a page of the handler in the Chrome of the tests, or ends the test on a machine without one.
+// serve opens a page of the handler in the Chrome of the tests, or ends the test on a machine without one (chrometest.Require).
 func serve(t *testing.T, handler http.Handler) (tab context.Context, base string) {
 	t.Helper()
-	binary, err := Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, Find)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)

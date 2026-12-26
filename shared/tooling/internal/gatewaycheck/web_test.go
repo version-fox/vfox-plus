@@ -32,6 +32,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/webheap"
 )
@@ -154,13 +155,10 @@ func TestTheFlowsUseWhatThePagesHave(t *testing.T) {
 	}
 }
 
-// browserFor starts the Chrome of the tests on the server, or ends the test on a machine without a Chrome.
+// browserFor starts the Chrome of the tests on the server, or ends the test on a machine without a Chrome (chrometest.Require).
 func browserFor(t *testing.T, handler http.Handler) (tab context.Context, base string) {
 	t.Helper()
-	binary, err := chrome.Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, chrome.Find)
 	ownTemporaryDirectory(t)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)

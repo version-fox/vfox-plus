@@ -349,14 +349,14 @@ func TestTheCheckOfTheConditionsOfThePhoneJobFindsWhatIsWrongWithThem(t *testing
 	}
 }
 
-// What the time of the job is made of, in minutes, besides the sessions of the flows, whose steps are held to a timeout of their own
-// (the timeouts are in phone.yml, which the sum is read from). The numbers are from the runs: the steps before the first emulator took
-// 2 minutes, the memory run 7m43s and, run again, 6m48s, and the steps after the last emulator, which keep the evidence, a few
-// seconds each. The steps of the memory run are not held to a timeout, only the job is, so what they are allowed is counted here.
+// What the time of the job is made of, in minutes, besides the steps that are held to a timeout of their own, the memory run and the
+// sessions of the flows (the timeouts are in phone.yml, which the sum is read from). The numbers are from the runs: the steps before
+// the first emulator took 2 minutes, the memory run 7m43s and, run again, 6m48s, and the steps after the last emulator, which keep
+// the evidence, a few seconds each. The setup and the steps after are not held to a timeout, only the job is, so what they are
+// allowed is counted here.
 const (
-	phoneSetupMinutes  = 4
-	phoneMemoryMinutes = 13
-	phoneTailMinutes   = 4
+	phoneSetupMinutes = 4
+	phoneTailMinutes  = 4
 )
 
 // phoneWorstCase is how long the job is meant to take at the longest, which every emulator that can break breaks once for: the setup,
@@ -368,8 +368,64 @@ func phoneWorstCase(job phoneJob) (total int, parts string) {
 	for _, session := range phoneSessions {
 		total += job.Steps[job.index(session.first)].TimeoutMinutes + job.Steps[job.index(session.again)].TimeoutMinutes
 	}
-	total += phoneSetupMinutes + 2*phoneMemoryMinutes + phoneTailMinutes
-	return total, fmt.Sprintf("%d + 2 * %d + 2 * %d + 2 * %d + %d = %d", phoneSetupMinutes, phoneMemoryMinutes, scan, plan, phoneTailMinutes, total)
+	// The memory run and the one that runs it again are two steps of their own; they are written as 2 * N where they are given the same.
+	first, again := job.Steps[job.index("emulator")].TimeoutMinutes, job.Steps[job.index("emulator-again")].TimeoutMinutes
+	memory := fmt.Sprintf("%d + %d", first, again)
+	if first == again {
+		memory = fmt.Sprintf("2 * %d", first)
+	}
+	total += phoneSetupMinutes + first + again + phoneTailMinutes
+	return total, fmt.Sprintf("%d + %s + 2 * %d + 2 * %d + %d = %d", phoneSetupMinutes, memory, scan, plan, phoneTailMinutes, total)
+}
+
+// TestTheStepThatInstallsTheEmulatorInstallsTheImageOfEverySessionToo is the check that no session boots an image that the job did not
+// install: the plan session and the pictures boot ANDROID_PICTURES_IMAGE_TARGET, the others ANDROID_SYSTEM_IMAGE_TARGET, which are one
+// image while versions.env gives them the same value, and the runner of the emulator, which tries once, would download a second one
+// inside the session and take its minutes.
+func TestTheStepThatInstallsTheEmulatorInstallsTheImageOfEverySessionToo(t *testing.T) {
+	job, _ := phoneEmulatorJob(t)
+	install := job.named(t, "Install the emulator and its system images").script()
+	targets := map[string]bool{}
+	for _, step := range job.Steps {
+		if target := step.option("target"); strings.HasPrefix(target, "${{ env.") {
+			targets[strings.TrimSuffix(strings.TrimPrefix(target, "${{ env."), " }}")] = true
+		}
+	}
+	if len(targets) == 0 {
+		t.Fatal("no step of the job emulator has an image to boot: the test reads the target of the steps of the emulator runner")
+	}
+	for name := range targets {
+		if !strings.Contains(install, "$"+name) {
+			t.Errorf("the steps boot the image %s, which the step that installs the system images does not: it installs %q", name, install)
+		}
+	}
+}
+
+// TestEveryEmulatorSessionAfterTheFirstStartsWithoutTheOneBeforeIt is the step that comes before each session but the first:
+// it stops an emulator that the session before left running (phone-emulator-stop.sh), under the condition of the session
+// that it comes before, so that it runs where the session does and reads no output that the session does not.
+func TestEveryEmulatorSessionAfterTheFirstStartsWithoutTheOneBeforeIt(t *testing.T) {
+	job, _ := phoneEmulatorJob(t)
+	sessions := 0
+	for i, step := range job.Steps {
+		if !strings.Contains(step.Uses, "android-emulator-runner") {
+			continue
+		}
+		sessions++
+		if sessions == 1 {
+			continue
+		}
+		before := job.Steps[i-1]
+		if !strings.Contains(before.Run, "shared/scripts/phone-emulator-stop.sh") {
+			t.Errorf("the step before %q is %q, want it to stop an emulator that the session before left (phone-emulator-stop.sh)", step.Name, before.Name)
+		}
+		if before.If != step.If {
+			t.Errorf("the step that stops the emulator before %q has the condition %q, want that of the session, %q", step.Name, before.If, step.If)
+		}
+	}
+	if sessions < 6 {
+		t.Errorf("the job has %d sessions of the emulator, fewer than it had when this test was written: has the way to tell one changed?", sessions)
+	}
 }
 
 // TestThePhoneJobHoldsItsWorstCase is the time of the job: where the emulator of the memory run breaks and the run is run again, and so
@@ -386,9 +442,15 @@ func TestThePhoneJobHoldsItsWorstCase(t *testing.T) {
 	if want := fmt.Sprintf("%s, and the job has %d", parts, job.TimeoutMinutes); !strings.Contains(text, want) {
 		t.Errorf("the comment above the timeout of the job does not say %q: write the sum of the timeouts of phone.yml there", want)
 	}
-	// Only the sessions are held to a timeout of their own; the setup, the memory run and the steps after are counted by what they are
-	// allowed, which the steps of the job do not say, so a step that is held to one more is not in the sum.
-	counted := []string{"flows-scan", "flows-scan-again", "flows-plan", "flows-plan-again"}
+	// Only the memory run and the sessions are held to a timeout of their own; the setup and the steps after are counted by what they
+	// are allowed, which the steps of the job do not say, so a step that is held to one more is not in the sum. A memory run that
+	// has no timeout is a step that keeps the job until the job ends when its emulator stops answering, so it is found here too.
+	counted := []string{"emulator", "emulator-again", "flows-scan", "flows-scan-again", "flows-plan", "flows-plan-again"}
+	for _, id := range counted[:2] {
+		if job.step(t, id).TimeoutMinutes <= 0 {
+			t.Errorf("the step %q has no timeout-minutes: an emulator that stops answering after its boot would keep it until the job ends, and the sessions after it would never start", id)
+		}
+	}
 	for _, step := range job.Steps {
 		if step.TimeoutMinutes > 0 && !slices.Contains(counted, step.ID) {
 			t.Errorf("the step %q is held to %d minutes, and the sum of the job does not count it: add it to the sum of TestThePhoneJobHoldsItsWorstCase", step.Name, step.TimeoutMinutes)

@@ -33,6 +33,7 @@ import (
 	"github.com/chromedp/chromedp"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
@@ -103,13 +104,10 @@ const shotsPage = `<!doctype html><html lang="en"><meta charset="utf-8"><title>t
 <p id="out"></p></main></body></html>`
 
 // tab starts the Chrome of the tests on a page served over HTTPS with a certificate that nobody signed, as the
-// gateway serves its own, or ends the test on a machine without a Chrome.
+// gateway serves its own, or ends the test on a machine without a Chrome (chrometest.Require).
 func tab(t *testing.T) *pages {
 	t.Helper()
-	binary, err := chrome.Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, chrome.Find)
 	ownTemporaryDirectory(t)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -179,15 +177,12 @@ func TestTheBrowserOfThePicturesLeavesNothingInTheTemporaryDirectory(t *testing.
 	if runtime.GOOS == "windows" {
 		t.Skip("the temporary directory is TMP there")
 	}
-	binary, err := chrome.Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, chrome.Find)
 	temporary := ownTemporaryDirectory(t)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	page, closeBrowser := openBrowser(ctx, &interrupt.Cleanups{}, binary, true)
-	err = chromedp.Do(page, chromedp.Navigate("about:blank"))
+	err := chromedp.Do(page, chromedp.Navigate("about:blank"))
 	closeBrowser()
 	if err != nil {
 		t.Fatal(err)

@@ -892,7 +892,7 @@ func profiles(s *appsession.Session, c shooter) {
 	s.ClickButton("Options")
 	s.WaitForText("Download mirror")
 	c.shot(s, "options")
-	s.ClickButton("Change")
+	s.ClickButton("Change Download mirror")
 	s.WaitForText("Address")
 	s.ClickButton("npmmirror")
 	c.shot(s, "options-mirror")

@@ -17,9 +17,54 @@ package e2erun
 import (
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
 )
+
+// listWait is how long the scenario waits for vfox to list what a command left: the log of the fake has the last of the commands
+// that took a plan back as it starts, and what it left a moment after.
+const listWait = 10 * time.Second
+
+// planChangedTheList says what is wrong with the list of vfox after the plan was applied, and nothing where the plan is in it: the
+// plugin that it added, with the version that it installed of it, and the other version that it installed. Undoing the plan takes
+// back what it sees the plan add, by comparing the lists before and after each installation, so a fake vfox that forgot what it
+// installed would have the undo take nothing back, and the scenario take that for right.
+func planChangedTheList(before, after string) string {
+	switch {
+	case after == before:
+		return "vfox lists the same after the plan as before it: the fake vfox does not remember what it is asked to install and add"
+	case !strings.Contains(after, "golang") || !strings.Contains(after, "1.25.0") || !strings.Contains(after, "26.15.0"):
+		return fmt.Sprintf("after the plan vfox lists\n%s\nwithout golang 1.25.0 and nodejs 26.15.0, which the plan installed", after)
+	}
+	return ""
+}
+
+// planTakenBack says what is wrong with the list of vfox after the plan was undone, and nothing where it is what it was before the
+// plan: a list that still has what the plan added says that undoing it took too little, one that lacks what was there before it,
+// that it took too much.
+func planTakenBack(before, after string) string {
+	if after == before {
+		return ""
+	}
+	return fmt.Sprintf("undoing the plan did not leave vfox listing what it listed before the plan.\nBefore the plan:\n%s\nAfter undoing it:\n%s", before, after)
+}
+
+// waitForTheListToBeAsBefore waits until vfox lists what it listed before the plan, and fails with both lists where it does not.
+func waitForTheListToBeAsBefore(s *appsession.Session, before string) {
+	deadline := time.Now().Add(listWait)
+	for {
+		problem := planTakenBack(before, s.Listed())
+		if problem == "" {
+			return
+		}
+		if time.Now().After(deadline) {
+			s.Fail("%s", problem)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
 
 // openToolchain shows the list of the plugins that are added, whichever page of the toolchain is open: the registry of the plugins
 // is below it, and the way back from there is its back button.
@@ -81,6 +126,7 @@ func planScenario(s *appsession.Session) {
 	s.WaitForKey("plan-apply")
 
 	s.Step("the plan is applied")
+	listedBefore := s.Listed()
 	s.PressKey("plan-apply")
 	s.WaitForSnack("Queued 5 commands.")
 	applied := []string{
@@ -94,6 +140,9 @@ func planScenario(s *appsession.Session) {
 	ran := commandsOf(changesOf(s.CallsAfter(before)))
 	s.Check(slices.Equal(ran, applied), fmt.Sprintf("the commands of the plan ran in their order: %v, not %v", applied, ran))
 	s.WaitForSnack("5 commands done.")
+	if problem := planChangedTheList(listedBefore, s.Listed()); problem != "" {
+		s.Fail("%s", problem)
+	}
 
 	s.Step("undoing it takes it back, the last command first")
 	before = len(s.Calls())
@@ -108,5 +157,7 @@ func planScenario(s *appsession.Session) {
 	s.WaitForCalls("what takes the plan back", before, len(undone), changes)
 	ran = commandsOf(changesOf(s.CallsAfter(before)))
 	s.Check(slices.Equal(ran, undone), fmt.Sprintf("the plan was taken back, the last command first: %v, not %v", undone, ran))
+	// And the plan is all that was taken back: what vfox lists is what it listed before it, not more of it and not less.
+	waitForTheListToBeAsBefore(s, listedBefore)
 	s.CheckNoTaskFailed()
 }

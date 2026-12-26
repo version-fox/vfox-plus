@@ -22,8 +22,9 @@
 // NO_COLOR=1, no __VFOX_PID of an activated shell and the root of the file
 // system as the working directory (/ on Unix, the root of the system drive,
 // such as C:\, on Windows) for commands that are not about a project. It keeps
-// no state: installing a
-// version does not add it to the output of `vfox list`.
+// no state unless VFOX_PLUS_FAKE_STATE names a file (see state.go): then what it
+// is asked to add, remove, install and uninstall is in the output of `vfox
+// list`, and without the variable installing a version does not add it to it.
 //
 // It also replays the searches and the plugin information of the plugins that vfox-plus
 // knows more about, every official one. Those of java (`search java`, `search java tem`,
@@ -40,8 +41,9 @@
 // with several versions (see official.go). Without it, `link --detect` finds nothing.
 //
 // VFOX_PLUS_FAKE_LOG names a file that every invocation is appended to, with the folder
-// that it ran in and its arguments (see calls.go): the fake keeps no state, so that is how
-// a scenario sees what the application asked it to change.
+// that it ran in and its arguments (see calls.go): that is how a scenario sees what the
+// application asked it to change, and in which folder, which the state does not say (it
+// holds only what `vfox list` shows, and not what `vfox use` does).
 //
 // VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.1
 // directory next to the running executable.
@@ -138,6 +140,11 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	if asksFolder {
 		return currentJSON(wd, fixtures, inventory, out)
 	}
+	// What `vfox list` says is the capture of the machine, with the changes made to it that are remembered where the fake
+	// remembers any (see state.go): it is the same for the machine of every inventory.
+	if joined == "list" {
+		return list(inventory, fixtures, reply, out, errOut)
+	}
 	if inventory == officialInventory {
 		if code, answered := official(args, wd, fixtures, reply, out); answered {
 			return code
@@ -154,18 +161,8 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return 0
 	case joined == "--version":
 		return reply("version")
-	case joined == "list" && inventory == "profiles":
-		return reply("list-profiles")
-	case joined == "list" && inventory == "plugins":
-		return reply("list-plugins")
 	case joined == "current" && inventory == "plugins":
 		return reply("current-plugins")
-	case joined == "list" && inventory == "python":
-		return reply("list-python")
-	case joined == "list" && inventory == "system":
-		return reply("list-system")
-	case joined == "list":
-		return reply("list")
 	case joined == "current" && inventory == "profiles":
 		return reply("current-profiles")
 	case joined == "current" && inventory == "python":
@@ -274,9 +271,16 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			fmt.Fprintf(errOut, "\rDownloading... %3d%% [=====>    ]\r", percent)
 			time.Sleep(fakeDelay())
 		}
+		// A version is installed once it has been downloaded: one that is cancelled on the way is not.
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Install %s success!\n", installed)
 		return 0
 	case strings.HasPrefix(joined, "uninstall ") && len(args) >= 2:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Uninstalled %s successfully!\n", args[1])
 		return 0
 	case (strings.HasPrefix(joined, "use --global ") || strings.HasPrefix(joined, "use --project ")) && len(args) >= 3:
@@ -291,9 +295,15 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintf(out, "Unset %s successfully.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "add ") && len(args) >= 2:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Plugin %s added successfully!\n", args[len(args)-1])
 		return 0
 	case strings.HasPrefix(joined, "remove --yes ") && len(args) >= 3:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Remove %s plugin successfully!\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "update ") && len(args) >= 2:

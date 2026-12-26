@@ -54,9 +54,10 @@ const TerminalProgram = "x-terminal-emulator"
 
 // Stage is what a scenario sets around the application, outside of its window, to see what the application does there. The
 // programs that it starts are stand-ins that note how they were started (a terminal, an editor), the fake vfox notes what it was
-// asked to do, the clipboard is written to a file, the file chooser asks the scenario for the file to choose, and the newest
-// release is the one that the scenario serves. Give the stage as Config.Stage, and read what it recorded through the session
-// (Calls, Launches, Clipboard, AwaitChooser and the like).
+// asked to do and remembers what it was asked to install, uninstall, add and remove (so that what the undo of a plan takes back
+// is what the plan did), the clipboard is written to a file, the file chooser asks the scenario for the file to choose, and the
+// newest release is the one that the scenario serves. Give the stage as Config.Stage, and read what it recorded through the
+// session (Calls, Listed, Launches, Clipboard, AwaitChooser and the like).
 //
 // Nothing of it is in the other builds of the application: the variables only take effect in the end-to-end build, and the
 // stand-ins are copies of vfxtool that are put in the sandbox of the session.
@@ -86,6 +87,7 @@ func (g *Stage) Editor() string {
 }
 
 func (g *Stage) calls() string     { return filepath.Join(g.dir, "vfox-calls.jsonl") }
+func (g *Stage) state() string     { return filepath.Join(g.dir, "vfox-state.jsonl") }
 func (g *Stage) launches() string  { return filepath.Join(g.dir, "launches.jsonl") }
 func (g *Stage) clipboard() string { return filepath.Join(g.dir, "clipboard.txt") }
 func (g *Stage) chooser() string   { return filepath.Join(g.dir, "chooser") }
@@ -111,6 +113,8 @@ func (g *Stage) Setup(home string) ([]string, error) {
 	env := []string{
 		"PATH=" + g.Bin() + string(os.PathListSeparator) + os.Getenv("PATH"),
 		fakevfox.LogVariable + "=" + g.calls(),
+		// The state is of the stage, which is made for each session: what an application installed is not there for the next.
+		fakevfox.StateVariable + "=" + g.state(),
 		fakelaunch.EnvLog + "=" + g.launches(),
 		ClipboardVariable + "=" + g.clipboard(),
 		ChooserVariable + "=" + g.chooser(),
@@ -185,6 +189,34 @@ func (s *Session) WaitForCalls(description string, index, count int, match func(
 		return len(found) >= count
 	})
 	return found
+}
+
+// Listed is what `vfox list` says on the machine of the session: the capture that the fake vfox replays, with what the application
+// installed, uninstalled, added and removed since the start made to it. A scenario that compares it before and after sees what
+// the commands in between left behind, and so whether the undo of a plan took back all of the plan and nothing else.
+func (s *Session) Listed() string {
+	state := s.need().state()
+	fixtures := lastValue(s.env, "VFOX_PLUS_FIXTURES")
+	if fixtures == "" {
+		s.Fail("the session has no fixtures, so its vfox is no fake that remembers what the application installed")
+	}
+	listed, err := fakevfox.Listed(fixtures, lastValue(s.env, "VFOX_PLUS_FAKE_INVENTORY"), state)
+	if err != nil {
+		s.Fail("read what the fake vfox lists: %v", err)
+	}
+	return listed
+}
+
+// lastValue is the value of the variable in the environment of a program, where the last of the same name is the one that it gets;
+// empty where there is none.
+func lastValue(env []string, name string) string {
+	value := ""
+	for _, entry := range env {
+		if rest, ok := strings.CutPrefix(entry, name+"="); ok {
+			value = rest
+		}
+	}
+	return value
 }
 
 // Launches are the programs that the application started and the stand-ins noted, in the order they were started.
@@ -318,6 +350,14 @@ func (s *Session) dumpStage() {
 		}
 		for _, call := range shown {
 			lines = append(lines, fmt.Sprintf("  in %s: vfox %s", call.Dir, strings.Join(call.Args, " ")))
+		}
+	}
+	if changes, err := fakevfox.ReadChanges(s.stage.state()); err != nil {
+		lines = append(lines, "what the fake vfox remembers cannot be read: "+err.Error())
+	} else if len(changes) > 0 {
+		lines = append(lines, fmt.Sprintf("the fake vfox remembers %d changes of what it lists:", len(changes)))
+		for _, change := range changes {
+			lines = append(lines, "  "+strings.TrimSpace(change.Op+" "+change.Sdk+" "+change.Version))
 		}
 	}
 	if launches, err := fakelaunch.Read(s.stage.launches()); err != nil {

@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrome"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/chrometest"
 )
 
 // A command that is interrupted while it waits for its application to start ends the application and removes the sandbox
@@ -107,10 +108,7 @@ func TestACommandInterruptedWhileItsApplicationStartsLeavesNeitherTheApplication
 // A run that is interrupted while its browser starts, or runs, closes it as a person does: ended with the run, as it
 // was, Chrome was killed, and left its profile and the directory of its singleton socket in the temporary directory.
 func TestAnInterruptedRunClosesItsBrowser(t *testing.T) {
-	binary, err := chrome.Find("")
-	if err != nil {
-		t.Skip("no Chrome to drive: set CHROME_BIN")
-	}
+	binary := chrometest.Require(t, chrome.Find)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

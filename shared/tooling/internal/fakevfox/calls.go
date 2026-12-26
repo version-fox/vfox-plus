@@ -25,9 +25,11 @@ import (
 )
 
 // LogVariable names the file that the fake vfox appends a line to for each of its invocations, as JSON (Call): where it was
-// run and with which arguments. The fake keeps no state, so what the application asked of it, and in which folder, is what the
-// end-to-end scenarios check of a command that changes things (`vfox use --project` of each project of a group, the commands of
-// a plan and what undoes them). Without the variable it records nothing.
+// run and with which arguments. The fake keeps no state of what `use` does or of the folder that a command ran in, and keeps what
+// it is asked to add, remove, install and uninstall only where VFOX_PLUS_FAKE_STATE names a file (state.go), so what the
+// application asked of it, and in which folder, is what the end-to-end scenarios check of a command that changes things
+// (`vfox use --project` of each project of a group, the commands of a plan and what undoes them). Without the variable it records
+// nothing.
 const LogVariable = "VFOX_PLUS_FAKE_LOG"
 
 // Call is an invocation of the fake vfox, as the file of LogVariable records it.

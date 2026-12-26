@@ -93,9 +93,9 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 	s.Step("add a plugin from the registry")
 	s.OpenRegistry()
 	s.WaitForText("testsdk")
-	s.ClickButton("Add")
+	s.ClickButton("Add testsdk")
 	s.WaitForTask("Add plugin testsdk")
-	s.WaitForText("Added")
+	s.WaitForText("Added testsdk")
 
 	// Add a local copy of the plugin under another name.
 	s.Step("add a plugin from a local file")
