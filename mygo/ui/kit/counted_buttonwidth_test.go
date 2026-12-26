@@ -80,7 +80,8 @@ func TestTheWidthOfAButtonIsTheWidthThatItIsDrawnIn(t *testing.T) {
 				if tracking > 0 && apart < counted/2 {
 					t.Errorf("a tracking of %v: the text that says the label whole is further from the button than a letter spacing for %d of %d buttons, and a ButtonWidth that measured the text would not be found out", tracking, apart, counted)
 				}
-				if tracking == 0 && apart != 0 {
+				// The line has a counter whose digits are all as wide, and the text that says it whole has those of the font.
+				if tracking == 0 && tabularAt(Type(LabelLarge), scale) && apart != 0 {
 					t.Errorf("without a tracking, the text that says the label whole is not the width of the button for %d of %d buttons, in a font whose digits are all as wide", apart, counted)
 				}
 				t.Logf("%d buttons, %d of them as far from the text that says the label whole as more than %.2f dp", counted, apart, allowed)

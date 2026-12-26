@@ -133,6 +133,10 @@ type ProjectTool struct {
 	// .tool-versions, which vfox reads, and not from the .vfox.toml or vfox.toml of
 	// the project.
 	Legacy bool
+	// FromToolVersions reports that the version is that of the .tool-versions of a folder without a project file of vfox,
+	// which the application reads itself. vfox turns that file into a .vfox.toml when it writes in the folder, and reads it no
+	// more, so that a version that is taken out of the .vfox.toml does not come back from it (see replacedByUse).
+	FromToolVersions bool
 	// Plugin reports whether the plugin is added.
 	Plugin bool
 	// Candidates are the installed versions that a Required that vfox cannot use
@@ -161,6 +165,17 @@ func (t ProjectTool) Refusal() vfox.Refusal {
 func (t ProjectTool) Installable() bool {
 	return t.Missing() && len(t.Candidates) == 0 && t.Refusal() == ""
 }
+
+// replacedByUse reports whether a `vfox use --project` of the plugin takes the place of this version, so that the undo of the use has to put it back: that of
+// the project file, and that of a .tool-versions, which vfox turns into a .vfox.toml as it writes. A version of another version file, such as .nvmrc, is not one
+// that a use writes, and it is in effect again once the plugin is taken out of the .vfox.toml.
+func (t ProjectTool) replacedByUse() bool { return !t.Legacy || t.FromToolVersions }
+
+// comesBack reports whether a use of Required writes it as it stands, which is all that puts back what a .tool-versions asked for: vfox writes the installed
+// version that a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds), and refuses a name that stands for none (such as
+// `system` or `ref:…` where nothing installed is called that), so only the name of an installed version comes back. What a project file asks for is put back
+// as it is written there.
+func (t ProjectTool) comesBack() bool { return !t.FromToolVersions || t.Current == t.Required }
 
 // Project is what vfox says of a project.
 type Project struct {
@@ -540,7 +555,10 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 		project.Tools = append(project.Tools, tool(requirement, false))
 	}
 	for _, requirement := range legacy {
-		project.Tools = append(project.Tools, tool(requirement, true))
+		one := tool(requirement, true)
+		// legacy is what a .tool-versions asks for where there is one that names a tool, and else what vfox reports of other version files.
+		one.FromToolVersions = len(asdf) > 0
+		project.Tools = append(project.Tools, one)
 	}
 	return project, nil
 }

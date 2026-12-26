@@ -300,6 +300,14 @@ func needTabular(t *testing.T, k Ctx, style TextStyle, scale float32) {
 	}
 }
 
+// tabularAt says whether the digits that the text of style at scale is set in are all as wide (tabularDigits), for a test that holds
+// the counted label and the plain text of it to the same room only where they are: a counter sets every digit in the room of the
+// widest, and the system fonts of Windows and macOS set the figures of a text in proportion.
+func tabularAt(style TextStyle, scale float32) bool {
+	ok, _, _, _ := tabularDigits(func(text string) float32 { m, _ := Measure(text, style, scale, 0); return m })
+	return ok
+}
+
 // needTabularAt is needTabular in a window of its own, which is closed as the test ends: for a test that makes its windows in loops, and
 // asks once, before them, whether the digits of the font are as wide as the pictures that it compares need.
 func needTabularAt(t *testing.T, style TextStyle, scale float32) {

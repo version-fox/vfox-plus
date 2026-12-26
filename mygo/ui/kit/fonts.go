@@ -52,6 +52,13 @@ func textAttrs(style TextStyle, scale float32, mono bool) s.Attr {
 	return s.Of(s.Font(family), s.FontSize(size), s.FontWeight(s.Weight(style.Weight)), s.LetterSpacing(Tracking*size))
 }
 
+// digitAttrs are the attributes of a digit of a counter: those of the text (textAttrs), with the figures of the font that are all
+// as wide (the OpenType feature tnum) where the font has them, as the counters of the web interface have (font-variant-numeric:
+// tabular-nums): a digit then takes the room of any other, on the system font of macOS too, whose figures are proportional.
+func digitAttrs(style TextStyle, scale float32) s.Attr {
+	return s.Of(textAttrs(style, scale, false), s.FontFeatures("tnum"))
+}
+
 // Measure is the width and the height in dp of text set in the style at the scale of the text, in the room of width dp
 // (no limit for 0), as the labels set it: with the tracking that a test asks for. It shapes outside any window, in mygo's
 // shared text system, which a test may measure with; what the interface lays out by is measured with Ctx.Measure.

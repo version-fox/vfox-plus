@@ -275,6 +275,10 @@ type StatusSpec struct {
 	// (to grow, or a width that fills the row) is asked of its box, which takes the room that the action needs and no more. An action
 	// that makes nothing leaves an empty box, which takes a gap in the row.
 	Actions []func()
+	// NoActions leaves the row of the actions out while it is true. It is followed, unlike Actions, so that a message that is made before there
+	// is anything for them to do, such as before a name to install was typed, gives them all the same and says so. Actions that come after the
+	// message was made come at once, and do not wait for the parts that are in their places already.
+	NoActions bool
 }
 
 // StatusValue is what StatusMessage takes: a StatusSpec, which it reads once, or a function giving one, which it follows.
@@ -327,8 +331,12 @@ func StatusMessage[M StatusValue](k Ctx, spec M) ui.Element {
 	if first.Extra != nil {
 		extraTurn = next()
 	}
-	// The first action takes the turn that is next, and each of the others the turn after the action before it.
+	// The first action takes the turn that is next, and each of the others the turn after the action before it. Actions that are left out as
+	// the message is made come without a turn, as a body that comes later does.
 	actionsTurn := turns
+	if first.NoActions {
+		actionsTurn = 0
+	}
 	return ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(32)).Children(func() {
 		// As wide as the room, and no wider: a name or a path in the message may be longer than it, and breaks.
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(504), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
@@ -361,14 +369,18 @@ func StatusMessage[M StatusValue](k Ctx, spec M) ui.Element {
 				RiseIn(k, ui.Column().Style(s.AlignSelf(s.Stretch), s.MinWidth(0), s.Gap(8), s.Margin(8, 0, 0, 0)).Children(first.Extra), extraTurn)
 			}
 			if len(first.Actions) > 0 {
-				ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.Margin(16, 0, 0, 0)).Children(func() {
-					for i, action := range first.Actions {
-						// Each action comes in on a turn of its own, one after the other, and past the eighth turn it is in its place
-						// from the start. It is held in a box of its own, and it is the box that rises: the box is as large as the
-						// action is and is laid out in the row as the action would be, and a button keeps the live pose that its press
-						// gives it, which an element has one of.
-						RiseIn(k, ui.Row().Children(action), actionsTurn+i)
-					}
+				ui.Show(func() bool { return !m().NoActions }, func() {
+					turn := actionsTurn
+					actionsTurn = 0
+					ui.Row().Style(s.Gap(8), s.Wrap(true), s.Justify(s.Center), s.Margin(16, 0, 0, 0)).Children(func() {
+						for i, action := range first.Actions {
+							// Each action comes in on a turn of its own, one after the other, and past the eighth turn it is in its place
+							// from the start. It is held in a box of its own, and it is the box that rises: the box is as large as the
+							// action is and is laid out in the row as the action would be, and a button keeps the live pose that its press
+							// gives it, which an element has one of.
+							RiseIn(k, ui.Row().Children(action), turn+i)
+						}
+					})
 				})
 			}
 		})

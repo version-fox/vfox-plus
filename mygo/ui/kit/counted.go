@@ -205,7 +205,8 @@ func numberGrows(next, last string) bool {
 // row of three pieces, the words before the number, the counter and the words after it, each a text of its own for the census, which the tests
 // of the screens read as they are cut, whitespace and all; and it is named for assistive technology by the whole line, as a text would be.
 // count is the number that is in the line, or below none where the line says none. The number is as the line writes it, with the separators
-// of its groups of digits (SplitNumber): `1,234 versions` rolls its number as `12 versions` does, and is the same picture as the text at rest.
+// of its groups of digits (SplitNumber): `1,234 versions` rolls its number as `12 versions` does, and is the same picture as the text at rest
+// where the digits of the font are all as wide.
 // A line that writes the count in more than one number (`jdk21 (21)` for 21) says none, and is the text until the count is one that it writes once.
 //
 // The pieces wrap as pieces do: a piece that has not the room that its line has left goes whole to the next, and each is cut at two lines. A
@@ -300,7 +301,7 @@ func (k Ctx) cutLineBy(line string, n int, rule numberRule, style TextStyle, sca
 func (k Ctx) numberWidth(number string, style TextStyle, scale float32) float32 {
 	var widest, width float32
 	for d := '0'; d <= '9'; d++ {
-		w, _ := k.Measure(string(d), style, scale, 0)
+		w, _ := k.shape(string(d), digitAttrs(style, scale), 0)
 		widest = max(widest, w)
 	}
 	for _, r := range number {
@@ -317,7 +318,7 @@ func (k Ctx) numberWidth(number string, style TextStyle, scale float32) float32 
 // saidWidth is how wide a label is, in dp, at a scale of the text: as its text measures where it says no number that rolls (count is nil
 // then, or the label says none), and as the line that Counted makes is where it does, as it rests: the words as they measure, the room that
 // the whitespace around the number takes as the label is set whole (lineCut), and the number as a counter has it: the digits each as wide
-// as the widest digit, which is a little wider than the whole text where the digits of the font are not all as wide as the widest, and the
+// as the widest digit, which differs a little from the whole text where the digits of the font are not all as wide, and the
 // separators of its groups as they measure. What lays out by the width of a label, as the fit of a group of buttons does, reads it so, and
 // is as wide as the label that is drawn, and not a dp less. It reads count, which a binding that calls it follows.
 func (k Ctx) saidWidth(label string, count func() int, style TextStyle, scale float32) float32 {

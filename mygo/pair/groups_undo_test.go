@@ -56,10 +56,15 @@ func TestWebAGroupUseSaysWhatItReplacedAndWhatItDidNotRead(t *testing.T) {
 	empty := projectWith(t, model, "empty", "")
 	// The file cannot be read, so that what it asks for is not known, and the version is used in it all the same.
 	unread := projectWith(t, model, "unread", "[tools\nnodejs = \"20\"\n")
+	// A partial version of a .tool-versions, which a use would not write back, was read: it is not what was not read.
+	partial := projectWith(t, model, "partial", "")
+	if err := os.WriteFile(filepath.Join(partial, ".tool-versions"), []byte("nodejs 22\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if status, text := call(http.MethodPost, "/api/groups", `{"name":"g"}`); status != http.StatusOK {
 		t.Fatalf("%d %s", status, text)
 	}
-	for _, folder := range []string{read, empty, unread} {
+	for _, folder := range []string{read, empty, unread, partial} {
 		body, _ := json.Marshal(map[string]string{"name": "g", "path": folder})
 		if status, text := call(http.MethodPut, "/api/groups/members", string(body)); status != http.StatusOK {
 			t.Fatalf("%d %s", status, text)
@@ -76,13 +81,16 @@ func TestWebAGroupUseSaysWhatItReplacedAndWhatItDidNotRead(t *testing.T) {
 		return dto
 	}
 	first := use("22.21.0")
-	if len(first.Tasks) != 3 {
+	if len(first.Tasks) != 4 {
 		t.Fatalf("%+v", first.Tasks)
 	}
 	// The project that asked for nothing is in it with no version, which is what an unuse puts back; the one that was not read
-	// is not in it, and no undo is made for it.
+	// is not in it, and no undo is made for it, nor for the one whose version cannot be written back, which is named apart.
 	if want := map[string]string{read: "20", empty: ""}; !reflect.DeepEqual(first.Before, want) {
 		t.Errorf("before: %v, want %v", first.Before, want)
+	}
+	if want := map[string]bool{partial: true}; !reflect.DeepEqual(first.Unwritable, want) {
+		t.Errorf("unwritable: %v, want %v", first.Unwritable, want)
 	}
 	if want := map[string]bool{read: true}; !reflect.DeepEqual(first.Unlink, want) {
 		t.Errorf("unlink: %v, want %v", first.Unlink, want)
@@ -93,6 +101,34 @@ func TestWebAGroupUseSaysWhatItReplacedAndWhatItDidNotRead(t *testing.T) {
 	// What the group held before is what the undo puts back, and the second change says it.
 	if second := use("24.11.1"); second.Remembered != "22.21.0" {
 		t.Errorf("remembered: %q", second.Remembered)
+	}
+}
+
+// The task of a use in a project says what vfox wrote in its file, which is the installed version that the name stands for, so
+// that the undo of the web interface compares the file with that and not with the name.
+func TestWebAUseInAProjectSaysWhatVfoxWrote(t *testing.T) {
+	model := testModel(t, testsupport.FixtureRunner().PlayProjectUse("nodejs", map[string]string{"lts": "22.21.0"}))
+	server := webServer(t, model)
+	session := webSession(t, server)
+	call := calling(t, server, session)
+	folder := projectWith(t, model, "app", "")
+	body, _ := json.Marshal(map[string]string{"name": "g", "path": folder})
+	for _, step := range [][3]string{{http.MethodPost, "/api/groups", `{"name":"g"}`}, {http.MethodPut, "/api/groups/members", string(body)}} {
+		if status, text := call(step[0], step[1], step[2]); status != http.StatusOK {
+			t.Fatalf("%d %s", status, text)
+		}
+	}
+	if status, text := call(http.MethodPost, "/api/groups/use", `{"name":"g","sdk":"nodejs","version":"lts"}`); status != http.StatusCreated {
+		t.Fatalf("%d %s", status, text)
+	}
+	for _, task := range model.Tasks.Tasks() {
+		<-task.Done()
+	}
+	status, text := webGet(t, server.BaseURL()+"/api/tasks", session)
+	var tasks []pair.TaskDTO
+	decodeJSON(t, text, &tasks)
+	if status != http.StatusOK || len(tasks) != 1 || tasks[0].Status != string(state.TaskSucceeded) || tasks[0].Version != "lts" || tasks[0].Wrote != "22.21.0" {
+		t.Errorf("%d %s", status, text)
 	}
 }
 

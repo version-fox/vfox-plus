@@ -215,6 +215,8 @@ func (c countedControl) check(t *testing.T) {
 				t.Errorf("%s: the number changed and the window moved in %d frames: it should roll over several", c.name, moving)
 			}
 			ta.tester.Advance(snackBarGoes)
+			// The change told the sources of the notices too, which they read 100 ms of real time later (noticesKnown).
+			ta.noticesKnown()
 			c.says(t, ta, c.after, c.to)
 			restsAfterWith(t, ta, c.name+" after the number rolled", c.clock)
 			if got := ta.tester.Stats().Layers - layers; got != 0 {
@@ -656,6 +658,25 @@ func TestTheNumbersOfTheTitlesOfTheGroupsAndTheRowsAndTheChipsRollAsTheyChange(t
 				}
 			},
 			before: "Resolved · 2", after: "Resolved · 3", from: "2", to: "3",
+		},
+		{
+			// A notice that was read and that the health report no longer finds leaves the row of the overview that says that nothing is new, which
+			// counts one fewer.
+			name: "the row that says that nothing is new while what was read still needs attention", role: kit.RoleListItem,
+			reach: func(t *testing.T, reduced bool) (*testApp, func()) {
+				ta := officialNoticesApp(t, 1280)
+				ta.app.model().Notices.ReadAll()
+				ta.settle()
+				if !reduced {
+					ta.withMotion()
+				}
+				return ta, func() {
+					// The health is checked again and the window is followed as the report comes: a settled window would have rolled already.
+					ta.runner.On("doctor --json", doctorWithout(t, func(message string) bool { return strings.HasPrefix(message, "gradle@8.14.3 has changed") }))
+					ta.app.model().RefreshDoctor()
+				}
+			},
+			before: "Nothing new. 12 notices that you marked as read still need attention.", after: "Nothing new. 11 notices that you marked as read still need attention.", from: "12", to: "11",
 		},
 		{
 			// The scan finds one SDK fewer, which the row of the SDKs that vfox does not manage, among what needs attention, says.

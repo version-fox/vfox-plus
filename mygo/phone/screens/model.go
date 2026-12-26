@@ -137,9 +137,10 @@ func (s *source[K, T]) followIf(k kit.Ctx, key func() (K, bool)) func() app.Reso
 // load, and what a load makes move would go on moving under them, asking the window for
 // a frame in each of its turns and painting nothing (the indicator of a pull of a tab
 // spins while what the tab shows loads). A read of a resource that loads starts no load
-// (app.load), so the pages that are hidden still ask the computer for nothing. What the
-// computer says loads, as the shells that it looks for, is not followed here: what turns
-// for it turns only while its page shows (Root.overviewTab).
+// (app.load), so the pages that are hidden ask the computer for nothing more, but to read
+// once again what was made stale while it loaded. What the computer says loads, as the
+// shells that it looks for, is not followed here: what turns for it turns only while its
+// page shows (Root.overviewTab).
 func (s *source[K, T]) sync() {
 	for key, e := range s.entries {
 		if !s.shown(e) && !e.last.Loading() {

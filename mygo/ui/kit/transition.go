@@ -61,7 +61,7 @@ func SwitchView[K comparable](k Ctx, kind Transition, side func() float32, key f
 			}
 			if !theme.Transitions || theme.ReducedMotion {
 				// Without a transition the view is made where it is, and the layers that a transition draws its children in are
-				// not made: a pose that only moves it brings it into place.
+				// not made: moving it into place (arrive) takes none.
 				pose := s.Transform{Y: riseFrom}
 				if kind == SharedAxisX {
 					pose = s.Transform{X: slideFrom * from}

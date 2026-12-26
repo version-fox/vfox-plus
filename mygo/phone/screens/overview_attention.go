@@ -208,6 +208,10 @@ func (r *Root) nothingRow(k kit.Ctx, list pages.OverviewList, checks bool) kit.L
 		},
 		Title: list.Empty(tr),
 	}
+	if list.Read > 0 {
+		// How many that were read still need attention changes while the row is watched, and rolls.
+		item.TitleCount = func() int { return list.Read }
+	}
 	if checks {
 		item.Trailing = func() { r.checkHealthButton(k, r.service.RefreshDoctor) }
 	}

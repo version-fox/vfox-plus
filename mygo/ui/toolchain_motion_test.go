@@ -776,8 +776,8 @@ func pageCases() []pageCase {
 			ta.tester.Advance(3 * time.Second)
 			return ta
 		}, func(ta *testApp) { pressed(ta.t, ta, kit.RoleButton, "Options") }, false, false},
-		// A plugin that has been installed from for years has hundreds of versions, whose rows are made only near what shows of them
-		// (nearRows): its tab grows back in over that of the options, which collapses.
+		// A plugin that has been installed from for years has hundreds of versions, each a row of the list of the details, which makes only
+		// those near what shows (versionsInTheTab): they come in under the tab of the options, which collapses.
 		{"the tab of two hundred versions comes back", func(t *testing.T) *testApp {
 			runner := testsupport.FixtureRunner()
 			runner.On("list", core.ProcessOutput{Stdout: placeVersionsOf(200)})

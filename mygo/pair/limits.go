@@ -83,9 +83,9 @@ func IsUpload(request *http.Request) bool {
 const maxBody = 1 << 20
 
 // maxBackup is the most that the body of an import (POST /api/backup) may hold. The file of an export may have as many bytes as
-// the settings read (settings.MaxExportSize), and the web interface sends it as the text that holds it, in which a quote, a
-// backslash and a line break take two characters: a file of JSON takes at most twice its size to be written so, and nothing else
-// in it needs more. What is added is the few bytes of the request around the file. A file that is larger than the settings read
+// the settings read (settings.MaxExportSize). The web interface sends what the file holds as an object, but a client may send
+// it as the text that holds it, as the protocol allows, in which a quote, a backslash and a line break take two characters: a
+// file of JSON takes at most twice its size to be written so, and nothing else in it needs more. What is added is the few bytes of the request around the file. A file that is larger than the settings read
 // is then refused by the import with the answer of any such file (400 notExport), and not by this limit with one that says no
 // more than that the request is too large (413 requestTooLarge), and a file that the settings do read is never refused by it.
 const maxBackup = 2*settings.MaxExportSize + 4096

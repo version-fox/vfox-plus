@@ -518,15 +518,15 @@ func TestAFailedListShowsItsErrorAndRetriesWithoutAnotherFailure(t *testing.T) {
 	availWaitText(t, tt, "3 versions")
 }
 
-func TestAVersionListWithNoVersionsSaysNoneMatch(t *testing.T) {
+func TestAVersionListWithNoVersionsSaysThatThePluginListsNone(t *testing.T) {
 	f := availNewComputer(t)
 	f.profiles["go"] = availGoProfile()
 	f.inventory = availGoInventory()
 	root := availRoot(t, f)
 	tt := newTester(t, root, 480, 900)
-	availOpenVersions(t, root, tt, "0 versions")
-	if !hasText(tt, "No version matches.") {
-		t.Errorf("an empty list says nothing: %q", tt.Texts())
+	availOpenVersions(t, root, tt, "The plugin lists no versions.")
+	if hasText(tt, "0 versions") || hasText(tt, "No version matches.") {
+		t.Errorf("a list of no version is counted, or said not to match: %q", tt.Texts())
 	}
 	availShot(t, tt, "versions-empty")
 }

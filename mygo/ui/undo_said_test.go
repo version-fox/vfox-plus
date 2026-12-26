@@ -54,9 +54,6 @@ func TestTheUndoOfAChangeOfTheVersionOfAGroupSaysWhichProjectsItLeftAsTheyAreInT
 			ta.inLanguage(c.language)
 			ta.app.useInGroup(model, "web", "nodejs", "22.21.0")
 			ta.until("the version to be used in both projects", func() bool { return ta.text(c.used) })
-			// What vfox leaves in the file of alpha, which the runner of the tests does not write: the undo puts back a project
-			// that still asks for what the change set.
-			vfoxUses(t, folders["alpha"], "22.21.0")
 			ta.undoBeside(c.used)
 			ta.until("what the undo left as it is", func() bool { return ta.text(c.left) })
 			// What alpha asked for before was read: nothing, which is put back. Beta is not touched, and the rest of the undo is on
@@ -224,11 +221,17 @@ func TestTheErrorsOfAnUndoThatLeavesThingsAsTheyAreAreSaidInTheLanguageOfTheWind
 	// Two projects of one name, of which one was not read and the other was changed since: each is told apart from the other too, as the
 	// two sentences are read together, and the sentences are lines of one message.
 	both := errors.Join(&state.UndoUnknownError{Folders: []string{"/work/a/app", "/work/docs"}}, &state.UndoChangedError{Folders: []string{"/work/b/app"}})
+	// What was read and cannot be written back is said apart from what was not read, in a line between it and what was changed since,
+	// with the names told apart over all of them.
+	unwritable := errors.Join(&state.UndoUnwritableError{Folders: []string{"/work/b/app"}})
+	three := errors.Join(&state.UndoChangedError{Folders: []string{"/work/docs"}}, &state.UndoUnwritableError{Folders: []string{"/work/b/app"}}, &state.UndoUnknownError{Folders: []string{"/work/a/app"}})
+	cannotBeWritten := &state.UndoSkippedError{Skipped: []state.UndoSkip{{Line: "vfox use --global nodejs@22", Reason: state.UndoUnwritable}}}
 	ta := defaultApp(t)
 	for _, c := range []struct {
 		language                               settings.LanguagePreference
 		plan, projects, changed, both          string
 		oneTask, oneProject, oneChangedProject string
+		unwritable, three, unwritableTask      string
 	}{
 		{
 			settings.LanguageEnglish,
@@ -240,6 +243,9 @@ func TestTheErrorsOfAnUndoThatLeavesThingsAsTheyAreAreSaidInTheLanguageOfTheWind
 			"Not undone: vfox use --global nodejs@22: what was there before was not read",
 			"Not undone for docs: what was used before was not read",
 			"Not undone for docs: changed since then",
+			"Not undone for app: the version used before can't be written back",
+			"Not undone for app · a: what was used before was not read\nNot undone for app · b: the version used before can't be written back\nNot undone for docs: changed since then",
+			"Not undone: vfox use --global nodejs@22: the version used before can't be written back",
 		},
 		{
 			settings.LanguageSimplifiedChinese,
@@ -251,6 +257,9 @@ func TestTheErrorsOfAnUndoThatLeavesThingsAsTheyAreAreSaidInTheLanguageOfTheWind
 			"未撤销：vfox use --global nodejs@22：之前的状态没有读到",
 			"未撤销 docs：之前用的版本没有读到",
 			"未撤销 docs：这期间又被改过",
+			"未撤销 app：之前用的版本无法原样写回",
+			"未撤销 app · a：之前用的版本没有读到\n未撤销 app · b：之前用的版本无法原样写回\n未撤销 docs：这期间又被改过",
+			"未撤销：vfox use --global nodejs@22：之前用的版本无法原样写回",
 		},
 	} {
 		ta.inLanguage(c.language)
@@ -278,6 +287,15 @@ func TestTheErrorsOfAnUndoThatLeavesThingsAsTheyAreAreSaidInTheLanguageOfTheWind
 		}
 		if got := ta.app.describeError(&state.UndoChangedError{Folders: []string{"/work/docs"}}); got != c.oneChangedProject {
 			t.Errorf("%s: one project that was changed since is said as %q, want %q", c.language, got, c.oneChangedProject)
+		}
+		if got := ta.app.describeError(unwritable); got != c.unwritable {
+			t.Errorf("%s: a project whose version cannot be written back is said as %q, want %q", c.language, got, c.unwritable)
+		}
+		if got := ta.app.describeError(three); got != c.three {
+			t.Errorf("%s: the three kinds are said as %q, want %q", c.language, got, c.three)
+		}
+		if got := ta.app.describeError(cannotBeWritten); got != c.unwritableTask {
+			t.Errorf("%s: a use whose version cannot be written back is said as %q, want %q", c.language, got, c.unwritableTask)
 		}
 	}
 }

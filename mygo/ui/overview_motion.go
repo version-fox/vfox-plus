@@ -112,8 +112,9 @@ const viewRise = 24
 // place on the default spatial spring, rising from viewRise dp below it, where the old one has gone at once: what is in use is the map
 // or the list, and the page shows the one that was chosen as it would show the other. The desktop draws no transition, whose layers
 // and whose compositing of the whole window cost the memory and the time that the pages are kept within (docs/en/dev/memory.md): the
-// views that arrive are moved by a pose, and so is this. The view that the page is made with is in place from the first frame: the
-// page that holds it arrives as a whole. Where the theme or the desktop asks for less motion the views change at once.
+// views that arrive are moved, not faded (kit.MoveBy), and so is this. The view that the page is made with is
+// in place from the first frame: the page that holds it arrives as a whole. Where the theme or the desktop asks for less motion the
+// views change at once.
 func switchView[V comparable](k kit.Ctx, view func() V, build func(V)) {
 	shown := false
 	mui.DynamicOn(view, func(v V) {
@@ -122,7 +123,7 @@ func switchView[V comparable](k kit.Ctx, view func() V, build func(V)) {
 		shown = true
 		if theme := mui.Untrack(k.Theme); came && !theme.Still(mui.Untrack(mui.Current().Preferences).ReduceMotion) {
 			rise := mui.NewAnimated(viewRise, theme.Motion.DefaultSpatial.RiseAnim())
-			holder.Style(mui.LivePose(func() s.Transform { return s.Transform{Y: rise.Get()} }))
+			kit.MoveBy(k, holder, nil, rise)
 			// It sets off in the frame after the one that shows it where it starts.
 			mui.OnFrame(func(mui.Frame) bool {
 				rise.Set(0)

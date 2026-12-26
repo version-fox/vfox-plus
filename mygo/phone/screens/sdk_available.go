@@ -260,10 +260,14 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 			availKinds(k, st)
 			availFacetRows(k, st, groups.Get)
 			// The number rolls as the search, the filter or the kind of version changes what the list shows, and as the registry brings more.
-			kit.Counted(k, func() string { return versionCount(len(rows.Get())) }, func() int { return len(rows.Get()) },
-				kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
+			// A plugin that lists no version at all has no count, as in the web interface.
+			none := func() bool { return len(versions()) == 0 }
+			ui.Show(func() bool { return !none() }, func() {
+				kit.Counted(k, func() string { return versionCount(len(rows.Get())) }, func() int { return len(rows.Get()) },
+					kit.Type(kit.LabelLarge), cs.OnSurfaceVariant)
+			})
 			ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
-				r.availNothing(k, name, st, prof, readOnly)
+				r.availNothing(k, name, st, prof, none, readOnly)
 			}, func() {
 				arrival.Group(k, "available", 0, func() []kit.ListItemSpec {
 					shown := rows.Get()
@@ -296,22 +300,24 @@ func (r *Root) availList(k kit.Ctx, name string, st *availState, prof func() *re
 	})
 }
 
-// availNothing says that no version matches, and offers to install what was searched by its name, where that can name a
-// version, as the list may not name it.
-func (r *Root) availNothing(k kit.Ctx, name string, st *availState, prof func() *remote.Profile, readOnly func() bool) {
+// availNothing says that no version matches, or, in the words of the web interface, that the plugin lists none (none), and offers,
+// while what is searched can name a version, to install it by its name, as the list may not name it.
+func (r *Root) availNothing(k kit.Ctx, name string, st *availState, prof func() *remote.Profile, none, readOnly func() bool) {
 	kit.StatusMessage(k, func() kit.StatusSpec {
 		spec := kit.StatusSpec{Icon: "notFound", Title: tr("availableEmpty")}
-		if searched := availTrim(st.query.Get()); availValidSpec(searched) && !readOnly() {
-			spec.Actions = []func(){func() {
-				kit.Button(k, func() kit.ButtonSpec {
-					return kit.ButtonSpec{
-						ID: "installNamed", Kind: kit.TonalButton, Icon: "terminal",
-						Label:   tr("phoneInstallNamed", "query", availTrim(st.query.Get())),
-						OnClick: func() { r.availOpenInstallName(k.Env, name, ui.Untrack(prof), availTrim(st.query.Peek())) },
-					}
-				})
-			}}
+		if none() {
+			spec.Title = tr("availableNone")
 		}
+		spec.NoActions = !availValidSpec(availTrim(st.query.Get())) || readOnly()
+		spec.Actions = []func(){func() {
+			kit.Button(k, func() kit.ButtonSpec {
+				return kit.ButtonSpec{
+					ID: "installNamed", Kind: kit.TonalButton, Icon: "terminal",
+					Label:   tr("phoneInstallNamed", "query", availTrim(st.query.Get())),
+					OnClick: func() { r.availOpenInstallName(k.Env, name, ui.Untrack(prof), availTrim(st.query.Peek())) },
+				}
+			})
+		}}
 		return spec
 	})
 }

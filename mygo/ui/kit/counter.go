@@ -109,7 +109,7 @@ func (c *counting) width(k Ctx, style TextStyle, scale float32, ch rune) float32
 	if ch >= '0' && ch <= '9' {
 		if c.digit == 0 {
 			for d := '0'; d <= '9'; d++ {
-				w, _ := k.Measure(string(d), style, scale, 0)
+				w, _ := k.shape(string(d), digitAttrs(style, scale), 0)
 				c.digit = max(c.digit, w)
 			}
 		}
@@ -144,7 +144,11 @@ func (c *counting) total(k Ctx, style TextStyle, scale float32, from, to []rune)
 func (c *counting) glyph(p *ui.Painter, style TextStyle, ch rune) *ui.TextLayout {
 	l, ok := c.layouts[ch]
 	if !ok {
-		l = p.ShapeText(string(ch), textAttrs(style, c.scale, false), 0)
+		attrs := textAttrs(style, c.scale, false)
+		if ch >= '0' && ch <= '9' {
+			attrs = digitAttrs(style, c.scale)
+		}
+		l = p.ShapeText(string(ch), attrs, 0)
 		c.layouts[ch] = l
 	}
 	return l

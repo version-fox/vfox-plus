@@ -334,7 +334,8 @@ func (p *pop) move(to popPose, theme *Theme) {
 }
 
 // arrive moves an element that appears from where from puts it, which only moves it, into its place on a spatial spring,
-// unless the theme or the desktop says that nothing moves: a view that arrives draws no layer, as a transition would.
+// unless the theme or the desktop says that nothing moves: a view that arrives draws no layer, as a transition would. It is
+// moved as what is as large as a page is (MoveBy).
 func arrive(k Ctx, el ui.Element, from s.Transform) {
 	env := k.Env
 	theme := env.theme.Peek()
@@ -343,7 +344,7 @@ func arrive(k Ctx, el ui.Element, from s.Transform) {
 	}
 	a := theme.Motion.DefaultSpatial.Anim()
 	x, y := ui.NewAnimated(from.X, a), ui.NewAnimated(from.Y, a)
-	el.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+	MoveBy(k, el, x, y)
 	// It sets off in the frame after the one that shows it where it starts.
 	ui.OnFrame(func(ui.Frame) bool {
 		x.Set(0)

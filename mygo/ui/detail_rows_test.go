@@ -31,6 +31,9 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
+// rowsBeyond is how many rows mygo's list makes beyond each edge of what shows, for assistive technology to read (ui.ListElement.Overscan).
+const rowsBeyond = 2
+
 // rowsMade are the rows of the versions installed that are made, as the registry of the window has them, and those of them that it drew, from
 // the top of the window down.
 func rowsMade(ta *testApp) (made, shown []*kit.Node) {
@@ -239,40 +242,89 @@ func TestTheVersionsStayWhereTheyAreAsTallerRowsAboveThemAreMeasured(t *testing.
 	}
 }
 
-// The rows of the versions follow each other down the page after one is taken away and as the text of the desktop grows.
+// The rows of the versions follow each other down the page after one is taken away and as the text of the desktop grows, whether the
+// tab holds them or they are rows of the list.
 func TestTheRowsOfTheVersionsFollowEachOtherAsTheyChange(t *testing.T) {
-	ta := placeOpen(t, 800, true, 30)
-	scroll := ta.app.pages.detail.scroll
-	before := scroll.MaxY()
-	list := placeVersionsOf(30)
-	list = strings.Replace(list, "  ├──24.28.0\n", "", 1)
-	ta.runner.On("list", core.ProcessOutput{Stdout: list})
-	ta.app.refresh()
-	ta.until("the version to go", func() bool {
-		made, _ := rowsMade(ta)
-		return !slices.ContainsFunc(made, func(n *kit.Node) bool { return n.Name == "24.28.0" })
-	})
-	ta.settle()
-	_, shown := rowsMade(ta)
-	for i := 1; i < len(shown); i++ {
-		above, below := shown[i-1], shown[i]
-		if gap := below.Rect.Y - above.Rect.Y - above.Rect.H; gap < 0 || gap > 4 {
-			t.Errorf("%q is %g dp under %q once 24.28.0 is gone", below.Name, gap, above.Name)
-		}
+	for _, count := range []int{versionsInTheTab, 30} {
+		t.Run(fmt.Sprintf("%d versions", count), func(t *testing.T) {
+			ta := placeOpen(t, 800, true, count)
+			scroll := ta.app.pages.detail.scroll
+			before := scroll.MaxY()
+			gone := fmt.Sprintf("24.%d.0", count-2)
+			list := strings.Replace(placeVersionsOf(count), "  ├──"+gone+"\n", "", 1)
+			ta.runner.On("list", core.ProcessOutput{Stdout: list})
+			ta.app.refresh()
+			ta.until("the version to go", func() bool {
+				made, _ := rowsMade(ta)
+				return !slices.ContainsFunc(made, func(n *kit.Node) bool { return n.Name == gone })
+			})
+			ta.settle()
+			_, shown := rowsMade(ta)
+			for i := 1; i < len(shown); i++ {
+				above, below := shown[i-1], shown[i]
+				if gap := below.Rect.Y - above.Rect.Y - above.Rect.H; gap < 0 || gap > 4 {
+					t.Errorf("%q is %g dp under %q once %s is gone", below.Name, gap, above.Name, gone)
+				}
+			}
+			// The height of a page whose list makes only the rows near what shows is estimated beyond them.
+			if got := before - scroll.MaxY(); count <= versionsInTheTab && (got < 72 || got > 76) {
+				t.Errorf("the page is %g dp shorter with one version less", got)
+			}
+			ta.tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: 1.5})
+			ta.settle()
+			_, shown = rowsMade(ta)
+			if len(shown) == 0 || shown[0].Rect.H <= 74 {
+				t.Fatalf("the rows are not taller at 150 %%: %d shown", len(shown))
+			}
+			for i := 1; i < len(shown); i++ {
+				above, below := shown[i-1], shown[i]
+				if gap := below.Rect.Y - above.Rect.Y - above.Rect.H; gap < 0 || gap > 6 {
+					t.Errorf("%q is %g dp under %q at 150 %%", below.Name, gap, above.Name)
+				}
+			}
+		})
 	}
-	if got := before - scroll.MaxY(); got < 72 || got > 76 {
-		t.Errorf("the page is %g dp shorter with one version less", got)
-	}
-	ta.tester.SetPreferences(mui.Preferences{ReduceMotion: true, TextScale: 1.5})
-	ta.settle()
-	_, shown = rowsMade(ta)
-	if len(shown) == 0 || shown[0].Rect.H <= 74 {
-		t.Fatalf("the rows are not taller at 150 %%: %d shown", len(shown))
-	}
-	for i := 1; i < len(shown); i++ {
-		above, below := shown[i-1], shown[i]
-		if gap := below.Rect.Y - above.Rect.Y - above.Rect.H; gap < 0 || gap > 6 {
-			t.Errorf("%q is %g dp under %q at 150 %%", below.Name, gap, above.Name)
-		}
+}
+
+// Assistive technology is told which of how many versions installed each row is, where the rows are those of the tab and where they are rows of the
+// list of the details, whose own count is of every row of the page, and is told anew as one is removed.
+func TestEachVersionInstalledSaysItsPlaceAmongThem(t *testing.T) {
+	for _, count := range []int{12, 200} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			ta := placeOpen(t, 800, true, count)
+			check := func(missing, size int) {
+				t.Helper()
+				said := 0
+				for _, n := range ta.tester.AccessAll() {
+					// An item is named by what is in it; the row of the tab, an item of the list of the details too, holds every version.
+					if n.Role != mui.RoleListItem || !strings.HasPrefix(n.Name, "24.") || strings.Count(n.Name, "More actions for") != 1 {
+						continue
+					}
+					said++
+					number := rowsNumber(t, n.Name)
+					// The newest is first, and a number above the missing one is one place later than without it.
+					pos := count - number + 1
+					if missing > number {
+						pos--
+					}
+					if n.PosInSet != pos || n.SetSize != size {
+						t.Errorf("%q says it is %d of %d, want %d of %d", n.Name, n.PosInSet, n.SetSize, pos, size)
+					}
+				}
+				if said == 0 {
+					t.Fatalf("no row of a version is read (%q)", ta.texts())
+				}
+			}
+			check(0, count)
+			list := strings.Replace(placeVersionsOf(count), "  ├──24."+fmt.Sprint(count-1)+".0\n", "", 1)
+			ta.runner.On("list", core.ProcessOutput{Stdout: list})
+			ta.app.refresh()
+			ta.until("the version to go", func() bool {
+				_, ok := ta.find(kit.RoleButton, fmt.Sprintf("Versions (%d)", count-1))
+				return ok
+			})
+			ta.settle()
+			check(count-1, count-1)
+		})
 	}
 }

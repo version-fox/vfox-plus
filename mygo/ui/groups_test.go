@@ -27,7 +27,9 @@ import (
 // computer, and the groups that were asked for, as the names of the group and its projects: the first of each is the name.
 func groupApp(t *testing.T, projects []string, groups ...[]string) (*testApp, *state.EnvModel, map[string]string) {
 	t.Helper()
-	ta := newTestApp(t, projectRunner(), windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	// The runner writes the file of a project where vfox is asked to use a version there, or to take one out, as vfox does.
+	runner := projectRunner().PlayProjectUse("nodejs", map[string]string{"22.21.0": "22.21.0", "24.11.1": "24.11.1", "20": "20"})
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
 	ta.start()
 	model := ta.app.model()
 	folders := map[string]string{}

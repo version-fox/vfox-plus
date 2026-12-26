@@ -108,8 +108,11 @@ type VfoxTask struct {
 	takenDone  chan struct{}
 	// watch asks the queue to read the installed SDKs of the environment before the command starts and once it has succeeded,
 	// with the locks held (see TaskView.EnqueueWatched), and around is what it read; the mutex of the task guards it.
-	watch        bool
-	around       InstalledAround
+	watch  bool
+	around InstalledAround
+	// wrote is the version that the project file asked for once a use in a project succeeded (see Wrote); the mutex of the
+	// task guards it.
+	wrote        string
 	lane         *lane
 	maxLogLines  int
 	keptLogLines int
@@ -217,6 +220,22 @@ func (t *VfoxTask) setBefore(installed []core.InstalledSdk, known bool) {
 func (t *VfoxTask) setAfter(installed []core.InstalledSdk, known bool) {
 	t.mu.Lock()
 	t.around.After, t.around.AfterKnown = installed, known
+	t.mu.Unlock()
+}
+
+// Wrote is the version that the project file asked for of the plugin right after a use in a project succeeded, read under the
+// locks of the task: what vfox wrote there, which is the installed version that the name of the command stands for (`22` as
+// `22.21.0`, an alias as what it names), and not the name. It is in by the time the task says that it succeeded, and empty
+// where the task is no such use, did not succeed, or the file could not be read.
+func (t *VfoxTask) Wrote() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.wrote
+}
+
+func (t *VfoxTask) setWrote(version string) {
+	t.mu.Lock()
+	t.wrote = version
 	t.mu.Unlock()
 }
 
@@ -893,6 +912,9 @@ type lane struct {
 	// locks and before vfox starts (see VfoxTask.Taken). The model of the
 	// environment sets it; nil where there is no such read.
 	taken func(context.Context, vfox.VfoxCommand) (TakenValue, error)
+	// written reads what a use in a project left in its project file, once vfox succeeded and with the locks still held (see
+	// VfoxTask.Wrote). The model of the environment sets it; nil where there is no such read.
+	written func(context.Context, vfox.VfoxCommand) (TakenValue, error)
 	// running and movesEnded are guarded by the lock of the queue.
 	running *VfoxTask
 	// movesEnded is how many moves of the installed versions (`vfox migrate`)
@@ -1445,6 +1467,18 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	if locking, ok := process.(core.LockingProcess); ok && !locking.Started() && task.Status() == TaskCancelled {
 		task.abandon()
 		return
+	}
+	// What a use in a project left in its file is read under the same locks, as a later task may write it again, and before the
+	// task says that it succeeded, so that whoever sees that it did sees what it wrote too.
+	if code == 0 && command.Operation == vfox.OperationUse && command.WorkingDirectory != "" && task.Status() != TaskCancelled {
+		q.mu.Lock()
+		written := task.lane.written
+		q.mu.Unlock()
+		if written != nil {
+			if value, err := readTaken(task, written); err == nil {
+				task.setWrote(value.Version)
+			}
+		}
 	}
 	task.settle(code)
 	// The task is announced as finished once this is done, so that whoever waits for it finds both lists.

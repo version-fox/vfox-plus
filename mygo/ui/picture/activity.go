@@ -252,7 +252,7 @@ func Activity[A ActivityValue](k kit.Ctx, spec A) ui.Element {
 			room := ui.Column().Style(style.Width(style.Fill))
 			if theme := ui.Untrack(k.Theme); came && !theme.Still(ui.Untrack(ui.Current().Preferences).ReduceMotion) {
 				rise := ui.NewAnimated(pictureRise, theme.Motion.DefaultSpatial.RiseAnim())
-				room.Style(ui.LivePose(func() style.Transform { return style.Transform{Y: rise.Get()} }))
+				kit.MoveBy(k, room, nil, rise)
 				// It sets off in the frame after the one that shows it where it starts.
 				ui.OnFrame(func(ui.Frame) bool {
 					rise.Set(0)

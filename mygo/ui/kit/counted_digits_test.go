@@ -135,3 +135,22 @@ func TestTheDigitsOfTheFontAreAllAsWideOnTheRunnerOfCI(t *testing.T) {
 		t.Skipf("the digits of the font that %q resolves to are not all as wide on %s, and the tests of the counted labels skip here", UIFamilies, runtime.GOOS)
 	}
 }
+
+// The digits of a counter are all as wide on every system, whatever the figures of the font are (digitAttrs): on the system font of
+// macOS, whose figures are proportional, the census runs this and the counter still sets every digit in the same room.
+func TestTheDigitsOfACounterAreAllAsWideOnEverySystem(t *testing.T) {
+	for _, scale := range []float32{1, 2} {
+		w := newWrapWindow(t, wrapControls[0], "0", 0, scale, false, 300, 100)
+		k := Ctx{Env: w.env}
+		for _, style := range []TextStyle{Type(LabelLarge), Type(BodyLarge), Type(TitleSmall)} {
+			ok, digit, width, first := tabularDigits(func(text string) float32 { m, _ := k.shape(text, digitAttrs(style, scale), 0); return m })
+			switch {
+			case ok:
+			case os.Getenv("CI") != "":
+				t.Errorf("a style of %v dp at a text scale of %v: the 0 of a counter is %v dp wide and its %c is %v dp on %s", style.Size, scale, first, digit, width, runtime.GOOS)
+			default:
+				t.Skipf("the font that %q resolves to has no figures that are all as wide", UIFamilies)
+			}
+		}
+	}
+}

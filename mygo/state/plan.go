@@ -77,9 +77,10 @@ type PlanUse struct {
 	Sdk, Version string
 	Scope        core.UseScope
 	Project      string
-	// Was is the version in effect there now, empty for none; Same says that it is this one already. WasKnown says that Was
-	// was read: an empty Was that is not known is no "nothing", and undoing the use does not unuse what is there. WasUnlink
-	// says that the project file asks for Was without a symlink (`--unlink`), which putting it back keeps.
+	// Was is the version in effect there now, empty for none; in a project it is what its project file asks for, or, without
+	// one, its .tool-versions. Same says that it is this one already. WasKnown says that Was was read: an empty Was that is not
+	// known is no "nothing", and undoing the use does not unuse what is there. WasUnlink says that the project file asks for Was
+	// without a symlink (`--unlink`), which putting it back keeps.
 	Was       string
 	WasKnown  bool
 	WasUnlink bool
@@ -117,8 +118,12 @@ type PlanCommand struct {
 	Operation vfox.VfoxOperation
 	command   vfox.VfoxCommand
 	// restore puts back what a use replaced, and has no arguments where nothing is known to put back: the version that was in
-	// effect was not read, or is none that vfox takes. The undo of the plan then leaves the use as it is, and says so.
+	// effect was not read, or cannot be written back (unwritable). The undo of the plan then leaves the use as it is, and says
+	// so.
 	restore vfox.VfoxCommand
+	// unwritable says that what the use replaces was read and cannot be written back as it was: a version that vfox takes none
+	// of, or that of a .tool-versions that a use would not write back (see ProjectTool.comesBack).
+	unwritable bool
 }
 
 // Plan is what applying a set of entries would do.
@@ -249,6 +254,8 @@ func ComputePlan(input PlanInput, entries []PlanEntry) Plan {
 			continue
 		}
 		use := PlanUse{Sdk: entry.Sdk, Version: entry.Version, Scope: entry.Scope, Project: entry.Project}
+		// comesBack says that what the use replaces can be put back as it was.
+		comesBack := true
 		if entry.Scope == core.UseScopeProject {
 			// What a project asks for is what vfox said of it: a project that it was not asked about, or could not answer
 			// for, has no "nothing" in it, and the use is not planned over a version that may be there.
@@ -263,8 +270,8 @@ func ComputePlan(input PlanInput, entries []PlanEntry) Plan {
 			}
 			use.WasKnown = true
 			for _, tool := range input.Projects[index].Tools {
-				if !tool.Legacy && strings.EqualFold(tool.Sdk, entry.Sdk) {
-					use.Was, use.WasUnlink = tool.Required, tool.Unlink
+				if tool.replacedByUse() && strings.EqualFold(tool.Sdk, entry.Sdk) {
+					use.Was, use.WasUnlink, comesBack = tool.Required, tool.Unlink, tool.comesBack()
 				}
 			}
 		} else {
@@ -280,19 +287,25 @@ func ComputePlan(input PlanInput, entries []PlanEntry) Plan {
 			continue
 		}
 		// What undoes a use is what was in effect before it, with the option that it had: nothing where nothing was, and
-		// no command at all where that is not known, since an unuse of a version that is there takes it away.
+		// no command at all where that is not known or cannot be written back, since an unuse of a version that is there takes it
+		// away.
 		var restore vfox.VfoxCommand
+		var unwritable bool
 		switch {
 		case !use.WasKnown:
+		case !comesBack:
+			unwritable = true
 		case use.Was == "":
 			restore, _ = input.Cli.Unuse(entry.Sdk, entry.Scope, entry.Project)
 		default:
-			restore, _ = input.Cli.UseWithOptions(entry.Sdk, use.Was, entry.Scope, entry.Project, use.WasUnlink && entry.Scope == core.UseScopeProject)
+			var refused error
+			restore, refused = input.Cli.UseWithOptions(entry.Sdk, use.Was, entry.Scope, entry.Project, use.WasUnlink && entry.Scope == core.UseScopeProject)
+			unwritable = refused != nil
 		}
 		use.Command = command.CommandLine()
 		plan.Uses = append(plan.Uses, use)
 		if !use.Same {
-			uses = append(uses, PlanCommand{Line: use.Command, Operation: command.Operation, command: command, restore: restore})
+			uses = append(uses, PlanCommand{Line: use.Command, Operation: command.Operation, command: command, restore: restore, unwritable: unwritable})
 		}
 		if !conflicted[entry.Sdk] {
 			conflicted[entry.Sdk] = true
@@ -491,9 +504,12 @@ type UndoReason string
 // The reasons that a task is not taken back. In each of them taking it back would be a guess about what is on the computer,
 // and a wrong guess takes away what the person had: so none is made.
 const (
-	// UndoUnknown: what was there before the task was not read, or is none that vfox takes, so that there is nothing to put
-	// back: the version that a use replaced, the SDKs that were there before an installation.
+	// UndoUnknown: what was there before the task was not read, so that there is nothing to put back: the version that a use
+	// replaced, the SDKs that were there before an installation.
 	UndoUnknown UndoReason = "unknown"
+	// UndoUnwritable: what a use replaced was read and cannot be written back as it was, such as a partial version of a
+	// .tool-versions (see PlanCommand.unwritable).
+	UndoUnwritable UndoReason = "unwritable"
 	// UndoAmbiguous: an installation that did not add exactly one version, the one that is taken away, so that there is no
 	// telling which of them it made.
 	UndoAmbiguous UndoReason = "ambiguous"
@@ -533,6 +549,8 @@ func (e *UndoSkippedError) Is(target error) bool { return target == ErrUndoSkipp
 // Message says why the task is not taken back, in words.
 func (s UndoSkip) Message() string {
 	switch s.Reason {
+	case UndoUnwritable:
+		return "the version used before can't be written back"
 	case UndoAmbiguous:
 		return "it did not install exactly one version"
 	case UndoInvalid:
@@ -614,7 +632,11 @@ func (m *EnvModel) undoOf(run *PlanRun, i int) (vfox.VfoxCommand, *UndoSkip) {
 	switch planned.command.Operation {
 	case vfox.OperationUse:
 		if len(planned.restore.Arguments) == 0 {
-			return skip(UndoUnknown, nil)
+			reason := UndoUnknown
+			if planned.unwritable {
+				reason = UndoUnwritable
+			}
+			return skip(reason, nil)
 		}
 		return planned.restore, nil
 	case vfox.OperationInstall:

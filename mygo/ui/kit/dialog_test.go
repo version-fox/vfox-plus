@@ -15,6 +15,8 @@
 package kit
 
 import (
+	"cmp"
+	"slices"
 	"testing"
 	"time"
 
@@ -186,6 +188,53 @@ func TestAClosingDialogDoesNotDim(t *testing.T) {
 				t.Errorf("the %s of the panel is %d open and %d, %v after it began to close", name, channels[0], channels[1], wait)
 			}
 		}
+	}
+}
+
+// Where the processor draws the window, as it does that of this test, the scrim comes and goes by its colour and not by an opacity of the
+// backdrop (see dialogEntry.view): it still comes step by step, and goes so, at a corner of the window that only the scrim covers.
+func TestTheScrimOfADialogComesAndGoesStepByStepWhereTheProcessorDrawsIt(t *testing.T) {
+	d := newClosingDialog(t)
+	corner := func() int {
+		c := d.tester.Image().RGBAAt(2, 2)
+		return int(c.R) + int(c.G) + int(c.B)
+	}
+	bare := corner()
+	d.env.ShowDialog("about", func(c Ctx, closeDialog func()) DialogSpec {
+		return DialogSpec{Title: "About", Actions: []func(){func() {
+			Button(c, ButtonSpec{ID: "close", Kind: TextButton, Label: "Close", OnClick: closeDialog})
+		}}}
+	})
+	// steps are the colours of the corner in the frames of 16 ms after the one that begins it.
+	steps := func() (shades []int) {
+		for range 4 {
+			d.tester.Advance(16 * time.Millisecond)
+			shades = append(shades, corner())
+		}
+		return shades
+	}
+	darkens := func(shades ...int) bool {
+		// Each shade is darker than the one before: two that are the same are not.
+		return slices.IsSortedFunc(shades, func(a, b int) int { return cmp.Or(cmp.Compare(b, a), -1) })
+	}
+	d.tester.Frame()
+	coming := steps()
+	d.tester.Advance(time.Second)
+	full := corner()
+	if coming[0] > bare || !darkens(append(coming, full)...) {
+		t.Errorf("the corner of the window is %d bare, %v as the dialog comes in and %d once it is there, want it to darken step by step", bare, coming, full)
+	}
+	button, ok := d.node(RoleButton, "Close")
+	if !ok {
+		t.Fatalf("no button %q (on screen %q)", "Close", d.tester.Texts())
+	}
+	d.tester.ClickAt(ui.Point{X: button.Rect.X + button.Rect.W/2, Y: button.Rect.Y + button.Rect.H/2})
+	going := steps()
+	d.tester.Advance(time.Second)
+	lightens := slices.Clone(append(going, bare))
+	slices.Reverse(lightens)
+	if going[0] < full || !darkens(lightens...) || corner() != bare {
+		t.Errorf("the corner of the window is %d with the dialog, %v as it goes and %d once it is gone (%d bare), want it to lighten step by step", full, going, corner(), bare)
 	}
 }
 

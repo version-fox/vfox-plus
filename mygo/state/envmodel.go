@@ -178,6 +178,7 @@ func (m *EnvModel) wire() {
 	m.Notices = newNotices(m)
 	m.Notices.follow()
 	m.Tasks.SetTakenReader(m.TakenBy)
+	m.Tasks.SetWrittenReader(m.WrittenBy)
 	m.VfoxConfig.onSaved = m.onConfigSaved
 	m.stops = []Unsubscribe{
 		m.Tasks.OnFinished(m.onTaskFinished),

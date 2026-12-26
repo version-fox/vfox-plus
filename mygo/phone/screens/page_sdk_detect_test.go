@@ -229,7 +229,7 @@ func TestThePageUpdatesItsPluginAndOpensTheVersionsToDownload(t *testing.T) {
 	if top, _ := root.App().Top(); top != want {
 		t.Errorf("the page is %v, want %v", top, want)
 	}
-	sdkWaitText(t, tt, "0 versions")
+	sdkWaitText(t, tt, "The plugin lists no versions.")
 	if !sdkHasText(tt, "Download a version") || !sdkHasText(tt, "java") {
 		t.Errorf("the page does not say what is downloaded; the frame shows %q", tt.Texts())
 	}

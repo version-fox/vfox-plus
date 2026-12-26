@@ -327,14 +327,18 @@ func (a *App) groupUsed(model *state.EnvModel, use *state.GroupUse) {
 		OnAction: func() {
 			// The undo reads the projects anew to put back only what the change did, which asks vfox, and takes a while for a group:
 			// it is not the main thread's, as the change is not. The press has closed the message that held the button, so that the
-			// window says at once that the undo goes on, until what it did is known.
+			// window says at once that the undo goes on, until what it did is known. The count of the undos that go on is of the window that
+			// they were asked in: one that was closed since, and opened again, has a count of its own.
+			window := a.env
 			a.pages.undoing++
 			a.env.ShowSnackbar(kit.Snack{Text: a.T("undoRunning"), Kind: snackUndoing, Persist: true})
 			go func() {
 				tasks, err := model.UndoGroupUse(context.Background(), use)
 				a.post(func() {
-					if a.pages.undoing--; a.pages.undoing <= 0 {
-						a.env.DismissSnackbars(snackUndoing)
+					if a.env == window {
+						if a.pages.undoing--; a.pages.undoing <= 0 {
+							a.env.DismissSnackbars(snackUndoing)
+						}
 					}
 					a.settingsSaved()
 					// The projects that were put back are on the page of the tasks, and those that were left as they are, as what they

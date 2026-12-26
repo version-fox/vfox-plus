@@ -55,14 +55,23 @@ func (n *Arrivals) Rise(k Ctx, el ui.Element) ui.Element {
 	return RiseIn(k, el, index)
 }
 
-// Block holds what build makes in a column that comes in on its turn, rising (Rise), for what is large or has a pose of its own, such as a
-// picture.
+// Block holds what build makes in a column that comes in on its turn, rising (risingBlock), for what is large or has a pose of its
+// own, such as a picture.
 func (n *Arrivals) Block(k Ctx, build func()) ui.Element {
-	return n.Rise(k, ui.Column().Children(build))
+	return n.block(k, ui.Column().Children(build))
 }
 
-// Section holds what build makes in a SectionColumn that comes in on its turn, rising (Rise): a section of a page, as wide as the page. What
+// Section holds what build makes in a SectionColumn that comes in on its turn, rising (risingBlock): a section of a page, as wide as the page. What
 // build makes is made before the section takes its turn, as it is for the sections that RisingSection numbers by hand.
 func (n *Arrivals) Section(k Ctx, build func()) ui.Element {
-	return n.Rise(k, SectionColumn(build))
+	return n.block(k, SectionColumn(build))
+}
+
+// block is Rise for what is as large as a section or a picture (risingBlock).
+func (n *Arrivals) block(k Ctx, el ui.Element) ui.Element {
+	index, with := n.Next()
+	if !with {
+		return el
+	}
+	return Pose(el, risingBlock(k, index))
 }

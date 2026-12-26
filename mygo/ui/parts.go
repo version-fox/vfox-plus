@@ -179,9 +179,10 @@ func (a *App) describeError(err error) string {
 	// the list holds already, and a message that said both would say it twice.
 	var skipped *state.UndoSkippedError
 	var unknown *state.UndoUnknownError
+	var unwritable *state.UndoUnwritableError
 	var changed *state.UndoChangedError
-	// Both are looked for: an undo of a change of a group may leave projects as they are for either reason, or both.
-	hasUnknown, hasChanged := errors.As(err, &unknown), errors.As(err, &changed)
+	// All are looked for: an undo of a change of a group may leave projects as they are for any of these reasons, or several.
+	hasUnknown, hasUnwritable, hasChanged := errors.As(err, &unknown), errors.As(err, &unwritable), errors.As(err, &changed)
 	if errors.As(err, &skipped) {
 		return a.undoSkippedText(skipped)
 	}
@@ -196,8 +197,8 @@ func (a *App) describeError(err error) string {
 			refused = append(refused, project)
 		}
 	}
-	if hasUnknown || hasChanged || len(refused) > 0 || len(parts) > 1 {
-		return a.joinedText(parts, unknown, changed, refused)
+	if hasUnknown || hasUnwritable || hasChanged || len(refused) > 0 || len(parts) > 1 {
+		return a.joinedText(parts, unknown, unwritable, changed, refused)
 	}
 	var invalid *state.InvalidVersionError
 	if errors.As(err, &invalid) {
@@ -237,19 +238,21 @@ func joinedErrors(err error) []error {
 }
 
 // joinedText says what a join of several errors says, each in a line of its own and in the language of the window: first the
-// projects that an undo did not put back, which are told apart together (unknown and changed, either may be nil, and refused), and
-// then each of the others as describeError says it. A line that two errors say, such as a version that two of them name, is said once.
-func (a *App) joinedText(parts []error, unknown *state.UndoUnknownError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
+// projects that an undo did not put back, which are told apart together (unknown, unwritable and changed, each may be nil, and
+// refused), and then each of the others as describeError says it. A line that two errors say, such as a version that two of them
+// name, is said once.
+func (a *App) joinedText(parts []error, unknown *state.UndoUnknownError, unwritable *state.UndoUnwritableError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
 	var lines []string
-	if unknown != nil || changed != nil || len(refused) > 0 {
-		lines = append(lines, a.undoProjectsText(unknown, changed, refused))
+	if unknown != nil || unwritable != nil || changed != nil || len(refused) > 0 {
+		lines = append(lines, a.undoProjectsText(unknown, unwritable, changed, refused))
 	}
 	for _, one := range parts {
 		var ofUnknown *state.UndoUnknownError
+		var ofUnwritable *state.UndoUnwritableError
 		var ofChanged *state.UndoChangedError
 		var ofRefused *state.UndoRefusedError
 		// The projects are said already, by what was found for them in the whole.
-		if errors.As(one, &ofUnknown) || errors.As(one, &ofChanged) || errors.As(one, &ofRefused) {
+		if errors.As(one, &ofUnknown) || errors.As(one, &ofUnwritable) || errors.As(one, &ofChanged) || errors.As(one, &ofRefused) {
 			continue
 		}
 		if line := a.describeError(one); !slices.Contains(lines, line) {
@@ -274,17 +277,20 @@ func (a *App) notTakenText(problem *state.InvalidVersionError) string {
 }
 
 // undoProjectsText says which projects the undo of a change of a group did not put back, and why: those whose version before the
-// change was not read, those that were changed since, and those for which no command is made (refused), each kind in a sentence of
-// its own and the sentences one after the other, as the lines of a message (the one that errors.Join makes of two). Either of the
-// first two may be nil. A project that no command puts back is said as the undo of a plan says a command that it left as it is, the
+// change was not read, those whose version cannot be written back as it was, those that were changed since, and those for which no
+// command is made (refused), each kind in a sentence of its own and the sentences one after the other, as the lines of a message
+// (the one that errors.Join makes of several). Each of the first three may be nil. A project that no command puts back is said as the undo of a plan says a command that it left as it is, the
 // project for the command and why for the reason, as the web interface says it. The projects are told apart by the folders that
 // tell them apart among all that the message names, as the lists of the page tell them: two projects of one name, of whatever
 // kinds, are not left as the same "app". Each kind lists the first of its projects and says how many more there are
 // (listedProjects).
-func (a *App) undoProjectsText(unknown *state.UndoUnknownError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
+func (a *App) undoProjectsText(unknown *state.UndoUnknownError, unwritable *state.UndoUnwritableError, changed *state.UndoChangedError, refused []*state.UndoRefusedError) string {
 	var folders []string
 	if unknown != nil {
 		folders = append(folders, unknown.Folders...)
+	}
+	if unwritable != nil {
+		folders = append(folders, unwritable.Folders...)
 	}
 	if changed != nil {
 		folders = append(folders, changed.Folders...)
@@ -297,6 +303,10 @@ func (a *App) undoProjectsText(unknown *state.UndoUnknownError, changed *state.U
 	if unknown != nil {
 		lines = append(lines, a.T("undoUnknown", "projects", a.listedProjects(names[:len(unknown.Folders)])))
 		names = names[len(unknown.Folders):]
+	}
+	if unwritable != nil {
+		lines = append(lines, a.T("undoUnwritable", "projects", a.listedProjects(names[:len(unwritable.Folders)])))
+		names = names[len(unwritable.Folders):]
 	}
 	if changed != nil {
 		lines = append(lines, a.T("undoChangedProjects", "projects", a.listedProjects(names[:len(changed.Folders)])))
@@ -348,6 +358,8 @@ func (a *App) undoSkippedText(skipped *state.UndoSkippedError) string {
 		switch {
 		case skip.Reason == state.UndoUnknown:
 			reason = a.T("planUndoSkipUnknown")
+		case skip.Reason == state.UndoUnwritable:
+			reason = a.T("planUndoSkipUnwritable")
 		case skip.Reason == state.UndoAmbiguous:
 			reason = a.T("planUndoSkipAmbiguous")
 		case skip.Err != nil:

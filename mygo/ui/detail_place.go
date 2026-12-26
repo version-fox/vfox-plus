@@ -101,9 +101,14 @@ func (r *placeRestore) place() float32 {
 	return y
 }
 
+// pending says whether the list is on its way to a place that was asked for, or was cut short by a press on its way to it: the person's
+// place is then that one, and not where the list is (place).
+func (r *placeRestore) pending() bool { return r.active || r.owed }
+
 // once asks for place in the next layout alone, for a swap whose rows are all in place in the first frame: the versions to download are,
 // and the tab that comes back from them is, as the page that is made with it is. There is no room to wait for, and the list, whose
-// rows are not all measured, is left to place them as it measures them.
+// rows are not all measured, is left to place them as it measures them. The versions that are rows of the list are asked for by
+// version instead (versionAnchor).
 func (r *placeRestore) once(place float32) {
 	r.stop()
 	r.scroll.ScrollTo(0, place)

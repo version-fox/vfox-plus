@@ -37,6 +37,11 @@
     "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose version before it was not read, since putting back nothing would take away a version that may be there.",
     "placeholders": {"projects": {"type": "String", "example": "api, web"}}
   },
+  "undoUnwritable": "Not undone for {projects}: the version used before can't be written back",
+  "@undoUnwritable": {
+    "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose version before it was read and cannot be written back as it was, such as a partial version of a .tool-versions.",
+    "placeholders": {"projects": {"type": "String", "example": "api, web"}}
+  },
   "undoChangedProjects": "Not undone for {projects}: changed since then",
   "@undoChangedProjects": {
     "description": "Undo of the use of a version in the projects of a group, which leaves as they are the projects whose file asks for another version by now, since putting back what they asked for before the change would overwrite what was done after it.",
@@ -64,6 +69,10 @@
   "planUndoSkipUnknown": "what was there before was not read",
   "@planUndoSkipUnknown": {
     "description": "Why the undo of a plan leaves a command as it is: the versions that were installed, or the version in effect, before it ran were not read."
+  },
+  "planUndoSkipUnwritable": "the version used before can't be written back",
+  "@planUndoSkipUnwritable": {
+    "description": "Why the undo of a plan leaves a use as it is: the version in effect before it was read and cannot be written back as it was, such as a partial version of a .tool-versions."
   },
   "planUndoSkipAmbiguous": "it added more than one version",
   "@planUndoSkipAmbiguous": {
@@ -1727,6 +1736,10 @@
   "availableEmpty": "No version matches.",
   "@availableEmpty": {
     "description": "Shown when the version filter has no result."
+  },
+  "availableNone": "The plugin lists no versions.",
+  "@availableNone": {
+    "description": "Shown when the plugin lists no version at all to download, as the web interface says."
   },
   "availableError": "Could not list the versions of {name}.",
   "@availableError": {

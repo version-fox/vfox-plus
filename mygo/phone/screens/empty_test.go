@@ -100,4 +100,26 @@ func TestASearchThatFindsNothingOffersTheNextStep(t *testing.T) {
 			t.Errorf("the dialog does not hold what was searched; the frame shows %q", tt.Texts())
 		}
 	})
+
+	// The message of a plugin that lists no version is there before a name is typed: the button comes as one is, and goes as it is cleared.
+	t.Run("a plugin that lists no version", func(t *testing.T) {
+		f := availNewComputer(t)
+		f.profiles["go"] = availGoProfile()
+		f.inventory = availGoInventory()
+		root := availRoot(t, f)
+		tt := newTester(t, root, 480, 900)
+		availOpenVersions(t, root, tt, "The plugin lists no versions.")
+		if hasText(tt, "Install “1.9” by name…") || hasText(tt, "Install “” by name…") {
+			t.Errorf("there is a name to install before one is typed; the frame shows %q", tt.Texts())
+		}
+		search(t, tt, "Search versions…", "1.9")
+		availWaitText(t, tt, "Install “1.9” by name…")
+		for range "1.9" {
+			tt.Key(0, ui.KeyBackspace)
+		}
+		settle(tt)
+		if hasText(tt, "Install “” by name…") {
+			t.Errorf("there is a name to install once the search is cleared; the frame shows %q", tt.Texts())
+		}
+	})
 }

@@ -140,6 +140,8 @@ type PlanTasks struct {
 const (
 	// PlanSkipUnknown is that what was there before the task was not read, so that what to put back is not known.
 	PlanSkipUnknown = "unknown"
+	// PlanSkipUnwritable is that what a use replaced was read and cannot be written back as it was.
+	PlanSkipUnwritable = "unwritable"
 	// PlanSkipAmbiguous is an installation that did not add exactly one version, so that which of them is the plan's is not known.
 	PlanSkipAmbiguous = "ambiguous"
 	// PlanSkipInvalid is a name that vfox does not take, which Message says in vfox's own words.

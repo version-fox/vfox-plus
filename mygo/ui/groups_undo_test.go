@@ -309,6 +309,38 @@ func TestTheUndoOfAChangeOfTheVersionOfAGroupSaysAVersionThatVfoxDoesNotTakeInTh
 	}
 }
 
+// A project whose version before the change was read and cannot be written back, such as a partial version of a .tool-versions, is
+// left as it is and said so, apart from what was not read; the others are put back.
+func TestTheUndoOfAChangeOfTheVersionOfAGroupSaysAVersionThatCannotBeWrittenBack(t *testing.T) {
+	for _, c := range []struct {
+		language   settings.LanguagePreference
+		used, left string
+	}{
+		{settings.LanguageEnglish, "nodejs@22.21.0 is used in 2 projects.", "Not undone for alpha: the version used before can't be written back"},
+		{settings.LanguageSimplifiedChinese, "2 个项目已使用 nodejs@22.21.0。", "未撤销 alpha：之前用的版本无法原样写回"},
+	} {
+		t.Run(string(c.language), func(t *testing.T) {
+			ta, model, folders := groupApp(t, []string{"alpha", "beta"}, []string{"web", "alpha", "beta"})
+			// Alpha has no project file, so that vfox reads its .tool-versions: a use turns it into one.
+			if err := os.Remove(filepath.Join(folders["alpha"], ".vfox.toml")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folders["alpha"], ".tool-versions"), []byte("nodejs 22\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ta.inLanguage(c.language)
+			ta.app.useInGroup(model, "web", "nodejs", "22.21.0")
+			ta.until("the version to be used in both projects", func() bool { return ta.text(c.used) })
+			ta.undoBeside(c.used)
+			ta.until("what the undo left as it is", func() bool { return ta.text(c.left) })
+			ta.until("the project that could be put back", func() bool { return len(ta.runner.Calls("unuse")) == 1 })
+			if unused := ta.runner.Calls("unuse"); unused[0].WorkingDirectory != folders["beta"] {
+				t.Errorf("only beta is put back: %+v", unused)
+			}
+		})
+	}
+}
+
 // The snack bars that offer the Undo of a change stay, three at most: the Undo of the first change of a group may be pressed when the
 // second is on the screen, and what it put back then was the second one's work, in the projects and in the group. It leaves them all
 // as they are and says that they were changed since; the Undo of the second one puts back what it did, the group too.
@@ -500,5 +532,91 @@ func TestTheMessageThatAnUndoGoesOnStaysWhileAnyUndoDoes(t *testing.T) {
 	ta.mustText("Undoing…")
 	close(release["alpha"])
 	ta.until("the project of the first undo to be put back", func() bool { return len(ta.runner.Calls("unuse")) == 2 })
+	ta.until("the message that an undo goes on to go", func() bool { return !ta.text("Undoing…") })
+}
+
+// A window that is closed while an undo goes on, and opened again, counts the undos that it is asked for from nothing: the undo of the window
+// before, which answers in this one, must not take one away from the count, or the message of two undos of this window would go with the first
+// of them to answer.
+func TestTheUndoThatAWindowClosedSinceWasAskedForIsNotCountedInTheNextOne(t *testing.T) {
+	// holding says of which folders the reading is held, until their release lets it go.
+	holding, release := map[string]*atomic.Bool{}, map[string]chan struct{}{}
+	reading := make(chan string, 4)
+	runner := projectRunner().OnRun("current --json", func(options core.ProcessOptions) (core.ProcessOutput, error) {
+		name := filepath.Base(options.WorkingDirectory)
+		if gate := release[name]; gate != nil && holding[name].Load() {
+			select {
+			case reading <- name:
+			default:
+			}
+			select {
+			case <-gate:
+			case <-time.After(20 * time.Second):
+			}
+		}
+		return core.ProcessOutput{Stdout: `{"sdks":[]}`}, nil
+	})
+	names := []string{"alpha", "beta", "gamma"}
+	for _, name := range names {
+		holding[name], release[name] = &atomic.Bool{}, make(chan struct{})
+		t.Cleanup(func() { holding[name].Store(false) })
+	}
+	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	model := ta.app.model()
+	folders := map[string]string{}
+	for _, name := range names {
+		folders[name] = namedProject(t, name, "")
+		if _, err := model.Projects.Add(folders[name]); err != nil {
+			t.Fatal(err)
+		}
+		if err := model.CreateGroup(name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := model.AddToGroup(name, folders[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ta.settle()
+	use := func(name string) string {
+		said := ta.app.T("projectGroupUsed", "sdk", "nodejs", "version", "22.21.0", "count", 1)
+		ta.app.useInGroup(model, name, "nodejs", "22.21.0")
+		ta.until("the version to be used in "+name, func() bool { return ta.text(said) })
+		vfoxUses(t, folders[name], "22.21.0")
+		return said
+	}
+	undo := func(name, said string) {
+		holding[name].Store(true)
+		ta.undoBeside(said)
+		// The window asks vfox about the folders of the projects of its own, those that the test let go already among them.
+		for deadline := time.After(20 * time.Second); ; {
+			select {
+			case read := <-reading:
+				if read == name {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("vfox was not asked about %s", name)
+			}
+		}
+	}
+	undo("alpha", use("alpha"))
+	ta.app.releaseWindow()
+	ta.app.openWindow()
+	// The registry of the new window collects its texts too, which the test reads.
+	ta.app.env.Reg.CollectText = true
+	ta.settle()
+	close(release["alpha"])
+	ta.until("the project of the window before to be put back", func() bool { return len(ta.runner.Calls("unuse")) == 1 })
+	ta.settle()
+	for _, name := range []string{"beta", "gamma"} {
+		undo(name, use(name))
+	}
+	close(release["beta"])
+	ta.until("the project of the first undo of this window to be put back", func() bool { return len(ta.runner.Calls("unuse")) == 2 })
+	ta.settle()
+	ta.mustText("Undoing…")
+	close(release["gamma"])
+	ta.until("the project of the second undo of this window to be put back", func() bool { return len(ta.runner.Calls("unuse")) == 3 })
 	ta.until("the message that an undo goes on to go", func() bool { return !ta.text("Undoing…") })
 }

@@ -369,7 +369,7 @@ func TestAControlThatSaysACountIsAsWideAsItsLabelIsMeasured(t *testing.T) {
 			style := Type(LabelLarge)
 			counted := k.saidWidth(countLabels["en"](n), func() int { return n }, style, 1)
 			plain, _ := k.Measure(countLabels["en"](n), style, 1, 0)
-			if math.Abs(float64(counted-plain)) > 1.5 {
+			if tabularAt(style, 1) && math.Abs(float64(counted-plain)) > 1.5 {
 				t.Errorf("%s, %d: the label is %.2f dp wide as it is drawn, and %.2f as its text measures", c.name, n, counted, plain)
 			}
 			var padding float32 = 2 * buttonPadding
@@ -397,8 +397,9 @@ func TestAControlThatSaysACountIsAsWideAsItsLabelIsMeasured(t *testing.T) {
 			widest, last = max(widest, control.Rect.W), control.Rect.W
 		})
 		var digit float32
+		k := Ctx{Env: w.env}
 		for d := '0'; d <= '9'; d++ {
-			w, _ := Measure(string(d), Type(LabelLarge), 1, 0)
+			w, _ := k.shape(string(d), digitAttrs(Type(LabelLarge), 1), 0)
 			digit = max(digit, w)
 		}
 		if widest > before.Rect.W+0.01 || before.Rect.W-last < digit-1 || before.Rect.W-last > digit+1 {
@@ -408,7 +409,8 @@ func TestAControlThatSaysACountIsAsWideAsItsLabelIsMeasured(t *testing.T) {
 	}
 }
 
-// A label that has the room for its line is as wide and as high as the plain label is. One that has not goes on as many lines as it needs
+// A label that has the room for its line is as wide and as high as the plain label is, but for the digits of a font that are not all as
+// wide, which the counter sets all as wide (the width is then not compared, and a label that wraps may take a line more). One that has not goes on as many lines as it needs
 // where the control wraps (a button, a chip), and is then as high as the plain label is: it is one paragraph, which breaks where the plain label
 // does (TestACountedLabelHasAsManyLinesAsThePlainLabel holds it to that at every width); and it is cut where the control does not wrap (a
 // segment), whose pieces are cut one by one. It is no wider than the room, as the plain one is.
@@ -458,9 +460,11 @@ func TestACountedLabelIsInTheRoomThatAPlainLabelHas(t *testing.T) {
 			}
 			more := heights[true] - heights[false]
 			switch {
-			case room.fits && (math.Abs(float64(widths[true]-widths[false])) > 1.5 || more != 0):
+			case room.fits && (tabularAt(Type(LabelLarge), 1) && math.Abs(float64(widths[true]-widths[false])) > 1.5 || more != 0):
 				t.Errorf("%s: with the room the control that says a count is %.1f by %.1f dp, the plain one %.1f by %.1f", c.name, widths[true], heights[true], widths[false], heights[false])
-			case !room.fits && c.paragraph && (more != 0 || math.Abs(float64(widths[true]-widths[false])) > 0.5):
+			case !room.fits && c.paragraph && !tabularAt(Type(LabelLarge), 1) && (more < 0 || more > Type(LabelLarge).Line+0.5):
+				t.Errorf("%s: without the room the control that says a count is %.1f dp high, the plain one %.1f, more than a line apart", c.name, heights[true], heights[false])
+			case !room.fits && c.paragraph && tabularAt(Type(LabelLarge), 1) && (more != 0 || math.Abs(float64(widths[true]-widths[false])) > 0.5):
 				t.Errorf("%s: without the room the control that says a count is %.1f by %.1f dp, the plain one %.1f by %.1f, and a label that wraps breaks where the plain label does", c.name, widths[true], heights[true], widths[false], heights[false])
 			case !room.fits && !c.paragraph && (more < 0 || more > Type(LabelLarge).Line+0.5):
 				t.Errorf("%s: without the room the control that says a count is %.1f dp high, the plain one %.1f", c.name, heights[true], heights[false])

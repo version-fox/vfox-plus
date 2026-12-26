@@ -110,7 +110,8 @@ func placesOf(h *tested) rowPlaces {
 // A row whose title a widget builds, and whose Title says what it stands for, is laid out as the row of the plain title: the same height, and
 // the mark and the menu in the same places, beside the text where the plain title has them beside it and under it where it has them under it.
 // It is so in the narrowest window of the applications, at 100 %, 150 %, 200 % and 225 % of the text, for a short title, one that takes a line
-// and one that wraps, with and without the line of the state under it.
+// and one that wraps, with and without the line of the state under it. A title that rolls has a counter, which sets its digits all as wide,
+// so that it is the row of the plain title where the digits of the font are all as wide too.
 func TestARowWhoseTitleAWidgetBuildsIsLaidOutAsTheRowOfThePlainTitle(t *testing.T) {
 	type token struct{ plugin, version string }
 	// The widget of a tool rolls a version that is a short token, as the title of a tool does where it rolls (a plugin and a version of
@@ -121,6 +122,9 @@ func TestARowWhoseTitleAWidgetBuildsIsLaidOutAsTheRowOfThePlainTitle(t *testing.
 	}
 	for _, maker := range []titleMaker{titleLabel, titleRolled} {
 		for _, scale := range []float32{1, 1.5, 2, 2.25} {
+			if maker == titleRolled && !tabularAt(Type(BodyLarge), scale) {
+				continue
+			}
 			for _, c := range tokens[maker] {
 				for _, subtitle := range []string{"Installed", ""} {
 					plain := placesOf(drawnAtScale(t, 360, scale, toolRowOf(titlePlain, c.plugin, c.version, subtitle, true)))

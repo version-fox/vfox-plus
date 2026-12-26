@@ -221,6 +221,16 @@ func (d *dialogEntry) view(k Ctx) {
 			in := safe.Get()
 			return s.Pad(in.Top, in.Right, in.Bottom, in.Left)
 		}), k.Background(cs.Scrim.Alpha(0.32)))
+		// mygo fades the backdrop as the panel comes and goes (DialogBase), by its opacity, which draws it, and the panel in it, into a layer as
+		// large as the window in each frame of it. Where the processor draws the window, that layer costs more than the rest of the frame: the
+		// scrim comes and goes by its colour instead, which is no layer, and the panel fades on its own.
+		if env.Software.Peek() {
+			backdrop.Style(s.Dynamic(func() s.Attr {
+				t := env.theme.Get()
+				clear, whole := s.Background(cs.Scrim.Alpha(0).In(t)), s.Opacity(1)
+				return s.Of(s.Enter(clear, whole), s.Exit(clear, whole), transition(t, SlowEffects, ui.Transition{Colors: true}))
+			}))
+		}
 		padding := float32(dialogPadding)
 		if spec.Headless {
 			padding = 0

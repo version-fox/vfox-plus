@@ -19,13 +19,35 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Part is what one motion of the primitives (Entrance, Lifting) does to an element: the pose that it moves it to and the
-// opacity that it fades it to, read as the element is painted. Both are what mygo calls live (ui.LivePose, ui.LiveOpacity): they
-// restyle nothing and lay nothing out, and they draw no layer, so that a motion costs a frame only while it moves
-// (docs/en/dev/memory.md#motion-and-memory). The zero Part moves nothing, and is what a motion gives where nothing moves.
+// Part is what one motion of the primitives (Entrance, Lifting, Rise) does to an element: the pose that it moves it to and the
+// opacity that it fades it to, read as the element is painted, or, for a block as large as a section where the processor draws the
+// window, how far below its place it is (rise), which lays it out there (see MoveBy). The pose and the opacity are what mygo calls
+// live (ui.LivePose, ui.LiveOpacity): they restyle nothing and lay nothing out. None draws a layer, and a motion costs a frame only
+// while it moves (docs/en/dev/memory.md#motion-and-memory). The zero Part moves nothing, and is what a motion gives where nothing
+// moves.
 type Part struct {
 	pose  func() s.Transform
 	alpha func() float32
+	rise  func() float32
+}
+
+// MoveBy moves el by x and y, in dp, from where the layout puts it, which moves nothing beside it and draws no layer, and has it
+// follow them as they move; x or y is nil for an element that does not move that way. It is how what is as large as a page, a view
+// or a picture comes into its place. Where a GPU draws the window it is a pose, which costs no layout. Where the processor does
+// (Env.Software) it is the offset of the element (Left and Top), which lays it out again as it moves: a pose is a transform, which
+// the software renderer paints point by point over all that it moves, so that the frames in which a page came in cost several times
+// what they do with an offset (docs/en/dev/design-system.md#motion).
+func MoveBy(k Ctx, el ui.Element, x, y *ui.Animated) ui.Element {
+	if !k.Env.Software.Peek() {
+		return el.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+	}
+	if x != nil {
+		el.Style(s.Left(x.Get))
+	}
+	if y != nil {
+		el.Style(s.Top(y.Get))
+	}
+	return el
 }
 
 // Pose gives el what the parts do to it, together: their translations and turns add, their scales and their opacities
@@ -34,14 +56,26 @@ type Part struct {
 // with none has no pose and no opacity of its own.
 func Pose(el ui.Element, parts ...Part) ui.Element {
 	var poses []func() s.Transform
-	var alphas []func() float32
+	var alphas, rises []func() float32
 	for _, part := range parts {
+		if part.rise != nil {
+			rises = append(rises, part.rise)
+		}
 		if part.pose != nil {
 			poses = append(poses, part.pose)
 		}
 		if part.alpha != nil {
 			alphas = append(alphas, part.alpha)
 		}
+	}
+	if len(rises) > 0 {
+		el.Style(s.Top(func() float32 {
+			sum := float32(0)
+			for _, rise := range rises {
+				sum += rise()
+			}
+			return sum
+		}))
 	}
 	switch len(poses) {
 	case 0:

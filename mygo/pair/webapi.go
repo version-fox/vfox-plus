@@ -94,7 +94,12 @@ type TaskDTO struct {
 	TakenKnown *bool `json:"takenKnown,omitempty"`
 	// Path is the folder of the project that the task works in, left out for the
 	// others.
-	Path        string   `json:"path,omitempty"`
+	Path string `json:"path,omitempty"`
+	// Wrote is the version that the project file asked for once a use in a project
+	// succeeded: what vfox wrote there, which is the installed version that the name
+	// of the command stands for (`22` as `22.21.0`), left out for the other tasks
+	// and where it was not read. An undo compares the file with it.
+	Wrote       string   `json:"wrote,omitempty"`
 	CommandLine string   `json:"commandLine"`
 	Status      string   `json:"status"`
 	Progress    *float64 `json:"progress,omitempty"`
@@ -127,9 +132,11 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 		Path:        task.Command.WorkingDirectory,
 		CommandLine: task.Command.CommandLine(),
 		Status:      string(task.Status()),
-		Stage:       string(task.Stage()),
-		CreatedAt:   task.CreatedAt.Format(time.RFC3339),
-		Dropped:     task.DroppedLines(),
+		// Read after the status: a task that says it succeeded has what it wrote.
+		Wrote:     task.Wrote(),
+		Stage:     string(task.Stage()),
+		CreatedAt: task.CreatedAt.Format(time.RFC3339),
+		Dropped:   task.DroppedLines(),
 	}
 	if task.Command.TakesAway() {
 		taken, ready, known := task.Taken()

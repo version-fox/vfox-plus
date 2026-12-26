@@ -525,6 +525,8 @@ func planSkippedReason(skip remote.PlanSkipped) string {
 	switch skip.Reason {
 	case remote.PlanSkipUnknown:
 		return once("planUndoSkipUnknown")
+	case remote.PlanSkipUnwritable:
+		return once("planUndoSkipUnwritable")
 	case remote.PlanSkipAmbiguous:
 		return once("planUndoSkipAmbiguous")
 	}

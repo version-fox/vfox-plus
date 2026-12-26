@@ -68,9 +68,10 @@ func TestIsValidVersion(t *testing.T) {
 		"": false, "-1": false, "--all": false,
 		// A path (see IsPath).
 		".": false, "..": false, "../1": false, "a/b": false, `a\b`: false, "x/../../../../Documents": false,
-		// White space and control characters, whichever script they are of.
+		// White space, control and format characters, whichever script they are of.
 		"1 2": false, " 1": false, "1 ": false, "1\t2": false, "1\n2": false, "1\v2": false, "1\x002": false, "1\u00852": false,
 		"1\u00a02": false, "1\u20282": false, "1\u30002": false, "1\x1b2": false, "1\x7f2": false,
+		"1\u200b2": false, "1\u202e2": false, "1\ufeff2": false,
 		// The `@` that separates a version from its plugin, and what a shell reads as more than a name.
 		"a@b": false, "1.0$(curl${IFS}x|sh)": false, "1.0`id`": false, "$HOME": false, "1.0;reboot": false, "1.0|sh": false,
 		"1.0&calc": false, "1.0>x": false, "1.0<x": false,

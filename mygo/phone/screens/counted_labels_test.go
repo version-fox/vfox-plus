@@ -342,6 +342,30 @@ func countedCases() []countedCase {
 			},
 		},
 		{
+			// A notice that was read and that the health report no longer finds leaves the row of the overview that says that nothing is new, which
+			// counts one fewer.
+			name: "the title of the row that says that nothing is new while what was read still needs attention", from: 3, to: 2, place: asTheTitleOfAnItem,
+			say: func(n int) string { return i18n.Text("noticesNothingNew", "count", n) },
+			open: func(t *testing.T, window phoneWindow, reduced bool) (*Root, *ui.Tester, func()) {
+				fd := newPairDesktop(t)
+				fd.doctor = reportOf(t, censusFindings()[:3]...)
+				root, tt := countedPairedAt(t, fd, window, reduced, newFakeClock())
+				markAll := i18n.Text("noticesMarkAllRead")
+				pairWaitUntil(t, tt, "the button that marks all as read", func() bool {
+					for _, n := range nodes(root, tt) {
+						if n.Name == markAll && pressable(n) && n.Enabled {
+							return true
+						}
+					}
+					return false
+				})
+				countedPress(t, root, tt, markAll)
+				pairWaitFor(t, tt, i18n.Text("noticesNothingNew", "count", 3))
+				quiet(tt) // until the snack bar that offers to undo is gone
+				return root, tt, func() { fd.setReport(t, censusFindings()[:2]...) }
+			},
+		},
+		{
 			// The global settings ask for versions that are not installed, and the title of the notice of them is how many.
 			name: "the title of the notice of the global versions that are not installed", from: 2, to: 3, place: asTheTitleOfAnItem,
 			say: func(n int) string { return i18n.Text("noticeMissingTitle", "count", n) },

@@ -658,7 +658,7 @@ func (a *App) noticesPage(k kit.Ctx) {
 			// from below, and the others are where they are; the title of the page, which the shell moves in with the page, stays. A row
 			// that is made after the page was shown, as one is when a notice is marked and takes its place in another group, is in its
 			// place at once.
-			var arrival pages.Arrival
+			arrival := pages.Arrival{Wide: true}
 			var width listWidth
 			width.sized(mui.List(rows, func(e noticeEntry) noticeEntry { return e }, func(e noticeEntry, _ mui.ListRow) {
 				width.wide(func() {

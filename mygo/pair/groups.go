@@ -57,9 +57,12 @@ type GroupUseDTO struct {
 	Skipped []GroupMemberDTO `json:"skipped"`
 	// Before is what each project of the tasks asked for before, by its path: the version that undoes the change by a use in the
 	// project, and an empty one for a project that asked for nothing, which is undone by an unuse. A project that is not in it was
-	// not read, so that what it asked for is not known: an undo leaves it as it is, for what it would put back there is a guess
-	// that takes away a version that may be the person's.
+	// not read, or asked for a version that cannot be written back as it was (Unwritable): an undo leaves it as it is, for what it
+	// would put back there is a guess that takes away a version that may be the person's.
 	Before map[string]string `json:"before"`
+	// Unwritable are the projects of the tasks whose version before was read and cannot be written back as it was, by their
+	// paths, so that an undo says that of them and not that they were not read. They are not in Before.
+	Unwritable map[string]bool `json:"unwritable,omitempty"`
 	// Unlink are the projects that asked for the version that they had without a symlink (`--unlink`), by their paths, only
 	// those that did: putting such a project back keeps the option.
 	Unlink map[string]bool `json:"unlink,omitempty"`
@@ -274,7 +277,14 @@ func (s *Server) serveGroupUse(writer http.ResponseWriter, request *http.Request
 		dto.Skipped = append(dto.Skipped, GroupMemberDTO{Path: skipped.Path, Name: state.ProjectRef{Path: skipped.Path}.Name(), Problem: string(skipped.Problem)})
 	}
 	for folder, before := range use.Before {
-		// What a project asked for is said only where it was read: an entry without a version is "asked for nothing".
+		// What a project asked for is said only where it was read and can be written back: an entry without a version is "asked
+		// for nothing".
+		if before.Unwritable {
+			if dto.Unwritable == nil {
+				dto.Unwritable = map[string]bool{}
+			}
+			dto.Unwritable[folder] = true
+		}
 		if !before.Known {
 			continue
 		}

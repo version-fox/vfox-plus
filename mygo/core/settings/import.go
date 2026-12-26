@@ -18,6 +18,7 @@
 package settings
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -58,11 +59,13 @@ func importSettings(data []byte, current AppSettings, fromDevice bool) (AppSetti
 	return result, nil
 }
 
-// readExportObject reads the envelope of a file and returns the settings that it holds, as decoded JSON.
+// readExportObject reads the envelope of a file and returns the settings that it holds, as decoded JSON. A file that begins with
+// the byte order mark of UTF-8, which an editor of Windows may write, is read without it, as the web interface reads it.
 func readExportObject(data []byte) (map[string]interface{}, error) {
 	if len(data) > MaxExportSize {
 		return nil, fmt.Errorf("%w: the file is larger than %d bytes", ErrNotExport, MaxExportSize)
 	}
+	data = bytes.TrimPrefix(data, []byte("\uFEFF"))
 	var envelope struct {
 		App      string                 `json:"app"`
 		Kind     string                 `json:"kind"`

@@ -124,8 +124,10 @@ func TestTheTabIsWhereItWasLeftOnceItsRoomHasGrownBackIn(t *testing.T) {
 	}{
 		{what: "the options", start: "Options", away: "Versions (2)", back: "Options", cut: true},
 		{what: "the options, from deep", start: "Options", away: "Versions (2)", back: "Options", cut: true, deep: true, awayTab: tabInstalled, to: tabOptions},
-		{what: "the versions", count: 30, away: "Options", back: "Versions (30)"},
-		{what: "the versions, from deep", count: 30, away: "Options", back: "Versions (30)", deep: true, awayTab: tabOptions, to: tabInstalled},
+		// As many as the tab holds as one row; a list of more comes back to the version that was at its top, not to a number of dp, which a
+		// list that estimates the rows that it has not laid out does not keep (TestTheVersionsAreWhereTheyWereLeftWhenTheirPageIsShownAgain).
+		{what: "the versions", count: versionsInTheTab, away: "Options", back: fmt.Sprintf("Versions (%d)", versionsInTheTab)},
+		{what: "the versions, from deep", count: versionsInTheTab, away: "Options", back: fmt.Sprintf("Versions (%d)", versionsInTheTab), deep: true, awayTab: tabOptions, to: tabInstalled},
 	}
 	for _, trip := range trips {
 		for _, height := range placeHeights {
@@ -452,10 +454,13 @@ func TestTheTabThatComesBackFromTheVersionsToDownloadIsWhereItWasLeft(t *testing
 				ta := placeOpen(t, height, false, 30)
 				d := ta.app.pages.detail
 				var left float32
+				// Deep in a list of more versions than the tab holds, what is kept is the version at the top and how far into it, and
+				// not a number of dp, which a list that estimates the rows that it has not laid out does not keep.
+				var top *kit.Node
 				if deep {
 					d.scroll.ScrollTo(0, 1000)
 					ta.tester.Advance(time.Second)
-					left = placeRead(ta).y
+					left, top = placeRead(ta).y, topVersion(t, ta)
 				} else {
 					left = placeAtTheTabs(t, ta, "Options")
 				}
@@ -478,8 +483,15 @@ func TestTheTabThatComesBackFromTheVersionsToDownloadIsWhereItWasLeft(t *testing
 					t.Error("the place of the versions is asked for in each frame as they come back: it is asked for once")
 				}
 				ta.tester.Advance(2 * time.Second)
-				if got := placeRead(ta).y; !placeNear(got, left) {
-					t.Errorf("the versions are at %.1f dp, and not at %.1f where they were left", got, left)
+				switch {
+				case deep:
+					if got := topVersion(t, ta); got.Name != top.Name || got.Rect.Y < top.Rect.Y-1 || got.Rect.Y > top.Rect.Y+1 {
+						t.Errorf("the top of the window shows %q at %g, and showed %q at %g where the versions were left", got.Name, got.Rect.Y, top.Name, top.Rect.Y)
+					}
+				default:
+					if got := placeRead(ta).y; !placeNear(got, left) {
+						t.Errorf("the versions are at %.1f dp, and not at %.1f where they were left", got, left)
+					}
 				}
 				quiet(t, ta, "the versions that came back")
 			})

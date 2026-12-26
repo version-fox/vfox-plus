@@ -423,7 +423,7 @@ func (a *App) attentionSection(k kit.Ctx, model *state.EnvModel, in *kit.Arrival
 			})
 		case list().Read > 0:
 			// What was read still needs it: the row says how many, and leads to them.
-			items = append(items, kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), Leading: icon(k, "health"), OnClick: a.showNotices})
+			items = append(items, kit.ListItemSpec{ID: "doctor-ok", Title: list().Empty(a.T), TitleCount: func() int { return list().Read }, Leading: icon(k, "health"), OnClick: a.showNotices})
 		}
 		return items
 	}

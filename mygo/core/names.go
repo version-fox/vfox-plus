@@ -84,12 +84,13 @@ const shellCharacters = "$()&|;<>`'\"\\*?![]{}#"
 
 // forbiddenInVersion reports whether a version may not hold r: the `@` that
 // separates it from the plugin, a character of shellCharacters, and any white
-// space or control character, which a plugin or a person would see as the end of
-// the version or not see at all. The `\s` of Go's regular expressions is only
+// space, control or format character (a zero-width space, a mark that turns the
+// direction of the text), which a plugin or a person would see as the end of the
+// version or not see at all. The `\s` of Go's regular expressions is only
 // `[\t\n\f\r ]`, and lets through the no-break space, the vertical tab, the
 // separators of lines and NUL.
 func forbiddenInVersion(r rune) bool {
-	return r == '@' || strings.ContainsRune(shellCharacters, r) || unicode.IsSpace(r) || unicode.IsControl(r)
+	return r == '@' || strings.ContainsRune(shellCharacters, r) || unicode.IsSpace(r) || unicode.IsControl(r) || unicode.Is(unicode.Cf, r)
 }
 
 // IsValidSearchArgument reports whether argument can follow the name of a plugin in

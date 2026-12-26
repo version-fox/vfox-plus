@@ -176,6 +176,10 @@ func TestTheReasonThatTheUndoLeftACommandIsSaidInTheWordsOfThePhoneOrOfVfox(t *t
 			"vfox use nodejs@22: what was there before was not read", "vfox use nodejs@22：之前的状态没有读到",
 		},
 		{
+			"what was there before cannot be written back", remote.PlanSkipped{Line: "vfox use nodejs@22", Reason: remote.PlanSkipUnwritable, Message: "in English"},
+			"vfox use nodejs@22: the version used before can't be written back", "vfox use nodejs@22：之前用的版本无法原样写回",
+		},
+		{
 			"more than one version", remote.PlanSkipped{Line: "vfox install nodejs@22", Reason: remote.PlanSkipAmbiguous, Message: "in English"},
 			"vfox install nodejs@22: it added more than one version", "vfox install nodejs@22：它添加了不止一个版本",
 		},

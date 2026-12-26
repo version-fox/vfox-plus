@@ -879,11 +879,11 @@ func TestTheFramesOfTheSettingsAreWithinTheBudgets(t *testing.T) {
 			t.Errorf("a frame of %s costs %v at the median, more than %.1f times the %v that it costs where nothing moves", what, moves[0], ratio, rest[0])
 		}
 	}
-	// A tab does not come in alone: it slides in from the side as a whole, as every tab does, for 0.7 s, which costs 7 to 8 ms of each
-	// frame with the sections rising and without them. The rise is a pose that has the processor paint the sections again where they are,
-	// which the slide has it do as it is, so that it adds nothing to a frame of it: the frames of the tab coming in are those of two
+	// A tab does not come in alone: it slides in from the side as a whole, as every tab does, for 0.7 s. Where the processor draws the
+	// window, as here, the tab and its sections are laid out where they are on their way (kit.MoveBy), which paints the page again whole
+	// as it is, so that the rise of the sections adds little to a frame of it: the frames of the tab coming in are those of two
 	// windows, the one whose sections rise and the one whose sections do not, drawn one after the other, so that whatever else the machine
-	// does falls on both, and they cost the same. The second section is where it is, 6 frames in, so that the two flows are known to differ
+	// does falls on both, and they cost about the same. The second section is where it is, 6 frames in, so that the two flows are known to differ
 	// in what they should: the one with the rise has it on its way.
 	coming := func(t *testing.T) (with, without time.Duration, topWith, topWithout float32) {
 		t.Helper()

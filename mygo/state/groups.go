@@ -20,6 +20,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -54,15 +55,19 @@ var (
 	// ErrGroupFull reports that a group would hold more than MaxGroupVersions versions.
 	ErrGroupFull = errors.New("a group holds at most " + strconv.Itoa(MaxGroupVersions) + " versions")
 	// ErrUndoUnknown reports what an undo did not put back, for fear of taking away what was there: the projects of a change of
-	// a group whose version was not read before it (see UndoUnknownError).
+	// a group whose version before it is not known (see UndoUnknownError).
 	ErrUndoUnknown = errors.New("not put back, as what was there before is not known")
+	// ErrUndoUnwritable reports what an undo did not put back, since what was used before it was read and cannot be written back
+	// as it was: the projects of a change of a group that a use would not put back (see UndoUnwritableError).
+	ErrUndoUnwritable = errors.New("not put back, as what was used before cannot be written back")
 	// ErrUndoChanged reports what an undo did not put back, for fear of overwriting what came after the change: the projects of a
 	// change of a group whose file no longer asks for the version that the change set (see UndoChangedError).
 	ErrUndoChanged = errors.New("not put back, as it was changed since")
 )
 
 // UndoUnknownError lists the projects that the undo of a change of a group left as they are, since what they asked for before
-// the change was not read: putting back "nothing" would unuse a version that was there. It is an ErrUndoUnknown.
+// the change is not known (see GroupBefore.Known): putting back "nothing" would unuse a version that was there. It is an
+// ErrUndoUnknown.
 type UndoUnknownError struct {
 	// Folders are the folders of the projects, in the order of the change.
 	Folders []string
@@ -74,6 +79,21 @@ func (e *UndoUnknownError) Error() string {
 
 // Is makes the error an ErrUndoUnknown.
 func (e *UndoUnknownError) Is(target error) bool { return target == ErrUndoUnknown }
+
+// UndoUnwritableError lists the projects that the undo of a change of a group left as they are, since what they asked for before
+// the change was read and cannot be written back as it was (see GroupBefore.Unwritable), so that no use puts it back. It is an
+// ErrUndoUnwritable.
+type UndoUnwritableError struct {
+	// Folders are the folders of the projects, in the order of the change.
+	Folders []string
+}
+
+func (e *UndoUnwritableError) Error() string {
+	return "Not put back, as what these projects used before cannot be written back: " + strings.Join(e.Folders, ", ")
+}
+
+// Is makes the error an ErrUndoUnwritable.
+func (e *UndoUnwritableError) Is(target error) bool { return target == ErrUndoUnwritable }
 
 // UndoChangedError lists the projects that the undo of a change of a group left as they are, since the file of the project no
 // longer asks for the version that the change set: the project was changed since, by another change of the group, by another
@@ -441,8 +461,8 @@ type GroupUse struct {
 	// Skipped are the projects that cannot take it.
 	Skipped []GroupSkip
 	// Before is what each project of the tasks asked for before, by folder: empty where it asked for nothing, and unlink
-	// the option that it had. A project that is not in it, or whose entry is not Known, was not read, and what it asked for
-	// is not known: the undo leaves it as it is.
+	// the option that it had. What a project without a project file asked for is what its .tool-versions said. A project that
+	// is not in it, or whose entry is not Known, is left as it is by the undo.
 	Before map[string]GroupBefore
 	// Remembered is what the group held as the version of the plugin before, empty where it held none.
 	Remembered string
@@ -452,15 +472,21 @@ type GroupUse struct {
 type GroupBefore struct {
 	Version string
 	Unlink  bool
-	// Known says that the project was read, so that an empty Version is "asked for nothing": the zero value is not known,
-	// and an undo puts back nothing that is not, for an unuse takes away the version that is there.
+	// Known says that the project was read and that what it asked for can be put back, so that an empty Version is "asked
+	// for nothing". The zero value is not known: a project that could not be read. An undo puts back nothing that is not
+	// Known, for an unuse takes away the version that is there.
 	Known bool
+	// Unwritable says that the project was read and that what it asked for cannot be written back as it was, such as a version
+	// of a .tool-versions that a use would not write back (see replacedBy); Known is false then, and the undo says so apart
+	// from what was not read.
+	Unwritable bool
 }
 
-// askedFor reads the project in folder anew and says what its file asks for of sdk: the version as the file writes it, empty
-// where it asks for none, and whether it asks for it without a symlink. A version that another version file asks for, such as
-// an .nvmrc, is none that `vfox use --project` writes, and is not counted. Known is false where the project cannot be read, the
-// zero value that says that nothing is known of what it asks for. It asks vfox, which takes a while: not on the main thread.
+// askedFor reads the project in folder anew and says what its project file asks for of sdk: the version as the file writes it,
+// empty where it asks for none, and whether it asks for it without a symlink. It is what the undo of a use compares with, so that
+// a version that another version file asks for, such as an .nvmrc or the .tool-versions of a folder without a project file, is
+// not counted: a use writes the project file. Known is false where the project cannot be read, the zero value that says that
+// nothing is known of what it asks for. It asks vfox, which takes a while: not on the main thread.
 func (m *EnvModel) askedFor(ctx context.Context, folder, sdk string) GroupBefore {
 	project, err := m.Projects.read(ctx, folder)
 	if err != nil {
@@ -471,6 +497,30 @@ func (m *EnvModel) askedFor(ctx context.Context, folder, sdk string) GroupBefore
 		if !tool.Legacy && strings.EqualFold(tool.Sdk, sdk) {
 			asked.Version, asked.Unlink = tool.Required, tool.Unlink
 		}
+	}
+	return asked
+}
+
+// replacedBy reads the project in folder anew and says what a use of sdk in it replaces, which the undo of the use puts back:
+// what its project file asks for, as askedFor says it, or, in a folder without one, what its .tool-versions asks for. vfox
+// turns that file into a .vfox.toml as it writes the version, and reads it no more, so that taking the plugin out of the
+// .vfox.toml would lose what was asked for. A version of a .tool-versions that a use would not write back as it stands (see
+// ProjectTool.comesBack) is GroupBefore.Unwritable: the undo neither puts it back nor takes the plugin out. One that no
+// command carries is kept, so that the undo says why it makes none.
+func (m *EnvModel) replacedBy(ctx context.Context, folder, sdk string) GroupBefore {
+	project, err := m.Projects.read(ctx, folder)
+	if err != nil {
+		return GroupBefore{}
+	}
+	asked := GroupBefore{Known: true}
+	for _, tool := range project.Tools {
+		if !tool.replacedByUse() || !strings.EqualFold(tool.Sdk, sdk) {
+			continue
+		}
+		if !tool.comesBack() && m.checkPair(sdk, tool.Required) == nil {
+			return GroupBefore{Unwritable: true}
+		}
+		asked.Version, asked.Unlink = tool.Required, tool.Unlink
 	}
 	return asked
 }
@@ -512,7 +562,7 @@ func (m *EnvModel) UseInGroup(ctx context.Context, name, sdk, version string) (*
 	for _, one := range steps {
 		// A project that could not be read is still used in, as the person asked, and not put back: what it asked for before
 		// is not known, and "nothing" is a version that the undo would take away (Known).
-		use.Before[one.folder] = m.askedFor(ctx, one.folder, sdk)
+		use.Before[one.folder] = m.replacedBy(ctx, one.folder, sdk)
 	}
 	if err := m.changeGroups(func(groups []settings.ProjectGroup) ([]settings.ProjectGroup, error) {
 		index := settings.GroupNamed(groups, name)
@@ -560,23 +610,33 @@ func (u *GroupUse) Succeeded() []string {
 // tasks; and has the group remember again what it remembered before. It takes back what the change did and nothing that came
 // after it, as the web interface does, on two conditions:
 //
-//   - A project is put back only while its file asks for the version that the change set. The file is read anew, as a project
-//     changes by hand, on another device and by a later change of the group, which what is put back would overwrite; the reading
-//     asks vfox, which takes a while for a group, so run it off the main thread. A project whose file asks for another version
-//     (or none) is left as it is, and so is one that cannot be read any more: the error says which, as an ErrUndoChanged (an
-//     *UndoChangedError).
+//   - A project is put back only while its file asks for the version that the change set, which is the one that vfox wrote for
+//     the name of the change (see VfoxTask.Wrote): `22` is written as `22.21.0`, and an alias as what it names. The file is read
+//     anew, as a project changes by hand, on another device and by a later change of the group, which what is put back would
+//     overwrite; the reading asks vfox, which takes a while for a group, so run it off the main thread. A project whose file
+//     asks for another version (or none) is left as it is, and so is one that cannot be read any more: the error says which, as
+//     an ErrUndoChanged (an *UndoChangedError).
 //   - The group remembers its former version only while it remembers the version that the change gave it: a later change of the
 //     group is not undone with this one, and the group is not touched by the change that it is not the one of.
 //
-// A project whose version was not read before the change (see GroupBefore.Known) is left as it is too, for what is put back there
+// A project whose version before the change is not known (see GroupBefore.Known) is left as it is too, for what is put back there
 // is a guess that takes away a version that may be the person's: the error says which, as an ErrUndoUnknown (an
-// *UndoUnknownError), together with the projects for which no command could be made, each an *UndoRefusedError around the
-// *InvalidVersionError of the plugin or the version that vfox does not take (a file may ask for one). Where ctx is done before the
-// projects are read, nothing is queued or changed, and the error is its own.
+// *UndoUnknownError) for those that could not be read, and as an ErrUndoUnwritable (an *UndoUnwritableError) for those whose
+// version cannot be written back as it was, together with the projects for which no command could be made, each an
+// *UndoRefusedError around the *InvalidVersionError of the plugin or the version that vfox does not take (a file may ask for
+// one). Where ctx is done before the projects are read, nothing is queued or changed, and the error is its own.
 func (m *EnvModel) UndoGroupUse(ctx context.Context, u *GroupUse) ([]*VfoxTask, error) {
-	var unknown, changed, putBack []string
-	for _, folder := range u.Succeeded() {
+	var unknown, unwritable, changed, putBack []string
+	for _, task := range u.Tasks {
+		if task.Status() != TaskSucceeded {
+			continue
+		}
+		folder := task.Command.WorkingDirectory
 		before, found := u.Before[folder]
+		if before.Unwritable {
+			unwritable = append(unwritable, folder)
+			continue
+		}
 		if !found || !before.Known {
 			unknown = append(unknown, folder)
 			continue
@@ -585,7 +645,8 @@ func (m *EnvModel) UndoGroupUse(ctx context.Context, u *GroupUse) ([]*VfoxTask, 
 		if !now.Known && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if !now.Known || now.Version != u.Version {
+		// The name of the change stands for itself where what vfox wrote for it was not read.
+		if !now.Known || now.Version != cmp.Or(task.Wrote(), u.Version) {
 			changed = append(changed, folder)
 			continue
 		}
@@ -613,6 +674,9 @@ func (m *EnvModel) UndoGroupUse(ctx context.Context, u *GroupUse) ([]*VfoxTask, 
 	}
 	if len(unknown) > 0 {
 		failures = append(failures, &UndoUnknownError{Folders: unknown})
+	}
+	if len(unwritable) > 0 {
+		failures = append(failures, &UndoUnwritableError{Folders: unwritable})
 	}
 	if len(changed) > 0 {
 		failures = append(failures, &UndoChangedError{Folders: changed})

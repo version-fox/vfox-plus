@@ -70,6 +70,10 @@ type Arrival struct {
 	// them take more than the budget of a frame for; they are in their places at once there, as the groups of the settings are
 	// (docs/en/dev/design-system.md#awake-on-touch), and come in where a GPU draws the window.
 	Heavy bool
+	// Wide says that the rows are as wide as the page, such as those of the details of a plugin and of the notices: a window that the
+	// processor draws has them come in by an offset, which lays them out where they come from, as it does what is large (kit.MoveBy), and not
+	// by a pose, which it paints point by point over all of each row in each frame.
+	Wide bool
 
 	key   any
 	made  int
@@ -104,7 +108,7 @@ func (a *Arrival) Hold(k kit.Ctx, key any, side float32, build func()) ui.Elemen
 	if !arrives || !with || !takes || (a.Heavy && k.Env.Software.Peek()) {
 		return ui.Column().Children(build)
 	}
-	return Slide(k, side, delay, build)
+	return slide(k, side, delay, a.Wide, build)
 }
 
 // Rise is the motion of a row that the kit makes from its item (kit.ListItemSpec.Parts), which comes in on its turn as one of Hold does:
@@ -172,6 +176,11 @@ func (a *Arrival) Group(k kit.Ctx, key any, side float32, items func() []kit.Lis
 // its pose, and makes no layer: a row as wide as a page, faded, is a layer as large as the row, in each frame of the entrance
 // (docs/en/dev/memory.md#motion-and-memory). Where the theme or the desktop asks for less motion it is in its place at once.
 func Slide(k kit.Ctx, side float32, delay time.Duration, build func()) ui.Element {
+	return slide(k, side, delay, false, build)
+}
+
+// slide is Slide that moves what it holds as what is large is moved (kit.MoveBy) where wide says that it is as wide as a page.
+func slide(k kit.Ctx, side float32, delay time.Duration, wide bool, build func()) ui.Element {
 	holder := ui.Column()
 	theme := ui.Untrack(k.Env.Theme)
 	if theme.Still(ui.Untrack(ui.Current().Preferences).ReduceMotion) {
@@ -182,7 +191,14 @@ func Slide(k kit.Ctx, side float32, delay time.Duration, build func()) ui.Elemen
 		rise = kit.StaggerRise
 	}
 	x, y := ui.NewAnimated(across, theme.Motion.DefaultSpatial.RiseAnim()), ui.NewAnimated(rise, theme.Motion.DefaultSpatial.RiseAnim())
-	holder.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+	switch {
+	case !wide:
+		holder.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+	case side == 0:
+		kit.MoveBy(k, holder, nil, y)
+	default:
+		kit.MoveBy(k, holder, x, nil)
+	}
 	// It sets off in the frame after the one that shows it where it starts.
 	ui.OnFrame(func(ui.Frame) bool {
 		spatial := theme.Motion.DefaultSpatial.RiseAnim()

@@ -218,11 +218,13 @@ func TestTheTitleOfAnItemThatSaysACountWrapsAndFitsAsThePlainTitleDoes(t *testin
 	}{
 		{800, []int{12, 1234567}}, {360, []int{12, 1234567}}, {320, []int{12, 1234567}}, {280, []int{12}}, {240, []int{12}},
 	}
-	wrapped := 0
+	wrapped, ran := 0, 0
 	// Each scale is a test of its own, where the digits of the font are asked for once, and each title is one, which closes its windows as it ends.
-	for _, scale := range []float32{1, 1.5, 2, 2.25} {
+	scales := []float32{1, 1.5, 2, 2.25}
+	for _, scale := range scales {
 		t.Run(fmt.Sprintf("at %.0f %%", scale*100), func(t *testing.T) {
 			needTabularAt(t, Type(BodyLarge), scale)
+			ran++
 			for _, window := range windows {
 				for _, c := range titles {
 					for _, n := range window.numbers {
@@ -251,7 +253,7 @@ func TestTheTitleOfAnItemThatSaysACountWrapsAndFitsAsThePlainTitleDoes(t *testin
 			}
 		})
 	}
-	if wrapped < 100 {
+	if ran == len(scales) && wrapped < 100 {
 		t.Errorf("only %d of the titles wrapped: the test would not see how the title wraps", wrapped)
 	}
 }

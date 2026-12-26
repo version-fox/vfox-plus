@@ -135,8 +135,8 @@ type PlanTasksDTO struct {
 }
 
 // PlanSkippedDTO is a task of a run that succeeded and that its undo does not take back. Reason is unknown where what was there
-// before the task is not known, ambiguous for an installation that did not add exactly one version, and invalid for a name that
-// vfox does not take; Message says it in words.
+// before the task is not known, unwritable where what a use replaced cannot be written back as it was, ambiguous for an
+// installation that did not add exactly one version, and invalid for a name that vfox does not take; Message says it in words.
 type PlanSkippedDTO struct {
 	Task    int    `json:"task"`
 	Line    string `json:"line"`

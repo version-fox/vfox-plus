@@ -38,6 +38,14 @@ func (v *TaskView) SetTakenReader(read func(context.Context, vfox.VfoxCommand) (
 	v.queue.mu.Unlock()
 }
 
+// SetWrittenReader sets how the tasks of the environment read what a use in a project left in its project file, which the queue
+// calls once vfox succeeded, with its locks held (see VfoxTask.Wrote).
+func (v *TaskView) SetWrittenReader(read func(context.Context, vfox.VfoxCommand) (TakenValue, error)) {
+	v.queue.mu.Lock()
+	v.lane.written = read
+	v.queue.mu.Unlock()
+}
+
 // Tasks returns the tasks of the environment, newest first.
 func (v *TaskView) Tasks() []*VfoxTask {
 	return slices.DeleteFunc(v.queue.Tasks(), func(task *VfoxTask) bool { return task.lane != v.lane })

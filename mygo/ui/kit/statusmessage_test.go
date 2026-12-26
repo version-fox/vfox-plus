@@ -760,33 +760,43 @@ func TestTheBadgeOfAMessageIsDrawnWhereItsBoxMovesToWhenTheWindowIsResized(t *te
 // does): the rise is a pose and allocates nothing, and the badge that made its path afresh in each frame allocated eleven times. It is so
 // for a message of eight parts, whose four actions are boxes that rise, each with a button in it. The allocations are counted over the
 // frames together, with every one recorded, and not as an average, which is a whole number of them and would leave one in a few frames
-// uncounted.
+// uncounted. The count is of the whole process, where the harness and the renderer take a buffer anew now and then, more often on a
+// busy machine: it is the least of three windows, as what the message allocates of its own it allocates in each of them.
 func TestTheEntranceOfAMessageAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 	if raceDetector {
 		t.Skip("the race detector allocates more")
 	}
-	w := newStateWindow(t, false, stateShape{body: true, extra: true, actions: 4})
-	// The first frames make the path of the badge, set the texts and grow what the toolkit keeps of a scene; the frames after them are
-	// counted, and each is one of the entrance.
-	for range 8 {
-		w.tester.Frame()
-	}
 	const frames = 5
-	rising := testsupport.Allocations(func() {
-		for range frames {
+	var rising, rest testsupport.AllocationSites
+	for try := range 3 {
+		w := newStateWindow(t, false, stateShape{body: true, extra: true, actions: 4})
+		// The first frames make the path of the badge, set the texts and grow what the toolkit keeps of a scene; the frames after them
+		// are counted, and each is one of the entrance.
+		for range 8 {
 			w.tester.Frame()
 		}
-	})
-	if !w.tester.FrameRequested() && !w.tester.Animating() {
-		t.Fatal("the entrance was over before the frames that were counted")
+		counted := testsupport.Allocations(func() {
+			for range frames {
+				w.tester.Frame()
+			}
+		})
+		if !w.tester.FrameRequested() && !w.tester.Animating() {
+			t.Fatal("the entrance was over before the frames that were counted")
+		}
+		w.tester.Advance(3 * time.Second)
+		primRests(t, w.tester, "the message has come in")
+		still := testsupport.Allocations(func() {
+			for range 30 {
+				w.tester.Frame()
+			}
+		})
+		if try == 0 || counted.Total() < rising.Total() {
+			rising = counted
+		}
+		if try == 0 || still.Total() < rest.Total() {
+			rest = still
+		}
 	}
-	w.tester.Advance(3 * time.Second)
-	primRests(t, w.tester, "the message has come in")
-	rest := testsupport.Allocations(func() {
-		for range 30 {
-			w.tester.Frame()
-		}
-	})
 	if rest.Total() != 0 {
 		t.Errorf("30 frames of a window at rest allocate %d times: %v", rest.Total(), rest)
 	}

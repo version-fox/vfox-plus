@@ -52,6 +52,17 @@ var importers = map[string]func([]byte, settings.AppSettings) (settings.AppSetti
 	"Import": settings.Import, "ImportFromDevice": settings.ImportFromDevice,
 }
 
+// A file that an editor saved with the byte order mark of UTF-8 is read as the same file without it is.
+func TestAnImportReadsAFileThatBeginsWithAByteOrderMark(t *testing.T) {
+	file := append([]byte("\uFEFF"), fileOf(`{"theme":"dark"}`)...)
+	for name, importer := range importers {
+		got, err := importer(file, settings.DefaultSettings())
+		if err != nil || got.Theme != settings.ThemeDark {
+			t.Errorf("%s: the theme is %q (%v), want %q", name, got.Theme, err, settings.ThemeDark)
+		}
+	}
+}
+
 // A file that another device sends changes what a device may change, and nothing of what only the computer changes: the
 // editor, which "Open in editor" runs, the variables that every task of vfox runs with, and the projects, which the routes of a
 // device take only where the computer suggests them. The group of a file takes the projects that the settings have.

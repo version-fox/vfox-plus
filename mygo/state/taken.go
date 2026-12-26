@@ -79,6 +79,16 @@ func (m *EnvModel) TakenBy(ctx context.Context, command vfox.VfoxCommand) (Taken
 	return TakenValue{}, nil
 }
 
+// WrittenBy reads what command, a use in a project, left there: the version that the project file asks for of the plugin,
+// which vfox wrote (see VfoxTask.Wrote). The queue calls it with its locks held, once vfox succeeded.
+func (m *EnvModel) WrittenBy(_ context.Context, command vfox.VfoxCommand) (TakenValue, error) {
+	files, _, err := m.Vfox.Machine()
+	if err != nil {
+		return TakenValue{}, err
+	}
+	return takenInProject(files, command.WorkingDirectory, command.Sdk)
+}
+
 // takenInProject reads the version of sdk that the project file of folder asks
 // for, as vfox reads it, without a query: a version file that only vfox reads is
 // not what a removal of a tool from the project file takes away.

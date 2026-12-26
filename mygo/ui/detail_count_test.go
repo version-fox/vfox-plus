@@ -19,6 +19,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,85 @@ func TestTheNumberOfTheVersionsThatShowIsSaidUnderTheToolbar(t *testing.T) {
 	texts := strings.Join(ta.texts(), "|")
 	if !strings.Contains(texts, "1,234| versions") {
 		t.Errorf("the number is not a text of its own, which would not roll: %q", texts)
+	}
+}
+
+// A plugin that lists no version to download says so in the words of the web interface, with no count of zero versions and nothing to search or to
+// filter.
+func TestAPluginThatListsNoVersionSaysSoAsTheWebInterfaceDoes(t *testing.T) {
+	runner := testsupport.FixtureRunner().On("search nodejs", core.ProcessOutput{Stdout: versionsOffered(0)})
+	ta := newTestApp(t, runner, 1280, 800, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+	ta.start()
+	ta.button("Toolchain")
+	ta.tester.Advance(2 * time.Second)
+	ta.item("nodejs")
+	ta.tester.Advance(2 * time.Second)
+	// As the palette and "Install with vfox" open it: the search is filled in with the name that was asked for.
+	ta.app.installWithVfox("nodejs", "24.99.0")
+	ta.until("the versions to download", func() bool { return ta.text("The plugin lists no versions.") })
+	ta.tester.Advance(snackBarGoes)
+	if _, ok := ta.tester.AccessByRole(mui.RoleStatus, "0 versions"); ok {
+		t.Error("a status counts zero versions")
+	}
+	for _, text := range ta.texts() {
+		if text == "0 versions" || text == "No version matches." {
+			t.Errorf("%q shows where there is no version at all: %q", text, ta.texts())
+		}
+	}
+	// The name that was asked for can still be installed as it is, though the plugin lists none.
+	if _, ok := ta.find(kit.RoleButton, "Install “24.99.0”"); !ok {
+		t.Errorf("the name that was asked for cannot be installed: %q", ta.texts())
+	}
+}
+
+// A name that is typed once the versions to download already say that none shows, as where the plugin lists none or a filter leaves none, brings
+// the button that installs it as it is, and clearing the field takes it away.
+func TestANameTypedOnceNoVersionShowsBringsTheWayToInstallIt(t *testing.T) {
+	for _, c := range []struct {
+		what    string
+		offered int
+		filter  string
+		empty   string
+	}{
+		{what: "the plugin lists none", offered: 0, empty: "The plugin lists no versions."},
+		{what: "a filter leaves none", offered: 3, filter: "Installed", empty: "No version matches."},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			runner := testsupport.FixtureRunner().On("search nodejs", core.ProcessOutput{Stdout: versionsOffered(c.offered)})
+			ta := newTestApp(t, runner, 1280, 800, settings.NewMemorySettingsStore(settings.DefaultSettings()))
+			ta.start()
+			ta.button("Toolchain")
+			ta.tester.Advance(2 * time.Second)
+			ta.item("nodejs")
+			ta.tester.Advance(2 * time.Second)
+			ta.app.browse(ta.app.pages.detail)
+			ta.until("the versions to download", func() bool { _, ok := ta.find(kit.RoleTextField, "Filter versions"); return ok })
+			if c.filter != "" {
+				ta.button(c.filter)
+			}
+			ta.until("the message", func() bool { return ta.text(c.empty) })
+			installs := func() (names []string) {
+				for _, n := range ta.nodes() {
+					if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, "Install “") {
+						names = append(names, n.Name)
+					}
+				}
+				return names
+			}
+			if got := installs(); len(got) != 0 {
+				t.Errorf("there is a name to install before one is typed: %q", got)
+			}
+			ta.fill(ta.field("Filter versions"), "99.1.0", false)
+			ta.settle()
+			if got := installs(); !slices.Equal(got, []string{"Install “99.1.0”"}) {
+				t.Errorf("the name that was typed cannot be installed: %q of %q", got, ta.texts())
+			}
+			ta.fill(ta.field("Filter versions"), "", false)
+			ta.settle()
+			if got := installs(); len(got) != 0 {
+				t.Errorf("there is a name to install once the field is cleared: %q", got)
+			}
+		})
 	}
 }
 

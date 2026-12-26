@@ -35,7 +35,13 @@ import (
 
 func groupModel(t *testing.T) (*state.EnvModel, settings.SettingsStore) {
 	t.Helper()
-	return groupModelOn(t, projectRunner())
+	return groupModelOn(t, playsNodeProjects(projectRunner()))
+}
+
+// playsNodeProjects has runner write the file of a project where vfox is asked to use a version of Node.js there, or to take
+// it out, as vfox does before it ends.
+func playsNodeProjects(runner *testsupport.FakeProcessRunner) *testsupport.FakeProcessRunner {
+	return runner.PlayProjectUse("nodejs", map[string]string{"20": "20", "22.21.0": "22.21.0", "24.11.1": "24.11.1"})
 }
 
 // groupModelOn is groupModel for a vfox that the test plays.
@@ -385,6 +391,8 @@ func TestAProjectWhoseVersionWasNotReadIsLeftAsItIsByTheUndoOfAGroupUse(t *testi
 	if errors.Is(err, state.ErrUndoChanged) {
 		t.Errorf("a project that was not read is not one that was changed since: %v", err)
 	}
+	// The tasks write in the folders of the projects, which the test removes: they end first.
+	finished(t, undo...)
 	lines := map[string]string{}
 	for _, task := range undo {
 		lines[task.Command.WorkingDirectory] = task.Command.CommandLine()
@@ -417,8 +425,8 @@ func vfoxUses(t *testing.T, folder, version string) {
 	editProject(t, folder, "[tools]\nnodejs = \""+version+"\"\n")
 }
 
-// usedInGroup uses the version of nodejs in the group g, which has two projects, waits for the tasks and has the files of the projects
-// ask for the version, as vfox leaves them.
+// usedInGroup uses the version of nodejs in the group g, which has two projects, and waits for the tasks, in whose folders vfox
+// wrote the version (see playsNodeProjects).
 func usedInGroup(t *testing.T, model *state.EnvModel, version string) *state.GroupUse {
 	t.Helper()
 	use, err := model.UseInGroup(context.Background(), "g", "nodejs", version)
@@ -430,7 +438,6 @@ func usedInGroup(t *testing.T, model *state.EnvModel, version string) *state.Gro
 		if task.Status() != state.TaskSucceeded {
 			t.Fatalf("%q ended as %v", task.Command.CommandLine(), task.Status())
 		}
-		vfoxUses(t, task.Command.WorkingDirectory, version)
 	}
 	return use
 }
@@ -439,7 +446,7 @@ func usedInGroup(t *testing.T, model *state.EnvModel, version string) *state.Gro
 // of nodejs was used just now: what the undo of that is to put back.
 func usedGroupOn(t *testing.T, runner *testsupport.FakeProcessRunner) (model *state.EnvModel, store settings.SettingsStore, a, b string, use *state.GroupUse) {
 	t.Helper()
-	model, store = groupModelOn(t, runner)
+	model, store = groupModelOn(t, playsNodeProjects(runner))
 	if err := model.CreateGroup("g"); err != nil {
 		t.Fatal(err)
 	}
@@ -642,6 +649,8 @@ func TestTheUndoOfAGroupUseSaysEachProjectItLeftAsItIsForItsOwnReason(t *testing
 	if !errors.As(err, &notRead) || !reflect.DeepEqual(notRead.Folders, []string{unread}) || !errors.As(err, &notSame) || !reflect.DeepEqual(notSame.Folders, []string{changed}) {
 		t.Fatalf("the project that was not read and the one that was changed since are named, each by itself: %v", err)
 	}
+	// The tasks write in the folders of the projects, which the test removes: they end first.
+	finished(t, tasks...)
 	if len(tasks) != 1 || tasks[0].Command.WorkingDirectory != put {
 		t.Errorf("only the project that was read and was not changed since is put back: %v", tasks)
 	}
@@ -691,6 +700,8 @@ func TestTheUndoOfAGroupUseSaysAVersionThatVfoxDoesNotTakeBesideTheProjectsItLef
 	if !strings.Contains(err.Error(), "Not a valid version: 22.*") {
 		t.Errorf("the words of the client of vfox are kept: %q", err.Error())
 	}
+	// The tasks write in the folders of the projects, which the test removes: they end first.
+	finished(t, tasks...)
 	if len(tasks) != 1 || tasks[0].Command.WorkingDirectory != put {
 		t.Errorf("only the project that can be put back is put back: %v", tasks)
 	}
@@ -723,6 +734,8 @@ func TestAnUndoOfAGroupUseThatIsStoppedQueuesNothingAndLeavesTheGroup(t *testing
 	if tasks, err = model.UndoGroupUse(context.Background(), use); err != nil || len(tasks) != 2 {
 		t.Errorf("the undo that is not stopped puts both back: %v %v", tasks, err)
 	}
+	// The tasks write in the folders of the projects, which the test removes: they end first.
+	finished(t, tasks...)
 	if got := remembered(store); got != "20" {
 		t.Errorf("the group remembers %q, want 20", got)
 	}
