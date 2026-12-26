@@ -269,7 +269,8 @@ cannot be written in or on a full disk, is used all the same until the applicati
 says that the settings could not be saved, and why (`settingsNotSaved`), instead of that they were,
 for every change that it makes, such as the labels of the rail, a project or the vfox that it is to run;
 another device that made the change is answered the refusal `settingsNotSaved`, with the reason
-([Errors](remote-protocol.md#errors)); and the next save that works, of a change that changes nothing too, writes it with what changed since
+([Errors](remote-protocol.md#errors)), which the web interface and the phone take as a change that was made: they
+read what it changes again, keep what was chosen and offer its Undo, and say the reason; and the next save that works, of a change that changes nothing too, writes it with what changed since
 (`SettingsController.SaveError`). An installation of vfox whose choice of the program cannot be saved
 ends as failed, with that reason (`SettingsNotSavedError`): vfox is installed and runs, and trying
 again saves it.
@@ -958,6 +959,9 @@ has shown, so that an action goes to its environment after the person switched t
 environment whose vfox is only read refuses it. The phone implements it over its service
 (`phone/screens/backend.go`), whose calls `Service.StartTaskAt` and `Service.InstallProjectAt` go to
 their place or, once the phone shows another environment or computer, nowhere (`ErrPlaceChanged`).
+What an Undo reads and writes (`Service.UndoTaskAt`, `Service.PutConfigAt`, `Service.AddProjectAt` and the
+reads that it checks, among others) goes to the environment where the action was done, whichever the phone
+shows by then, and nowhere once it shows another computer.
 
 ### The notices
 

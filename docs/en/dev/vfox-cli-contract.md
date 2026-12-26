@@ -519,7 +519,11 @@ a use, in a [group](ui-spec.md#confirmations-and-dialogs) or in a plan, puts tha
 and only where that writes it as it was written, which is the name of an installed version: vfox writes
 what a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds) and
 refuses a name that no installed version stands for. Where it would not, the project is left as it is and
-the undo says so; it never takes the plugin out. A version that no command carries (`22.*`) is named with
+the undo says so; it never takes the plugin out. The same holds for what a `.vfox.toml` or `vfox.toml` asks
+for and vfox does not have in effect there, such as a version that someone wrote in part by hand: a plan uses
+it, although its name matches, and the undo of that use writes no other version in its place. Where the use
+wrote the very name that was there, as that of a version that was not installed yet does, there is nothing to
+put back but the `--unlink` that the use left out. A version that no command carries (`22.*`) is named with
 why. The other version files, such as `.nvmrc`, lose nothing: vfox reads them again once the plugin is out
 of the `.vfox.toml`. For the same reason, the undo of a use in a group compares the project file with what
 vfox wrote there for the use, which the application reads right after the task succeeds, and not with the

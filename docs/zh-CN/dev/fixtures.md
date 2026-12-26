@@ -179,11 +179,11 @@ flutter 与 maven 的 `link --detect` 回放上一节那台机器的捕获，对
 `link --detect` 找不到任何新东西。端到端工具把 vfxtool 二进制复制为 `vfox` 文件安装：
 以该文件名执行即回答 vfox 命令而非跑子命令（见 `cmd/vfxtool`）。它还检查 CLI 契约
 对调用者的要求：`NO_COLOR=1`、无激活 shell 的 `__VFOX_PID`、非项目命令工作目录 `/`。
-默认无状态；`VFOX_PLUS_FAKE_STATE` 指定一个文件时，被要求 `install`、`uninstall`、`add`、`remove` 的结果会记进去
-（每个改动一行 JSON：`{"op": "install", "sdk": "nodejs", "version": "26.15.0"}`，见
-[`state.go`](../../../shared/tooling/internal/fakevfox/state.go)），此后 `vfox list` 的输出就带着这些改动：撤销计划
-只拿掉它在前后两次 `vfox list` 里看到计划多出来的东西。不设时 `list` 仍是捕获原样。`use` 等其他命令不记进状态，
-所以 `VFOX_PLUS_FAKE_LOG` 指定一个文件，它为每条被问到的命令往里追加一行 JSON
+默认无状态；`VFOX_PLUS_FAKE_STATE` 指定一个文件时，被要求 `install`、`uninstall`、`add`、`remove`、`use --global`、
+`unuse --global` 的结果会记进去（每个改动一行 JSON：`{"op": "install", "sdk": "nodejs", "version": "26.15.0"}`，见
+[`state.go`](../../../shared/tooling/internal/fakevfox/state.go)），此后 `vfox list` 与 `vfox current` 的输出就带着
+这些改动：撤销计划只拿掉它在前后两次 `vfox list` 里看到计划多出来的东西，并且只在 `current` 仍是计划设的全局版本时
+写回原来的版本。不设时 `list` 与 `current` 仍是捕获原样。项目里的 `use` 等其他命令不记进状态，所以 `VFOX_PLUS_FAKE_LOG` 指定一个文件，它为每条被问到的命令往里追加一行 JSON
 （`{"dir": "…", "args": ["use", "--project", "nodejs@22.21.0"]}`，见
 [`calls.go`](../../../shared/tooling/internal/fakevfox/calls.go)）：端到端场景靠它看到应用要求它改了什么、
 在哪个文件夹里改，状态里没有这个记录。端到端测试用它不碰真实 vfox 试应用，端到端测试与 `vfxtool measure` 都用。

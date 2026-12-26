@@ -187,6 +187,10 @@ where you are, `SANDBOX_UBUNTU_MIRROR` for the Ubuntu archive and
   xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- vfxtool e2e-run tray build/vfox-plus-e2e
   ```
 
+  Where a display of X is named and none of Wayland, as under `xvfb-run`, a scenario holds the application to it
+  (`GDK_BACKEND=x11`): GTK would otherwise find the compositor of Wayland of the desktop by itself, as under WSLg, and open the
+  window there.
+
   `fake` runs against the fake vfox of the fixtures, first on a computer where the application has never run,
   whose home directory is empty (no folder of settings, and the vfox found on the `PATH`), where it installs a version, then on one that has its
   settings, and last (`features`) on one that has projects, where it does what reaches beyond its window: it makes a group of projects, sets a

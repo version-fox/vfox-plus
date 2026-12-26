@@ -209,7 +209,7 @@ GUI 自身设置存为 JSON：
 对象，或读不了）不会在下一次保存设置时被覆盖：它会改名为 `settings.json.invalid-<日期>-<时间>`，日志里会说明，应用用默认值
 启动。同时发生的更改按顺序保存，因此文件最终是最新的设置。无法保存的更改（例如文件夹不可写，或磁盘已满）照样生效，
 直到应用退出：桌面端做的每一项更改（例如导航栏的标签、项目、要运行的 vfox）都会说设置未能保存及原因（`settingsNotSaved`），
-而不是说已保存；做出更改的其他设备会收到带原因的拒绝 `settingsNotSaved`（见[错误](remote-protocol.md#错误)）；之后第一次成功的保存（没有改动任何东西的那次也算）会把它连同此后的更改一并写入（`SettingsController.SaveError`）。
+而不是说已保存；做出更改的其他设备会收到带原因的拒绝 `settingsNotSaved`（见[错误](remote-protocol.md#错误)），网页界面和手机把它当作已生效的更改：重读改到的内容，保留所做的选择，照样提供撤销，并说明原因；之后第一次成功的保存（没有改动任何东西的那次也算）会把它连同此后的更改一并写入（`SettingsController.SaveError`）。
 安装 vfox 时，如果选用该程序的设置无法保存，安装以失败结束并给出这个原因（`SettingsNotSavedError`）：vfox 已经装好并在运行，重试即可保存。
 
 | 键 | 类型 | 默认 | 含义 |
@@ -679,7 +679,8 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
 项目所缺的版本。桌面端基于自己的状态实现它（`ui/backend.go`），能到达它显示过的每个运行环境，所以人切换到别的环境之后，
 操作仍然发往原来的环境；vfox 只能读取的环境会拒绝它。手机端基于自己的 service 实现它（`phone/screens/backend.go`），
 `Service.StartTaskAt` 与 `Service.InstallProjectAt` 的调用发往它们的地方；一旦手机改为显示另一个环境或另一台电脑，
-就不再发送（`ErrPlaceChanged`）。
+就不再发送（`ErrPlaceChanged`）。撤销要读和写的东西（`Service.UndoTaskAt`、`Service.PutConfigAt`、`Service.AddProjectAt`
+以及它核对时的读取等）发往操作所在的环境，不管手机此时显示哪个环境；手机改连另一台电脑后则不发送。
 
 ### 通知
 

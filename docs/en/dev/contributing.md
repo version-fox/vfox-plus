@@ -577,7 +577,8 @@ how a scenario sees the terminal that *Open terminal here* starts (`x-terminal-e
 tries on Linux) and the editor of the settings; and `VFOX_PLUS_FAKE_LOG` names the file that the
 [fake vfox](fixtures.md#the-fake-vfox) appends each command it is asked for to, with the folder it ran in, and
 `VFOX_PLUS_FAKE_STATE` the file in which it remembers what it installed, uninstalled, added and removed, which its `vfox list`
-then says (the undo of a plan takes back only what it sees the plan add). A scenario
+then says, and what it used and unused globally, which its `vfox current` then says (the undo of a plan takes back only what it
+sees the plan add and what is still as the plan set it). A scenario
 that needs them gives `appsession.Config` a `Stage`
 ([`shared/tooling/internal/appsession/stage.go`](../../../shared/tooling/internal/appsession/stage.go)), which makes
 the stand-ins and the files in the sandbox of the session, sets these variables, and reads what they hold

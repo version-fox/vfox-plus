@@ -345,7 +345,8 @@ CI 不拍这些图，而各场景要等页面上写着的东西：通知列表�
 一行 JSON 追加到该文件，然后以 0 结束，场景就是这样看到*在此打开终端*启动的终端（Linux 上应用最先尝试的
 `x-terminal-emulator`）和设置里的编辑器的；`VFOX_PLUS_FAKE_LOG` 指定的文件则由[假 vfox](fixtures.md#假-vfox)
 为每条被问到的命令追加一行，记着命令与它运行的文件夹；`VFOX_PLUS_FAKE_STATE` 指定的文件里，它记着自己安装、卸载、添加、
-移除过什么，`vfox list` 随后就照着说（撤销计划只拿掉它看到计划多出来的东西）。需要这些的场景给 `appsession.Config` 一个 `Stage`
+移除过什么，`vfox list` 随后就照着说；还记着自己在全局启用和停用过什么，`vfox current` 随后就照着说（撤销计划只拿掉
+它看到计划多出来、并且仍是计划所设的东西）。需要这些的场景给 `appsession.Config` 一个 `Stage`
 （[`shared/tooling/internal/appsession/stage.go`](../../../shared/tooling/internal/appsession/stage.go)），它在会话的沙箱里
 做好替身与文件、设好这些变量，并读出里面记的东西（`s.Calls()`、`s.Launches()`、`s.Clipboard()`、`s.AwaitChooser()`、
 `s.Answer(path)` 与 `s.Listed()`，后者是假 vfox 此刻列出的 `vfox list`）；场景失败时的报告会列出它们记的东西。`e2e-run fake` 的 `features` 场景用到它们。
