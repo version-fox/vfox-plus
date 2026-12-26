@@ -33,6 +33,7 @@ import {
   flip,
   LIFT_RISE,
   lift,
+  numberGrows,
   position,
   ROLL_STEP,
   roll,
@@ -517,6 +518,44 @@ describe("the counter", () => {
     expect(numbers(played(two.children[1]).keyframes[0].transform)[0]).toBe(-100);
   });
 
+  it("rolls a number with separators the way that it goes, by its digits: the thousand is beyond 999, and 999 is not beyond the thousand", () => {
+    for (const [from, to, side] of [["999", "1,000", 1], ["1,000", "999", -1], ["1,234", "1,235", 1], ["1,235", "1,234", -1], ["12", "1,234", 1], ["1,234", "12", -1]] as const) {
+      const { counter, cells } = counterOf(from);
+      counter.set(to);
+      // The digit that comes in the place of the units starts a line away on the side that the number goes from, and the one that goes ends on the other.
+      const units = cells()[cells().length - 1];
+      expect(numbers(played(units.children[units.children.length - 1]).keyframes[0].transform)[0], `${from} to ${to}`).toBe(100 * side);
+      expect(numbers(last(played(units.children[0]).keyframes).transform)[0], `${from} to ${to}`).toBe(-100 * side);
+    }
+  });
+
+  it("puts the places that the number gains to the left of the others, in the order of the number, however many it gains", () => {
+    for (const [from, to] of [["9", "100"], ["99", "1,000"], ["999", "1,000"], ["7", "1,234,567"], ["12", "1,234"]]) {
+      const { host, counter, cells } = counterOf(from);
+      counter.set(to);
+      expect(showing(cells()), `${from} to ${to}`).toBe(to);
+      expect(cells(), `${from} to ${to}`).toHaveLength(to.length);
+      // The new places come in from the first character on, in the order of the number, not the one that the loop has them in.
+      expect(cells().map((cell) => cell.children[cell.children.length - 1].textContent), `${from} to ${to}`).toEqual(Array.from(to));
+      for (const cell of cells()) for (const glyph of cell.children) glyph.animations.forEach((animation) => animation.finish());
+      expect([showing(cells()), host.children[0].textContent], `${from} to ${to} at rest`).toEqual([to, to]);
+    }
+  });
+
+  it("keeps the width of a place that its separator goes from until it has gone, as the place of a digit does, and makes none for a separator that comes", () => {
+    const { counter, cells } = counterOf("1,000");
+    counter.set("999");
+    const comma = cells()[1];
+    // The place of a separator has the width of what is in it, and the glyph that is in it stays in the flow until it is gone: it is not over the place.
+    expect([comma.style.width, comma.children.map((glyph) => glyph.style.position)]).toEqual(["", [undefined]]);
+    for (const cell of cells()) for (const glyph of cell.children) glyph.animations.forEach((animation) => animation.finish());
+    expect(cells()).toHaveLength(3);
+    const gains = counterOf("999");
+    gains.counter.set("1,000");
+    const came = gains.cells()[1];
+    expect([came.style.width, came.children.map((glyph) => glyph.textContent)]).toEqual(["", [","]]);
+  });
+
   it("rolls the places from the right, a step apart, and brings in a place that the number gains", () => {
     const { host, counter, cells } = counterOf("99");
     const [tens] = cells();
@@ -544,7 +583,9 @@ describe("the counter", () => {
     counter.set("9");
     expect(cells().map((cell) => cell.textContent.length)).toEqual([1, 1, 2]);
     const [one, zero] = cells();
-    for (const lost of [one, zero]) expect(lost.children.map((glyph) => [glyph.style.position, glyph.animations.length])).toEqual([["absolute", 1]]);
+    // What goes with nothing to come into its place stays in the flow of it (which holds the width that the place has until it has gone), and fades out.
+    for (const lost of [one, zero]) expect(lost.children.map((glyph) => [glyph.style.position, glyph.animations.length])).toEqual([[undefined, 1]]);
+    for (const lost of [one, zero]) expect([lost.style.overflow, lost.style.width]).toEqual(["hidden", "1ch"]);
     for (const cell of cells()) for (const glyph of cell.children) glyph.animations.forEach((animation) => animation.finish());
     expect([showing(cells()), cells()]).toEqual(["9", cells()]);
     expect(cells()).toHaveLength(1);
@@ -597,6 +638,28 @@ describe("the counter", () => {
     expect(none.cells()).toEqual([]);
     none.counter.set("7");
     expect([showing(none.cells()), none.cells().flatMap((cell) => cell.children.flatMap((glyph) => glyph.animations))]).toEqual(["7", []]);
+  });
+});
+
+// The order of the numbers that a counter rolls by is that of kit.numberGrows (mygo/ui/kit/counted.go), whatever separates the digits.
+describe("the order of the numbers of a counter", () => {
+  it.each<[next: string, last: string, grows: boolean]>([
+    ["1,234", "12", true],
+    ["12", "1,234", false],
+    ["1,000", "999", true],
+    ["999", "1,000", false],
+    ["1,235", "1,234", true],
+    ["1,234", "1,235", false],
+    ["5,234", "1,299", true],
+    ["1,234", "1,234", false],
+    ["10,000", "9,999", true],
+    ["1.000", "999", true],
+    ["1\u202f000", "999", true],
+    ["12", "9", true],
+    ["9", "12", false],
+    ["1234", "1,235", false],
+  ])("has %s beyond %s: %s", (next, last, grows) => {
+    expect(numberGrows(next, last)).toBe(grows);
   });
 });
 

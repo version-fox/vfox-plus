@@ -20,8 +20,12 @@
 //   - the rows of a list come in one after the other, the first eight, as the data arrives (`enter`), and a row that comes later
 //     drops into its place from the button that added it (`dropRow`), or rises into it where no button did; a row that goes from the
 //     list of the projects folds away where it was, as the page's own lists fold their rows, though the page has forgotten them;
-//   - the tile of a project breathes while the pointer or the keyboard is on its row and for the tail after, leans out of the row
-//     (rises and grows a little) while the pointer is over it, and sinks and turns while the row is pressed;
+//   - the tile of a project breathes as the pointer comes onto its row or moves over it, or the keyboard touches it, and for the tail
+//     after the last touch, though the pointer stays (a pointer that rests is no touch); it leans out of the row (rises and grows a
+//     little) while the pointer is over it, and sinks and turns while the row is pressed, and rests, leaned out, with no frame asked for;
+//   - the large tile at the head of the page of a project is alive by itself (`headTile` of ui.ts): it is awake for its entrance and as the pointer
+//     comes onto it or moves over it, leans out while the pointer is over it, and rests with no frame asked for once the tail is over, as the
+//     desktop's tile that is in no row does (pages.Tile); it is not pressed, and does not shake;
 //   - the tile of a project that misses tools shakes once, on the fast spatial spring, as it is first seen (`shake`);
 //   - the version of a tool rolls to the one that replaces it (`rolled`).
 //
@@ -292,9 +296,17 @@ class Live {
 }
 
 /**
+ * Whether a spring of the tile is still on its way: it leans out or sinks, or goes back, and the frames go on until it is where it is
+ * sent, whatever the clock of the tile says. The touch that sent it is a moment, and a tile that the pointer rests on is leaned out
+ * and still: it asks for no frame.
+ */
+const settling = (live: Live): boolean =>
+  live.lean.x !== live.lean.target || live.lean.v !== 0 || live.press.x !== live.press.target || live.press.v !== 0;
+
+/**
  * The clock of the tiles that are awake, driven as one: a clock for each tile that was touched, so that a tile that the pointer left
  * goes on breathing as its own tail ends while the one that it is over is at full energy, and the region is awake as long as any tile
- * is (the Crowd of surfaces.ts, whose clocks have an entrance).
+ * is, or leans or sinks (the Crowd of surfaces.ts, whose clocks have an entrance).
  */
 class Region extends Awake {
   readonly lives = new Map<HTMLElement, Live>();
@@ -308,14 +320,14 @@ class Region extends Awake {
     let touched = false;
     for (const live of this.lives.values()) {
       const pulse = live.clock.advance(at, still);
-      awake ||= pulse.awake;
+      awake ||= pulse.awake || (!still && settling(live));
       touched ||= pulse.touched;
     }
     return { energy: 0, phase: 0, age: 0, awake, touched };
   }
 
   override awake(at: number): boolean {
-    for (const live of this.lives.values()) if (live.clock.awake(at)) return true;
+    for (const live of this.lives.values()) if (live.clock.awake(at) || settling(live)) return true;
     return false;
   }
 
@@ -326,10 +338,11 @@ class Region extends Awake {
 }
 
 /**
- * The tiles of the projects that are alive: each breathes (the breath of motion.ts, the shape of the avatars of the page) while the
- * pointer or the keyboard is on its row, and for the tail of the web interface after it, leans out of its row while the pointer is
- * over it, rises by LIFT_RISE and grows by TILE_LEAN_SCALE, and sinks to TILE_PRESS_SCALE and turns by TILE_PRESS_TURN degrees
- * while its row is pressed. It writes `scale`, `rotate` and `translate` of the tile, and asks for a frame only while a tile is awake.
+ * The tiles of the projects that are alive: each breathes (the breath of motion.ts, the shape of the avatars of the page) as the pointer
+ * comes onto its row or moves over it, or the keyboard touches it, and for the tail of the web interface after the last touch, leans out
+ * of its row while the pointer is over it, rises by LIFT_RISE and grows by TILE_LEAN_SCALE, and sinks to TILE_PRESS_SCALE and turns by
+ * TILE_PRESS_TURN degrees while its row is pressed. It writes `scale`, `rotate` and `translate` of the tile, and asks for a frame only
+ * while a tile is awake or leans, sinks or goes back: a pointer that rests on a row asks for none once the tail is over.
  */
 export class ProjectLife {
   readonly region = new Region();
@@ -396,13 +409,15 @@ export class ProjectLife {
     this.region.lives.delete(tile);
   }
 
-  /** Touches a tile: the pointer is over its row (`on`) or leaves it, or the keyboard or the page touched it (`on` none). */
-  touch(tile: HTMLElement, kind: Touch, on: boolean | null): void {
+  /**
+   * Touches a tile for a moment: the pointer came onto its row or moved over it, or pressed it, or the keyboard touched it. The tile is
+   * awake for the tail of its last touch and rests after it, though the pointer stays over its row, as the desktop's tile does: the
+   * pointer that rests is no touch, and a tile that is leaned out stays so with no frame asked for.
+   */
+  touch(tile: HTMLElement, kind: Touch): void {
     if (this.host.reduced()) return;
     const at = this.host.now();
-    const live = this.liveOf(tile, at);
-    if (on === null) live.clock.poke(kind, at);
-    else live.clock.hold(kind, on, at);
+    this.liveOf(tile, at).clock.poke(kind, at);
     this.wake();
   }
 
@@ -437,7 +452,7 @@ export class ProjectLife {
     const tile = this.pressed;
     if (!tile) return;
     this.push(tile, false);
-    this.touch(tile, "pointer", null);
+    this.touch(tile, "pointer");
   }
 
   // Sends a spring of the tile to a new target from where it is now, at the speed that it has.
@@ -475,11 +490,11 @@ export class ProjectLife {
         this.region.lives.delete(tile);
         continue;
       }
-      // A tile whose row the pointer is no longer over, and was not told so (the row went away or hid as the page drew again), lets go.
-      if (live.clock.held("pointer")) {
+      // A tile that is leaned out of a row that the pointer is no longer over, and was not told so (the row went away or hid as the page drew
+      // again), goes back. It is looked at in the frames that the tile is awake for, and a row that goes away takes its tile out of the view.
+      if (live.lean.target === 1) {
         const row = tile.closest(ROWS);
         if (!row || !row.matches(":hover")) {
-          live.clock.hold("pointer", false, at);
           this.stepTo(live, at);
           live.lean.target = 0;
         }
@@ -523,7 +538,8 @@ const rowOf = (target: EventTarget | null): HTMLElement | null => {
   return element && typeof element.closest === "function" ? (element.closest(ROWS) as HTMLElement | null) : null;
 };
 
-const tileOf = (row: HTMLElement | null): HTMLElement | null => row?.querySelector<HTMLElement>(TILE) ?? null;
+// The tile of a row, or the tile that is its own row: the large tile at the head of the page of a project is alive by itself.
+const tileOf = (row: HTMLElement | null): HTMLElement | null => (row?.matches(TILE) ? row : (row?.querySelector<HTMLElement>(TILE) ?? null));
 
 /** The key that a row that was added is dropped by: the project that it is, or the member of a group. */
 function keyOf(row: HTMLElement): string | null {
@@ -550,7 +566,6 @@ function indexOf(row: HTMLElement): number {
  */
 export function installProjects(doc: Document, options: Options = {}): Installed {
   const life = new ProjectLife(options.host);
-  const host = options.host ?? browserHost(lessMotion);
   const win = doc.defaultView ?? (typeof window !== "undefined" ? window : null);
   const stops: (() => void)[] = [];
   const listen = (target: EventTarget | null, type: string, listener: EventListener, capture = false) => {
@@ -559,22 +574,28 @@ export function installProjects(doc: Document, options: Options = {}): Installed
     stops.push(() => target.removeEventListener(type, listener, { capture }));
   };
 
-  // The pointer is over a row, or leaves it: the tile of the row breathes and leans out of it.
+  // The pointer comes onto a row, moves over it, or leaves it: the tile of the row breathes for the tail of each touch, and leans out of the
+  // row until the pointer leaves it. A pointer that rests on the row touches nothing, and the tile rests, leaned out, with no frame asked for.
   listen(doc, "pointerover", (event) => {
     const over = event as PointerEvent;
     if (over.pointerType === "touch") return;
     const row = rowOf(over.target);
     const tile = tileOf(row);
     if (!row || !tile || row.contains(over.relatedTarget as Node | null)) return;
-    life.touch(tile, "pointer", true);
+    life.touch(tile, "pointer");
     life.lean(tile, true);
+  }, true);
+  listen(doc, "pointermove", (event) => {
+    const moved = event as PointerEvent;
+    if (moved.pointerType === "touch") return;
+    const tile = tileOf(rowOf(moved.target));
+    if (tile) life.touch(tile, "pointer");
   }, true);
   listen(doc, "pointerout", (event) => {
     const out = event as PointerEvent;
     const row = rowOf(out.target);
     const tile = tileOf(row);
     if (!row || !tile || row.contains(out.relatedTarget as Node | null) || !life.knows(tile)) return;
-    life.touch(tile, "pointer", false);
     life.lean(tile, false);
     life.push(tile, false);
   }, true);
@@ -582,20 +603,22 @@ export function installProjects(doc: Document, options: Options = {}): Installed
   listen(doc, "pointerdown", (event) => {
     const down = event as PointerEvent;
     if (down.button !== 0 || down.isPrimary === false) return;
-    const tile = tileOf(rowOf(down.target));
-    if (!tile) return;
-    life.touch(tile, "pointer", null);
+    const row = rowOf(down.target);
+    const tile = tileOf(row);
+    // A tile that is its own row is not pressed with it: there is no row to press, as the desktop's tile that is in no row is not sunk.
+    if (!tile || tile === row) return;
+    life.touch(tile, "pointer");
     life.push(tile, true);
   }, true);
   for (const type of ["pointerup", "pointercancel"]) listen(doc, type, () => life.letGo(), true);
   // The keyboard comes to a row or presses a key on it, which a focus that stays is no touch of.
   listen(doc, "focusin", (event) => {
     const tile = tileOf(rowOf(event.target));
-    if (tile && (event.target as Element).matches(":focus-visible")) life.touch(tile, "key", null);
+    if (tile && (event.target as Element).matches(":focus-visible")) life.touch(tile, "key");
   });
   listen(doc, "keydown", (event) => {
     const tile = tileOf(rowOf(event.target));
-    if (tile) life.touch(tile, "key", null);
+    if (tile) life.touch(tile, "key");
   }, true);
   // The page is touched, which wakes the tiles that are awake still.
   for (const [type, kind] of [["wheel", "scroll"], ["scroll", "scroll"]] as const) listen(win, type, () => life.stir(kind), true);
@@ -641,30 +664,29 @@ export function installProjects(doc: Document, options: Options = {}): Installed
   const staying = (list: HTMLElement): HTMLElement[] =>
     (Array.from(list.children) as HTMLElement[]).filter((one) => one.classList?.contains("nrow") && !one.classList.contains("leaving"));
   const ghosts = new WeakSet<HTMLElement>();
-  const folding = new Set<HTMLElement>();
+  // The copies that are folding away, with the timer that takes each away.
+  const folding = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   // Has a row that went from its list fold away where it was: a copy takes its place, which the style sheet folds as it folds the rows that
   // leave a list that remembers them (.nrow.leaving), and which is taken away once the fold is over.
   const fold = (row: HTMLElement, list: HTMLElement, before: Node | null): void => {
     if (lessMotion() || typeof row.cloneNode !== "function") return;
     const ghost = row.cloneNode(true) as HTMLElement;
     ghosts.add(ghost);
-    folding.add(ghost);
     list.insertBefore(ghost, before && before.parentNode === list ? before : null);
     ghost.setAttribute("inert", "");
     ghost.setAttribute("aria-hidden", "true");
     // It is drawn as it was, and then it leaves: the style sheet's transition goes from the one to the other.
     ghost.getBoundingClientRect();
     ghost.classList.add("leaving");
-    const until = host.now() + settleTime(SPRINGS.defaultSpatial) * 1000;
-    const wait = (): void => {
-      if (host.now() < until && folding.has(ghost)) {
-        host.requestFrame(wait);
-        return;
-      }
-      folding.delete(ghost);
-      ghost.remove();
-    };
-    host.requestFrame(wait);
+    // The fold ends on a timer, as that of the rows of the lists that remember them does (rows.ts), and not on the frames of the screen:
+    // a page that is hidden is given none, and the copy stayed in the list until it was shown again.
+    folding.set(
+      ghost,
+      setTimeout(() => {
+        folding.delete(ghost);
+        ghost.remove();
+      }, settleTime(SPRINGS.defaultSpatial) * 1000),
+    );
   };
   // The rows that came to the list of the projects while it held others arrive, and those that went while it keeps others fold away: a list
   // that is drawn whole, replaced, or emptied is no change of the rows, and none of its rows moves.
@@ -728,6 +750,18 @@ export function installProjects(doc: Document, options: Options = {}): Installed
       dropRow(row, key ? takeDrop(key) : null);
     }
   };
+  // The tiles of the rows that went from the page are let go of as they go. A tile that rests leaned out (the pointer is over its row, and the
+  // tail of its last touch is over) asks for no frame, and the frame is what finds that a tile is no longer in the page (`paint`). Where its
+  // row is taken away with no pointerout (that is told of a row that stays, not of one that goes), the page kept the tile, and the row that
+  // it holds, until the next touch. A row that only moved is in the page again by the time that this is told, and keeps its tile.
+  const gone = (node: Node): void => {
+    const root = node as HTMLElement;
+    if (root.nodeType !== 1 || typeof root.matches !== "function" || ghosts.has(root)) return;
+    for (const row of all(root, ROWS)) {
+      const tile = tileOf(row);
+      if (tile && !tile.isConnected) hide(tile);
+    }
+  };
   // A project that begins to miss tools while its row is shown shakes, as one that is first seen does.
   const flagged = (record: MutationRecord): void => {
     const row = record.target as HTMLElement;
@@ -744,7 +778,10 @@ export function installProjects(doc: Document, options: Options = {}): Installed
           changes(records);
           for (const record of records) {
             if (record.type === "attributes") flagged(record);
-            else record.addedNodes.forEach(arrived);
+            else {
+              record.removedNodes.forEach(gone);
+              record.addedNodes.forEach(arrived);
+            }
           }
         })
       : null;
@@ -762,7 +799,10 @@ export function installProjects(doc: Document, options: Options = {}): Installed
       for (const stop of stops.splice(0)) stop();
       mutations?.disconnect();
       watcher?.disconnect();
-      for (const ghost of folding) ghost.remove();
+      for (const [ghost, timer] of folding) {
+        clearTimeout(timer);
+        ghost.remove();
+      }
       folding.clear();
       life.stop();
     },

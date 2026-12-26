@@ -260,6 +260,22 @@ export function noticeTitle(notice: Notice): string {
   }
 }
 
+/**
+ * The count that the title of a notice says, which rolls as it changes while the row is looked at: how many global versions are not
+ * installed, and how many SDKs of the system vfox could manage. None for the other titles, which hold no count, or a name among their
+ * words (the project that misses versions), and are shown as they stand.
+ */
+export function noticeTitleCount(notice: Notice): number | undefined {
+  switch (notice.kind) {
+    case "missing":
+      return notice.missing?.length ?? 0;
+    case "system":
+      return notice.found ?? 0;
+    default:
+      return undefined;
+  }
+}
+
 /** The line under the title of a notice: the versions that are missing, how bad a finding is, and none for the SDKs of the system. */
 export function noticeDetail(notice: Notice): string {
   switch (notice.kind) {

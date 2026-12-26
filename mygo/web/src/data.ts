@@ -72,16 +72,26 @@ export function normalizeInventory(inventory: Inventory): Inventory {
 type Listener = () => void;
 
 const inventoryListeners: Listener[] = [];
-const taskListeners: ((tasks: Task[]) => void)[] = [];
+const taskListeners: ((tasks: Task[], read: number) => void)[] = [];
 
 /** Calls `listener` after each inventory that was read. */
 export function onInventory(listener: Listener): void {
   inventoryListeners.push(listener);
 }
 
-/** Calls `listener` with each list of the tasks, before the page shows it. */
-export function onTasks(listener: (tasks: Task[]) => void): void {
+/** Calls `listener` with each list of the tasks, before the page shows it, and the number of the read that it came from (`taskReadsSoFar`). */
+export function onTasks(listener: (tasks: Task[], read: number) => void): void {
   taskListeners.push(listener);
+}
+
+// The reads of the list of the tasks are numbered as they are sent. A change that queued tasks notes how many had been sent when the computer
+// answered it, and so tells the lists that were asked for after the answer, which hold every task that is not gone, from those that were
+// asked for before it and are handled after it, which may not hold them yet (tasks.ts: endedIn).
+let taskReadsSent = 0;
+
+/** How many reads of the list of the tasks have been sent: the number of the last, and a read that is sent from now on has a greater one. */
+export function taskReadsSoFar(): number {
+  return taskReadsSent;
 }
 
 // The reads of the inventory and of the projects are numbered as they are sent. An answer that comes back after a
@@ -136,9 +146,10 @@ export const reloadRegistry = coalesced(() => readInventory("?refresh=registry")
 
 /** Reads the tasks: what it read, or null where it could not. */
 export const loadTasks = coalesced(async (): Promise<Task[] | null> => {
+  const read = ++taskReadsSent;
   try {
     const tasks = (await api("/api/tasks")) as Task[];
-    taskListeners.forEach((listener) => listener(tasks));
+    taskListeners.forEach((listener) => listener(tasks, read));
     state.tasks = tasks;
     state.tasksLoaded = true;
     update();

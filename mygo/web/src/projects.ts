@@ -19,6 +19,7 @@
 // is no room for both.
 
 import { html, nothing } from "lit-html";
+import { keyed } from "lit-html/directives/keyed.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { copyText, type InstalledSdk, type Project, type ProjectTool } from "./api";
 import { countedText } from "./count-text";
@@ -42,6 +43,7 @@ import {
   toolDetail,
   toolTask,
 } from "./project-model";
+import { ended } from "./end-motion";
 import { dropFrom, rolled } from "./project-motion";
 import { renderNow, update } from "./render";
 import { goUp, navigate } from "./router";
@@ -51,7 +53,7 @@ import { readOnly, state } from "./state";
 import { cancelTask, queueTask } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
 import { growFrom } from "./transition";
-import { avatar, groupHeader, icon, named, pageHeader, projectTile, spinner, stateBlock, tag, wavy } from "./ui";
+import { avatar, groupHeader, headTile, icon, named, pageHeader, projectTile, spinner, stateBlock, tag, wavy } from "./ui";
 
 /**
  * The folder of the project that the details show: the open one, or beside the list the one that they showed, else a
@@ -91,7 +93,7 @@ function listRow(project: Project, selected: boolean) {
     <span class="grow">
       <span class="titleline"><b>${project.name}</b>${containerTag(project)}${groupTag(project.path)}</span>
       <span class="muted t-label pathline" title=${project.path}>${project.path}</span>
-      <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.count === undefined ? line.text : countedText(line.text, line.count)}</span>
+      <span class=${line.error ? "t-body stateline bad" : "t-body stateline muted"} title=${line.text}>${line.count === undefined ? line.text : keyed(line.counts, countedText(line.text, line.count))}</span>
     </span>
     ${icon("chevron-right", "sm muted chevron")}
   </div>`;
@@ -193,28 +195,49 @@ function openTool(tool: ProjectTool, event: Event): void {
   navigate({ page: "toolchain", sdk: tool.sdk, download: false });
 }
 
-function trailing(project: Project, tool: ProjectTool) {
+/**
+ * Which end the row of a tool shows: the progress of the task that works on the tool, the check of a tool that is in effect, the
+ * offer to install it or to use a version that is installed, or nothing where there is nothing to offer. The row turns one into
+ * another (end-motion.ts), which is what the kinds are for: two ends of one kind are drawn by one template.
+ */
+export type EndKind = "task" | "fine" | "install" | "use" | "none";
+
+/**
+ * The end of the row of a tool, which kind of end it is, and whether it pops in as the row turns into it: the check and the offers do,
+ * a bar does not (it is there at once, as its task begins) and nothing has nothing to pop.
+ */
+export function trailing(project: Project, tool: ProjectTool): { kind: EndKind; pops: boolean; view: unknown } {
   const task = toolTask(state.tasks, state.environment, tool, project.path);
   if (task) {
     const name = tool.sdk + " " + tool.required;
-    return html`<span class="busy">
-      <span class="progressline">
-        ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
-        <span class="t-label muted">${progressText(task)}</span>
-      </span>
-      <button type="button" class="iconbtn sm" data-cancel-tool=${task.id} aria-label=${named(t("cancel"), name)} title=${t("cancel")}
-        @click=${() => void cancelTask(task.id)}>${icon("close", "sm")}</button>
-    </span>`;
+    return {
+      kind: "task",
+      pops: false,
+      view: html`<span class="busy">
+        <span class="progressline">
+          ${wavy(task.status === "running" ? (task.progress ?? null) : null, taskTitle(task))}
+          <span class="t-label muted">${progressText(task)}</span>
+        </span>
+        <button type="button" class="iconbtn sm" data-cancel-tool=${task.id} aria-label=${named(t("cancel"), name)} title=${t("cancel")}
+          @click=${() => void cancelTask(task.id)}>${icon("close", "sm")}</button>
+      </span>`,
+    };
   }
   if (!isMissing(tool)) {
-    return html`<span class="fine" role="img" aria-label=${t("toolInEffect")}>${icon("check-circle")}</span>`;
+    return { kind: "fine", pops: true, view: html`<span class="fine" role="img" aria-label=${t("toolInEffect")}>${icon("check-circle")}</span>` };
   }
-  if (readOnly()) return nothing;
+  if (readOnly()) return { kind: "none", pops: false, view: nothing };
   if (isInstallable(tool)) {
-    return html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} aria-label=${named(t("install"), tool.sdk + " " + tool.required)} @click=${() => void installTool(tool)}>${t("install")}</button>`;
+    return {
+      kind: "install",
+      pops: true,
+      view: html`<button type="button" class="btn tonal" data-install-tool=${tool.sdk} aria-label=${named(t("install"), tool.sdk + " " + tool.required)} @click=${() => void installTool(tool)}>${t("install")}</button>`,
+    };
   }
   // Without a candidate, vfox may not be asked for the tool, and the line under its name says why.
-  return tool.candidates?.length ? useCandidate(project, tool.sdk, tool.candidates) : nothing;
+  return tool.candidates?.length
+    ? { kind: "use", pops: true, view: useCandidate(project, tool.sdk, tool.candidates) }
+    : { kind: "none", pops: false, view: nothing };
 }
 
 // The use of the installed versions that the version of a tool stands for: the newest of them, and the others in the menu of
@@ -228,7 +251,7 @@ function useCandidate(project: Project, sdk: string, candidates: string[]) {
       event.currentTarget as Element,
       candidates.map((version) => ({ icon: "check", label: tf("useVersion", { version }), onclick: () => use(version) })),
     );
-  return html`<span class="split">${newest}<button type="button" class="btn tonal" data-use-more=${sdk} aria-haspopup="menu" aria-expanded="false" aria-label=${t("moreVersions") + ": " + sdk} title=${t("moreVersions")} @click=${open}>${icon("keyboard-arrow-down", "sm")}</button></span>`;
+  return html`<span class="split">${newest}<button type="button" class="btn tonal" data-use-more=${sdk} aria-haspopup="menu" aria-expanded="false" aria-label=${named(t("moreVersions"), sdk)} title=${t("moreVersions")} @click=${open}>${icon("keyboard-arrow-down", "sm")}</button></span>`;
 }
 
 // The menu of a tool that vfox can take out of the project: one of the .vfox.toml whose plugin is added, while no task works on it.
@@ -239,11 +262,11 @@ function toolMenu(project: Project, tool: ProjectTool) {
     openMenu(event.currentTarget as Element, [
       { id: "remove-tool", icon: "close", label: t("removeTool"), onclick: () => void removeTool(project, tool) },
     ]);
-  const name = t("actions") + ": " + tool.sdk;
-  return html`<button type="button" class="iconbtn" data-tool-menu=${tool.sdk} aria-haspopup="menu" aria-label=${name} title=${t("actions")} @click=${open}>${icon("more-vert")}</button>`;
+  return html`<button type="button" class="iconbtn" data-tool-menu=${tool.sdk} aria-haspopup="menu" aria-label=${named(t("actions"), tool.sdk)} title=${t("actions")} @click=${open}>${icon("more-vert")}</button>`;
 }
 
 function toolRow(project: Project, tool: ProjectTool) {
+  const end = trailing(project, tool);
   return html`<div class=${tool.plugin ? "item linkrow" : "item"} data-container data-tool=${tool.sdk}>
     ${tool.plugin
       ? html`<button type="button" class="rowopen" aria-label=${tool.sdk + " " + tool.required + ", " + toolDetail(tool)} @click=${(event: Event) => openTool(tool, event)}></button>`
@@ -253,7 +276,7 @@ function toolRow(project: Project, tool: ProjectTool) {
       <b><code>${tool.sdk}</code> <span class="ver" ${rolled(tool.required)}></span></b>
       <span class=${isMissing(tool) ? "t-body bad" : "t-body muted"}>${tool.legacy ? icon("description", "sm") : nothing}${toolDetail(tool)}</span>
     </span>
-    <span class="trail">${trailing(project, tool)}${toolMenu(project, tool)}</span>
+    <span class="trail toolend" ${ended({ kind: end.kind, pops: end.pops })}>${end.view}${toolMenu(project, tool)}</span>
   </div>`;
 }
 
@@ -323,6 +346,14 @@ const addToolButton = (project: Project) =>
     ? nothing
     : html`<button type="button" class="btn tonal" id="addTool" @click=${() => openAddTool(project)}>${icon("add", "sm")}<span>${t("addTool")}</span></button>`;
 
+/**
+ * The label of the button that installs what a project misses: "Install missing (3)", whose number rolls as the tools are installed one by
+ * one (count-text.ts). The button is named by the whole label, as before.
+ */
+export function installMissingLabel(missing: number) {
+  return countedText(tf("installMissing", { n: missing }), missing);
+}
+
 function body(project: Project) {
   if (project.error) {
     // The file may be put right and the folder asked again, which is what the person does first. Only a folder that was
@@ -332,10 +363,13 @@ function body(project: Project) {
       icon: "error",
       title: t("projectError"),
       body: project.error,
-      actions: html`<button type="button" class="btn tonal" id="retryProject" ?disabled=${isRetrying(project.path)} @click=${() => retryProject(project.path)}>${t("retry")}</button>
-        ${project.source === "added"
+      // Each comes in on a turn of its own (ui.ts: stateBlock).
+      actions: [
+        html`<button type="button" class="btn tonal" id="retryProject" ?disabled=${isRetrying(project.path)} @click=${() => retryProject(project.path)}>${t("retry")}</button>`,
+        project.source === "added"
           ? html`<button type="button" class="btn danger" id="removeFailed" @click=${() => void removeProject(project.path)}>${t("removeFromList")}</button>`
-          : nothing}`,
+          : nothing,
+      ],
     });
   }
   if (project.loading && !project.file && !project.tools.length) return spinner();
@@ -346,7 +380,7 @@ function body(project: Project) {
       ? installing(project)
         ? html`<div class="installing">${spinner(project.name, true)}<span class="t-body muted">${t("running")}</span></div>`
         : html`<button type="button" class="btn primary" id="installMissing" @click=${() => void installMissing(project.path)}>
-            ${icon("download", "sm")}<span>${tf("installMissing", { n: installable.length })}</span></button>`
+            ${icon("download", "sm")}<span>${installMissingLabel(installable.length)}</span></button>`
       : nothing}
     ${project.tools.length
       ? html`<div class="list nlist" id="toolList">${foldingList(toolRows, project.tools, (tool) => project.path + "\n" + tool.sdk, (tool) => toolRow(project, tool))}</div>`
@@ -394,7 +428,8 @@ function detail(path: string | null) {
     <div class="detailhead">
       <button type="button" class="iconbtn back" id="projectBack" aria-label=${t("back")} title=${t("back")}
         @click=${() => goUp({ page: "projects", project: null })}>${icon("arrow-back")}</button>
-      ${projectTile(project.name, true)}
+      <!-- A tile for each project, so that the page of another project has its tile awake for its entrance, as its row has. -->
+      ${keyed(project.path, headTile(project.name))}
       <div class="headtext">
         <h2 class="t-title-l">${project.name}</h2>
         ${project.source === "container" ? html`<div class="headtags">${containerTag(project)}</div>` : nothing}

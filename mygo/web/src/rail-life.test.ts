@@ -227,6 +227,43 @@ describe("the rail that is awake", () => {
     life.stop();
   });
 
+  // The desktop's rail is touched as the pointer comes onto it and as it moves over it, and rests after the tail of the last touch with the
+  // pointer where it is: its frames read the layout of every icon, and a pointer that rests on it must not ask for them for ever.
+  it("rests after the tail where the pointer comes onto it and stays, and asks for no frame, and a pointer that moves keeps it awake", () => {
+    const screen = new Screen();
+    const r = railOf();
+    const life = new RailLife(asElement(r.rail), screen.host);
+    life.start();
+    screen.run(ENTRANCE_BURST + WEB_TAIL + 500);
+    expect(screen.waiting).toBe(false);
+    // The pointer comes onto the rail and rests where it came: no move, and no leave is told.
+    r.rail.dispatch("pointerenter");
+    expect(screen.waiting).toBe(true);
+    screen.run(1000);
+    expect(atRest(r)).toBe(false);
+    screen.run(WEB_TAIL + 600);
+    expect([screen.waiting, life.loop.scheduled, atRest(r)]).toEqual([false, false, true]);
+    const asked = screen.requested;
+    const painted = life.loop.frames;
+    screen.run(120_000);
+    expect(screen.requested).toBe(asked);
+    expect(life.loop.frames).toBe(painted);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // A pointer that moves over it keeps it at full energy for as long as it moves, past the tail of one touch, with the icons leaning.
+    for (let moved = 0; moved < WEB_TAIL + 3000; moved += 100) {
+      point(r.rail, 66, 312);
+      screen.run(100);
+    }
+    expect(screen.waiting).toBe(true);
+    expect(life.clock.energy(screen.time)).toBeGreaterThan(0.99);
+    expect(px(r.icons[0].style.translate)[0]).toBeGreaterThan(1);
+    // It stops moving, and the rail rests after the tail of the last move though the pointer is where it was: everything is put back.
+    screen.run(WEB_TAIL + 600);
+    expect([screen.waiting, life.loop.scheduled, atRest(r)]).toEqual([false, false, true]);
+    life.stop();
+  });
+
   it("does not lean toward a finger", () => {
     const screen = new Screen();
     const r = railOf();

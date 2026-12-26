@@ -1905,7 +1905,9 @@ describe("what the page does of its own accord", () => {
     });
 
     it("asks for no frame and sets no timer: a pointer that moves over the controls, presses and leaves costs the loops nothing", () => {
-      const control = page.node("button", "btn", LIT);
+      // The controls that breathe are touched by a pointer that moves over them (the breath of the controls, below): the light itself costs
+      // the loops nothing, which is read on a control that has a light and no breath.
+      const control = page.node("button", "paletteitem", LIT);
       const row = page.node("div", "item linkrow", { left: 0, top: 200, width: 500, height: 60 });
       const cover = page.node("button", "rowopen", { left: 0, top: 200, width: 500, height: 60 }, row);
       const timeout = vi.spyOn(globalThis, "setTimeout");
@@ -2016,6 +2018,8 @@ describe("what the page does of its own accord", () => {
       control.hover = true;
       page.fire("pointerover", pointer(control, extra));
     };
+    /** The pointer moves over the control, which touches it for a moment. */
+    const moving = (control: FakeNode, extra: Record<string, unknown> = {}) => page.fire("pointermove", pointer(control, extra));
     const scaleOf = (control: FakeNode) => (control.style.scale === undefined ? undefined : Number(control.style.scale));
 
     it("asks for no frame as the page is installed, nor for one for what no pointer touches", () => {
@@ -2027,7 +2031,7 @@ describe("what the page does of its own accord", () => {
       expect(installed?.life.scheduled).toBe(false);
     });
 
-    it("breathes while the pointer is over a button, by half of the breath of a shape, at its own phase, and the energy does not sag", () => {
+    it("breathes while the pointer is over a button and moves over it, by half of the breath of a shape, at its own phase, and the energy does not sag", () => {
       const control = page.node("button", "btn", BTN);
       const other = page.node("button", "btn tonal", BTN);
       install_();
@@ -2035,6 +2039,9 @@ describe("what the page does of its own accord", () => {
       hovering(other);
       const seen: number[][] = [[], []];
       for (let i = 0; i < 180; i++) {
+        // A pointer that is in use moves, and each move touches the control that it is over, so that the energy stays where it is.
+        moving(control);
+        moving(other);
         screen.run(33);
         seen[0].push(scaleOf(control) as number);
         seen[1].push(scaleOf(other) as number);
@@ -2051,24 +2058,30 @@ describe("what the page does of its own accord", () => {
       // It is the CSS property `scale` that moves, so that the transform and the transitions of the control are not touched.
       expect(control.style.transform).toBeUndefined();
       expect(control.style.rotate).toBeUndefined();
-      // At full energy for as long as the pointer stays: a minute, and more, and the frames go on.
-      screen.run(60_000);
+      // At full energy for as long as the pointer moves: a minute, and more, and the frames go on.
+      for (let i = 0; i < 600; i++) {
+        moving(control);
+        screen.run(100);
+      }
       expect(installed?.life.scheduled).toBe(true);
+      expect(installed?.life.controls.clockOf(element(control), screen.time).energy(screen.time)).toBeGreaterThan(0.99);
     });
 
-    it("rests with its tail of 8 s after the pointer left, takes the style off, and asks for nothing more", () => {
+    // The desktop's controls are touched as the pointer comes onto them and as it moves over them, and rest after the tail of the last touch: a pointer
+    // that rests on a control is no touch, and a control that is held awake for as long as it stays asks for the frames of the screen for ever.
+    it("rests after the tail of its last touch with the pointer still over it, takes the style off, and asks for nothing more", () => {
       const control = page.node("button", "btn", BTN);
       install_();
       hovering(control);
       screen.run(2000);
       expect(scaleOf(control)).toBeGreaterThan(1);
-      control.hover = false;
-      page.fire("pointerout", pointer(control));
-      // It still moves in the tail, and eases down.
+      // It still moves in the tail, with the pointer where it came, and eases down.
       screen.run(WEB_TAIL / 2);
       expect(installed?.life.scheduled).toBe(true);
       expect(installed?.life.controls.clocks.has(element(control))).toBe(true);
+      // No pointerout is told, and the pointer is where it was.
       screen.run(WEB_TAIL / 2 + 600);
+      expect(control.hover).toBe(true);
       expect(installed?.life.scheduled).toBe(false);
       expect(screen.waiting).toBe(false);
       expect(control.style.scale).toBeUndefined();
@@ -2082,7 +2095,28 @@ describe("what the page does of its own accord", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("lets the control that the pointer left decay on its own tail while the one that it is over stays at full energy", () => {
+    it("is touched again where the pointer that rested moves, for a tail of its own, and the pointer that leaves neither cuts the tail short nor makes it longer", () => {
+      const control = page.node("button", "btn", BTN);
+      install_();
+      hovering(control);
+      screen.run(WEB_TAIL + 600);
+      expect(installed?.life.scheduled).toBe(false);
+      moving(control);
+      expect(installed?.life.scheduled).toBe(true);
+      screen.run(2000);
+      expect(scaleOf(control)).toBeGreaterThan(1);
+      control.hover = false;
+      page.fire("pointerout", pointer(control));
+      // The tail is that of the move, which was 2 s ago: it ends 6 s after the leave, and not 8 s.
+      screen.run(WEB_TAIL - 2000 - 600);
+      expect(installed?.life.scheduled).toBe(true);
+      screen.run(1200);
+      expect(installed?.life.scheduled).toBe(false);
+      expect(control.style.scale).toBeUndefined();
+      expect(installed?.life.controls.clocks.size).toBe(0);
+    });
+
+    it("lets the control that the pointer left decay on its own tail while the one that it moves over stays at full energy", () => {
       const left = page.node("button", "btn", BTN);
       const over = page.node("button", "btn tonal", BTN);
       install_();
@@ -2091,39 +2125,48 @@ describe("what the page does of its own accord", () => {
       left.hover = false;
       page.fire("pointerout", pointer(left));
       hovering(over);
-      screen.run(WEB_TAIL + 1500);
+      for (let i = 0; i < WEB_TAIL + 1500; i += 100) {
+        moving(over);
+        screen.run(100);
+      }
       expect(left.style.scale).toBeUndefined();
       expect(installed?.life.controls.clocks.has(element(left))).toBe(false);
       expect(scaleOf(over)).toBeGreaterThan(1);
       expect(installed?.life.controls.clocks.has(element(over))).toBe(true);
       expect(installed?.life.scheduled).toBe(true);
-    });
-
-    it("lets go of a control that the pointer is no longer over without being told, as a page that drew again takes it away", () => {
-      const control = page.node("button", "btn", BTN);
-      install_();
-      hovering(control);
-      screen.run(1000);
-      control.hover = false;
-      screen.run(WEB_TAIL + 2000);
-      expect(control.style.scale).toBeUndefined();
-      expect(installed?.life.scheduled).toBe(false);
-      const gone = page.node("button", "btn", BTN);
-      hovering(gone);
-      screen.run(500);
-      gone.remove();
-      screen.run(WEB_TAIL + 2000);
+      // The pointer stops where it is, and the other rests as the first did.
+      screen.run(WEB_TAIL + 600);
+      expect(over.style.scale).toBeUndefined();
       expect(installed?.life.controls.clocks.size).toBe(0);
       expect(installed?.life.scheduled).toBe(false);
     });
 
-    it("is touched by a key and by the focus that the keyboard gave, and not by a pointer of the touch, a control that is unavailable, or a move inside the control", () => {
+    it("takes a control that the page took away out of what it follows, and one that is back in the page is touched again", () => {
+      const control = page.node("button", "btn", BTN);
+      install_();
+      hovering(control);
+      screen.run(1000);
+      // The page draws again, and the control is not in it: nothing says that the pointer left it.
+      control.remove();
+      screen.run(WEB_TAIL + 600);
+      expect(installed?.life.controls.clocks.size).toBe(0);
+      expect(installed?.life.scheduled).toBe(false);
+      const drawnAgain = page.node("button", "btn", BTN);
+      hovering(drawnAgain);
+      expect(installed?.life.scheduled).toBe(true);
+      screen.run(500);
+      expect(scaleOf(drawnAgain)).toBeGreaterThan(1);
+    });
+
+    it("is touched by a key and by the focus that the keyboard gave, and not by a pointer of the touch, a control that is unavailable, or a pointer that goes from one part of the control to another", () => {
       const control = page.node("button", "btn", BTN);
       const disabled = page.node("button", "btn", BTN, page.doc.body, { disabled: "" });
       const inner = page.node("span", "ic", null, control);
       install_();
       hovering(control, { pointerType: "touch" });
       hovering(disabled);
+      moving(control, { pointerType: "touch" });
+      moving(disabled);
       expect(screen.requested).toBe(0);
       page.fire("pointerover", pointer(inner, { relatedTarget: control }));
       expect(installed?.life.controls.clocks.size).toBe(0);
@@ -2226,19 +2269,33 @@ describe("what the page does of its own accord", () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("breathe while the pointer is over one, and are awake again on a key, a scroll and a wheel, each with its own tail", () => {
+    // The desktop's avatars are touched as the pointer comes onto them and as it moves over them, and rest after the tail of the last touch.
+    it("breathe as the pointer comes onto one and while it moves over it, rest after the tail though it stays, and are awake again on a key, a scroll and a wheel, each with its own tail", () => {
       const { shape } = avatarOf("av-3");
       install_();
       screen.run(AVATAR_ENTRANCE + WEB_TAIL + 1500);
       expect(installed?.life.scheduled).toBe(false);
       shape.hover = true;
       page.fire("pointerover", pointer(shape));
-      screen.run(30_000);
+      expect(installed?.life.scheduled).toBe(true);
+      // A pointer that moves over it keeps it at full energy, past the tail of one touch.
+      for (let moved = 0; moved < WEB_TAIL + 3000; moved += 100) {
+        page.fire("pointermove", pointer(shape));
+        screen.run(100);
+      }
       expect(installed?.life.scheduled).toBe(true);
       expect(Number(shape.style.scale)).toBeGreaterThan(1);
+      // It stops moving, and rests after the tail of its last move with the pointer where it is: no pointerout is told, and nothing is asked for.
+      screen.run(WEB_TAIL + 600);
+      expect(shape.hover).toBe(true);
+      expect(installed?.life.scheduled).toBe(false);
+      expect(shape.style.scale).toBeUndefined();
+      const asked = screen.requested;
+      screen.run(120_000);
+      expect(screen.requested).toBe(asked);
+      // The pointer that leaves is no touch.
       shape.hover = false;
       page.fire("pointerout", pointer(shape));
-      screen.run(WEB_TAIL + 1500);
       expect(installed?.life.scheduled).toBe(false);
       for (const type of ["scroll", "wheel", "keydown"]) {
         page.fireWindow(type);
@@ -2251,13 +2308,17 @@ describe("what the page does of its own accord", () => {
       }
     });
 
-    it("let go of the pointer that is no longer over them without being told, and leave the page that took them away", () => {
+    it("rest after the tail of a pointer that nothing told to leave, and leave the page that took them away", () => {
       const { shape } = avatarOf("av-4");
       const other = avatarOf("av-5");
       install_();
+      // A pointer that comes while the page arrives is the window arriving, and has no tail: it comes after the entrance.
+      screen.run(AVATAR_ENTRANCE + 500);
       shape.hover = true;
       page.fire("pointerover", pointer(shape));
-      screen.run(AVATAR_ENTRANCE + 5000);
+      screen.run(5000);
+      expect(installed?.life.scheduled).toBe(true);
+      // The page is drawn again under a pointer that has gone, and nobody says so.
       shape.hover = false;
       screen.run(WEB_TAIL + 2000);
       expect(installed?.life.scheduled).toBe(false);
@@ -2357,7 +2418,7 @@ describe("Life", () => {
     expect(life.scheduled).toBe(false);
     expect(screen.watching).toBe(0);
     const control = page.node("button", "btn");
-    life.touch(element(control), "key", null);
+    life.touch(element(control), "key");
     expect(screen.watching).toBe(1);
     expect(life.scheduled).toBe(true);
     life.stop();

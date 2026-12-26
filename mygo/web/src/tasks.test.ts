@@ -16,14 +16,16 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, showError, snack, type Task, type TaskStatus } from "./api";
-import { loadTasks } from "./data";
+import { Counters, expectRollFrameByFrame, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
+import { loadTasks, taskReadsSoFar } from "./data";
 import { dockSays } from "./dock";
 import { bound, drawn, FakePage } from "./fake-page";
+import { setLang } from "./i18n";
 import { setRenderer } from "./render";
 import { forgetRows } from "./row-memory";
 import { state } from "./state";
 import { AFTERGLOW } from "./task-motion";
-import { atEnd, atWork, clearFinished, dismissResults, followLogs, installVersions, logScrolled, orderTasks, queueTask, runTask, runUndoable, taskList, taskRow, toggleOutput, waitingPlaces, watchTasks } from "./tasks";
+import { atEnd, atWork, clearFinished, dismissResults, endedIn, followLogs, installVersions, logScrolled, orderTasks, queued, queueTask, runTask, runUndoable, taskList, taskRow, toggleOutput, waitingPlaces, watchTasks, type Queued } from "./tasks";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(), showError: vi.fn() }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
@@ -691,5 +693,190 @@ describe("installing the versions that are missing", () => {
     await installVersions(missing);
     expect(posted()).toEqual(["java"]);
     expect(vi.mocked(showError).mock.calls).toEqual([["vfox is too old"]]);
+  });
+});
+
+// What a change that queued tasks waits for before it says what it did (groups.ts, plan.ts).
+describe("the tasks of a change that was queued", () => {
+  const listed = (id: number, status: TaskStatus, over: Partial<Task> = {}) => ({ ...task(status), id, ...over }) as Task;
+  const ids = (list: Task[] | null) => list?.map((one) => one.id);
+  const finished = "2026-12-11T17:00:00Z";
+  // The change as the computer answered it, and the numbers of the reads of the list that were sent before the answer and after it.
+  const change = (tasks = [3, 4]) => queued(tasks);
+  const early = (one: Queued) => one.after;
+  const late = (one: Queued) => one.after + 1;
+
+  it("notes how many reads of the list had been sent when the computer answered", () => {
+    expect(change().after).toBe(taskReadsSoFar());
+    expect(change().seen.size).toBe(0);
+    expect(change([5, 6]).tasks).toEqual([5, 6]);
+  });
+
+  it("are its own once each has been in a list and none runs or waits", () => {
+    const one = change();
+    expect(ids(endedIn(one, [listed(3, "succeeded"), listed(9, "running"), listed(4, "failed")], late(one)))).toEqual([3, 4]);
+  });
+
+  it("are given in the order that they were queued, whatever the order of the list", () => {
+    const one = change();
+    expect(ids(endedIn(one, [listed(4, "failed"), listed(3, "succeeded")], late(one)))).toEqual([3, 4]);
+  });
+
+  it("are waited for while a task runs, or waits", () => {
+    const one = change();
+    expect(endedIn(one, [listed(3, "succeeded"), listed(4, "running")], late(one))).toBeNull();
+    expect(endedIn(one, [listed(3, "queued"), listed(4, "succeeded")], late(one))).toBeNull();
+  });
+
+  // A list that was asked for before the change was queued can be handled after the answer that queued it.
+  it("are waited for while a task has been in no list, where the lists were asked for before the answer, and the lists that held some of them count together", () => {
+    const one = change();
+    expect(endedIn(one, [], early(one))).toBeNull();
+    expect(endedIn(one, [listed(9, "succeeded")], early(one))).toBeNull();
+    expect(endedIn(one, [listed(3, "succeeded")], early(one))).toBeNull();
+    // The second is in this list, and the first, which ended, as the list before said.
+    expect(ids(endedIn(one, [listed(4, "succeeded")], early(one)))).toEqual([3, 4]);
+  });
+
+  it("are waited for where the list that lacks a task was asked for with the answer too: the computer may not have queued it by then", () => {
+    const one = change();
+    expect(endedIn(one, [listed(3, "succeeded")], one.after)).toBeNull();
+    expect(endedIn(one, [listed(3, "succeeded")], 0)).toBeNull();
+  });
+
+  // The computer keeps 50 tasks that have ended, and "Clear finished" takes them all: a task that ended between two lists is in none.
+  it("are not waited for where a list that was asked for after the answer lacks a task that no list held: it ended and was forgotten", () => {
+    const one = change();
+    // A run that finishes and drops its first tasks between two reads: the first task is in no list, the second runs, and then ends.
+    expect(endedIn(one, [listed(4, "running")], late(one))).toBeNull();
+    expect(ids(endedIn(one, [listed(4, "succeeded")], late(one)))).toEqual([4]);
+  });
+
+  it("are all gone where the list that was asked for after the answer holds none: the change is over, and none is told as done", () => {
+    const one = change();
+    expect(endedIn(one, [], late(one))).toEqual([]);
+    const another = change();
+    expect(endedIn(another, [listed(9, "running")], late(another))).toEqual([]);
+  });
+
+  it("are given with the task that ended in a list and was cleared from the next, as the last list that held it says", () => {
+    const one = change();
+    // "Clear finished" empties the list of what ended: the first task was in the list when it had ended, and is not in the lists after.
+    expect(endedIn(one, [listed(3, "succeeded"), listed(4, "running")], late(one))).toBeNull();
+    expect(endedIn(one, [listed(4, "running")], late(one))).toBeNull();
+    expect(ids(endedIn(one, [listed(4, "failed")], late(one)))).toEqual([3, 4]);
+    expect(endedIn(one, [listed(4, "failed")], late(one))?.[0].status).toBe("succeeded");
+  });
+
+  it("are given without a task that a list held unfinished and the next lacks: it ended, and how is not known", () => {
+    const one = change();
+    expect(endedIn(one, [listed(3, "running"), listed(4, "running")], late(one))).toBeNull();
+    expect(ids(endedIn(one, [listed(4, "succeeded")], late(one)))).toEqual([4]);
+  });
+
+  // The process of a task that was cancelled while it ran goes on until vfox has stopped it, which the computer says with finishedAt.
+  it("are waited for while a task that was cancelled has not stopped, which is when the computer says that it finished", () => {
+    const one = change();
+    expect(endedIn(one, [listed(3, "succeeded"), listed(4, "cancelled")], late(one))).toBeNull();
+    expect(ids(endedIn(one, [listed(3, "succeeded"), listed(4, "cancelled", { finishedAt: finished })], late(one)))).toEqual([3, 4]);
+  });
+
+  it("are waited for where the task that was cancelled and has not stopped was in an earlier list, too", () => {
+    const one = change();
+    expect(endedIn(one, [listed(3, "cancelled")], late(one))).toBeNull();
+    // It is gone from the next, which the computer does for the tasks that have ended only: it has stopped by then.
+    expect(ids(endedIn(one, [listed(4, "succeeded")], late(one)))).toEqual([4]);
+  });
+
+  it("are none where the change queued none", () => {
+    expect(endedIn(change([]), [], 1)).toEqual([]);
+    expect(endedIn(change([]), [listed(9, "running")], 1)).toEqual([]);
+  });
+});
+
+// A short list of the tasks, as the overview has it, ends in a row that says how many more are queued than it lists ("3 more queued") and leads to all
+// of them. Its number falls as the queue is worked off and rises as more are asked for, and it rolls among the words in the language of the page
+// (count-text.ts): the row is named by its whole text, as when it was a string, and nothing runs at rest. The page has no DOM here: the template is
+// read, and the counter is the one of motion.ts on a fake element that the test keeps, as lit-html keeps the nodes of a template that it renders again.
+describe("the number of the tasks that are queued beyond a short list", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const list = (more: number) => taskList([task("running")], "shortTasks", more);
+  /** What the page draws inside the row that leads to all of the tasks: its mark, its text and its arrow. */
+  const row = (more: number) => /data-more-queued @click=>([\s\S]*?)<\/button>/.exec(drawn(list(more)))?.[1];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    setLang("en");
+    forgetRows();
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    setLang("en");
+  });
+
+  it("is named by its whole text, with the number rolled among the words that are seen, in either language", () => {
+    expect(row(3)).toContain('<b><span class="countspoken">3 more queued</span><span aria-hidden="true"><span class="countnum" 3></span> more queued</span></b>');
+    setLang("zh");
+    expect(row(3)).toContain('<b><span class="countspoken">另有 3 个排队</span><span aria-hidden="true">另有 <span class="countnum" 3></span> 个排队</span></b>');
+  });
+
+  it("is no row, and has no counter, where no more are queued than the list has", () => {
+    expect(drawn(list(0))).not.toContain("data-more-queued");
+    expect(numbersIn(list(0))).toEqual([]);
+  });
+
+  it("rolls the number as the queue is worked off and as more are asked for, in the one element that the page keeps", () => {
+    const [host] = counters.draw(list(12));
+    expect(spokenOf(host)).toBe("12");
+    expect(rolls(host)).toBe(false);
+    // One starts to run: 12 to 11, which changes the last place and leaves the first where it is.
+    expect(counters.draw(list(11))[0]).toBe(host);
+    expect(placesOf(host)).toEqual([
+      { digit: "1", rolling: false, going: "" },
+      { digit: "1", rolling: true, going: "2" },
+    ]);
+  });
+
+  // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes
+  // out and fades as the new one comes in, and what is left once it has been is the new number, with nothing that plays and no place that is clipped.
+  it.each<[from: number, to: number]>([
+    [12, 11],
+    [9, 10],
+    [100, 99],
+  ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+    const [host] = counters.draw(list(from));
+    expect(counters.draw(list(to))[0]).toBe(host);
+    expectRollFrameByFrame(host, String(from), String(to));
+    // What the row says is its whole text, in the new number, once it has been.
+    expect(row(to)).toContain(`<span class="countspoken">${to} more queued</span>`);
+  });
+
+  it("plays nothing where the list is drawn again with the same number", () => {
+    const [host] = counters.draw(list(4));
+    counters.draw(list(4));
+    counters.draw(list(4));
+    expect(rolls(host)).toBe(false);
+    expect(host.animations).toHaveLength(0);
+  });
+
+  it("is the new number at once for a person who asks for less motion", () => {
+    const [host] = counters.draw(list(4));
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    counters.draw(list(3));
+    expect(spokenOf(host)).toBe("3");
+    expect(placesOf(host)).toEqual([{ digit: "3", rolling: false, going: "" }]);
+    expect(host.animations).toHaveLength(0);
   });
 });

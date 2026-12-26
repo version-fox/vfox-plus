@@ -20,7 +20,8 @@
 import { html, nothing } from "lit-html";
 import "./tasks.css";
 import { api, ApiError, copyText, messageOf, showError, snack, type RunRequest, type Task, type TaskOperation } from "./api";
-import { loadTasks } from "./data";
+import { countedText } from "./count-text";
+import { loadTasks, taskReadsSoFar } from "./data";
 import { dockSays } from "./dock";
 import { taskPlace } from "./environment-text";
 import { t, tf, tn } from "./i18n";
@@ -37,6 +38,52 @@ import { INSTALLS, versionTask } from "./version-model";
 
 export function isActive(task: Pick<Task, "status">): boolean {
   return task.status === "queued" || task.status === "running";
+}
+
+/** A change that queued tasks, which a page follows until they have ended, to say what it did. */
+export interface Queued {
+  /** The ids of the tasks that the change queued, in the order that the computer queued them. */
+  tasks: number[];
+  /** What the lists held of them, by id: the last that a list held of each, which is what a task was that a list has forgotten since. */
+  seen: Map<number, Task>;
+  /** How many reads of the list had been sent when the computer answered the change: a read numbered after it was asked for when the tasks existed. */
+  after: number;
+}
+
+/** The change that the answer of the computer says queued these tasks: call it where the answer is handled, before the page asks for a list. */
+export function queued(tasks: number[]): Queued {
+  return { tasks, seen: new Map(), after: taskReadsSoFar() };
+}
+
+/**
+ * The tasks of the change that have ended, once all of them have, in the order that they were queued, and null while the change waits: for
+ * a task that runs or waits, for one that was cancelled and has not stopped (`hasEnded`), and for one that no list has told of yet.
+ *
+ * A list that was asked for before the computer answered the change can be handled after the answer, when the two cross; it holds none of
+ * the tasks, which is not their end. A list that was asked for after the answer (its `read` is after `change.after`) holds every task that
+ * is not gone: the computer keeps 50 that have ended, and "Clear finished" takes them all, so that a run that ends and drops its first tasks
+ * between two lists, or is cleared first, has tasks that are in none, and a change that waited for them would wait for ever. Those are gone.
+ * Of a task that a list held and has forgotten since, the last that it held is what it was, where it had ended by then; a task whose end no
+ * list showed is left out of what is given, as nothing is known of how it ended.
+ */
+export function endedIn(change: Queued, list: Task[], read: number): Task[] | null {
+  const held = new Map(list.map((task) => [task.id, task] as const));
+  const mine: Task[] = [];
+  let untold = 0;
+  for (const id of change.tasks) {
+    const task = held.get(id);
+    if (task) {
+      change.seen.set(id, task);
+      mine.push(task);
+      continue;
+    }
+    const last = change.seen.get(id);
+    if (!last) untold++;
+    else if (hasEnded(last)) mine.push(last);
+  }
+  // A task that a list told of runs until a list tells that it has ended; it does not go from the lists before it has.
+  if (mine.some((task) => !hasEnded(task))) return null;
+  return untold > 0 && read <= change.after ? null : mine;
 }
 
 /** Whether a task has ended: one that was cancelled while it ran has once vfox has too, which the computer says with finishedAt. */
@@ -272,7 +319,7 @@ export function taskList(tasks: Task[], id?: string, more = 0) {
   const places = waitingPlaces(orderTasks(state.tasks));
   const rest = more
     ? html`<button type="button" class="taskrow" data-more-queued @click=${() => navigate({ page: "tasks" })}>
-        <span class="tstatus queued">${icon("hourglass-empty")}</span><span class="grow"><b>${tf("tasksMoreQueued", { n: more })}</b></span>${icon("chevron-right", "sm muted")}
+        <span class="tstatus queued">${icon("hourglass-empty")}</span><span class="grow"><b>${countedText(tf("tasksMoreQueued", { n: more }), more)}</b></span>${icon("chevron-right", "sm muted")}
       </button>`
     : nothing;
   const name = id ?? "taskList";

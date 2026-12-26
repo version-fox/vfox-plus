@@ -372,6 +372,10 @@ a.btn{text-decoration:none}
 .sshsaid summary{cursor:pointer;font-weight:500;color:var(--m3-primary);padding:4px 0;text-align:center}
 .sshsaid pre{margin:0;padding:12px 16px;border-radius:12px;background:var(--m3-surface-container-lowest);color:var(--m3-on-surface-variant);font:400 .75rem/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .stateactions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:8px}
+/* each action is held in a box of its own, which is what comes in on its turn (ui.ts: stateBlock). The box is as large as the action and is laid
+   out in the row as the action would be: it holds the action as a flex container, which the action fills, so that the row wraps, centres and
+   is spaced as it did and the action keeps its size, and the box has no margin, padding or size of its own */
+.stateaction{display:flex}
 /* wavy progress: 4dp, primary on secondary-container, stop dot */
 .wavy{position:relative;height:8px;border-radius:4px;background:var(--m3-secondary-container);overflow:hidden;min-width:120px}
 .wavy .fill{position:absolute;inset:0 auto 0 0;width:0;overflow:hidden;color:var(--m3-primary)}
@@ -833,6 +837,14 @@ code.key{overflow-wrap:anywhere}
 /* what a tool of a project offers, and its menu, which goes under it where there is no room beside */
 .linkrow>.trail{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px;margin-left:auto;position:relative;z-index:1}
 .trail>.fine{margin-left:0}
+/* the end of the row of a tool turns into the next (end-motion.ts): what went stays as a copy, out of the line and over the box that it had, which
+   shrinks away while what comes pops in; the copy takes no input (.leaving), and the wave of its bar stays as it was drawn. The copy is the last
+   of the row (the first match for what the row holds is what is live), which would draw it over what comes: what is live is a layer above it, of
+   the row's own, so that the order of the layers goes no further than the row */
+.toolend{position:relative;isolation:isolate}
+.toolend>:not(.leaving){position:relative;z-index:1}
+.toolend>.leaving{margin:0}
+.toolend>.leaving .fill path{animation:none}
 /* a long version name goes on two lines rather than out of a narrow page */
 .trail>.split{flex:0 1 auto;min-width:0}
 .trail>.split>.btn:first-child{min-width:0;white-space:normal;overflow-wrap:anywhere}
@@ -1066,6 +1078,10 @@ body:has(.dockwrap.open) .toolbar{margin-bottom:8px}
 .download>.row.actions{margin-top:0}
 .group>.row{margin-top:8px}
 .tabpane>.row{margin-top:8px}
+/* the rows of a tab that goes leave as those of the tab that comes come (tab-motion.ts): the body is the frame of the copy of the tab, which is over the box that
+   the tab had and out of the line, and which nothing of the style sheet moves again (an animation that its rows had would start over in a copy) */
+#detailBody{position:relative}
+#detailBody>.leaving,#detailBody>.leaving *{animation:none!important}
 .group+.group{margin-top:8px}
 #page-overview>.group:first-of-type>.grouphead{margin-top:0}
 /* ---------- phones: one column, the page title lives in the top bar ---------- */

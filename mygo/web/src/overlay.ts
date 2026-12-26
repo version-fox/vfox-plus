@@ -33,6 +33,8 @@ import { icon } from "./ui";
 
 export interface MenuItem {
   id?: string;
+  /** What tells the entry from the others of the menu where two of them read the same: the label where it is left out. */
+  key?: string;
   icon: string;
   label: string;
   danger?: boolean;
@@ -77,7 +79,7 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
   render(
     html`${repeat(
       items,
-      (item) => item.label,
+      (item) => item.key ?? item.label,
       (item) => html`<button type="button" role=${item.selected === undefined ? "menuitem" : "menuitemradio"}
         aria-checked=${item.selected === undefined ? nothing : String(item.selected)} class=${item.danger ? "danger" : ""} data-item=${item.id ?? ""}
         @click=${() => {
@@ -179,7 +181,12 @@ let before: HTMLElement | null = null;
 const scrim = () => document.getElementById("sheet");
 
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === "Escape" && !composing(event) && !document.getElementById("scrim")?.classList.contains("open")) closeSheet();
+  if (event.key !== "Escape" || composing(event) || event.defaultPrevented) return;
+  // What lies over the sheet takes the key first: the confirmation, and the menu of a button of the sheet. The listener of the menu
+  // is added a moment after the menu opens, so this one, which is older, hears the key before it, and the menu is still open here;
+  // it closes with this key, and the sheet with the next one (shortcuts.ts reads an open menu as covering the page the same way).
+  if (document.getElementById("scrim")?.classList.contains("open") || menuElement()?.classList.contains("open")) return;
+  closeSheet();
 }
 
 /** Opens a sheet, in the place of one that is open; the result closes it. */

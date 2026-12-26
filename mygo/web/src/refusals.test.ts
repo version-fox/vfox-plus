@@ -36,13 +36,15 @@ describe("a refusal", () => {
   it("says why a group or a backup was refused, in both languages", () => {
     const codes: [string, string, string][] = [
       ["groupNameEmpty", "Give the group a name.", "请给分组起个名字。"],
-      ["groupNameLong", "The name is too long.", "名称太长。"],
-      ["groupNameTaken", "Another group has this name.", "已有同名分组。"],
-      ["noSuchGroup", "There is no such group.", "没有这个分组。"],
+      ["groupNameLong", "The name of the group is too long.", "分组名称太长。"],
+      ["groupNameTaken", "Another group has this name.", "已有另一个分组使用这个名称。"],
+      ["noSuchGroup", "That group is not in the list.", "列表中没有这个分组。"],
       ["planEmpty", "The plan has nothing to do.", "计划无事可做。"],
       ["noSuchPlanRun", "The computer no longer keeps this plan.", "电脑已不再保存这个计划。"],
       ["planUndone", "This plan was taken back already.", "这个计划已经撤销过了。"],
       ["notExport", "This file is not an export of vfox+ settings.", "此文件不是 vfox+ 设置的导出文件。"],
+      // The undo of an import that the settings changed after: the words that the desktop says of the same (undoChangedSince).
+      ["nothingToUndo", "Not undone: it was changed since", "未撤销：这期间它又被改过"],
     ];
     for (const [code, en, zh] of codes) {
       expect(refusalText({ message: "x", code })).toBe(en);

@@ -128,6 +128,67 @@ describe("a row that the list does not hold any more", () => {
   });
 });
 
+// The order of the rows was made by looking up, for each row that stays, its place in the list that the rows that leave had been put
+// in already, which takes a time that grows with the square of the rows. It is made in one pass now, and is the same order.
+describe("the order of the rows that stay among those that are drawn now", () => {
+  // The order that the search for the place of each row made: each row that leaves goes after the last row of those that were drawn
+  // before it that is held still, as that is in the list so far, and first where there is none.
+  function bySearch(before: string[], now: string[]): string[] {
+    const result = [...now];
+    const held = new Set(now);
+    let at = 0;
+    for (const key of before) {
+      if (held.has(key)) {
+        at = result.indexOf(key) + 1;
+        continue;
+      }
+      result.splice(at++, 0, "-" + key);
+    }
+    return result;
+  }
+  const made = (before: string[], now: string[]) => {
+    const memory = new RowMemory<string>(clockOf().api);
+    memory.draw(rows(...before));
+    return memory.draw(rows(...now)).map((row) => (row.leaving ? "-" : "") + row.key);
+  };
+
+  it("is the one that the search made, for the lists that come in another order, grow, shrink and go", () => {
+    // A generator of numbers that gives the same cases at each run.
+    let seed = 20260101;
+    const next = (below: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % below;
+    const some = () => {
+      const keys = [..."abcdefghij"].filter(() => next(3) > 0);
+      for (let at = keys.length - 1; at > 0; at--) {
+        const other = next(at + 1);
+        [keys[at], keys[other]] = [keys[other], keys[at]];
+      }
+      return keys;
+    };
+    for (let round = 0; round < 500; round++) {
+      const [before, now] = [some(), some()];
+      expect(made(before, now), `${before.join("")} -> ${now.join("")}`).toEqual(bySearch(before, now));
+    }
+  });
+
+  it("puts the rows that leave behind the row that stays before them, and first where none does, in the order that they were drawn in", () => {
+    expect(made(["x", "a", "y", "b", "z"], ["b", "a"])).toEqual(["-x", "b", "-z", "a", "-y"]);
+    expect(made(["a", "x", "y", "b"], ["b", "a"])).toEqual(["b", "a", "-x", "-y"]);
+  });
+
+  it("is made without a search of the list for each row that stays", () => {
+    const finds = vi.spyOn(Array.prototype, "findIndex");
+    const indexes = vi.spyOn(Array.prototype, "indexOf");
+    try {
+      const keys = Array.from({ length: 300 }, (_, at) => "k" + at);
+      made(keys, keys.filter((_, at) => at % 2));
+      expect([finds.mock.calls.length, indexes.mock.calls.length]).toEqual([0, 0]);
+    } finally {
+      finds.mockRestore();
+      indexes.mockRestore();
+    }
+  });
+});
+
 describe("a row that the list did not hold when it was drawn", () => {
   it("arrives, and is said to arrive for as long as it is there, as the animation that the page gave it is not to be cut short", () => {
     memory.draw(rows("a"));

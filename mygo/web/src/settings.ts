@@ -20,16 +20,16 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
+import { api, ApiError, confirmDlg, copyText, messageOf, showError, snack, type Pairing, type WebState } from "./api";
 import { MAX_PORT, MIN_PORT, portOf } from "./checks";
 import { backupSection } from "./backup";
-import { configSection } from "./config";
+import { configSection, forgetKeys } from "./config";
 import { loadStorage, refreshAll } from "./data";
 import { devicesSection, loadDevices } from "./devices";
 import { formatEnvironmentLines } from "./environment-lines";
 import { environmentName } from "./environment-text";
 import { chosenEnvironment } from "./environments";
-import { setLang, systemLang, t, tf, type Lang } from "./i18n";
+import { LANGUAGE_NAMES, setLang, systemLang, t, tf, type Lang } from "./i18n";
 import { openSheet } from "./overlay";
 import { rememberLanguage } from "./page-language";
 import { loadRelease, releaseRow } from "./release";
@@ -84,6 +84,8 @@ export function forgetSettings(): void {
   fields.problem = "";
   fields.rereading = false;
   stale = true;
+  // The keys of the configuration that another environment shows are others: what they say is no change of these.
+  forgetKeys();
 }
 
 const byId = (id: string) => (typeof document === "undefined" ? null : document.getElementById(id));
@@ -128,7 +130,10 @@ async function loadSettings(): Promise<void> {
 export function loadWeb(): void {
   api("/api/web")
     .then((web: WebState) => {
+      const before = state.web;
       state.web = web;
+      // What the computer or another device changed since the page last read it pulses its row; what is read for the first time is no change.
+      if (before) pulseWeb(before, web);
       update();
     })
     .catch(() => {
@@ -137,6 +142,17 @@ export function loadWeb(): void {
   // The devices that are paired change with the connections, and the computer says so by the same event.
   void loadDevices();
   void loadRelease();
+}
+
+/**
+ * Pulses the rows of how other devices connect that the read changed: the switch of the other devices, the port and the lightweight mode, which are
+ * the rows that hold a setting (the pairing and the quit are actions). The port comes and goes with the other devices, as the rows that it brings
+ * with it do: it is made with its value, and is no change of its own then.
+ */
+function pulseWeb(before: WebState, after: WebState): void {
+  if (before.remote !== after.remote) pulseRow(rowOf(byId("webRemote")));
+  if (before.remote && after.remote && before.port !== after.port) pulseRow(rowOf(byId("webPort")));
+  if (before.lightweight !== after.lightweight) pulseRow(rowOf(byId("webLight")));
 }
 
 /** Reads what the page of the settings shows and is out of date. */
@@ -179,15 +195,21 @@ const webSwitch = (id: string, on: boolean, title: string, toggle: (row: HTMLEle
   html`<button type="button" class="switch" role="switch" id=${id} aria-checked=${on} aria-label=${title}
     @click=${(event?: Event) => toggle(rowOf(event?.currentTarget as Element | null | undefined))}></button>`;
 
-/** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
-export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
+/** Changes how other devices connect; the error that the computer refused with, which says why in its words and by its code, or null where it took the change. */
+async function sendWeb(change: Record<string, unknown>): Promise<Error | null> {
   try {
     state.web = (await api("/api/web", { method: "PUT", body: JSON.stringify(change) })) as WebState;
   } catch (error) {
-    return messageOf(error);
+    return error instanceof Error ? error : new Error(messageOf(error));
   }
   update();
   return null;
+}
+
+/** Changes how other devices connect; what the computer refused with, in its words, or null where it took the change. */
+export async function changeWeb(change: Record<string, unknown>): Promise<string | null> {
+  const failure = await sendWeb(change);
+  return failure === null ? null : failure.message;
 }
 
 /** Changes how other devices connect, and says in a message what the computer refused with. */
@@ -204,11 +226,17 @@ async function toggleLight(web: WebState, row: HTMLElement | null): Promise<void
   state.web = { ...web, lightweight };
   update();
   pulseRow(row);
-  const refusal = await changeWeb({ lightweight });
-  if (refusal === null) return;
+  const failure = await sendWeb({ lightweight });
+  if (failure === null) return;
+  if (failure instanceof ApiError && failure.code === "settingsNotSaved") {
+    // The computer changed the mode and could not write the settings that say so (pair/webapi.go changeWeb answers it, with the change in force
+    // until vfox+ ends): the switch stays where the computer has it, as the desktop shows it, and the message says that the settings were not kept.
+    showError(failure.message);
+    return;
+  }
   // Only the switch goes back: what another change set meanwhile (the remote access, the port) stays.
   state.web = { ...state.web, lightweight: web.lightweight };
-  showError(refusal);
+  showError(failure.message);
   update();
 }
 
@@ -581,14 +609,14 @@ export function settingsPage() {
           <span class="icon-tile">${icon("translate")}</span>
           <div class="grow stack">
             <b id="l-lang">${t("applicationLanguage")}</b>
-            ${segment("langSeg", "l-lang", [{ value: "system", label: t("langSystem") }, { value: "english", label: "English" }, { value: "simplifiedChinese", label: "简体中文" }], fields.language, applicationLanguage)}
+            ${segment("langSeg", "l-lang", [{ value: "system", label: t("langSystem") }, { value: "english", label: LANGUAGE_NAMES.english }, { value: "simplifiedChinese", label: LANGUAGE_NAMES.simplifiedChinese }], fields.language, applicationLanguage)}
           </div>
         </div>
         <div class="item setting">
           <span class="icon-tile">${icon("language")}</span>
           <div class="grow stack">
             <b id="l-pageLang">${t("pageLang")}</b>
-            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: "English" }, { value: "zh", label: "简体中文" }], state.langMode, (value, row) => {
+            ${segment("pageLangSeg", "l-pageLang", [{ value: "system", label: t("langSystem") }, { value: "en", label: LANGUAGE_NAMES.english }, { value: "zh", label: LANGUAGE_NAMES.simplifiedChinese }], state.langMode, (value, row) => {
               setPageLang(value);
               update();
               void refreshAll();

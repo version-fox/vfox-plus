@@ -333,6 +333,28 @@ export function allBound(part: unknown, mark: string, binding: string): unknown[
 }
 
 /**
+ * The values that a template gives each use of a directive, in the order of the page, with what repeat() and keyed() draw looked into: how a
+ * test reads what the page asks of a directive that is bound to an element and has no markup to be found by. `made` is a result of calling the
+ * directive, with whatever values.
+ */
+export function givenTo(part: unknown, made: unknown): unknown[][] {
+  const wanted = (made as { _$litDirective$?: unknown })._$litDirective$;
+  const found: unknown[][] = [];
+  const look = (one: unknown): void => {
+    if (Array.isArray(one)) return one.forEach(look);
+    if (!one || typeof one !== "object") return;
+    const { values = [], _$litDirective$: directive } = one as { values?: unknown[]; _$litDirective$?: unknown };
+    if (directive === wanted) {
+      found.push(values);
+      return;
+    }
+    look(directive ? directed(values) : values);
+  };
+  look(part);
+  return found;
+}
+
+/**
  * The value that a template binds where its markup has `binding` after `mark`, such as the handler `@click=` of the element
  * with `id="installConfirm"`; undefined where nothing does.
  */

@@ -130,6 +130,31 @@ export interface PlanRun {
   tasks: Task[];
 }
 
+/** A task of a plan that succeeded and that its undo does not take back, as a wrong guess would take away what the person had. */
+export interface PlanSkipped {
+  /** The id of the task. */
+  task: number;
+  /** The command that the task ran. */
+  line: string;
+  /**
+   * Why: `unknown` where what was there before the task was not read, `ambiguous` for an installation that did not add exactly one
+   * version, and `invalid` for a name that vfox does not take. A computer that is newer may say another.
+   */
+  reason: string;
+  /** The reason in words, in English; for `invalid` what vfox said. */
+  message?: string;
+}
+
+/** What the undo of a plan did (POST /api/plan/undo). */
+export interface PlanUndo {
+  /** The tasks that take back what the plan did; none where nothing was to be taken back, or all that could be was left. */
+  tasks: Task[];
+  /** The ids of the tasks of the run that this undo dealt with, which an undo that comes later does not deal with again. */
+  undone?: number[];
+  /** The tasks that succeeded and are not taken back, with why. */
+  skipped?: PlanSkipped[];
+}
+
 /** The newest release of vfox+ and its notes (GET /api/update); the notes are lines of someone else's text, never markup. */
 export interface Release {
   /** The version that the computer runs, empty where it does not know. */
@@ -145,8 +170,15 @@ export interface Release {
 export interface GroupUse {
   tasks: Task[];
   skipped: GroupMember[];
-  /** What each project used before, by its folder, left out for one that used nothing. */
+  /**
+   * What each queued project asked for before, by its folder: the version, or "" for a project that asked for nothing. A project that
+   * is not here was not read, so that nothing is known of what it used, and Undo leaves it as it is.
+   */
   before: Record<string, string>;
+  /** The projects of `before` that had the option not to create a symlink, by their folders. */
+  unlink?: Record<string, true>;
+  /** The version that the group held for the plugin before, left out where it held none. */
+  remembered?: string;
 }
 
 /** An SDK on the computer that a plugin found and vfox can link. */

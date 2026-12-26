@@ -20,6 +20,7 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk, Notice, Project } from "./api";
+import { countedText } from "./count-text";
 import { loadDoctor, loadNotices, loadScene, loadShells, loadSystem, refreshAll } from "./data";
 import { doctorAvailable, ignoredSection, reconcileDoctor } from "./findings";
 import { t, tf } from "./i18n";
@@ -180,7 +181,7 @@ function newToggle(list: OverviewList) {
     update();
   };
   return html`<button type="button" class="btn text" id="findingsAll" aria-expanded=${allNew} aria-controls="attentionList" @click=${toggle}>
-    ${allNew ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allNew ? t("findingsShowFewer") : tf("noticesShowAll", { n: list.unread })}
+    ${allNew ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allNew ? t("findingsShowFewer") : countedText(tf("noticesShowAll", { n: list.unread }), list.unread)}
   </button>`;
 }
 

@@ -145,6 +145,28 @@ describe("a snack bar", () => {
     expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
   });
 
+  // The Undo of a change of a group says that it is going on with a bar that stays and is about the environment (groups.ts), and has no action:
+  // it is there as long as the undo takes, which no time that it is given would match, and goes as another environment is shown, or by what it answers.
+  it("that stays, has no action and is about the environment that is shown is given no time, goes as another one is shown, and by what it answers", () => {
+    const dismiss = snack("Undoing…", undefined, undefined, true, true);
+    snack("Copied");
+    expect(timers.map((timer) => timer.wait)).toEqual([4000]);
+    const [going] = stack!.children;
+    expect(going.children.map((child) => child.tag)).toEqual(["span", "button"]);
+    expect([going.dataset.stays, going.dataset.environment]).toEqual(["", ""]);
+    dismissEnvironmentSnacks();
+    expect(stack!.children.map((bar) => bar.removed)).toEqual([true, false]);
+    // What it answers takes away one that is shown, and nothing where it is gone already.
+    const next = snack("Undoing…", undefined, undefined, true, true);
+    const shown = stack!.children[2];
+    expect(shown.removed).toBe(false);
+    next();
+    expect(shown.removed).toBe(true);
+    dismiss();
+    // The bar that was closed while it was shown leaves a copy behind, which plays its leaving (depart): it is the fourth.
+    expect(stack!.children.slice(0, 3).map((bar) => bar.removed)).toEqual([true, false, true]);
+  });
+
   // Choosing another environment takes them away, so that their button does not act on it.
   it("whose action is about the environment that is shown goes as the person chooses another one", () => {
     vi.stubGlobal("localStorage", { setItem: () => {} });

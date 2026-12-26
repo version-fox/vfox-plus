@@ -103,7 +103,9 @@ export class RailLife {
 
   /** Starts to follow what touches the rail and the window, and has the rail come awake for its entrance. */
   start(): void {
-    this.stopTouches = touches(this.rail, this.loop);
+    // The pointer touches the rail where it comes onto it and where it moves over it, and the rail rests after the tail though the pointer
+    // stays: each frame of the rail reads the layout of its icons, and a pointer that rests on it must not ask for them for ever.
+    this.stopTouches = touches(this.rail, this.loop, "poked");
     this.rail.addEventListener("pointermove", this.moved, { passive: true });
     this.rail.addEventListener("pointerleave", this.left, { passive: true });
     this.rail.addEventListener("pointercancel", this.left, { passive: true });

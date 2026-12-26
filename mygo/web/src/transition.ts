@@ -57,11 +57,27 @@ export function takeOpening(): HTMLElement | null {
   return element?.isConnected ? element : null;
 }
 
+const REDUCE = "(prefers-reduced-motion: reduce)";
+
+// The query that says whether the system asks for less motion, made once and kept. Every channel of every picture asks at each of its
+// frames, and the browser parses a query and makes an object for each time that it is asked one, while the `matches` of an object that
+// it made is live and follows what the person sets. It is kept for the `matchMedia` that made it, so that a window that has another (a
+// test gives one) is asked anew; a test that changes what its stub answers has the query forgotten (`forgetMotionQuery`).
+let systemQuery: { ask: unknown; query: MediaQueryList | null } | null = null;
+
+/** Has `lessMotion` ask the browser for its query anew, as a test that changes what its stub of `matchMedia` answers does. */
+export function forgetMotionQuery(): void {
+  systemQuery = null;
+}
+
 /** Whether the person asks for less motion, of this browser or of the system: what moves then is in place at once. */
 export function lessMotion(): boolean {
   const chosen = motionChoice();
   if (chosen !== "system") return chosen === "reduced";
-  return globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const ask = globalThis.matchMedia;
+  if (typeof ask !== "function") return false;
+  if (systemQuery?.ask !== ask) systemQuery = { ask, query: ask.call(globalThis, REDUCE) ?? null };
+  return systemQuery.query?.matches ?? false;
 }
 
 /**

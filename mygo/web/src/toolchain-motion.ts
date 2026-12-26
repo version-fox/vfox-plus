@@ -19,7 +19,8 @@
 //
 //   - the rows of a list of plugins, of the versions to download and the cards of the registry rise into place one after the other, the
 //     first eight, as they are listed (`riseIn`), and the rows of a tab come in from the side that the tab is on (`slideIn`): from the
-//     end for the options, which are after the versions, and from the start for the versions that they are before;
+//     end for the options, which are after the versions, and from the start for the versions that they are before; the rows of the tab
+//     that goes leave to the other side, each at the turn of the row that comes in its place (`slideOut`, which tab-motion.ts plays);
 //   - the mark of a version that has become the global one is stamped on: it grows from half of its size on the quick spring of space,
 //     which goes a little past it, while it fades in (`stamp`);
 //   - the button that uses a version is filled across as it is pressed, and the row shows the work once the fill has crossed (`wipe`);
@@ -75,6 +76,37 @@ export function slideIn(rows: HTMLElement[], side: number): Animation[] {
         })),
         // It holds where it starts while it waits for its turn.
         { duration, delay, fill: "backwards" },
+      ),
+    );
+  });
+  return playing;
+}
+
+/**
+ * Has the rows of a tab that goes leave as the rows of the tab that comes (`slideIn`) come: toward the side that the tab that goes is
+ * from, which is the opposite of `side` (the side that the tab that comes is on), SIDE_FROM pixels from their places, the first
+ * STAGGER_MAX of them, STAGGER_STEP apart, each on the default spring of space with its fade out on the one of effects. A row sets off
+ * at the turn of the row that comes in its place, and stays where it is until then, so that the tab is handed over row by row and no
+ * row is without one that takes its place. It plays nothing, and gives none, for a person who asks for less motion and for a row that
+ * takes no part.
+ */
+export function slideOut(rows: HTMLElement[], side: number): Animation[] {
+  if (lessMotion() || side === 0) return [];
+  const spatial = SPRINGS.defaultSpatial;
+  const effects = SPRINGS.defaultEffects;
+  const duration = timeOf(spatial, effects);
+  const playing: Animation[] = [];
+  rows.forEach((row, index) => {
+    const delay = staggerDelay(index);
+    if (delay === undefined || typeof row.animate !== "function") return;
+    playing.push(
+      row.animate(
+        springFrames(duration, (seconds) => ({
+          transform: `translateX(${px(-side * SIDE_FROM * eased(spatial, seconds))})`,
+          opacity: round(clamp01(1 - eased(effects, seconds)), 4),
+        })),
+        // It stays as it is while it waits for its turn, and stays gone once it has left, until its copy is taken away.
+        { duration, delay, fill: "forwards" },
       ),
     );
   });

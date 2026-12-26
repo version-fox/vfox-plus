@@ -15,7 +15,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, type Group, type Project, type Task } from "./api";
+import { api, ApiError, showError, snack, type Group, type Project, type Task } from "./api";
+import { taskReadsSoFar } from "./data";
 import { bound, drawn } from "./fake-page";
 import { groupSection, groupStep, joinGroup, openGroup, openNewGroup } from "./groups";
 import { setLang } from "./i18n";
@@ -27,14 +28,14 @@ import { setRenderer } from "./render";
 import { forgetRows } from "./row-memory";
 import { state } from "./state";
 
-const heard = vi.hoisted(() => ({ listener: (_tasks: never[]) => {} }));
+const heard = vi.hoisted(() => ({ listener: (_tasks: never[], _read: number) => {} }));
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), snack: vi.fn(() => () => {}), showError: vi.fn() }));
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadGroups: vi.fn(async () => null),
   reloadProjects: vi.fn(async () => state.projects),
-  onTasks: (listener: (tasks: Task[]) => void) => void (heard.listener = listener),
+  onTasks: (listener: (tasks: Task[], read: number) => void) => void (heard.listener = listener),
 }));
 vi.mock("./tasks", async (original) => ({ ...(await original<typeof import("./tasks")>()), runTask: vi.fn(async () => true), cancelTask: vi.fn() }));
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
@@ -311,6 +312,168 @@ describe("the project that a group takes", () => {
     items[0].onclick!();
     expect(takeDrop("member:/work/c")).toEqual({ left: 20, top: 10, width: 120, height: 40 });
     expect(takeDrop("member:/work/c")).toBeNull();
+  });
+
+  it("leaves no place of the button behind where the computer refused it, as no row follows", async () => {
+    state.projects = { projects: [project("a"), project("c")], suggestions: [] };
+    openGroup("web");
+    const button = { getBoundingClientRect: () => ({ left: 20, top: 10, width: 120, height: 40 }) };
+    (bound(sheet().body(() => {}), 'id="groupAddProject"', "@click=") as (event: unknown) => void)({ currentTarget: button });
+    vi.mocked(api).mockRejectedValue(new ApiError("No such group.", 404, "noSuchGroup"));
+    vi.mocked(showError).mockClear();
+    (vi.mocked(openMenu).mock.lastCall![1] as MenuItem[])[0].onclick!();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith("No such group."));
+    expect(takeDrop("member:/work/c")).toBeNull();
+  });
+
+  // The menu of "Add project" lists the projects that the group does not hold by their names: two folders of one name read the same, and
+  // the entries were keyed by what they read.
+  describe("is offered in a menu whose entries tell two folders of one name apart", () => {
+    const at = (path: string): Project => ({ ...project(path.split("/").pop()!), path }) as Project;
+    const offered = () => {
+      openGroup("web");
+      (bound(sheet().body(() => {}), 'id="groupAddProject"', "@click=") as (event: unknown) => void)({ currentTarget: {} });
+      return vi.mocked(openMenu).mock.lastCall![1] as MenuItem[];
+    };
+
+    it("by the folder that holds each, and by their paths", () => {
+      state.projects = { projects: [at("/home/a/app"), at("/home/b/app"), at("/home/a/web")], suggestions: [] };
+      const items = offered();
+      expect(items.map((item) => item.label)).toEqual(["app · a", "app · b", "web"]);
+      expect(items.map((item) => item.key)).toEqual(["/home/a/app", "/home/b/app", "/home/a/web"]);
+      // The item that is pressed puts its own project in, and not the one of the same name.
+      expect(new Set(items.map((item) => item.key)).size).toBe(3);
+    });
+
+    it("by as many folders as they need, and keeps the name of the group that holds the project beside it", () => {
+      state.groups = [web, { ...api2, projects: [{ path: "/x/a/app", name: "app" }] }];
+      state.projects = { projects: [at("/x/a/app"), at("/y/a/app"), at("/work/c")], suggestions: [] };
+      expect(offered().map((item) => item.label)).toEqual(["app · x/a (now in api)", "app · y/a", "c"]);
+    });
+
+    it("by no more than the name where there is no other of it, which is what a list of names has always shown", () => {
+      state.projects = { projects: [at("/work/c"), at("/home/a/app")], suggestions: [] };
+      expect(offered().map((item) => item.label)).toEqual(["c", "app"]);
+    });
+  });
+});
+
+// The row of a member of the sheet says its folder under its name, which tells two members of one name apart to the eye. What reads the button that
+// takes it out hears the name of the button and not the row, so that the name of the button tells them apart too, by where they are
+// (`app · a`, `app · b`; project-model.ts: namesApart, among the members of the group), as the desktop names it (mygo/ui/groups.go). The tooltip says what the
+// button does, as every row has it, and the row keeps the name that it was given.
+describe("the buttons that take a project out of a group, in its sheet", () => {
+  const holding = (...paths: string[]): Group => ({ ...web, projects: paths.map((path) => ({ path, name: path.split("/").pop()! })) });
+  /** The buttons of the sheet as it is drawn: the folder of the project that each takes out, what it is called to assistive technology, and its tooltip. */
+  const buttons = () => [...view().matchAll(/data-leave=(\S+) aria-label=(.*?) title=(.*?) @click=/g)].map(([, path, label, tip]) => [path, label, tip]);
+
+  it.each([
+    ["en", "Remove from group", ["app · a", "app · b", "c"], "Remove from group "],
+    ["zh", "移出分组", ["app · a", "app · b", "c"], "移出分组 "],
+  ] as const)("tell two members of one name apart by where they are, and leave a name that is the only one of the group bare (%s)", (language, action, names, prefix) => {
+    setLang(language);
+    state.groups = [holding("/a/app", "/b/app", "/work/c")];
+    openGroup("web");
+    expect(buttons()).toEqual([
+      ["/a/app", prefix + names[0], action],
+      ["/b/app", prefix + names[1], action],
+      ["/work/c", prefix + names[2], action],
+    ]);
+    // The rows say the name that the project has and its folder: the folder is what tells them apart there.
+    const markup = view();
+    expect(count(markup, "<b>app</b>")).toBe(2);
+    expect(markup).toContain("title=/a/app>/a/app</span>");
+    expect(markup).toContain("title=/b/app>/b/app</span>");
+  });
+
+  it.each([
+    ["en", "Remove from group "],
+    ["zh", "移出分组 "],
+  ] as const)("name each by its own name where the members are called differently, as they were (%s)", (language, prefix) => {
+    setLang(language);
+    state.groups = [holding("/a/app", "/work/c")];
+    openGroup("web");
+    expect(buttons().map(([, label]) => label)).toEqual([prefix + "app", prefix + "c"]);
+  });
+
+  it("tell them apart by as many folders as they need, among the members of the group and not among all the projects of the page", () => {
+    // Another project of the page is called app too, which the group does not hold: the members need one folder each.
+    state.projects = { projects: [{ path: "/z/a/app", name: "app" }], suggestions: [] } as never;
+    state.groups = [holding("/x/a/app", "/y/a/app", "/y/b/app")];
+    openGroup("web");
+    expect(buttons().map(([, label]) => label.replace(/^Remove from group /, ""))).toEqual(["app · x/a", "app · y/a", "app · y/b"]);
+    // Another group, opened anew: it does not keep the rows of this one.
+    forgetRows();
+    state.groups = [holding("/a/app", "/b/app")];
+    openGroup("web");
+    expect(buttons().map(([, label]) => label.replace(/^Remove from group /, ""))).toEqual(["app · a", "app · b"]);
+  });
+
+  it("name the member that is left by its own name once the other leaves, as the group has one of the name now, and the one that folds away as it is known", () => {
+    state.groups = [holding("/a/app", "/b/app")];
+    openGroup("web");
+    expect(buttons().map(([, label]) => label)).toEqual(["Remove from group app · a", "Remove from group app · b"]);
+    state.groups = [holding("/b/app")];
+    // The row of the member that left stays while it folds away, with the name that it has.
+    expect(buttons()).toEqual([
+      ["/a/app", "Remove from group app", "Remove from group"],
+      ["/b/app", "Remove from group app", "Remove from group"],
+    ]);
+  });
+});
+
+// "Use again" asks the computer to queue the tasks of a version that the group keeps once more: a second press while the first goes on
+// would queue them twice, with two Undo of which the second restores nothing.
+describe("the button that uses a version of a group again", () => {
+  const heldAgain = () => bound(sheet().body(() => {}), "data-again=", "?disabled=");
+  const pressAgain = () => (bound(sheet().body(() => {}), "data-again=", "@click=") as () => void)();
+  const queued = (ids: number[]) => ({ tasks: ids.map((id) => ({ id })), skipped: [], before: { "/work/a": "20" } });
+  const listed = (id: number, status: Task["status"]) => ({ id, operation: "use", sdk: "node", version: "22", path: "/work/a", status }) as Task;
+  const asked = () => vi.mocked(api).mock.calls.filter(([path]) => path === "/api/groups/use").length;
+
+  it("is disabled from its press until the tasks that it queued have ended, and a second press before that asks nothing", async () => {
+    openGroup("web");
+    expect(heldAgain()).toBe(false);
+    let answer!: (use: object) => void;
+    vi.mocked(api).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    pressAgain();
+    expect(heldAgain()).toBe(true);
+    // A double tap: the second press comes before the page is drawn again with the button disabled.
+    pressAgain();
+    expect(asked()).toBe(1);
+    vi.mocked(snack).mockClear();
+    answer(queued([7]));
+    await vi.waitFor(() => expect(vi.mocked(snack)).toHaveBeenCalledTimes(1));
+    expect(heldAgain()).toBe(true);
+    pressAgain();
+    expect(asked()).toBe(1);
+    heard.listener([listed(7, "running")] as never[], taskReadsSoFar() + 1);
+    expect(heldAgain()).toBe(true);
+    heard.listener([listed(7, "succeeded")] as never[], taskReadsSoFar() + 1);
+    expect(heldAgain()).toBe(false);
+    // The tasks have ended: the version may be used again, which asks the computer once more.
+    vi.mocked(api).mockResolvedValue(queued([8]));
+    pressAgain();
+    expect(asked()).toBe(2);
+    await vi.waitFor(() => expect(heldAgain()).toBe(true));
+    heard.listener([listed(8, "succeeded")] as never[], taskReadsSoFar() + 1);
+  });
+
+  it("is enabled again where the computer refused, and where it queued nothing", async () => {
+    openGroup("web");
+    vi.mocked(api).mockRejectedValueOnce(new Error("No such group."));
+    pressAgain();
+    await vi.waitFor(() => expect(heldAgain()).toBe(false));
+    vi.mocked(api).mockResolvedValueOnce({ tasks: [], skipped: [], before: {} });
+    pressAgain();
+    await vi.waitFor(() => expect(asked()).toBe(2));
+    await vi.waitFor(() => expect(heldAgain()).toBe(false));
+  });
+
+  it("is disabled for a group without a project, as before", () => {
+    state.groups = [{ ...web, projects: [] }];
+    openGroup("web");
+    expect(heldAgain()).toBe(true);
   });
 });
 

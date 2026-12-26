@@ -148,7 +148,11 @@ export async function requestProject(path: string): Promise<string | null> {
     await loadProjects();
     // The computer added it and could not write the settings that say so: it is there all the same, as the desktop says it, so
     // what failed is said and it is opened.
-    if (!(error instanceof ApiError && error.code === "settingsNotSaved")) return messageOf(error);
+    if (!(error instanceof ApiError && error.code === "settingsNotSaved")) {
+      // The row that the button would have made does not come: the place of the button is none of a row that comes later.
+      forgetDrop("project:" + path);
+      return messageOf(error);
+    }
     showError(messageOf(error));
     if (environment === state.environment) openProject(path);
     return null;

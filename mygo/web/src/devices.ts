@@ -112,7 +112,8 @@ export async function revokeDevice(device: Device): Promise<void> {
   const devices = state.devices ?? [];
   const name = deviceName(device);
   const own = endsThisConnection(device, devices);
-  const body = tf("webDeviceRevokeBody", { device: name });
+  // Where the connection of this page is among what is revoked, the confirmation says so: the page cannot go on after it.
+  const body = tf(own ? "webDeviceRevokeThisBody" : "webDeviceRevokeBody", { device: name });
   if (!(await confirmDlg(t("webDeviceRevokeTitle"), body, t("webDeviceRevoke"), true))) return;
   let revoked: string[];
   // The stream of the events ends before the answer, where the connection of this page is among what is revoked.

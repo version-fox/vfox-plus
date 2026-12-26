@@ -118,6 +118,21 @@ describe("the style sheet", () => {
     expect(of(".state h2")["max-width"]).toBe("100%");
   });
 
+  // The buttons of a state come in on turns of their own (ui.ts: stateBlock), each in a box that is what rises. The box must add nothing to the row of the
+  // buttons: they wrap, are centred and are spaced as they were when they were its children, and each has the size that it had. A real Chrome laid
+  // the row out both ways at six widths with no difference in the box of any button, and a margin on the box showed in all of them.
+  it("holds each button of a state in a box that is a flex container with nothing of its own, so that the row is laid out as it was", () => {
+    expect(of(".stateactions")).toEqual({ display: "flex", "flex-wrap": "wrap", "justify-content": "center", gap: "8px", "margin-top": "8px" });
+    // As a flex container it holds the button as a flex item, which no line of text, whatever its size, adds room round: it has the size of the
+    // button, which fills it. It has no margin, padding, border, size or flex of its own, in any width of the window.
+    expect(of(".stateaction")).toEqual({ display: "flex" });
+    const asked = rules.filter((rule) => rule.selectors.some((selector) => /stateaction\b/.test(selector) && !/stateactions/.test(selector)));
+    expect(asked).toHaveLength(1);
+    expect(asked[0].media).toBe("");
+    // Nothing else of the sheet reaches into the row or its boxes, as it would to the buttons that were its children.
+    expect(rules.filter((rule) => rule.selectors.some((selector) => /stateactions?\s*[>+~ ]/.test(selector)))).toEqual([]);
+  });
+
   it("scrolls a menu that is taller than its room, without scrolling the page behind", () => {
     expect(of(".menu")).toMatchObject({ overflow: "hidden auto", "overscroll-behavior": "contain" });
   });

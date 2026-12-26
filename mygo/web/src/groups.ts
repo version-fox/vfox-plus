@@ -21,18 +21,21 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, messageOf, showError, snack, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
+import { countedText } from "./count-text";
 import { loadGroups, onTasks, reloadProjects } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn } from "./i18n";
 import { flip } from "./motion";
 import { openMenu, openSheet } from "./overlay";
-import { findProject } from "./project-model";
-import { dropFrom } from "./project-motion";
+import { useRequest } from "./project-actions";
+import { findProject, namesApart } from "./project-model";
+import { dropFrom, forgetDrop } from "./project-motion";
 import { renderNow, update } from "./render";
+import { navigate } from "./router";
 import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { state } from "./state";
-import { cancelTask, isActive, runTask } from "./tasks";
+import { cancelTask, endedIn, queued, queueTask, type Queued } from "./tasks";
 import { groupHeader, icon, named, projectTile, tag } from "./ui";
 
 /** The groups of the environment that is shown. */
@@ -43,12 +46,20 @@ export function groupOfProject(path: string): string {
   return groupsShown().find((group) => group.projects.some((member) => member.path === path))?.name ?? "";
 }
 
-/** What a group holds, in a line: its projects and the versions that it keeps. */
-export function groupSummary(group: Group): string {
+/** How many projects a group holds, in words: the count of the line of the group, which rolls as projects join the group and leave it. */
+const groupProjects = (group: Group): string => tn("projectGroupOne", "projectGroupMany", group.projects.length);
+
+/** The versions that a group keeps, as the line of the group says them after its count (" · nodejs 22, java 21"), and nothing where it keeps none. */
+function groupKept(group: Group): string {
   const versions = Object.keys(group.versions)
     .sort()
     .map((sdk) => sdk + " " + group.versions[sdk]);
-  return [tn("projectGroupOne", "projectGroupMany", group.projects.length), ...(versions.length ? [versions.join(", ")] : [])].join(" · ");
+  return versions.length ? " · " + versions.join(t("listSeparator")) : "";
+}
+
+/** What a group holds, in a line: its projects and the versions that it keeps. */
+export function groupSummary(group: Group): string {
+  return groupProjects(group) + groupKept(group);
 }
 
 /** Why a project of a group cannot take its versions, in words, "" where it can. */
@@ -96,6 +107,21 @@ const removeMember = (path: string) => change("/api/groups/members?path=" + enco
 
 const projectName = (path: string): string => state.projects?.projects.find((project) => project.path === path)?.name ?? path.replace(/[/\\]+$/, "").split(/[/\\]/).pop() ?? path;
 
+/**
+ * The name of the project in the folder among the projects of a group, whose members are given: its own, and where another project of the
+ * group is called the same, the folders that tell them apart (`app · a`, `app · b`; project-model.ts: namesApart), as the desktop names it
+ * (mygo/ui/groups.go: nameAmong). A message that says what became of a project is read beside the list of its group, which has both of
+ * them, so that the bare name of one would read as the other. A name that no other of the group has stays bare, and a project that is not
+ * among the members has the name that it is known by (`fallback`).
+ */
+function nameAmong(members: GroupMember[], path: string, fallback = projectName(path)): string {
+  const at = members.findIndex((member) => member.path === path);
+  return at >= 0 ? namesApart(members)[at] : fallback;
+}
+
+/** The members of the group of that name, as the page has them now. */
+const membersOf = (group: string): GroupMember[] => groupsShown().find((one) => one.name === group)?.projects ?? [];
+
 /** Says what a refusal was, in a message. */
 function say(refusal: string | null): boolean {
   if (refusal !== null) showError(refusal);
@@ -105,15 +131,22 @@ function say(refusal: string | null): boolean {
 /** Takes the project out of its group, and says so with the button that puts it back. */
 export async function leaveGroup(path: string): Promise<void> {
   const from = groupOfProject(path);
+  // The project is named among the projects of the group as they were, which it was one of: the groups that the computer answers with do not have it.
+  const held = membersOf(from);
   if (!from || !say(await removeMember(path))) return;
-  snack(tf("projectGroupLeft", { project: projectName(path), group: from }), t("actionUndo"), () => void addMember(from, path).then(say), false, true);
+  snack(tf("projectGroupLeft", { project: nameAmong(held, path), group: from }), t("actionUndo"), () => void addMember(from, path).then(say), false, true);
 }
 
 /** Puts the project in the group, and says so with the button that puts it back where it was. */
 export async function joinGroup(name: string, path: string): Promise<void> {
   const from = groupOfProject(path);
-  if (!say(await addMember(name, path))) return;
-  const project = projectName(path);
+  if (!say(await addMember(name, path))) {
+    // The row that the menu would have flown in does not come: the place of its button is none of a row that comes later.
+    forgetDrop("member:" + path);
+    return;
+  }
+  // The project is named among the projects of the group as the computer answered them, which has it.
+  const project = nameAmong(membersOf(name), path);
   snack(
     from ? tf("projectGroupMoved", { project, from, group: name }) : tf("projectGroupJoined", { project, group: name }),
     t("actionUndo"),
@@ -146,38 +179,79 @@ export async function deleteGroup(name: string): Promise<void> {
 // ---- using a version in the group ----
 
 /** A change of a version of a group, whose tasks have not all ended. */
-interface Pending {
+interface Pending extends Queued {
   environment: string;
   group: string;
   sdk: string;
   version: string;
-  tasks: number[];
+  /** What each queued project used before, by its folder: "" for none. A project that is not here was not read, and Undo leaves it. */
   before: Record<string, string>;
+  /** The projects of `before` that used the version without creating a symlink. */
+  unlink: Record<string, true>;
+  /** The version that the group held for the plugin before, "" where it held none. */
+  remembered: string;
 }
 
 const pending: Pending[] = [];
+
+// The changes of a version that were asked for of the computer, which has not answered yet.
+const asking: { environment: string; group: string }[] = [];
+
+/** Whether the group has a version being changed: the computer is asked to, or the tasks that it queued have not all ended. */
+export function changing(group: string): boolean {
+  const mine = (one: { environment: string; group: string }) => one.group === group && one.environment === state.environment;
+  return asking.some(mine) || pending.some(mine);
+}
 
 /**
  * Uses a version of a plugin in every project of the group that can take it, as a task for each, and says what it queued with
  * the button that cancels what has not run; what it did, once the tasks have ended, with the button that undoes it.
  */
 export async function useInGroup(group: string, sdk: string, version: string): Promise<string | null> {
-  const environment = state.environment;
+  // The sheet shows that the group is busy from the moment that it is asked, not from the moment that the computer answers.
+  const asked = { environment: state.environment, group };
+  asking.push(asked);
+  update();
+  try {
+    return await queueUse(asked.environment, group, sdk, version);
+  } finally {
+    asking.splice(asking.indexOf(asked), 1);
+    update();
+  }
+}
+
+async function queueUse(environment: string, group: string, sdk: string, version: string): Promise<string | null> {
   let use: GroupUse;
   try {
     use = (await api("/api/groups/use", { method: "POST", body: JSON.stringify({ name: group, sdk, version }) })) as GroupUse;
   } catch (error) {
     return messageOf(error);
   }
+  // The change is noted as it stands when the computer answered it: a list of the tasks that is asked for from now on is asked for after they exist.
+  const change = queued((use.tasks ?? []).map((task) => task.id));
   void loadGroups();
   if (environment !== state.environment) return null;
   if (use.skipped?.length) {
-    const left = use.skipped.map((one) => tf("projectGroupSkip", { name: one.name, reason: problemText(one) })).join("; ");
+    // Each is named among the projects of the group, which has them all: two of one name are told apart by where they are. The reasons
+    // are sentences, which the separator of the language follows: they lose their full stop in a list (as on the desktop).
+    const held = membersOf(group);
+    const left = use.skipped
+      .map((one) => tf("projectGroupSkip", { name: nameAmong(held, one.path, one.name), reason: problemText(one).replace(/[.。]+$/, "") }))
+      .join(t("listSeparator"));
     showError(tf("projectGroupSkipped", { list: left }));
   }
   const tasks = use.tasks ?? [];
   if (!tasks.length) return null;
-  pending.push({ environment, group, sdk, version, tasks: tasks.map((task) => task.id), before: use.before ?? {} });
+  pending.push({
+    environment,
+    group,
+    sdk,
+    version,
+    ...change,
+    before: use.before ?? {},
+    unlink: use.unlink ?? {},
+    remembered: use.remembered ?? "",
+  });
   snack(
     tn("projectGroupUsingOne", "projectGroupUsingMany", tasks.length, { sdk, version }),
     t("cancel"),
@@ -189,11 +263,11 @@ export async function useInGroup(group: string, sdk: string, version: string): P
 }
 
 // What the tasks of a change of the group say once they all ended: the Undo of what was done.
-onTasks((tasks) => {
+onTasks((tasks, read) => {
   for (let at = pending.length - 1; at >= 0; at--) {
     const one = pending[at];
-    const mine = tasks.filter((task) => one.tasks.includes(task.id));
-    if (mine.some((task) => isActive(task))) continue;
+    const mine = endedIn(one, tasks, read);
+    if (!mine) continue;
     pending.splice(at, 1);
     const done = mine.filter((task) => task.status === "succeeded" && task.path);
     if (!done.length || one.environment !== state.environment) continue;
@@ -208,26 +282,152 @@ onTasks((tasks) => {
   }
 });
 
-// Has each project use what it used before, unless its file asks for something else by now: the files of the projects are read
-// anew first, as they change by hand, too. A project that used nothing has the tool taken out again.
+/**
+ * What the file of a project asks for of a plugin, as the desktop reads it (`askedFor` of mygo/state/groups.go): the version that the file writes,
+ * "" where it asks for none, and null where nothing is known of it. That is a project that the page does not list, one whose file cannot be read,
+ * and one that the computer is still reading, which shows no tools yet or those of the reading before: nothing says that it still asks for what
+ * the change set (the desktop has no such state, as it waits for its reading). A version that another version file asks for, such as an .nvmrc,
+ * is none that `vfox use --project` writes and is not counted (its row is `legacy`), so that a project whose .vfox.toml no longer names the plugin
+ * asks for none, whatever its .nvmrc says. The plugin is told by its name whatever the case, and where more than one row names it the last counts,
+ * as it does there.
+ */
+function askedFor(project: Project | undefined, sdk: string): string | null {
+  if (!project || project.error || project.loading) return null;
+  let version = "";
+  for (const tool of project.tools) if (!tool.legacy && tool.sdk.toLowerCase() === sdk.toLowerCase()) version = tool.required;
+  return version;
+}
+
+/** A project that the computer refused to put back, and what it said of it, in the language of the page. */
+interface Refused {
+  path: string;
+  message: string;
+}
+
+// What the computer refused with, as it stands in a list: on one line, as the snack bar keeps the line breaks of what it shows, which would cut
+// the list in pieces, and without its full stop, as the sentences of a list lose theirs (the Undo of a plan and the projects that a use left
+// out are said so, too).
+const asReason = (message: string): string => message.split(/\s+/).filter(Boolean).join(" ").replace(/[.。]+$/, "");
+
+/** How many of the projects that an undo left as they are one kind of them lists, as the desktop does and as many as the Undo of a plan lists. */
+const MAX_LISTED = 4;
+
+// The first of what a kind lists, and, where there are more, how many more, as the last item of the list: a group holds as many projects as the person
+// put in it, and the message stays until it is closed.
+function listed(items: string[]): string {
+  const shown = items.slice(0, MAX_LISTED);
+  if (items.length > MAX_LISTED) shown.push(tf("groupUndoMore", { count: items.length - MAX_LISTED }));
+  return shown.join(t("listSeparator"));
+}
+
+/**
+ * Says which projects the undo of a change of a group left as they are, and why, as the desktop does (`undoProjectsText` of mygo/ui/parts.go): those
+ * whose version before the change was not read, those that were changed since, and those that the computer refused to put back, for the version that
+ * their file held before is none that vfox takes (`22.*`), which the desktop says as a line of its own, too. Each kind is a line, in this order, and the
+ * lines are those of one message (the snack bar keeps its line breaks). A refusal is said as the Undo of a plan says a command that it left as it is,
+ * the project for the command and what the computer said for the reason, in the words of the page. The projects are told apart by the folders that tell
+ * them apart among all that the message names, which is one reading of the three lists, so that two projects of one name, of whatever kinds, are not all
+ * left as the same "app". Nothing is said where there is none.
+ */
+function undoProjectsText(unknown: string[], changed: string[], refused: Refused[]): string {
+  const names = namesOf([...unknown, ...changed, ...refused.map((one) => one.path)]);
+  const list = (from: number, to: number) => listed(names.slice(from, to));
+  const lines: string[] = [];
+  if (unknown.length) lines.push(tf("undoUnknown", { projects: list(0, unknown.length) }));
+  if (changed.length) lines.push(tf("undoChangedProjects", { projects: list(unknown.length, unknown.length + changed.length) }));
+  if (refused.length) {
+    const skipped = refused.map((one, at) => tf("planUndoSkip", { line: names[unknown.length + changed.length + at], reason: asReason(one.message) }));
+    lines.push(tf("planUndoSkipped", { list: listed(skipped) }));
+  }
+  return lines.join("\n");
+}
+
+// What an undo says once it is done, and whether the person has to see it, so that it stays until it is dismissed.
+interface Ending {
+  text: string;
+  stays: boolean;
+}
+
+// Puts back what the change did, on the two guards that the desktop's undo has (`state.UndoGroupUse`, mygo/state/groups.go), which these are the
+// same as: each project uses what it used before, with the option that it had, only while its file still asks for the version that the change
+// set (the files of the projects are read anew first, as they change by hand, on another device and by a later change of the group, too), and
+// the group holds the version that it held only while it still holds the one that the change gave it (`restoreVersion`). So the undo of an
+// older change does not overwrite a later one. A project that used nothing has the tool taken out again. Three kinds of project are left as they
+// are, and the message says which (`undoProjectsText`): one that the computer did not read before the change, as nothing is known of what it
+// used (putting back none would take away a version that may be there), one that was changed since, whose file asks for another version by
+// now, or none, or cannot be read (`askedFor`), and one that the computer refused to put back. The tasks that it queues are shown on the page of
+// the tasks, as on the desktop, before that is said.
+//
+// The press is answered at once, as the reading of the projects takes a while for a group, and for an environment over a network, and the snack bar
+// that offered the Undo is gone: "Undoing…" is there until the undo is done, and what it ends with takes its place, said after that is taken away,
+// and nothing is left of it on any way out (a read that failed, a switch of the environment, no word to say). A switch of the environment takes it
+// away at once, as it does the Undo that was offered there.
 async function undoGroupUse(one: Pending, paths: string[]): Promise<void> {
+  const running = snack(t("undoRunning"), undefined, undefined, true, true);
+  let ending: Ending | null = null;
+  try {
+    ending = await putBackGroupUse(one, paths);
+  } finally {
+    running();
+  }
+  if (ending) snack(ending.text, undefined, undefined, ending.stays);
+}
+
+async function putBackGroupUse(one: Pending, paths: string[]): Promise<Ending | null> {
   const environment = state.environment;
   const read = await reloadProjects();
-  if (environment !== state.environment) return;
-  if (!read) {
-    snack(t("undoUnchecked"));
-    return;
-  }
-  let undone = 0;
+  if (environment !== state.environment) return null;
+  if (!read) return { text: t("undoUnchecked"), stays: false };
+  const unknown: string[] = [];
+  const changed: string[] = [];
+  const putBack: string[] = [];
   for (const path of paths) {
-    const project: Project | undefined = findProject(read, path);
-    const tool = project?.tools.find((entry) => entry.sdk === one.sdk);
-    if (!project || project.error || tool?.required !== one.version) continue;
-    const before = one.before[path];
-    const request: RunRequest = before ? { operation: "use", sdk: one.sdk, version: before, scope: "project", path } : { operation: "unuse", sdk: one.sdk, scope: "project", path };
-    if (await runTask(request)) undone++;
+    if (!Object.prototype.hasOwnProperty.call(one.before, path)) {
+      unknown.push(path);
+      continue;
+    }
+    // A project that is not known to ask for the version that the change set is left as it is, as one that asks for another or for none.
+    (askedFor(findProject(read, path), one.sdk) === one.version ? putBack : changed).push(path);
   }
-  if (!undone) snack(t("undoChangedSince"));
+  // How many tasks the computer took, and which it refused, with what it said (a red banner that goes by itself would be too little for a project that
+  // is left as it was): a task that was refused is none that the page of the tasks could show, and the project is named in what is said at the end.
+  let taken = 0;
+  const refused: Refused[] = [];
+  for (const path of putBack) {
+    const before = one.before[path];
+    const request: RunRequest = before ? useRequest(path, one.sdk, before, one.unlink[path] === true) : { operation: "unuse", sdk: one.sdk, scope: "project", path };
+    const refusal = await queueTask(request);
+    if (refusal === null) taken++;
+    else refused.push({ path, message: refusal });
+  }
+  // What was put back is on the page of the tasks, as the desktop shows it (`a.navigate(destTasks)` of mygo/ui/groups.go), and before what was
+  // left as it is is said, so that this stays on that page. Where no task was queued, as where every project was left as it is, the page stays.
+  if (taken) navigate({ page: "tasks" });
+  await restoreVersion(one);
+  // What was left as it is is said whatever else was put back, and the person has to see which, so that the message stays until it is
+  // dismissed (the desktop keeps it, too, after the tasks that it queued).
+  const left = undoProjectsText(unknown, changed, refused);
+  return left ? { text: left, stays: true } : null;
+}
+
+/** The names of the projects of these folders, which tells two projects of one name apart by where they are (`app · a`, `app · b`). */
+const namesOf = (paths: string[]): string[] => namesApart(paths.map((path) => ({ path, name: projectName(path) })));
+
+// Has the group hold the version that it held before the change, "" for none, where it holds the one that the change gave it: a later
+// change of it is not undone with this one. The computer replaces all the versions of the group at once, so the others are sent as the
+// group holds them now, read anew.
+//
+// That is a known trade-off: the group is read and then written as two requests, where the desktop's undo changes it in one step under the
+// lock of the groups, so that a change of another plugin of the group by another device between the two is written over. The window is the
+// one round trip of the write, since the group was read just now, and the check that it still holds the version of the change narrows it:
+// a change of this plugin, which is the one that matters to this undo, is not written over. A route that takes the one version and changes
+// it under the lock would close it, and a window that small does not call for a route of its own.
+async function restoreVersion(one: Pending): Promise<void> {
+  if (one.remembered === one.version) return;
+  const environment = state.environment;
+  const group = (await loadGroups())?.find((entry) => entry.name === one.group);
+  if (environment !== state.environment || !group || group.versions[one.sdk] !== one.version) return;
+  say(await change("/api/groups/versions", "PUT", { name: one.group, versions: { ...group.versions, [one.sdk]: one.remembered } }));
 }
 
 // ---- the page of the projects ----
@@ -268,7 +468,7 @@ function forgetSheetRows(): void {
 const groupRow = (group: Group) => html`<div class="item linkrow" data-group=${group.name}>
   <button type="button" class="rowopen" aria-label=${group.name + ", " + groupSummary(group)} @click=${() => openGroup(group.name)}></button>
   <span class="icon-tile">${icon("workspaces")}</span>
-  <span class="grow"><b>${group.name}</b><span class="muted t-body">${groupSummary(group)}</span></span>
+  <span class="grow"><b>${group.name}</b><span class="muted t-body">${countedText(groupProjects(group), group.projects.length)}${groupKept(group)}</span></span>
   ${icon("chevron-right", "sm muted chevron")}
 </div>`;
 
@@ -429,25 +629,31 @@ function versionView(sheet: Sheeted) {
   </form>`;
 }
 
-function memberRow(member: GroupMember) {
+// The row says the folder under the name, which tells two members of one name apart to the eye. What reads the button of the row hears its
+// name and not the row, so that the name of the button tells them apart too (`apart`); the tooltip says what the button does, as every row has it.
+function memberRow(member: GroupMember, apart: string) {
   const problem = problemText(member);
   return html`<div class="item" data-living data-member=${member.path}>
     ${projectTile(member.name)}
     <span class="grow"><b>${member.name}</b>
       <span class="muted t-label pathline" title=${member.path}>${member.path}</span>
       ${problem ? html`<span class="bad t-body">${problem}</span>` : nothing}</span>
-    <button type="button" class="iconbtn sm" data-leave=${member.path} aria-label=${named(t("projectGroupRemoveMember"), member.name)} title=${t("projectGroupRemoveMember")}
+    <button type="button" class="iconbtn sm" data-leave=${member.path} aria-label=${named(t("projectGroupRemoveMember"), apart)} title=${t("projectGroupRemoveMember")}
       @click=${() => void leaveGroup(member.path)}>${icon("folder-off", "sm")}</button>
   </div>`;
 }
 
-// A version that a group keeps, which is used again for its projects.
+// A version that a group keeps, which is used again for its projects. Not while the group is being changed: a second press queues the
+// same tasks again, with an Undo of its own that restores nothing, as the first change has put the version there already. The press
+// asks again whether the group is busy, as the button is disabled only once the page is drawn again.
 function versionRow(group: Group, sdk: string) {
   return html`<div class="item" data-version-of=${sdk}>
     <span class="icon-tile">${icon("layers")}</span>
     <span class="grow"><b>${sdk}</b><span class="muted t-body">${group.versions[sdk] ?? ""}</span></span>
-    <button type="button" class="iconbtn sm" data-again=${sdk} aria-label=${named(t("projectGroupUseAgain"), sdk)} title=${t("projectGroupUseAgain")} ?disabled=${!group.projects.length}
-      @click=${() => void useInGroup(group.name, sdk, group.versions[sdk]).then(say)}>${icon("refresh", "sm")}</button>
+    <button type="button" class="iconbtn sm" data-again=${sdk} aria-label=${named(t("projectGroupUseAgain"), sdk)} title=${t("projectGroupUseAgain")} ?disabled=${!group.projects.length || changing(group.name)}
+      @click=${() => {
+        if (!changing(group.name)) void useInGroup(group.name, sdk, group.versions[sdk]).then(say);
+      }}>${icon("refresh", "sm")}</button>
   </div>`;
 }
 
@@ -457,14 +663,17 @@ function groupView(sheet: Sheeted, close: () => void) {
   const free = (state.projects?.projects ?? []).filter((project) => !group.projects.some((member) => member.path === project.path));
   const add = (event: Event) => {
     const button = event.currentTarget as Element;
+    // Two folders of one name (`~/a/app`, `~/b/app`) are told apart by where they are, which the label says and the key is.
+    const names = namesApart(free);
     return openMenu(
       button,
-      free.map((project) => {
+      free.map((project, at) => {
         const other = groupOfProject(project.path);
         return {
           id: "member-add",
+          key: project.path,
           icon: "folder-code",
-          label: other ? tf("projectGroupAddFrom", { name: project.name, group: other }) : project.name,
+          label: other ? tf("projectGroupAddFrom", { name: names[at], group: other }) : names[at],
           // The member that this makes flies into its place in the list from the button that opened the menu.
           onclick: () => {
             dropFrom("member:" + project.path, button);
@@ -477,7 +686,10 @@ function groupView(sheet: Sheeted, close: () => void) {
   const versions = Object.keys(group.versions).sort();
   // The rows are drawn for each drawing of the sheet, whether or not the list that holds them is: what a list does not hold any more folds
   // away in it, and the line that says there is none grows in as the last of them goes, the other way round as the first one comes.
-  const members = foldingList(memberRows, group.projects, (member) => member.path, (member) => memberRow(member));
+  // A member that is leaving is no more among the others: it is named as it is known by.
+  const names = namesApart(group.projects);
+  const apart = new Map(group.projects.map((member, at) => [member.path, names[at]]));
+  const members = foldingList(memberRows, group.projects, (member) => member.path, (member) => memberRow(member, apart.get(member.path) ?? member.name));
   const kept = foldingList(versionRows, versions, (sdk) => sdk, (sdk) => versionRow(group, sdk));
   const empty = foldingList(emptyRows, group.projects.length ? [] : ["empty"], (one) => one, () => html`<p class="t-body muted">${t("projectGroupEmpty")}</p>`);
   return html`<div class="row">

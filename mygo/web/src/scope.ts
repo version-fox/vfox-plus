@@ -22,7 +22,7 @@ export const LOCAL = "local";
 
 // The calls about vfox, which every environment has under its own route (mygo/pair/environments.go, which scope.test.ts
 // reads so that a route that is added there is not forgotten here).
-const SCOPED = /^\/api\/(inventory|doctor|doctor\/ignore|plugins|settings|config|storage|projects|projects\/install|groups|groups\/members|groups\/use|plan|plan\/apply|plan\/cancel|plan\/undo|scene|system|shells|notices|vfox\/installer)$/;
+const SCOPED = /^\/api\/(inventory|doctor|doctor\/ignore|plugins|settings|config|storage|projects|projects\/install|groups|groups\/members|groups\/use|groups\/versions|plan|plan\/apply|plan\/cancel|plan\/undo|scene|system|shells|notices|vfox\/installer)$/;
 
 // The finished tasks are forgotten, and given back, in every environment, as the list that the page shows is of all.
 const EVERYWHERE = new Set(["/api/tasks/finished", "/api/tasks/finished/restore"]);

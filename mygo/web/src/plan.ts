@@ -21,7 +21,7 @@
 import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, messageOf, showError, snack, type Plan, type PlanEntry, type PlanRun, type Task } from "./api";
+import { api, messageOf, showError, snack, type Plan, type PlanEntry, type PlanRun, type PlanSkipped, type PlanUndo } from "./api";
 import { loadTasks, onTasks } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf, tn, type Key } from "./i18n";
@@ -30,7 +30,7 @@ import { watchSheet } from "./plan-motion";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
-import { isActive } from "./tasks";
+import { endedIn, queued, type Queued } from "./tasks";
 import { groupHeader, icon } from "./ui";
 
 // ---- the plugins that are picked in the registry ----
@@ -96,10 +96,9 @@ export const previewPlan = (entries: PlanEntry[]) => api("/api/plan", { method: 
 // ---- applying it ----
 
 /** A plan that was applied, whose tasks have not all ended. */
-interface Pending {
+interface Pending extends Queued {
   environment: string;
   id: string;
-  tasks: number[];
 }
 
 const pending: Pending[] = [];
@@ -113,10 +112,12 @@ export async function applyPlan(entries: PlanEntry[]): Promise<string | null> {
   } catch (error) {
     return messageOf(error);
   }
+  const tasks = run.tasks ?? [];
+  // The change is noted as it stands when the computer answered it, before the page asks for the list that follows.
+  const change = queued(tasks.map((task) => task.id));
   void loadTasks();
   if (environment !== state.environment) return null;
-  const tasks = run.tasks ?? [];
-  pending.push({ environment, id: run.id, tasks: tasks.map((task) => task.id) });
+  pending.push({ environment, id: run.id, ...change });
   picked = [];
   navigate({ page: "tasks" });
   snack(tn("planQueuedOne", "planQueuedMany", tasks.length), t("cancel"), () => void cancelRun(run.id), false, true);
@@ -132,10 +133,40 @@ async function cancelRun(id: string): Promise<void> {
   void loadTasks();
 }
 
+// Why the undo of a plan leaves a task as it is: in the words of the page for what the computer could not tell, and in vfox's own for a
+// name that it does not take. A reason that this page does not know, from a computer that is newer, is said as the computer says it;
+// where it says none, what fits any is that what was there before is not known. The words of vfox come on one line, as they stand in a
+// list, and the snack bar keeps the line breaks of what it shows (white-space: pre-line), which would cut the list of the tasks in
+// pieces; where nothing is left of them but blanks, they are none (the phone does the same).
+function skippedReason(one: PlanSkipped): string {
+  if (one.reason === "unknown") return t("planUndoSkipUnknown");
+  if (one.reason === "ambiguous") return t("planUndoSkipAmbiguous");
+  const message = (one.message ?? "").split(/\s+/).filter(Boolean).join(" ");
+  return message || t("planUndoSkipUnknown");
+}
+
+/**
+ * How many of the commands that an Undo left as they are its message lists: the first four, and then how many more there are. The
+ * message stays until it is dismissed, so that a list of every command would grow taller than a window (the phone measured 892 dp for
+ * eight, at the narrowest window and the largest text). The desktop and the phone list the same four.
+ */
+const MAX_SKIPPED_LISTED = 4;
+
 async function undoRun(id: string): Promise<void> {
   try {
-    const undone = (await api("/api/plan/undo", { method: "POST", body: JSON.stringify({ id }) })) as { tasks?: Task[] };
-    if (!undone.tasks?.length) snack(t("planUndoneNothing"));
+    const undone = (await api("/api/plan/undo", { method: "POST", body: JSON.stringify({ id }) })) as PlanUndo;
+    const skipped = undone.skipped ?? [];
+    if (skipped.length) {
+      // What the computer cannot tell it leaves as it is, as a wrong guess would take away what the person had; the person has to see
+      // which, so that the message stays until it is dismissed (the desktop keeps it, too), also where the others are taken back. Past
+      // the first MAX_SKIPPED_LISTED, one more item says how many there are, in the list as the others are (with the same separator).
+      const listed = skipped.slice(0, MAX_SKIPPED_LISTED).map((one) => tf("planUndoSkip", { line: one.line, reason: skippedReason(one) }));
+      if (skipped.length > MAX_SKIPPED_LISTED) listed.push(tf("planUndoSkipMore", { count: skipped.length - MAX_SKIPPED_LISTED }));
+      const list = listed.join(t("listSeparator"));
+      snack(tf("planUndoSkipped", { list }), undefined, undefined, true);
+    } else if (!undone.tasks?.length) {
+      snack(t("planUndoneNothing"));
+    }
   } catch (error) {
     showError(messageOf(error));
   }
@@ -143,11 +174,11 @@ async function undoRun(id: string): Promise<void> {
 }
 
 // What the tasks of a plan say once they all ended: the Undo of what was done.
-onTasks((tasks) => {
+onTasks((tasks, read) => {
   for (let at = pending.length - 1; at >= 0; at--) {
     const one = pending[at];
-    const mine = tasks.filter((task) => one.tasks.includes(task.id));
-    if (mine.some((task) => isActive(task))) continue;
+    const mine = endedIn(one, tasks, read);
+    if (!mine) continue;
     pending.splice(at, 1);
     const done = mine.filter((task) => task.status === "succeeded").length;
     if (!done || one.environment !== state.environment) continue;
@@ -257,7 +288,7 @@ export function planBody(plan: Plan) {
           plan.versions.map((one) => {
             const name = one.sdk + "@" + one.version;
             const text = one.alias ? tf("planVersionAlias", { name, version: one.alias }) : one.installed ? tf("planVersionHave", { name }) : tf("planVersionInstall", { name });
-            const by = one.usedBy?.length ? " " + tf("planUsedBy", { projects: one.usedBy.map(projectName).join(", ") }) : "";
+            const by = one.usedBy?.length ? " " + tf("planUsedBy", { projects: one.usedBy.map(projectName).join(t("listSeparator")) }) : "";
             return line("version:" + name, text + by);
           }),
         )

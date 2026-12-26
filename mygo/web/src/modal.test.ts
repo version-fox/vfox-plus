@@ -135,14 +135,38 @@ describe("a sheet", () => {
 });
 
 describe("the keys of a menu", () => {
+  // The button that opens the menu, as far as the menu asks of it.
+  const anchor = { getBoundingClientRect: () => ({ top: 0, bottom: 40, left: 0, right: 40 }), setAttribute: () => {}, focus: () => {} } as unknown as Element;
+
   it("are not those of an input method that composes", () => {
     const menu = on.page.getElementById("menu")!;
-    openMenu({ getBoundingClientRect: () => ({ top: 0, bottom: 40, left: 0, right: 40 }), setAttribute: () => {}, focus: () => {} } as unknown as Element, []);
+    openMenu(anchor, []);
     vi.advanceTimersByTime(0);
     on.page.press("Escape", { isComposing: true });
     expect(menu.classes.has("open")).toBe(true);
     on.page.press("Escape");
     expect(menu.classes.has("open")).toBe(false);
+  });
+
+  // "Add project" of the sheet of a group opens a menu over the sheet. The listener of the sheet is older than that of the menu, so it heard
+  // the key first, saw no confirmation, and closed the sheet too: the menu was never the only thing that Escape closed.
+  it("of a menu over a sheet close the menu with the first Escape, and the sheet with the next", () => {
+    const menu = on.page.getElementById("menu")!;
+    openSheet({ title: () => "web", body: () => "" });
+    openMenu(anchor, []);
+    vi.advanceTimersByTime(0);
+    on.page.press("Escape");
+    expect([menu.classes.has("open"), sheetOpen()]).toEqual([false, true]);
+    on.page.press("Escape");
+    expect(sheetOpen()).toBe(false);
+  });
+
+  it("of a sheet leave the sheet open for an Escape that something else took", () => {
+    openSheet({ title: () => "web", body: () => "" });
+    on.page.press("Escape", { defaultPrevented: true });
+    expect(sheetOpen()).toBe(true);
+    on.page.press("Escape");
+    expect(sheetOpen()).toBe(false);
   });
 });
 

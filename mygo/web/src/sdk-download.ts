@@ -163,7 +163,7 @@ function list(detail: DetailState) {
           ? html`<button type="button" class="btn showmore" id="showMore" @click=${() => {
               detail.limit += 400;
               update();
-            }}>${tf("showMore", { n: rows.length - shown.length })}</button>`
+            }}>${countedText(tf("showMore", { n: rows.length - shown.length }), rows.length - shown.length)}</button>`
           : nothing}`
       : html`<div id="vList">${stateBlock({ icon: "search-off", title: t("noMatch") })}</div>`}`;
 }

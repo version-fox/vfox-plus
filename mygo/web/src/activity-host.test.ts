@@ -34,6 +34,7 @@ import type { Family } from "./family";
 import { setLang, t } from "./i18n";
 import { AWAY, RhythmMemory } from "./rhythm-memory";
 import type { Parcel, Pipeline } from "./scene";
+import { forgetMotionQuery } from "./transition";
 
 // What draws the picture is not the matter here.
 vi.mock("./activity-draw", () => ({ drawActivity: vi.fn() }));
@@ -199,12 +200,28 @@ afterEach(() => {
   // A window that a test left without the focus has it back, for the next.
   browser.window.dispatchEvent({ type: "focus" });
   browser.reduced.on = false;
+  forgetMotionQuery();
   vi.useRealTimers();
   vi.mocked(drawActivity).mockClear();
   setLang("en");
 });
 
 describe("the picture of the work that the computer runs", () => {
+  // Every channel of a picture asks whether motion is reduced at each of its frames, and the browser parses a query and makes an object of
+  // it for each ask: the query is made once, and what it says is read from it.
+  it("puts the question of less motion to the browser once over a hundred frames, and not at each frame", () => {
+    const asked: string[] = [];
+    vi.stubGlobal("matchMedia", (query: string) => (asked.push(query), browser.window.matchMedia(query)));
+    forgetMotionQuery();
+    show("uninstall", running());
+    // What the picture asked as it was made is no frame of it.
+    asked.length = 0;
+    run(5_000);
+    expect(frames().length).toBeGreaterThanOrEqual(100);
+    expect(asked.filter((query) => query.includes("reduce")).length).toBeLessThanOrEqual(1);
+    vi.unstubAllGlobals();
+  });
+
   it("moves as it is shown, and rests after its entrance with no timer and no frame asked for", () => {
     show("uninstall", ended("succeeded"));
     run(10_000);
@@ -352,6 +369,8 @@ describe("the picture of the work that the computer runs", () => {
 
   it("draws nothing that moves with less motion: the ending is shown as it is reached, and no frame is asked for", () => {
     browser.reduced.on = true;
+    // The page asks the browser once, and this stub answers what it is set to at the time: it is asked again for the new answer.
+    forgetMotionQuery();
     const picture = show("uninstall", running());
     run(5_000);
     const before = frames().length;

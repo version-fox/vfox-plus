@@ -215,9 +215,9 @@ function blockContent(e: Environment, vfox: VfoxStatus | undefined, availability
     icon: missing ? "search-off" : "error",
     title: tf(missing ? "envNoVfoxTitle" : "envBrokenTitle", { name }),
     body: missing ? t("vfoxMissingBody") : vfox?.error || "",
-    // Where vfox can be installed there, that comes first.
+    // Where vfox can be installed there, that comes first; each comes in on a turn of its own (ui.ts: stateBlock).
     actions: installOffered(vfox, e)
-      ? html`${installButton(vfox!)}<button type="button" class="btn tonal" data-act @click=${retry}>${t("retry")}</button>`
+      ? [installButton(vfox!), html`<button type="button" class="btn tonal" data-act @click=${retry}>${t("retry")}</button>`]
       : action(t("retry"), retry),
   });
 }

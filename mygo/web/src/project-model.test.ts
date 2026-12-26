@@ -23,6 +23,7 @@ import {
   installableTools,
   isInstallable,
   isMissing,
+  namesApart,
   projectsUsing,
   projectState,
   projectsWithTools,
@@ -121,34 +122,40 @@ describe("the state of a project", () => {
     expect(projectState(list.projects[3])).toEqual({ text: "the folder is not there", error: true });
     expect(projectState(project("new", [], { loading: true }))).toEqual({ text: "Loading…", error: false });
     expect(projectState(list.projects[2])).toEqual({ text: "No .vfox.toml", error: false });
-    expect(projectState(list.projects[1])).toEqual({ text: "3 missing", error: true, count: 3 });
-    expect(projectState(list.projects[0])).toEqual({ text: "1 tool", error: false });
-    expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }]))).toEqual({ text: "2 tools", error: false });
+    expect(projectState(list.projects[1])).toEqual({ text: "3 missing", error: true, count: 3, counts: "missing" });
+    expect(projectState(list.projects[0])).toEqual({ text: "1 tool", error: false, count: 1, counts: "tools" });
+    expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }]))).toEqual({ text: "2 tools", error: false, count: 2, counts: "tools" });
   });
-  // The number of what a project misses is the one that rolls (the desktop's chip does the same, mygo/ui/projects_motion.go), in a line that
-  // has none of the others: the count of the tools that it has is no count of what is wrong, and the words of an error are nobody's number.
-  it("has the number that it counts where it says what is missing, and none in what else it says", () => {
-    expect(projectState(list.projects[1]).count).toBe(3);
-    expect(projectState(project("legacy", [{ ...absent, legacy: true }], { file: false })).count).toBe(1);
-    expect(projectState(list.projects[0]).count).toBeUndefined();
-    expect(projectState(project("two", [fine, { ...fine, sdk: "maven" }])).count).toBeUndefined();
-    expect(projectState(list.projects[2]).count).toBeUndefined();
-    expect(projectState(list.projects[3]).count).toBeUndefined();
-    expect(projectState(project("new", [], { loading: true })).count).toBeUndefined();
+  // The number of what a project misses and the number of the tools that it has are the ones that roll (the desktop's lines do the same,
+  // mygo/ui/projects_motion.go), each in a line of its own that says what it counts: the words of an error, of a load and of a missing file
+  // are nobody's number. A number rolls only into another of what it counts, which `counts` says (projects.ts keys the counter by it).
+  it("has the number that it counts where it says what is missing or how many tools there are, and none in what else it says", () => {
+    expect([projectState(list.projects[1]).count, projectState(list.projects[1]).counts]).toEqual([3, "missing"]);
+    expect([projectState(project("legacy", [{ ...absent, legacy: true }], { file: false })).count]).toEqual([1]);
+    expect([projectState(list.projects[0]).count, projectState(list.projects[0]).counts]).toEqual([1, "tools"]);
+    expect([projectState(project("two", [fine, { ...fine, sdk: "maven" }])).count]).toEqual([2]);
+    // A project that has a file and no tool says that it has none: 0 tools, which is a count as well.
+    expect(projectState(project("empty", [], { file: true }))).toEqual({ text: "0 tools", error: false, count: 0, counts: "tools" });
+    for (const none of [list.projects[2], list.projects[3], project("new", [], { loading: true })]) {
+      const state = projectState(none);
+      expect([state.count, state.counts], state.text).toEqual([undefined, undefined]);
+    }
   });
   it("has the number in the words that count it, in either language", () => {
     for (const lang of ["en", "zh"] as const) {
       setLang(lang);
-      const { text, count } = projectState(list.projects[1]);
-      expect(text, lang).toContain(String(count));
-      expect(count).toBe(3);
+      for (const [one, counted] of [[list.projects[1], 3], [list.projects[0], 1], [project("two", [fine, { ...fine, sdk: "maven" }]), 2]] as const) {
+        const { text, count } = projectState(one);
+        expect(count).toBe(counted);
+        expect(text, lang).toContain(String(count));
+      }
     }
   });
   // A folder with a .tool-versions alone has no project file, and what it asks for was said to be none: "No .vfox.toml",
   // while a notice said that one of its versions was missing.
   it("is what version files ask for where there is no .vfox.toml", () => {
     const legacy = project("legacy", [{ ...absent, legacy: true }], { file: false });
-    expect(projectState(legacy)).toEqual({ text: "1 missing", error: true, count: 1 });
+    expect(projectState(legacy)).toEqual({ text: "1 missing", error: true, count: 1, counts: "missing" });
     expect(projectsWithTools({ projects: [legacy], suggestions: [] })).toEqual([legacy]);
   });
   it("is in the language of the page", () => {
@@ -216,5 +223,42 @@ describe("toolTask", () => {
     expect(toolTask([task({ status: "succeeded" })], LOCAL, absent, "/work/app")).toBeUndefined();
     expect(toolTask([task({ sdk: "java" })], LOCAL, absent, "/work/app")).toBeUndefined();
     expect(toolTask([task({ operation: "uninstall" })], LOCAL, absent, "/work/app")).toBeUndefined();
+  });
+});
+
+describe("the names that tell the projects of a list apart", () => {
+  const at = (...paths: string[]) => namesApart(paths.map((path) => ({ path, name: path.replace(/[/\\]+$/, "").split(/[/\\]/).pop()! })));
+
+  it("are the names of the projects, in their order, where no two have the same", () => {
+    expect(at("/work/app", "/work/web", "/home/me/docs")).toEqual(["app", "web", "docs"]);
+    expect(at()).toEqual([]);
+  });
+
+  it("have the folder that holds each of two projects of one name after it", () => {
+    expect(at("/home/a/app", "/home/b/app", "/home/a/web")).toEqual(["app · a", "app · b", "web"]);
+  });
+
+  it("have as many folders as it takes to make the names differ, and no more", () => {
+    expect(at("/x/a/app", "/y/a/app", "/z/b/app")).toEqual(["app · x/a", "app · y/a", "app · z/b"]);
+    // The first folder tells these apart already, so that the second is not said.
+    expect(at("/home/a/app", "/home/b/app", "/srv/c/app")).toEqual(["app · a", "app · b", "app · c"]);
+  });
+
+  it("have a project that is not held by a folder as it is, where the folder of the other is enough to tell them apart", () => {
+    expect(at("/app", "/a/app")).toEqual(["app", "app · a"]);
+  });
+
+  it("have the whole of the folders where none fewer tell the projects apart, as the drives of a computer with Windows are", () => {
+    expect(at("C:\\work\\app", "D:\\work\\app")).toEqual(["app · C:/work", "app · D:/work"]);
+    // One path that ends the other's: the longer is the one with more folders.
+    expect(at("/a/app", "/x/a/app")).toEqual(["app · a", "app · x/a"]);
+  });
+
+  it("tell each set of projects of one name apart on its own", () => {
+    expect(at("/p/a/app", "/p/b/app", "/q/a/web", "/q/b/web", "/q/docs")).toEqual(["app · a", "app · b", "web · a", "web · b", "docs"]);
+  });
+
+  it("ignore a separator at the end of a folder", () => {
+    expect(at("/home/a/app/", "/home/b/app/")).toEqual(["app · a", "app · b"]);
   });
 });

@@ -124,15 +124,43 @@ function rowOfKey(key: string): Element | null {
   return Array.from(document.querySelectorAll<HTMLElement>("[data-config]")).find((row) => row.dataset.config === key) ?? null;
 }
 
+// What the rows showed of each key the last time that the page looked, by the environment that the keys are of. A key that shows another
+// value the next time pulses its row, whoever changed it (the person here, a terminal, another device, a move of the versions that ended)
+// and whenever the page learns of it; a value that is read again as it was is no change, and neither is one that is seen for the first time,
+// which the row is made with.
+const looked = new Map<string, Map<string, string>>();
+
+/** Forgets what the rows showed: another environment is shown, whose keys are others, and what the page reads of them is no change of these. */
+export function forgetKeys(): void {
+  looked.clear();
+}
+
+/**
+ * Pulses the row of each key of the configuration whose value the page shows is not the one that it showed when it last looked, and
+ * remembers what it shows now (settings-motion.ts). It is called where the value that a row shows can change: as the inventory is read,
+ * and as the page changes a key, which shows the new value at once. Nothing is shown, and so nothing changes, while the configuration is
+ * not read.
+ */
+export function pulseChangedKeys(): void {
+  const entries = state.inventory?.config?.value;
+  if (!entries) return;
+  const was = looked.get(state.environment);
+  const now = new Map<string, string>(entries.map((entry): [string, string] => [entry.Key, configValue(entry.Key)]));
+  looked.set(state.environment, now);
+  if (!was) return;
+  for (const [key, value] of now) if (was.has(key) && was.get(key) !== value) pulseRow(rowOfKey(key));
+}
+
 /** Sets a key of the configuration of vfox, or takes it back to its default where the value is empty, as the desktop does. */
 async function storeConfig(key: string, value: string): Promise<void> {
-  const before = configValue(key);
+  // The page looks at what it shows before the change, so that what the change brings is seen against it.
+  pulseChangedKeys();
   wrote(pendingKey(key));
   if (value) await api("/api/config", { method: "PUT", body: JSON.stringify({ key, value }) });
   else await api("/api/config?key=" + encodeURIComponent(key), { method: "DELETE" });
   await loadInventory();
-  // The row of a key that changed pulses once (settings-motion.ts).
-  if (configValue(key) !== before) pulseRow(rowOfKey(key));
+  // The row of the key pulses once, as the inventory that says the new value is read (main.ts); this one is for an inventory that was read without it.
+  pulseChangedKeys();
 }
 
 /**
@@ -141,13 +169,13 @@ async function storeConfig(key: string, value: string): Promise<void> {
  */
 export async function setConfig(key: string, value: string | null): Promise<boolean> {
   const at = pendingKey(key);
-  const before = configValue(key);
+  pulseChangedKeys();
   wrote(at);
   if (value !== null) {
     pending.set(at, value);
     update();
-    // The row shows the new value at once, and its icon pulses with it.
-    if (value !== before) pulseRow(rowOfKey(key));
+    // The row shows the new value at once, and its icon pulses with it, unless the value is the one that it had.
+    pulseChangedKeys();
   }
   let taken = true;
   try {
@@ -161,8 +189,9 @@ export async function setConfig(key: string, value: string | null): Promise<bool
   // A newer change of the key waits for its own answer.
   if (pending.get(at) === value) pending.delete(at);
   update();
-  // A key that was taken back to its default shows what its default is once vfox says it, and pulses then.
-  if (value === null && taken && configValue(key) !== before) pulseRow(rowOfKey(key));
+  // A key that was taken back to its default shows what its default is once vfox says it, and pulses then, if that is not what it showed; so
+  // does a key that vfox refused, which goes back to the value that it had.
+  pulseChangedKeys();
   return taken;
 }
 

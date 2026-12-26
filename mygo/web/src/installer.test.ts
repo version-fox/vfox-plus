@@ -697,6 +697,16 @@ describe("what the pages offer", () => {
     expect(broken).toContain("exit status 2");
   });
 
+  // Each of the three has a turn of its own, in a box of its own that adds nothing to the row (ui.ts: stateBlock, state-motion.test.ts).
+  it("holds the installer, the look again and the guide each in a box of its own, in the order of the page", () => {
+    const block = drawn(computerBlock(vfox(), () => {})).replace(/\s+/g, " ");
+    const held = [...block.matchAll(/<div class="stateaction" ?>(.*?)<\/div>/g)].map(([, button]) => button);
+    expect(held).toHaveLength(3);
+    expect(held[0]).toContain("data-install");
+    expect(held[1]).toContain("data-act");
+    expect(held[2]).toContain("data-guide");
+  });
+
   // The block had a button that went to the field of the path of vfox in the settings, which saved it: the computer alone changes
   // the path now, and the block says so where it offered the button, in the language of the page.
   it("says that the path of vfox is set on the computer, and offers to set it nowhere here", () => {
@@ -793,6 +803,13 @@ describe("what the pages offer", () => {
     expect(offered).toContain("data-install");
     expect(offered).toContain('class="btn tonal"');
     expect(offered).toContain("or set its path in the settings of vfox+ on the computer.");
+    // The installer and the look again each come in on a turn of their own, in a box of each, the installer first (ui.ts: stateBlock).
+    const held = [...offered.replace(/\s+/g, " ").matchAll(/<div class="stateaction" ?>(.*?)<\/div>/g)].map(([, button]) => button);
+    expect(held).toHaveLength(2);
+    expect(held[0]).toContain("data-install");
+    expect(held[1]).toContain('class="btn tonal"');
+    // Where it is not offered, the look again is the one button, in a box of its own.
+    expect([...before.replace(/\s+/g, " ").matchAll(/<div class="stateaction" ?>/g)]).toHaveLength(1);
     // An environment that was not reached has nothing to install vfox in.
     state.environments = { discovering: false, environments: [computer, distribution({ vfox: vfox({ availability: "broken", error: "unreachable" }) })] };
     expect(drawPages().into("envBlock")).not.toContain("data-install");

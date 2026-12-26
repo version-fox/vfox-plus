@@ -39,6 +39,7 @@ import { optionsTab } from "./sdk-options";
 import { readOnly, serverHas, state } from "./state";
 import { askedSince, installingAll, installVersions, runTask, runUndoable, type UndoTaken } from "./tasks";
 import { progressText, taskTitle } from "./task-text";
+import { swapped } from "./tab-motion";
 import { arrives, becameGlobal, heldGlobal, holdUse, isFilling, stamped } from "./toolchain-motion";
 import { avatar, groupHeader, icon, named, partsLine, spinner, stateBlock, tag, warningTag } from "./ui";
 import { canReinstall, isGlobal, linkedTarget, removePluginBody, uninstallBody, versionTags, versionTask, withPendingGlobal } from "./version-model";
@@ -145,11 +146,31 @@ function header(detail: DetailState, sdk: InstalledSdk | undefined) {
   </div>`;
 }
 
+// A word that a shell reads as the characters that it has, and nothing more (plainWord of mygo/ui/launch.go).
+const PLAIN_WORD = /^[A-Za-z0-9_@%+=:,./-]+$/;
+
+/**
+ * One word of a command line of a shell of Unix: as it is where it has nothing but plain characters, and else between single quotes,
+ * with `'\''` for a quote in it, which holds back what the shell reads as more than text (`$(…)`, `;`, a space). The versions that vfox
+ * takes are plain, and this guards a word that is not.
+ *
+ * It is the quoting for a Unix shell only. The desktop quotes for the shell of the environment, which for cmd.exe is double quotes and the
+ * characters that cmd reads as more than text (`quoteWord` of mygo/ui/launch.go), but the page is told no operating system of an
+ * environment (the environments of the API have an id, a kind, a name and the state of vfox), so it cannot tell which it is: a version with a
+ * `^` or a `%`, which vfox takes, is read differently by cmd.exe from what is copied here.
+ */
+export function quoteWord(word: string): string {
+  return word !== "" && PLAIN_WORD.test(word) ? word : "'" + word.replace(/'/g, `'\\''`) + "'";
+}
+
+/** The command line that runs a command in the environment of a version of a plugin, which the person types after it: `vfox exec nodejs@22.21.0 -- `. */
+export const execCommandLine = (sdk: string, version: string): string => ["vfox", "exec", quoteWord(sdk + "@" + version), "--"].join(" ") + " ";
+
 // The version that the settings ask for and that is not installed, with the button that installs it.
 /** Copies the command that runs a program in a version, to which the person types the program. */
 export async function copyExec(sdk: string, version: string): Promise<void> {
   try {
-    await navigator.clipboard.writeText(`vfox exec ${sdk}@${version} -- `);
+    await navigator.clipboard.writeText(execCommandLine(sdk, version));
     snack(t("versionExecCopied"));
   } catch {
     showError(t("failed"));
@@ -365,9 +386,10 @@ export function detailView(detail: DetailState) {
   const becameCurrent = sdk && heldGlobal(sdk.Name) === undefined ? becameGlobal(sdk.Name, sdk.HasCurrent ? sdk.Current : undefined) : "";
   return html`<div class="detail" data-sdk-detail=${detail.name}>
     ${header(detail, sdk)} ${whichLine(detail.name)} ${missingBanner(sdk)} ${addVersion(detail)} ${tabs(detail, sdk)}
-    <div id="detailBody">${keyed(
+    <div id="detailBody" ${swapped({ tab, side: detail.tabChanged ? (detail.tabSide ?? 1) : 0 })}>${keyed(
       tab,
-      // The rows of a tab that the person chose come in from the side that the tab is on; those of the page that comes do with the page.
+      // The rows of a tab that the person chose come in from the side that the tab is on, and those of the tab that goes leave to the other
+      // (tab-motion.ts); those of the page that comes do with the page.
       html`<div class="tabpane" role="tabpanel" ${arrives("side", detail.tabChanged ? (detail.tabSide ?? 1) : 0)}>${tab === "options" ? optionsTab(detail) : versionsTab(detail, sdk, becameCurrent)}</div>`,
     )}</div>
   </div>`;

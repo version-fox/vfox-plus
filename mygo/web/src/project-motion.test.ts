@@ -445,7 +445,7 @@ class Page {
   /** What the observer of the page is told: nodes were added to it. */
   added(...nodes: FakeNode[]): void {
     const observer = FakeMutations.made[FakeMutations.made.length - 1];
-    observer.tell([{ type: "childList", addedNodes: nodes }] as never);
+    observer.tell([{ type: "childList", addedNodes: nodes, removedNodes: [] }] as never);
   }
 
   /** What the observer of the page is told: rows were added to a list that was there. */
@@ -489,6 +489,11 @@ class Page {
   over(row: FakeNode, extra: Record<string, unknown> = {}): void {
     row.hover = true;
     this.fire("pointerover", { target: row, relatedTarget: null, pointerType: "mouse", ...extra });
+  }
+
+  /** The pointer moves over the row, which touches its tile for a moment. */
+  move(row: FakeNode, extra: Record<string, unknown> = {}): void {
+    this.fire("pointermove", { target: row, relatedTarget: null, pointerType: "mouse", ...extra });
   }
 
   out(row: FakeNode, extra: Record<string, unknown> = {}): void {
@@ -836,6 +841,10 @@ describe("the rows that come into the lists of the page", () => {
 // The page forgets what its lists drew each time that its route changes (main.ts), and a project that is added is opened as it is added, one
 // that is removed leaves its page: the row that comes or goes is drawn by what knows of no change, and is seen as it is made in the document.
 describe("the rows that come and go while the list of the projects is shown", () => {
+  // The fold of a row that goes ends on a timer.
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   /** A list of the projects that is shown, with the rows that it holds. */
   function shown(...names: string[]) {
     const list = page.list("projectList");
@@ -907,16 +916,42 @@ describe("the rows that come and go while the list of the projects is shown", ()
     expect(page.life.knows(asElement(picture))).toBe(false);
     expect(copy.animations).toHaveLength(0);
     expect(picture?.animations).toHaveLength(0);
-    // It stays for the time that the default spatial spring takes to settle, which is the fold, and not for a frame longer.
+    // It stays for the time that the default spatial spring takes to settle, which is the fold, and not for a moment longer.
     const fold = settleTime(SPRINGS.defaultSpatial) * 1000;
-    page.screen.advance(fold - 50);
+    vi.advanceTimersByTime(fold - 50);
     expect(list.children).toHaveLength(3);
-    page.screen.advance(100);
+    vi.advanceTimersByTime(100);
     expect(list.children).toEqual([rows[0].wrapper, rows[2].wrapper]);
     // Its going is no row that goes, and the page rests once the tiles have: the copy asks for no frame of its own.
     page.went(list, copy, rows[2].wrapper);
     expect(list.children).toHaveLength(2);
     expect(page.screen.restsIn()).not.toBeNull();
+  });
+
+  // The copy was taken away by the frames of the screen, which a page that is hidden is not given: it stayed in the list until the page was shown.
+  it("are gone once the fold is over on a page that is hidden, which draws no frame, and ask for no frame of their own", () => {
+    const { list, rows } = shown("app", "web");
+    page.screen.hidden = true;
+    page.screen.change();
+    const asked = page.screen.requested;
+    rows[1].wrapper.remove();
+    page.went(list, rows[1].wrapper);
+    expect(list.children).toHaveLength(2);
+    expect(page.screen.requested).toBe(asked);
+    vi.advanceTimersByTime(settleTime(SPRINGS.defaultSpatial) * 1000);
+    expect(list.children).toEqual([rows[0].wrapper]);
+    expect(page.screen.requested).toBe(asked);
+  });
+
+  it("are not taken away before the fold is over on a page that is shown, whatever the frames that are drawn", () => {
+    const { list, rows } = shown("app", "web");
+    rows[1].wrapper.remove();
+    page.went(list, rows[1].wrapper);
+    // The frames of the screen end nothing: its clock is the screen's, and the fold goes by the time of the timer.
+    page.screen.advance(5000);
+    expect(list.children).toHaveLength(2);
+    vi.advanceTimersByTime(settleTime(SPRINGS.defaultSpatial) * 1000);
+    expect(list.children).toHaveLength(1);
   });
 
   it("fold the last of the rows of the list that goes from it, in its place, as the rows after it follow", () => {
@@ -986,6 +1021,8 @@ describe("the rows that come and go while the list of the projects is shown", ()
     expect(list.children).toHaveLength(2);
     page.uninstall();
     expect(list.children).toHaveLength(1);
+    // Its timer is gone with it: nothing is left to run once the fold would have been over.
+    expect(vi.getTimerCount()).toBe(0);
     page.installed = installProjects(page.doc as unknown as Document, { host: page.screen.host });
   });
 });
@@ -1086,7 +1123,7 @@ describe("the tile of a project that is awake", () => {
     expect(page.screen.requested).toBe(asked);
   });
 
-  it("stays awake while the pointer is over its row, and leans out of it: it rises by LIFT_RISE and grows by TILE_LEAN_SCALE", () => {
+  it("is awake as the pointer comes onto its row and while it moves over it, and leans out of it: it rises by LIFT_RISE and grows by TILE_LEAN_SCALE", () => {
     const { item, tile } = living();
     page.screen.restsIn();
     page.over(item);
@@ -1094,10 +1131,16 @@ describe("the tile of a project that is awake", () => {
     expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
     expect(scale(tile)).toBeGreaterThanOrEqual(1 + TILE_LEAN_SCALE - 1e-9);
     expect(scale(tile)).toBeLessThanOrEqual((1 + TILE_LEAN_SCALE) * 1.06 + 1e-9);
-    // A pointer that stays asks for frames for as long as it stays, and a minute is not too long.
-    expect(page.screen.advance(60_000)).toBeGreaterThan(3000);
+    // A pointer that moves over it keeps it awake for as long as it moves, which a minute is not too long for, and asks for frames of the tile
+    // at the rate of 60 a second.
+    let drawn = 0;
+    for (let moved = 0; moved < 60_000; moved += 100) {
+      page.move(item);
+      drawn += page.screen.advance(100);
+    }
+    expect(drawn).toBeGreaterThan(3000);
     expect(page.screen.waiting).toBe(true);
-    // It goes back as the pointer leaves, and rests after the tail, less than the web interface's 8 s and a bit.
+    // The pointer is let go of at its last move: it goes back as it leaves, and rests after the tail.
     page.out(item);
     page.screen.advance(1000);
     expect(tile.style.translate).toBe("0 0px");
@@ -1105,6 +1148,76 @@ describe("the tile of a project that is awake", () => {
     expect(rested).toBeLessThan(WEB_TAIL + 500);
     expect(tile.style.scale).toBe("");
     expect(page.life.scheduled).toBe(false);
+  });
+
+  // The desktop's tile is poked as the pointer comes onto its row, and rests after the tail of that touch (pages/living_test.go), with the
+  // pointer where it is: a pointer that rests is no touch, and the tile, leaned out, is as still as a tile that nothing touches.
+  it("rests after the tail with the pointer still over its row, leaned out and still, and asks for no frame, whatever the time that passes", () => {
+    const { item, tile } = living();
+    page.screen.restsIn();
+    page.over(item);
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(true);
+    const rested = page.screen.restsIn()!;
+    // The tail of one touch, and not a moment longer: the pointer is where it came, and no pointerout is told.
+    expect(rested).toBeGreaterThan(WEB_TAIL - 2000);
+    expect(rested).toBeLessThan(WEB_TAIL + 500);
+    expect(item.hover).toBe(true);
+    // It stays as it leans: the breath is gone, and the lean is not.
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    expect(tile.style.scale).toBe(String(1 + TILE_LEAN_SCALE));
+    expect(page.life.tiles).toBe(1);
+    expect(page.life.scheduled).toBe(false);
+    const frames = page.life.frames;
+    const asked = page.screen.requested;
+    expect(page.screen.advance(120_000)).toBe(0);
+    expect(page.life.frames).toBe(frames);
+    expect(page.screen.requested).toBe(asked);
+    // A move over the row touches it again, and it rests again after a tail of its own, leaned out as before.
+    page.move(item);
+    expect(page.screen.waiting).toBe(true);
+    page.screen.advance(500);
+    expect(scale(tile)).toBeGreaterThan(1 + TILE_LEAN_SCALE - 0.06);
+    expect(page.screen.restsIn()).toBeLessThan(WEB_TAIL + 500);
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    expect(page.screen.advance(60_000)).toBe(0);
+  });
+
+  it("goes back where the pointer leaves its row after the tail, though nothing touches it and its clock is at rest, and rests again as it is back", () => {
+    const { item, tile } = living();
+    page.screen.restsIn();
+    page.over(item);
+    page.screen.restsIn();
+    expect(page.life.scheduled).toBe(false);
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    // The pointer leaves a minute later: the lean goes back on its spring, which asks for its frames until it is where it goes, and not longer.
+    page.screen.advance(60_000);
+    page.out(item);
+    expect(page.screen.waiting).toBe(true);
+    const back = page.screen.restsIn()!;
+    // The tail of a touch is no part of it: the spring of the lean settles in a second.
+    expect(back).toBeLessThan(2000);
+    expect(back).toBeGreaterThan(0);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    expect(page.life.tiles).toBe(0);
+    expect(page.life.scheduled).toBe(false);
+    expect(page.screen.advance(60_000)).toBe(0);
+  });
+
+  it("is touched by a pointer that moves over its row, which leans nothing out where it has not come onto it, and not by a finger", () => {
+    const { item, tile } = living();
+    page.screen.restsIn();
+    page.move(item, { pointerType: "touch" });
+    page.screen.advance(1000);
+    expect(tile.style.scale).toBe("");
+    expect(page.screen.waiting).toBe(false);
+    page.move(item);
+    expect(page.screen.waiting).toBe(true);
+    page.screen.advance(500);
+    expect(scale(tile)).toBeGreaterThan(1);
+    expect(tile.style.translate).toBe("0 0px");
+    expect(page.screen.restsIn()).toBeLessThan(WEB_TAIL + 500);
+    expect(tile.style.scale).toBe("");
   });
 
   it("is leant out by the pointer that comes onto the row, and not by a finger, which touches without hovering", () => {
@@ -1285,6 +1398,104 @@ describe("the tile of a project that is awake", () => {
     expect(tile.isConnected).toBe(false);
   });
 
+  // A tile that rests leaned out asks for no frame, and the frame is what finds that its row is gone (`paint`): the page kept the tile, and the
+  // row that it holds, until the next touch. The observer of the page is told that the row went, and lets the tile go then.
+  describe("where it rests leaned out", () => {
+    const resting = () => {
+      const list = page.list("projectList");
+      const row = page.row(list, "app");
+      page.added(list);
+      page.screen.restsIn();
+      page.over(row.item);
+      // The tail of the touch is over: the tile is leaned out and still, and no frame is asked for.
+      page.screen.restsIn();
+      expect(page.life.tiles).toBe(1);
+      expect(page.screen.waiting).toBe(false);
+      expect(row.tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+      return { list, ...row };
+    };
+
+    it("is let go of at once where its row goes with no pointerout, though no frame is asked for to find it", () => {
+      const { list, wrapper, tile } = resting();
+      wrapper.remove();
+      page.went(list, wrapper);
+      expect(page.life.tiles).toBe(0);
+      expect(page.life.knows(asElement(tile))).toBe(false);
+      expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+      expect(page.screen.waiting).toBe(false);
+    });
+
+    it("is let go of where what holds its row goes, with every other row that it holds: the list is taken from the page", () => {
+      const list = page.list("projectList");
+      const rows = [page.row(list, "app"), page.row(list, "docs"), page.row(list, "web")];
+      page.added(list);
+      page.screen.restsIn();
+      for (const { item } of rows) page.over(item);
+      page.screen.restsIn();
+      expect(page.life.tiles).toBe(3);
+      list.remove();
+      page.went(page.doc.body, list);
+      expect(rows.map(({ tile }) => page.life.knows(asElement(tile)))).toEqual([false, false, false]);
+      expect(page.life.tiles).toBe(0);
+    });
+
+    // The page does not show the tile of a row that went, which is the tile that the browser says is in view again where it is: the shake of a
+    // project that begins to miss tools is for a tile that is shown.
+    it("is not a tile that is shown any more: a row that came back and began to miss tools shakes as its tile is seen, and not before", () => {
+      page.uninstall();
+      page = new Page({ intersections: true });
+      const list = page.list("projectList");
+      const row = page.row(list, "app");
+      page.added(list);
+      page.seen(row.tile, true);
+      row.wrapper.remove();
+      page.went(list, row.wrapper);
+      list.append(row.wrapper);
+      page.came(list, row.wrapper);
+      row.item.setAttribute("data-missing", "true");
+      page.attribute(row.item, "data-missing", null);
+      expect(row.tile.animations).toHaveLength(0);
+      page.seen(row.tile, true);
+      expect(row.tile.animations).toHaveLength(1);
+    });
+
+    it("is kept where its row only moved in the list, which the observer tells as a removal and an addition together", () => {
+      const list = page.list("projectList");
+      const first = page.row(list, "app");
+      const second = page.row(list, "docs");
+      page.added(list);
+      page.screen.restsIn();
+      page.over(first.item);
+      page.screen.restsIn();
+      expect(page.life.knows(asElement(first.tile))).toBe(true);
+      // The first row goes after the second: it is in the page again when the observer is told.
+      list.append(first.wrapper);
+      page.batch([
+        { type: "childList", target: list, addedNodes: [], removedNodes: [first.wrapper], nextSibling: second.wrapper },
+        { type: "childList", target: list, addedNodes: [first.wrapper], removedNodes: [] },
+      ]);
+      expect(page.life.knows(asElement(first.tile))).toBe(true);
+      expect(first.tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    });
+
+    it("leaves the tiles of the rows that stay as they are", () => {
+      const list = page.list("projectList");
+      const gone = page.row(list, "app");
+      const stays = page.row(list, "docs");
+      page.added(list);
+      page.screen.restsIn();
+      page.over(gone.item);
+      page.over(stays.item);
+      page.screen.restsIn();
+      expect(page.life.tiles).toBe(2);
+      gone.wrapper.remove();
+      page.went(list, gone.wrapper, stays.wrapper);
+      expect(page.life.knows(asElement(gone.tile))).toBe(false);
+      expect(page.life.knows(asElement(stays.tile))).toBe(true);
+      expect(stays.tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    });
+  });
+
   it("is let go of by a pointer that is no longer over its row, which the row did not say as it was drawn again", () => {
     const { item, tile } = living();
     page.screen.restsIn();
@@ -1306,6 +1517,245 @@ describe("the tile of a project that is awake", () => {
     // A frame is asked for as one is drawn: sixty a second at most, with no timer of its own.
     expect(page.screen.requested - asked).toBeLessThanOrEqual(64);
     expect(page.life.frames).toBeGreaterThan(30);
+  });
+});
+
+// The large tile at the head of the page of a project is alive by itself (headTile of ui.ts): the desktop's tile that is in no row follows the pointer
+// over itself (pages/living.go, Tile), is awake for its entrance, leans out while the pointer is over it and rests after the tail of its last touch.
+// It has no row to be pressed or to be touched by the keyboard, and where its project misses tools it does not shake.
+describe("the tile at the head of the page of a project", () => {
+  /** The head of a page: the tile, which is alive by itself, what is beside it (the name and the buttons), drawn in the page. */
+  const head = (name = "app") => {
+    const detail = page.node("div", "detail");
+    const bar = page.node("div", "detailhead", detail);
+    const tile = page.node("span", "ptile av-p lg", bar, { "data-living": "" });
+    tile.text = name.slice(0, 1).toUpperCase();
+    const title = page.node("div", "headtext", bar);
+    const refresh = page.node("button", "iconbtn", bar);
+    page.added(detail);
+    return { detail, bar, tile, title, refresh };
+  };
+  const scale = (tile: FakeNode) => number(tile.style.scale);
+
+  it("breathes as its page shows it, for its entrance, which has no tail after it, and then asks for no frame at all", () => {
+    const { tile } = head();
+    expect(page.screen.waiting).toBe(true);
+    page.screen.advance(300);
+    expect(scale(tile)).toBeGreaterThan(1);
+    expect(scale(tile)).toBeLessThanOrEqual(1.06 + 1e-9);
+    const rested = page.screen.restsIn()!;
+    // As long as the entrance of an avatar, which the tile of a row has too, and not the tail of a touch after it.
+    expect(rested).toBeGreaterThan(AVATAR_ENTRANCE - 300 - 100);
+    expect(rested).toBeLessThan(AVATAR_ENTRANCE - 300 + 100);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    expect(page.life.tiles).toBe(0);
+    expect(page.life.scheduled).toBe(false);
+    const frames = page.life.frames;
+    const asked = page.screen.requested;
+    expect(page.screen.advance(120_000)).toBe(0);
+    expect(page.life.frames).toBe(frames);
+    expect(page.screen.requested).toBe(asked);
+  });
+
+  it("is awake as the pointer comes onto the tile and while it moves over it, and leans out: it rises by LIFT_RISE and grows by TILE_LEAN_SCALE", () => {
+    const { tile } = head();
+    page.screen.restsIn();
+    page.over(tile);
+    page.screen.advance(1000);
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    expect(scale(tile)).toBeGreaterThanOrEqual(1 + TILE_LEAN_SCALE - 1e-9);
+    expect(scale(tile)).toBeLessThanOrEqual((1 + TILE_LEAN_SCALE) * 1.06 + 1e-9);
+    // A pointer that moves over it keeps it awake for as long as it moves, at the rate of 60 frames a second.
+    let drawn = 0;
+    for (let moved = 0; moved < 30_000; moved += 100) {
+      page.move(tile);
+      drawn += page.screen.advance(100);
+    }
+    expect(drawn).toBeGreaterThan(1500);
+    expect(page.screen.waiting).toBe(true);
+    // The pointer leaves: it goes back, and rests after the tail.
+    page.out(tile);
+    page.screen.advance(1000);
+    expect(tile.style.translate).toBe("0 0px");
+    expect(page.screen.restsIn()).toBeLessThan(WEB_TAIL + 500);
+    expect(tile.style.scale).toBe("");
+    expect(page.life.scheduled).toBe(false);
+  });
+
+  it("rests after the tail with the pointer still over it, leaned out and still, and asks for no frame, whatever the time that passes", () => {
+    const { tile } = head();
+    page.screen.restsIn();
+    page.over(tile);
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(true);
+    const rested = page.screen.restsIn()!;
+    // The tail of one touch, and not a moment longer: the pointer is where it came, and no pointerout is told.
+    expect(rested).toBeGreaterThan(WEB_TAIL - 2000);
+    expect(rested).toBeLessThan(WEB_TAIL + 500);
+    expect(tile.hover).toBe(true);
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    expect(tile.style.scale).toBe(String(1 + TILE_LEAN_SCALE));
+    expect(page.life.tiles).toBe(1);
+    expect(page.life.scheduled).toBe(false);
+    const frames = page.life.frames;
+    const asked = page.screen.requested;
+    expect(page.screen.advance(120_000)).toBe(0);
+    expect(page.life.frames).toBe(frames);
+    expect(page.screen.requested).toBe(asked);
+    // A move over it touches it again, and it rests again after a tail of its own, leaned out as before.
+    page.move(tile);
+    expect(page.screen.waiting).toBe(true);
+    expect(page.screen.restsIn()).toBeLessThan(WEB_TAIL + 500);
+    expect(tile.style.translate).toBe(`0 ${-LIFT_RISE}px`);
+    expect(page.screen.advance(60_000)).toBe(0);
+  });
+
+  it("goes back where the pointer leaves it after the tail, and rests again as it is back", () => {
+    const { tile } = head();
+    page.screen.restsIn();
+    page.over(tile);
+    page.screen.restsIn();
+    expect(page.life.scheduled).toBe(false);
+    page.screen.advance(60_000);
+    page.out(tile);
+    expect(page.screen.waiting).toBe(true);
+    const back = page.screen.restsIn()!;
+    expect(back).toBeLessThan(2000);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    expect(page.life.tiles).toBe(0);
+    expect(page.screen.advance(60_000)).toBe(0);
+  });
+
+  it("is touched by the pointer that is over the tile and by none that is over what is beside it in the head, nor by a finger", () => {
+    const { tile, title, refresh } = head();
+    page.screen.restsIn();
+    page.over(title);
+    page.move(title);
+    page.over(refresh);
+    page.move(refresh);
+    page.over(tile, { pointerType: "touch" });
+    page.move(tile, { pointerType: "touch" });
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(false);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    expect(page.life.tiles).toBe(0);
+  });
+
+  it("is not pressed with a row, for it has none: a press on it neither sinks it nor wakes it", () => {
+    const { tile } = head();
+    page.screen.restsIn();
+    page.fire("pointerdown", { target: tile, button: 0, isPrimary: true, pointerType: "mouse" });
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(false);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    page.fire("pointerup", { target: tile, button: 0, isPrimary: true, pointerType: "mouse" });
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(false);
+  });
+
+  it("is not touched by the keyboard, which is never on a tile that is no control, and not by the keys that are pressed on what is beside it", () => {
+    const { tile, refresh } = head();
+    page.screen.restsIn();
+    refresh.focusVisible = true;
+    page.fire("focusin", { target: refresh });
+    page.fire("keydown", { target: refresh, key: "Enter" });
+    page.screen.advance(1000);
+    expect(page.screen.waiting).toBe(false);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+  });
+
+  it("does not shake, whatever its project misses: the page says that in words, and the tile is alive for its touch alone", () => {
+    const { tile } = head();
+    page.screen.restsIn();
+    expect(tile.animations).toHaveLength(0);
+  });
+
+  it("stops at once where the page is hidden or the window loses the focus, and goes on from where it was", () => {
+    const { tile } = head();
+    page.screen.advance(200);
+    expect(page.screen.waiting).toBe(true);
+    page.screen.hidden = true;
+    page.screen.change();
+    expect(page.screen.waiting).toBe(false);
+    const frames = page.life.frames;
+    expect(page.screen.advance(60_000)).toBe(0);
+    expect(page.life.frames).toBe(frames);
+    page.screen.hidden = false;
+    page.screen.change();
+    expect(page.screen.waiting).toBe(true);
+    page.screen.advance(100);
+    expect(scale(tile)).toBeGreaterThan(1);
+    page.screen.blurred = true;
+    page.screen.change();
+    expect(page.screen.waiting).toBe(false);
+    page.screen.blurred = false;
+    page.screen.change();
+    expect(page.screen.restsIn()).toBeLessThan(WEB_TAIL + 500);
+  });
+
+  it("is still for a person who asks for less motion: nothing moves, nothing is asked for, and what was drawn is as it was drawn", () => {
+    const { tile } = head();
+    page.screen.advance(400);
+    expect(tile.style.scale).not.toBe("");
+    reduce(true);
+    page.screen.change();
+    expect(page.screen.waiting).toBe(false);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    page.over(tile);
+    page.move(tile);
+    expect(page.screen.advance(5000)).toBe(0);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+  });
+
+  it("is not alive for a person who asked for less motion before the page was drawn: it comes still", () => {
+    reduce(true);
+    const { tile } = head();
+    expect(page.screen.waiting).toBe(false);
+    page.over(tile);
+    expect(page.screen.advance(5000)).toBe(0);
+    expect(page.life.tiles).toBe(0);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+  });
+
+  it("is awake for its entrance again for the tile of another project, which the page draws anew for each project", () => {
+    const first = head("app");
+    page.screen.restsIn();
+    expect(first.tile.style.scale).toBe("");
+    // The page of another project: its tile is a new element, which the page sees come.
+    first.detail.remove();
+    const second = head("web");
+    expect(page.screen.waiting).toBe(true);
+    page.screen.advance(300);
+    expect(scale(second.tile)).toBeGreaterThan(1);
+    expect(page.screen.restsIn()).not.toBeNull();
+    expect(second.tile.style.scale).toBe("");
+  });
+
+  it("is put back as it was drawn where it leaves the view, and is awake again where it comes back", () => {
+    page.uninstall();
+    page = new Page({ intersections: true });
+    const { tile } = head();
+    expect(page.screen.waiting).toBe(false);
+    page.seen(tile, true);
+    page.screen.advance(300);
+    expect(tile.style.scale).not.toBe("");
+    page.seen(tile, false);
+    expect([tile.style.scale, tile.style.rotate, tile.style.translate]).toEqual(["", "", ""]);
+    expect(page.life.tiles).toBe(0);
+    page.seen(tile, true);
+    page.screen.advance(300);
+    expect(tile.style.scale).not.toBe("");
+  });
+
+  it("is let go of where its page goes: the page does not hold what it no longer shows", () => {
+    const { detail, tile } = head();
+    page.over(tile);
+    page.screen.advance(300);
+    expect(page.life.tiles).toBe(1);
+    detail.remove();
+    page.screen.advance(100);
+    expect(page.life.tiles).toBe(0);
+    expect(page.screen.restsIn()).not.toBeNull();
   });
 });
 

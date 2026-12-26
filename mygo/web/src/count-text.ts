@@ -21,6 +21,11 @@
 // ("1 version"), so the text that is drawn is split round the number and not built from it: what is before it, the number, what is
 // after it. The number is a counter of motion.ts, in the markup as the dock has it (dock.ts: the words whole in a text that is not
 // seen, and its pieces, which assistive technology does not see).
+//
+// The number is the whole of what the text writes for it, with the separators of its groups of three digits where it is a thousand and more
+// (`1,234 versions`, `版本（1,234）`: i18n.ts writes them, as the desktop and the phone do): it rolls place by place from the right, as one
+// without them does, the separators standing where they are while the digits around them change, and a separator that comes with a new
+// thousand comes with its digit, as one that goes goes with it (motion.ts, as kit.Counter does).
 
 import { html, nothing, type TemplateResult } from "lit-html";
 import { counted } from "./dock-count";
@@ -28,22 +33,85 @@ import { counted } from "./dock-count";
 /** A text that says a count, split round the number: the words before it, the number, and the words after it. */
 export interface Counting {
   before: string;
-  /** None where the text has no number to roll, which is then all words. */
-  number?: number;
+  /** The number as the text writes it, with the separators of its groups of digits ("1,234"); none where the text has no number to roll, which is then all words. */
+  number?: string;
   after: string;
 }
 
+const isDigit = (char: string | undefined): boolean => char !== undefined && char >= "0" && char <= "9";
+
+/** A character that a language puts between the groups of three digits of a number: a comma or a point, or a space that does not break (U+202F, U+00A0). */
+const separatesGroups = (char: string | undefined): boolean => char === "," || char === "." || char === "\u202f" || char === "\u00a0";
+
 /**
- * Splits `text`, which says the count `n`, round that number: the first run of digits in it that is the number whole ("12" in "Versions
- * (12)", not in "Versions (112)", nor the "5" of "1.5 GB" or of "1,500", where a point or a comma stands between digits; the "1" of
- * "1 version", which the message has no {n} for). A text that does not have it, such as the words of an error, or a number that is
- * not a count, is all words (the same rule as pages.SplitAtNumber of the desktop).
+ * Where the number that starts at `from`, at a digit, ends: after its digits, and after each separator that a digit comes after and another
+ * follows, so that `1.5`, `1,234.5` and `1.2.3` are each one number, and a sentence that ends in `5.` or goes on `5, 6` is not.
+ */
+function numberEnd(text: string, from: number): number {
+  let end = from;
+  for (;;) {
+    while (isDigit(text[end])) end++;
+    if (!separatesGroups(text[end]) || !isDigit(text[end + 1])) return end;
+    end++;
+  }
+}
+
+/**
+ * Whether `run`, which is digits and the separators between them, is how a text writes the number whose digits are `digits`: its digits are
+ * those, and where it has separators they are one character, which cuts the digits into groups of three from the right, the first of which
+ * may be shorter.
+ */
+function writes(run: string, digits: string): boolean {
+  let at = 0;
+  let groups = 0;
+  let size = 0;
+  let separator = "";
+  for (const char of run) {
+    if (isDigit(char)) {
+      if (digits[at] !== char) return false;
+      at++;
+      size++;
+      continue;
+    }
+    // A separator ends a group: the first has one to three digits, and the others three.
+    if (size === 0 || size > 3 || (groups > 0 && size !== 3) || (separator !== "" && char !== separator)) return false;
+    separator = char;
+    groups++;
+    size = 0;
+  }
+  return at === digits.length && (groups === 0 || size === 3);
+}
+
+/**
+ * Splits `text`, which says the count `n`, round that number as the text writes it: the run of digits in it that is the number whole, where
+ * the text has exactly one ("12" in "Versions (12)", not in "Versions (112)", nor the "5" of "1.5 GB" or of "1,500", where a point or a comma
+ * stands between digits; the "1,234" of "1,234 versions", whose separators are part of the number, and not the "234" in it; the "1" of
+ * "1 version", which the message has no {n} for). A text that does not have it, such as the words of an error, or a number that is not a
+ * count, is all words. So is one that writes it in more than one number, as `jdk21 (21)` does for 21: nothing in the words tells the count from
+ * the digits of a name, so that there is none to roll, until the count is one that the text writes once, as `jdk21 (22)` does (the same rule as
+ * kit.SplitNumber of the desktop, mygo/ui/kit/counted.go).
  */
 export function counting(text: string, n: number): Counting {
-  if (!Number.isInteger(n) || n < 0) return { before: text, after: "" };
-  const found = new RegExp(`(?<!\\d|\\d[.,])${n}(?!\\d|[.,]\\d)`).exec(text);
-  if (!found) return { before: text, after: "" };
-  return { before: text.slice(0, found.index), number: n, after: text.slice(found.index + found[0].length) };
+  if (!Number.isSafeInteger(n) || n < 0) return { before: text, after: "" };
+  const digits = String(n);
+  let start = -1;
+  let stop = -1;
+  for (let from = 0; from < text.length; ) {
+    if (!isDigit(text[from])) {
+      from++;
+      continue;
+    }
+    const end = numberEnd(text, from);
+    if (writes(text.slice(from, end), digits)) {
+      // A second number that writes the count leaves none, whatever comes after.
+      if (start >= 0) return { before: text, after: "" };
+      start = from;
+      stop = end;
+    }
+    from = end;
+  }
+  if (start < 0) return { before: text, after: "" };
+  return { before: text.slice(0, start), number: text.slice(start, stop), after: text.slice(stop) };
 }
 
 /**
@@ -56,5 +124,5 @@ export function counting(text: string, n: number): Counting {
  */
 export function countedText(text: string, n: number): TemplateResult {
   const { before, number, after } = counting(text, n);
-  return html`<span class="countspoken">${text}</span><span aria-hidden="true">${before}${number === undefined ? nothing : html`<span class="countnum" ${counted(String(number))}></span>`}${after}</span>`;
+  return html`<span class="countspoken">${text}</span><span aria-hidden="true">${before}${number === undefined ? nothing : html`<span class="countnum" ${counted(number)}></span>`}${after}</span>`;
 }

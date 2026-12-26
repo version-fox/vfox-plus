@@ -16,6 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice } from "./api";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { loadDoctor, loadNotices } from "./data";
 import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
@@ -359,6 +360,190 @@ describe("the section of what needs attention", () => {
     expect(markup).not.toContain("noticesAll");
     expect(markup).not.toContain("flutter");
     expect(markup).not.toContain("shop: 1 version is missing");
+  });
+});
+
+// The two buttons of the section of what needs attention that say a number: "Show all 7 new", whose number falls as the notices are marked as read,
+// and "2 ignored findings", which changes as the person ignores a finding and takes it back. Each is named by its whole label, as when it was a string,
+// and its number rolls among the words in the language of the page (count-text.ts); nothing runs at rest. The page has no DOM here: the template is
+// read, and the counters are those of motion.ts on fake elements that the test keeps, as lit-html keeps the nodes of a template that it renders again.
+describe("the numbers of the section of what needs attention", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+  const withNotices = (...notices: Notice[]) => {
+    state.notices.confirmed = answerOf(notices);
+  };
+  const newOnes = (n: number) => Array.from({ length: n }, (_, i) => project("p" + i, [["nodejs", String(i + 1)]]));
+  /** The findings that the person ignores, each under a rule of its own. */
+  const ignoring = (n: number) => {
+    state.doctor.report = { ok: true, findings: Array.from({ length: n }, (_, i) => ({ ...found().finding!, ignored: true, rule: "sdk.drift:flutter@3." + i, version: "3." + i })) };
+  };
+  /** What the page draws inside the button of an id: its icon and its label. */
+  const button = (id: string) => new RegExp(`id="${id}"[^>]*>(.*?)</button>`).exec(flat(overviewPage()))?.[1];
+  const draw = () => counters.draw(overviewPage());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+    forgetEnvironmentData();
+    forgetRows();
+    // The page remembers that the person listed all of the notices that are new: each test starts with the first five.
+    foldNew();
+    inventoryOf("ready");
+    state.doctor = { ...emptyDoctor(), report: { ok: true, findings: [] }, stale: false };
+    state.projects = { projects: [], suggestions: [] };
+    state.tasks = [];
+  });
+
+  afterEach(() => {
+    // The rows that go are kept for the fold that takes them away, which has a timer of its own (row-memory.ts): that is no count.
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    setLang("en");
+    state.inventory = null;
+    state.doctor = emptyDoctor();
+    state.projects = null;
+    state.notices = emptyNotices();
+  });
+
+  describe("the button that lists all of the notices that are new", () => {
+    it("is named by the whole label, with the number rolled among the words that are seen, in either language", () => {
+      withNotices(...newOnes(7));
+      expect(button("findingsAll")).toContain('<span class="countspoken">Show all 7 new</span><span aria-hidden="true">Show all <span class="countnum" 7></span> new</span>');
+      setLang("zh");
+      expect(button("findingsAll")).toContain('<span class="countspoken">显示全部 7 项未读</span><span aria-hidden="true">显示全部 <span class="countnum" 7></span> 项未读</span>');
+    });
+
+    it("rolls the number as the notices are marked as read, in the one element that the page keeps", () => {
+      withNotices(...newOnes(7));
+      const [host] = draw();
+      expect(numbersIn(overviewPage())).toEqual(["7"]);
+      expect(spokenOf(host)).toBe("7");
+      expect(rolls(host)).toBe(false);
+      withNotices(...newOnes(6));
+      expect(draw()[0]).toBe(host);
+      expect(spokenOf(host)).toBe("6");
+      expect(placesOf(host)).toEqual([{ digit: "6", rolling: true, going: "7" }]);
+    });
+
+    // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes
+    // out and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no clip.
+    it.each<[from: number, to: number]>([
+      [7, 6],
+      [9, 10],
+      [10, 9],
+      [99, 100],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      withNotices(...newOnes(from));
+      const [host] = draw();
+      withNotices(...newOnes(to));
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(button("findingsAll")).toContain(`<span class="countspoken">Show all ${to} new</span>`);
+    });
+
+    it("has no number where the five that are shown are all that is new, nor where all of them are listed, which says it in words", () => {
+      withNotices(...newOnes(5));
+      expect(drawn(overviewPage())).not.toContain('id="findingsAll"');
+      expect(numbersIn(overviewPage())).toEqual([]);
+      withNotices(...newOnes(7));
+      (bound(overviewPage(), 'id="findingsAll"', "@click=") as () => void)();
+      expect(button("findingsAll")).toContain("Show fewer");
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+
+    it("plays nothing where the page is drawn again with the same notices", () => {
+      withNotices(...newOnes(7));
+      const [host] = draw();
+      draw();
+      draw();
+      expect(rolls(host)).toBe(false);
+      expect(host.animations).toHaveLength(0);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      withNotices(...newOnes(8));
+      const [host] = draw();
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      withNotices(...newOnes(7));
+      draw();
+      expect(spokenOf(host)).toBe("7");
+      expect(placesOf(host)).toEqual([{ digit: "7", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "7");
+    });
+  });
+
+  describe("the button that folds the ignored findings", () => {
+    it("is named by the whole label, with the number rolled among the words that are seen, in either language, for one and for many", () => {
+      ignoring(1);
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">1 ignored finding</span><span aria-hidden="true"><span class="countnum" 1></span> ignored finding</span>');
+      ignoring(2);
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">2 ignored findings</span><span aria-hidden="true"><span class="countnum" 2></span> ignored findings</span>');
+      setLang("zh");
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">已忽略 2 项</span><span aria-hidden="true">已忽略 <span class="countnum" 2></span> 项</span>');
+    });
+
+    it("rolls the number as a finding is ignored and taken back, in the one element that the page keeps", () => {
+      ignoring(1);
+      const [host] = draw();
+      expect(spokenOf(host)).toBe("1");
+      ignoring(2);
+      expect(draw()[0]).toBe(host);
+      expect(spokenOf(host)).toBe("2");
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: true, going: "1" }]);
+    });
+
+    it.each<[from: number, to: number]>([
+      [1, 2],
+      [9, 10],
+      [10, 9],
+      [2, 1],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      ignoring(from);
+      const [host] = draw();
+      ignoring(to);
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(button("ignoredToggle")).toContain(`<span class="countspoken">${to} ignored ${to === 1 ? "finding" : "findings"}</span>`);
+    });
+
+    it("is no button, and has no number, where nothing is ignored", () => {
+      expect(drawn(overviewPage())).not.toContain('id="ignoredToggle"');
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      ignoring(1);
+      const [host] = draw();
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      ignoring(2);
+      draw();
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "2");
+    });
+  });
+
+  it("rolls each of the two numbers by itself where both are on the page", () => {
+    withNotices(...newOnes(7));
+    ignoring(2);
+    const [all, ignored] = draw();
+    expect([spokenOf(all), spokenOf(ignored)]).toEqual(["7", "2"]);
+    ignoring(3);
+    draw();
+    expect(rolls(ignored)).toBe(true);
+    expect(rolls(all)).toBe(false);
+    expect(all.animations).toHaveLength(0);
   });
 });
 

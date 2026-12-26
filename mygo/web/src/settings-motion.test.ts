@@ -21,17 +21,18 @@
 // (mygo/ui/settings_motion_test.go), and each is in its place at once for a person who asks for less motion.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, snack, type Release } from "./api";
+import { api, ApiError, confirmDlg, snack, type Release, type WebState } from "./api";
 import { importSettings } from "./backup";
-import { setConfig } from "./config";
-import { allBound, drawn } from "./fake-page";
+import { GITHUB_MIRROR, openGithubMirror, pulseChangedKeys, setConfig } from "./config";
+import { loadInventory } from "./data";
+import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { LIFT_RISE, STAGGER_MAX, STAGGER_RISE, STAGGER_STEP } from "./motion";
 import { FRAME, FakeDocument, FakeNode, node, numbersOf, played, walk } from "./motion-fake";
 import { openSheet, type Sheet } from "./overlay";
 import { openNotes } from "./release";
 import { forgetRows } from "./row-memory";
-import { forgetSettings, reconcileSettings, settingsChanged, settingsPage } from "./settings";
+import { forgetSettings, loadWeb, reconcileSettings, settingsChanged, settingsPage } from "./settings";
 import { comeIn, onTurn, PULSE_ROW_SCALE as ROW_SCALE_OF_THE_SETTINGS, pulseRow, rowOf } from "./settings-motion";
 import { SPRINGS, step } from "./spring";
 import { state } from "./state";
@@ -111,6 +112,9 @@ const pulsed = (made: { icon: FakeNode; row: FakeNode }): number => {
   expect(made.row.animations, "the whole row pulses beside its icon").toHaveLength(made.icon.animations.length);
   return made.icon.animations.length;
 };
+
+/** Has the pulse of the icon of a row end, as the browser has it when its time is over: the next change of the row plays one anew. */
+const settle = (made: { icon: FakeNode }) => made.icon.animations.forEach((animation) => animation.finish());
 
 /** The callbacks of the `ref`s of a template, in the order of the page, with what repeat() draws. */
 type Ref = (element: Element | undefined) => void;
@@ -665,5 +669,274 @@ describe("a key of the configuration of vfox", () => {
     expect(pulsed(keyRow)).toBe(0);
     expect(keyRow.row.animations).toEqual([]);
     expect(entry.Value).toBe("true");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// A key of the configuration that changes where the page did not change it
+
+// The page learns of a change that a terminal, the application or another device made as it reads the inventory (main.ts hands
+// pulseChangedKeys to onInventory, which these tests do by hand where they read), and a key that the page changes itself shows the new value at once.
+describe("a key of the configuration of vfox that changes on the computer", () => {
+  const key = { Key: "legacyVersionFile.enable", Value: "false" };
+  const folder = { Key: "storage.sdkPath", Value: "" };
+  let keyRow: ReturnType<typeof aRow>;
+  let folderRow: ReturnType<typeof aRow>;
+
+  const rowFor = (entry: { Key: string }) => {
+    const made = aRow();
+    made.row.setAttribute("data-config", entry.Key);
+    made.row.dataset.config = entry.Key;
+    return made;
+  };
+  /** The inventory that the page reads: what vfox says of the keys that it is given. */
+  const inventoryOf = (...entries: { Key: string; Value: string }[]) => {
+    state.inventory = { config: { value: entries.map((entry) => ({ ...entry })) } } as unknown as typeof state.inventory;
+  };
+  const says = (entry: { Key: string; Value: string }, value: string) => {
+    entry.Value = value;
+    inventoryOf(key, folder);
+    pulseChangedKeys();
+  };
+
+  beforeEach(() => {
+    key.Value = "false";
+    folder.Value = "";
+    inventoryOf(key, folder);
+    keyRow = rowFor(key);
+    folderRow = rowFor(folder);
+    vi.mocked(loadInventory).mockReset();
+    vi.mocked(confirmDlg).mockReset().mockResolvedValue(true);
+  });
+
+  it("pulses its row once the inventory says that it changed, and not again as the inventory is read as it was", () => {
+    // What the page was drawn with: the rows are made with it.
+    pulseChangedKeys();
+    expect([pulsed(keyRow), pulsed(folderRow)]).toEqual([0, 0]);
+    says(key, "true");
+    expect([pulsed(keyRow), pulsed(folderRow)]).toEqual([1, 0]);
+    // The pulse has ended, so that a pulse that was wrongly asked for now would play: none is asked for.
+    settle(keyRow);
+    pulseChangedKeys();
+    says(key, "true");
+    expect([pulsed(keyRow), pulsed(folderRow)]).toEqual([1, 0]);
+    says(key, "false");
+    expect(pulsed(keyRow)).toBe(2);
+  });
+
+  it("is no change of its row where it is looked at for the first time: not for the page that is drawn, nor for a key that comes with an inventory", () => {
+    key.Value = "true";
+    inventoryOf(key);
+    pulseChangedKeys();
+    expect(pulsed(keyRow)).toBe(0);
+    // The key that vfox did not list before it lists now.
+    inventoryOf(key, { ...folder, Value: "/data/sdks" });
+    pulseChangedKeys();
+    expect(pulsed(folderRow)).toBe(0);
+    // The key that vfox stopped listing, and lists again with another value, is made again with it.
+    inventoryOf(key);
+    pulseChangedKeys();
+    inventoryOf(key, { ...folder, Value: "/other" });
+    pulseChangedKeys();
+    expect(pulsed(folderRow)).toBe(0);
+  });
+
+  it("is no change where the configuration is not read: the rows are not drawn with a value, and what comes is the first that they show", () => {
+    pulseChangedKeys();
+    state.inventory = { config: { value: null, loading: true } } as unknown as typeof state.inventory;
+    pulseChangedKeys();
+    state.inventory = null;
+    pulseChangedKeys();
+    says(key, "true");
+    expect(pulsed(keyRow)).toBe(1);
+    state.inventory = { config: { value: null, loading: true } } as unknown as typeof state.inventory;
+    pulseChangedKeys();
+    settle(keyRow);
+    inventoryOf(key, folder);
+    pulseChangedKeys();
+    expect([pulsed(keyRow), pulsed(folderRow)]).toEqual([1, 0]);
+  });
+
+  it("is no change of the keys of another environment, which the settings forget as they show it", () => {
+    pulseChangedKeys();
+    forgetSettings();
+    says(key, "true");
+    expect(pulsed(keyRow)).toBe(0);
+    // Where the environment changes without the settings forgetting, what was seen of the one before is not what the next one is held to.
+    state.environment = "devcontainer";
+    says(key, "false");
+    expect(pulsed(keyRow)).toBe(0);
+    says(key, "true");
+    expect(pulsed(keyRow)).toBe(1);
+    state.environment = "";
+  });
+
+  it("pulses the row of the folder of the versions as its setting changes, and not for the folder that vfox says once the row is made", () => {
+    pulseChangedKeys();
+    // vfox says where it puts the versions where nothing is set, once the row is drawn: the setting is what it was.
+    state.storage = { ...state.storage, value: { path: "/home/u/.vfox/sdks" }, stale: false };
+    pulseChangedKeys();
+    expect(pulsed(folderRow)).toBe(0);
+    // The versions are moved, as a task of the computer does, and the setting is the folder that they were moved to.
+    says(folder, "/data/sdks");
+    state.storage = { ...state.storage, value: { path: "/data/sdks" } };
+    pulseChangedKeys();
+    expect([pulsed(folderRow), pulsed(keyRow)]).toEqual([1, 0]);
+  });
+
+  it("pulses nothing where the person asks for less motion, and not later for what changed then", () => {
+    pulseChangedKeys();
+    less = true;
+    says(key, "true");
+    expect(pulsed(keyRow)).toBe(0);
+    expect(keyRow.row.animations).toEqual([]);
+    less = false;
+    pulseChangedKeys();
+    expect(pulsed(keyRow)).toBe(0);
+  });
+
+  it("pulses nothing for a row that is not drawn, such as where another page is shown, and the page that comes is made with the value", () => {
+    pulseChangedKeys();
+    keyRow.row.detached = true;
+    says(key, "true");
+    expect(pulsed(keyRow)).toBe(0);
+    keyRow.row.detached = false;
+    pulseChangedKeys();
+    expect(pulsed(keyRow)).toBe(0);
+  });
+
+  // The inventory that says the value that the page asked for is read after the page showed it: the row pulsed then, and does not again.
+  it("that the page sets pulses once as it shows the value, however late the inventory that says it is read", async () => {
+    vi.mocked(loadInventory).mockImplementation(async () => {
+      // vfox answered after the pulse had ended, and the inventory is read as the page reads it.
+      settle(keyRow);
+      inventoryOf({ ...key, Value: "true" }, folder);
+      pulseChangedKeys();
+      return null;
+    });
+    await setConfig(key.Key, "true");
+    expect(pulsed(keyRow)).toBe(1);
+  });
+
+  it("that vfox refuses goes back to the value that it had, which its row pulses with, and a message says why", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("vfox said no", 400));
+    const asked = setConfig(key.Key, "true");
+    expect(pulsed(keyRow)).toBe(1);
+    settle(keyRow);
+    await expect(asked).resolves.toBe(false);
+    expect(pulsed(keyRow)).toBe(2);
+  });
+
+  it("is saved as the mirror of GitHub once, and the row pulses as the inventory says the mirror, and not as it is read again", async () => {
+    const mirror = { Key: "github.baseUrl", Value: "" };
+    inventoryOf(mirror);
+    const mirrorRow = rowFor(mirror);
+    pulseChangedKeys();
+    vi.mocked(api).mockImplementation(async (_path: string, init?: RequestInit) => {
+      if (init?.method === "PUT") mirror.Value = JSON.parse(String(init.body)).value;
+      return {};
+    });
+    vi.mocked(loadInventory).mockImplementation(async () => {
+      settle(mirrorRow);
+      inventoryOf(mirror);
+      pulseChangedKeys();
+      return null;
+    });
+    openGithubMirror("");
+    const dialog = vi.mocked(openSheet).mock.lastCall![0] as Sheet;
+    const body = dialog.body(() => {});
+    (bound(body, 'id="githubIn"', "@input=") as (event: unknown) => void)({ target: { value: GITHUB_MIRROR } });
+    await (bound(dialog.body(() => {}), "<form", "@submit=") as (event: unknown) => Promise<void>)({ preventDefault: () => {} });
+    expect(api).toHaveBeenCalledWith("/api/config", { method: "PUT", body: JSON.stringify({ key: "github.baseUrl", value: GITHUB_MIRROR }) });
+    expect(pulsed(mirrorRow)).toBe(1);
+    settle(mirrorRow);
+    pulseChangedKeys();
+    expect(pulsed(mirrorRow)).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------
+// How other devices connect, as the computer or another device changes it
+
+describe("a setting of how other devices connect that the computer changes", () => {
+  const web: WebState = { remote: true, port: 8369, error: "", listening: true, addresses: ["192.168.1.20"], publicAddress: "", fingerprint: "C1:32:60", lightweight: false };
+  let devices: ReturnType<typeof aRow>;
+  let port: ReturnType<typeof aRow>;
+  let light: ReturnType<typeof aRow>;
+
+  /** The page reads what the computer says of the connections, as it does as the application says that they changed. */
+  const readWeb = async (says: WebState) => {
+    vi.mocked(api).mockImplementation(async (path: string) => (path === "/api/web" ? { ...says } : {}));
+    loadWeb();
+    await vi.waitFor(() => expect(state.web).toEqual(says));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  const rowWith = (id: string) => {
+    const made = aRow();
+    made.control.setAttribute("id", id);
+    return made;
+  };
+  const counts = () => [pulsed(devices), pulsed(port), pulsed(light)];
+
+  beforeEach(() => {
+    devices = rowWith("webRemote");
+    port = rowWith("webPort");
+    light = rowWith("webLight");
+  });
+
+  it("pulses its row once it is read again and is not what it was, and not when it is read for the first time or is what it was", async () => {
+    await readWeb(web);
+    expect(counts()).toEqual([0, 0, 0]);
+    await readWeb({ ...web });
+    expect(counts()).toEqual([0, 0, 0]);
+    await readWeb({ ...web, lightweight: true });
+    expect(counts()).toEqual([0, 0, 1]);
+    for (const made of [devices, port, light]) settle(made);
+    await readWeb({ ...web, lightweight: true, port: 9000 });
+    expect(counts()).toEqual([0, 1, 1]);
+    for (const made of [devices, port, light]) settle(made);
+    await readWeb({ ...web, lightweight: true, port: 9000, listening: false, error: "address in use", addresses: [] });
+    expect(counts()).toEqual([0, 1, 1]);
+    await readWeb({ ...web, lightweight: false, port: 9000 });
+    expect(counts()).toEqual([0, 1, 2]);
+  });
+
+  it("pulses the switch of the other devices as they are turned on or off on the computer, and the port that goes with them does not", async () => {
+    await readWeb(web);
+    // The port goes with the other devices, and is made and taken away with them: it is no change of its own.
+    await readWeb({ ...web, remote: false, port: 7000 });
+    expect(counts()).toEqual([1, 0, 0]);
+    settle(devices);
+    await readWeb({ ...web, remote: true, port: 7001 });
+    expect(counts()).toEqual([2, 0, 0]);
+  });
+
+  it("pulses nothing where the person asks for less motion", async () => {
+    await readWeb(web);
+    less = true;
+    await readWeb({ ...web, lightweight: true, remote: false });
+    expect(counts()).toEqual([0, 0, 0]);
+    expect(light.row.animations).toEqual([]);
+  });
+
+  it("pulses nothing where the page has no such row, such as where another page is shown", async () => {
+    for (const made of [devices, port, light]) made.row.detached = true;
+    await readWeb(web);
+    await readWeb({ ...web, lightweight: true, remote: false });
+    expect(counts()).toEqual([0, 0, 0]);
+  });
+
+  it("does not pulse again, once the person turned the switch, as the computer says what it was turned to", async () => {
+    state.web = { ...web };
+    // The computer takes the change, and says what it holds when it is asked.
+    vi.mocked(api).mockImplementation(async (path: string, init?: RequestInit) =>
+      path === "/api/web" && init?.method === "PUT" ? { ...state.web, ...JSON.parse(String(init.body)) } : {},
+    );
+    await (allBound(settingsPage(), 'role="switch"', "@click=")[1] as (event?: unknown) => Promise<void>)({ currentTarget: light.control });
+    expect(state.web?.lightweight).toBe(true);
+    expect(pulsed(light)).toBe(1);
+    settle(light);
+    await readWeb({ ...web, lightweight: true });
+    expect(pulsed(light)).toBe(1);
   });
 });

@@ -16,7 +16,7 @@
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type Notices } from "./api";
-import { askNotices, isOldComputer, loadInventory, loadNotices, loadScene, loadTasks, noticeLine, refreshAll, reloadConfig, reloadInstalled, reloadProjects, wasSuperseded } from "./data";
+import { askNotices, isOldComputer, loadInventory, loadNotices, loadScene, loadTasks, noticeLine, onTasks, refreshAll, reloadConfig, reloadInstalled, reloadProjects, taskReadsSoFar, wasSuperseded } from "./data";
 import { answerOf, asRead, project, system } from "./notice-fixtures";
 import { noticesOf } from "./notices-model";
 import type { Scene } from "./scene";
@@ -85,6 +85,64 @@ describe("what a read answers", () => {
 
 // What a terminal did is in none of what the page holds: the reads that Undo goes by ask the computer to ask vfox again, and not
 // for what it kept.
+// The reads of the list of the tasks are numbered as they are sent, which is how a change that queued tasks tells the lists that were asked for
+// after the computer answered it, which hold every task that is not gone, from those that were asked for before it and are handled after it
+// (tasks.ts: endedIn).
+describe("the numbers of the reads of the tasks", () => {
+  const heard: [read: number, tasks: number][] = [];
+  onTasks((tasks, read) => void heard.push([read, tasks.length]));
+
+  beforeEach(() => {
+    vi.mocked(api).mockReset();
+    state.environment = "local";
+  });
+
+  it("go up by one with each read that is sent, and come to the listeners with the list that the read gave", async () => {
+    vi.mocked(api).mockResolvedValue([{ id: 1 }, { id: 2 }]);
+    const start = taskReadsSoFar();
+    const before = heard.length;
+    await loadTasks();
+    expect(taskReadsSoFar()).toBe(start + 1);
+    await loadTasks();
+    expect(taskReadsSoFar()).toBe(start + 2);
+    expect(heard.slice(before)).toEqual([
+      [start + 1, 2],
+      [start + 2, 2],
+    ]);
+  });
+
+  it("number a read that waited for the one under way when it is sent and not when it is asked for, so that the answer of a change that comes meanwhile is before it", async () => {
+    const answered: ((tasks: unknown[]) => void)[] = [];
+    vi.mocked(api).mockImplementation(() => new Promise((resolve) => answered.push(resolve as (tasks: unknown[]) => void)));
+    const start = taskReadsSoFar();
+    const before = heard.length;
+    const reading = loadTasks();
+    expect(taskReadsSoFar()).toBe(start + 1);
+    // Asked for while the first is under way: it is sent when that one is answered, and has no number before.
+    void loadTasks();
+    expect(taskReadsSoFar()).toBe(start + 1);
+    answered[0]([]);
+    await vi.waitFor(() => expect(answered).toHaveLength(2));
+    expect(taskReadsSoFar()).toBe(start + 2);
+    answered[1]([{ id: 1 }]);
+    await reading;
+    expect(heard.slice(before)).toEqual([
+      [start + 1, 0],
+      [start + 2, 1],
+    ]);
+  });
+
+  it("number a read that failed too, which no list comes of", async () => {
+    vi.mocked(api).mockRejectedValue(new ApiError("connection lost", 0));
+    const start = taskReadsSoFar();
+    const before = heard.length;
+    expect(await loadTasks()).toBeNull();
+    // The read was sent, and so numbered, and no list came of it.
+    expect(taskReadsSoFar()).toBe(start + 1);
+    expect(heard.length).toBe(before);
+  });
+});
+
 describe("what Undo goes by", () => {
   beforeEach(() => {
     vi.mocked(api).mockReset();

@@ -20,6 +20,7 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, confirmDlg, copyText, messageOf, showError, snack, type Finding, type RunRequest } from "./api";
+import { countedText } from "./count-text";
 import { loadDoctor, loadNotices } from "./data";
 import { findingSubject, findingTitle, severityText } from "./finding-text";
 import { t, tf, tn } from "./i18n";
@@ -226,7 +227,7 @@ export function ignoredSection() {
   };
   return html`<div class="ignored">
     <button type="button" class="btn text foldbtn" id="ignoredToggle" aria-expanded=${ignoredOpen} aria-controls="ignoredList" @click=${toggle}>
-      <span>${tn("findingsIgnoredOne", "findingsIgnored", ignored.length)}</span>${icon(ignoredOpen ? "keyboard-arrow-up" : "keyboard-arrow-down", "sm")}
+      <span>${countedText(tn("findingsIgnoredOne", "findingsIgnored", ignored.length), ignored.length)}</span>${icon(ignoredOpen ? "keyboard-arrow-up" : "keyboard-arrow-down", "sm")}
     </button>
     <div class=${ignoredOpen ? "fold open" : "fold"} id="ignoredList"><div><div class="list">${repeat(ignored, findingNoticeId, ignoredRow)}</div></div></div>
   </div>`;

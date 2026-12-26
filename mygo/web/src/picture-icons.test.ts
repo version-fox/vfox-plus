@@ -25,10 +25,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { BLACK } from "./color";
 import { icon } from "./loom-state";
+import { itNeeding } from "./needing";
 import type { Painter } from "./paint";
 
 const here = new URL(".", import.meta.url);
 const cut = new URL("../../assets/icons/", import.meta.url);
+
+// The tests that read the icons of the set skip on a machine that has not cut them, and fail in CI, which cuts them before the tests (needing.ts).
+const CUT = "the icons that `vfxtool prepare --root mygo` cuts (mygo/assets/icons)";
 
 /** The sources that draw the pictures on a canvas: the others name their icons for the markup of the page, which draws them outlined. */
 const PICTURES = /^(activity-paint|atlas|conveyor|locks|loom|orbit|rhythm)[a-z0-9-]*\.ts$/;
@@ -60,14 +64,14 @@ describe("the icons that the pictures draw", () => {
     for (const name of ["i-extension-fill", "i-error-fill", "i-check-fill", "i-folder-open-fill"]) expect(named.has(name), name).toBe(true);
   });
 
-  it.skipIf(!existsSync(cut))("are the filled ones of the set, or ones that the set draws alike outlined and filled", () => {
+  itNeeding(existsSync(cut), CUT)("are the filled ones of the set, or ones that the set draws alike outlined and filled", () => {
     const outlined = [...named]
       .filter(([name]) => !name.endsWith("-fill") && !alike(name))
       .map(([name, files]) => `${name} (${files.join(", ")}): the set draws it filled otherwise, as the desktop does`);
     expect(outlined).toEqual([]);
   });
 
-  it.skipIf(!existsSync(cut))("are told from the ones that are the same outlined: the check knows an icon that differs from one that does not", () => {
+  itNeeding(existsSync(cut), CUT)("are told from the ones that are the same outlined: the check knows an icon that differs from one that does not", () => {
     // The filled drawing of these is the outlined one: nothing to hold a picture to.
     for (const name of ["i-add", "i-update", "i-refresh", "i-check", "i-close"]) expect(alike(name), name).toBe(true);
     // And of these it is not.
@@ -78,6 +82,7 @@ describe("the icons that the pictures draw", () => {
 describe("the icons of the loom", () => {
   const go = new URL("../../ui/picture/loom_cloth.go", import.meta.url);
   const table = new URL("../../../shared/icons.json", import.meta.url);
+  const LOOM = "the desktop's loom (mygo/ui/picture/loom_cloth.go) and the table of the icons (shared/icons.json)";
 
   /** The meanings that the desktop's loom draws: those that it names, and those that the icon of what a task does to a plugin gives. */
   function meanings(): string[] {
@@ -86,7 +91,7 @@ describe("the icons of the loom", () => {
     return [...new Set([...code.matchAll(/\bicon\(p, "([A-Za-z]+)"/g), ...gives.matchAll(/return "([A-Za-z]+)"/g)].map((m) => m[1]))].sort();
   }
 
-  it.skipIf(!existsSync(go) || !existsSync(table))("are those of the desktop's loom, each by the filled symbol of the set that the desktop draws", () => {
+  itNeeding(existsSync(go) && existsSync(table), LOOM)("are those of the desktop's loom, each by the filled symbol of the set that the desktop draws", () => {
     const symbols: Record<string, string> = JSON.parse(readFileSync(table, "utf8")).icons;
     const wanted = meanings();
     // What the desktop's loom draws, as it is read here.

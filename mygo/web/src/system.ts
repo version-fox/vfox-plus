@@ -37,6 +37,7 @@ import {
   type Suggestion,
   type SystemSDKs,
 } from "./api";
+import { countedText } from "./count-text";
 import { loadSystem, loadTasks, lookAgain, outdate } from "./data";
 import { t, tf, tn } from "./i18n";
 import {
@@ -395,7 +396,7 @@ function sourceChips(counts: SourceCount[], chosen: string, all: boolean) {
     )}
     ${foldable
       ? html`<button type="button" class="btn text" id="sourceMore" aria-expanded=${all} @click=${() => set({ all: !all })}>
-          ${all ? t("systemFewerSources") : tf("systemMoreSources", { count: more })}</button>`
+          ${all ? t("systemFewerSources") : countedText(tf("systemMoreSources", { count: more }), more)}</button>`
       : nothing}
   </div>`;
 }
@@ -654,7 +655,7 @@ function toolbar({ count, link, clear }: ReturnType<typeof selection>) {
       update();
     }}>${t("systemSelectNone")}</button>
     <button type="button" class="btn primary" id="linkSelected" @click=${() => void link()}>
-      ${icon("link", "sm")}<span>${tn("systemLinkSelectedOne", "systemLinkSelected", count)}</span></button>
+      ${icon("link", "sm")}<span>${countedText(tn("systemLinkSelectedOne", "systemLinkSelected", count), count)}</span></button>
   </div>`;
 }
 

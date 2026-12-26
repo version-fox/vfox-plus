@@ -270,9 +270,12 @@ export function computerBlock(vfox: VfoxStatus, retry: () => void) {
     icon: missing ? "search-off" : "error",
     title: t(missing ? "vfoxMissingTitle" : "vfoxBrokenTitle"),
     body: missing ? t("vfoxMissingBody") : vfox.error ? html`${vfox.error}<br>${t("vfoxPathOnComputer")}` : t("vfoxPathOnComputer"),
-    actions: html`${installButton(vfox)}
-      <button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>
-      <a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
+    // Each comes in on a turn of its own (ui.ts: stateBlock).
+    actions: [
+      installButton(vfox),
+      html`<button type="button" class="btn outline" data-act @click=${retry}>${t("retry")}</button>`,
+      html`<a class="btn text" data-guide href=${GUIDE} target="_blank" rel="noopener noreferrer">${icon("open-in-new", "sm")}<span>${t("vfoxInstallGuide")}</span></a>`,
+    ],
   });
 }
 

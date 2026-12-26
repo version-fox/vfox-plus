@@ -27,7 +27,7 @@ import type { Task } from "./api";
 import { counted } from "./dock-count";
 import { dockModel, dockPage, SeenFailures, type DockModel, type Memory } from "./dock-model";
 import { taskPlace } from "./environment-text";
-import { t, tf, type Key } from "./i18n";
+import { formatCount, t, tf, type Key } from "./i18n";
 import { update } from "./render";
 import { navigate } from "./router";
 import { state } from "./state";
@@ -99,13 +99,16 @@ export function dockLine(model: Pick<Said, "task" | "running" | "queued">): Piec
   return pieces;
 }
 
+/** What a piece says of its number: the count as every other count of the page is written, with the separators of its groups of digits where it is a thousand and more. */
+const numberOf = (piece: Piece): string => (piece.number === undefined ? "" : formatCount(piece.number));
+
 /** The line whole, as assistive technology reads it. */
-export const lineOf = (pieces: Piece[]): string => pieces.map((piece) => piece.before + (piece.number ?? "") + piece.after).join("");
+export const lineOf = (pieces: Piece[]): string => pieces.map((piece) => piece.before + numberOf(piece) + piece.after).join("");
 
 // A piece of the line: its words, and its number in a counter that rolls from the number that was there (the counter of motion.ts keeps one for the element that
 // the page keeps, so that the number that stays rolls and the one that is new is there at once).
 const said = (piece: Piece) =>
-  html`${piece.before}${piece.number === undefined ? nothing : html`<span class="dockcount" ${counted(String(piece.number))}></span>`}${piece.after}`;
+  html`${piece.before}${piece.number === undefined ? nothing : html`<span class="dockcount" ${counted(numberOf(piece))}></span>`}${piece.after}`;
 
 /** The line under the title of a task that goes on: whole for assistive technology, in a text that is not seen, and its pieces, which it does not see. */
 const line = (pieces: Piece[]) =>

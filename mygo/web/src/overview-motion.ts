@@ -42,9 +42,11 @@ import { turning } from "./icon-turn";
 
 /**
  * How long after the first part of a page was made a part may still be made and come in with it, in milliseconds: the burst of the
- * entrance of a region that is awake (1.4 s), as `arrivalWindow` of the desktop is `kit.EntranceBurst`. What a page makes as it is
- * shown, and what its data brings in that time (slow data, such as that of a network, still staggers), takes its turn; a part that is
- * made later is none of the arrival of the page.
+ * entrance of a region that is awake (1.4 s), as `kit.Arrivals` of the desktop and the phone (mygo/ui/kit/arrivals.go) holds a part to
+ * `kit.EntranceBurst` after the first one. What a page makes as it is shown, and what its data brings in that time (slow data, such
+ * as that of a network, still staggers), takes its turn; a part that is made later is none of the arrival of the page. This is not the
+ * window of the rows of a list of plugins, which the desktop has of its own (`pages.ArrivalWindow`, 200 ms, in
+ * mygo/ui/pages/toolchain_motion.go).
  */
 export const ARRIVAL_WINDOW = ENTRANCE_BURST;
 /** How far below its place the view that is chosen sets off, in pixels (as the views that arrive do on the desktop and the phone: SwitchView). */

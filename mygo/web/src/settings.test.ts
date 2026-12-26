@@ -19,7 +19,7 @@ import { forgetRows } from "./row-memory";
 import { api, ApiError, showError, type WebState } from "./api";
 import { loadInventory } from "./data";
 import { allBound, bound, drawn } from "./fake-page";
-import { setLang } from "./i18n";
+import { setLang, tf } from "./i18n";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
 import { settingsPage, showPairing } from "./settings";
 import { state } from "./state";
@@ -162,6 +162,46 @@ describe("the lightweight mode", () => {
     refuse(new ApiError("no", 400));
     await vi.waitFor(() => expect(state.web!.lightweight).toBe(false));
     expect(showError).toHaveBeenCalledWith("no");
+  });
+
+  /** Presses the switch, which does its work after the press returns: it is done where the page has said what the computer answered. */
+  async function press(): Promise<void> {
+    (allBound(settingsPage(), 'role="switch"', "@click=")[1] as () => void)();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalled());
+  }
+
+  // The computer changes the mode and then tries to write the settings that say so: where it cannot it answers 500 settingsNotSaved, with the change
+  // in force until vfox+ ends (pair/webapi.go changeWeb). The page that took the switch back said the opposite of the computer, which the desktop
+  // does not: it shows the new state and says that the settings were not kept (a.settingsSaved).
+  it.each(["en", "zh"] as const)("stays where the computer has it where the computer used the change and could not save it, and says so, in %s", async (language) => {
+    setLang(language);
+    const reason = "the disk is full";
+    const words = tf("refusalSettingsNotSaved", { reason });
+    for (const was of [false, true]) {
+      vi.mocked(showError).mockReset();
+      state.web = { ...web, lightweight: was };
+      vi.mocked(api).mockRejectedValue(new ApiError(words, 500, "settingsNotSaved", { reason }));
+      await press();
+      expect(state.web!.lightweight, `from ${was}`).toBe(!was);
+      expect(showError).toHaveBeenCalledTimes(1);
+      expect(showError).toHaveBeenCalledWith(words);
+      expect(words).toContain(reason);
+    }
+  });
+
+  it("goes back for any other refusal, also a 500, and keeps what another change set meanwhile", async () => {
+    for (const refusal of [new ApiError("failed", 500, "serverFailed"), new ApiError("failed", 500), new ApiError("port", 409, "portUnavailable")]) {
+      vi.mocked(showError).mockReset();
+      state.web = { ...web, lightweight: false };
+      vi.mocked(api).mockImplementation(async () => {
+        // Another change sets the port while this one is under way.
+        state.web = { ...state.web!, port: 9000 };
+        throw refusal;
+      });
+      await press();
+      expect(state.web, refusal.message).toMatchObject({ lightweight: false, port: 9000 });
+      expect(showError).toHaveBeenCalledWith(refusal.message);
+    }
   });
 });
 

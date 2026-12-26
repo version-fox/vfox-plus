@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Counters, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { loadDoctor } from "./data";
 import { setLang } from "./i18n";
 import { reconcileToolchain, toolchainPage } from "./toolchain";
@@ -176,6 +176,24 @@ describe("the count of versions in the row of a plugin", () => {
     expect(placesOf(nodejs)).toEqual([{ digit: "3", rolling: true, going: "2" }]);
   });
 
+  // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes out
+  // and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no place that is clipped.
+  it.each<[from: number, to: number]>([
+    [2, 3],
+    [9, 10],
+    [10, 9],
+    [2, 1],
+    [1, 2],
+  ])("rolls the number of the versions of a plugin from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+    const versions = (count: number) => Array.from({ length: count }, (_, at) => "20." + at + ".0");
+    plugins(["nodejs", versions(from)]);
+    const [host] = counters.draw(toolchainPage());
+    plugins(["nodejs", versions(to)]);
+    expect(counters.draw(toolchainPage())[0]).toBe(host);
+    expectRollFrameByFrame(host, String(from), String(to));
+    expect(rowsOf()).toContain(`<span class="countspoken">${to} ${to === 1 ? "version" : "versions"}</span>`);
+  });
+
   it("rolls it from many to one, where the words go from the many to the one, which the 1 is the number of", () => {
     plugins(["nodejs", ["24.11.1", "22.21.0"]]);
     const [host] = counters.draw(toolchainPage());
@@ -195,5 +213,6 @@ describe("the count of versions in the row of a plugin", () => {
     expect(spokenOf(host)).toBe("3");
     expect(placesOf(host)).toEqual([{ digit: "3", rolling: false, going: "" }]);
     expect(host.animations).toHaveLength(0);
+    expectInPlaceAtOnce(host, "3");
   });
 });

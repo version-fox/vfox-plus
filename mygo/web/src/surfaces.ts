@@ -882,8 +882,6 @@ export class Life {
   readonly controls = new Crowd();
   readonly avatars = new Set<HTMLElement>();
   readonly avatarClock = new Awake({ tail: WEB_TAIL, entrance: AVATAR_ENTRANCE });
-  /** The avatar that the pointer is over. */
-  hovered: HTMLElement | null = null;
   private host: AwakeHost;
   private controlLoop: AwakeLoop | null = null;
   private avatarLoop: AwakeLoop | null = null;
@@ -902,22 +900,22 @@ export class Life {
     return (this.controlLoop?.scheduled ?? false) || (this.avatarLoop?.scheduled ?? false);
   }
 
-  /** Touches a control that breathes: the pointer is over it (`on`) or leaves it, or the keyboard touched it (`on` none). */
-  touch(host: HTMLElement, kind: "pointer" | "key", on: boolean | null): void {
+  /**
+   * Touches a control that breathes, for a moment: the pointer came onto it or moved over it, or the keyboard touched it. The control
+   * rests after the tail of its last touch and asks for no frame, though the pointer stays over it, as the desktop's controls do.
+   */
+  touch(host: HTMLElement, kind: "pointer" | "key"): void {
     if (lessMotion()) return;
     this.controlLoop ??= this.start(this.controls, (_pulse, at) => this.paintControls(at));
     const at = this.host.now();
-    const clock = this.controls.clockOf(host, at);
-    if (on === null) clock.poke(kind, at);
-    else clock.hold(kind, on, at);
+    this.controls.clockOf(host, at).poke(kind, at);
     this.controlLoop.wake();
   }
 
-  /** Touches the avatars of the page: they came (`entrance`), the pointer is over one or leaves it, or the page was touched. */
-  stir(kind: "entrance" | "pointer" | "key" | "scroll", on: boolean | null = null): void {
+  /** Touches the avatars of the page, for a moment: they came (`entrance`), the pointer came onto one or moved over it, or the page was touched. */
+  stir(kind: "entrance" | "pointer" | "key" | "scroll"): void {
     this.avatarLoop ??= this.start(this.avatarClock, (pulse) => this.paintAvatars(pulse));
-    if (on === null) this.avatarLoop.poke(kind);
-    else this.avatarLoop.hold(kind, on);
+    this.avatarLoop.poke(kind);
   }
 
   private start(clock: Awake, paint: (pulse: Pulse, at: number) => void): AwakeLoop {
@@ -934,8 +932,6 @@ export class Life {
 
   private paintControls(at: number): void {
     for (const [host, clock] of [...this.controls.clocks]) {
-      // A control that the pointer is no longer over, and was not told so (it went away or hid as the page drew again), lets go.
-      if (clock.held("pointer") && (!host.isConnected || !host.matches(":hover"))) clock.hold("pointer", false, at);
       const energy = clock.energy(at);
       if (energy > 0) host.style.scale = String(round(1 + HOVER_BREATH * (breath(energy, clock.phase(at) + phaseOf(host)).scale - 1), 5));
       else host.style.removeProperty("scale");
@@ -944,11 +940,6 @@ export class Life {
   }
 
   private paintAvatars(pulse: Pulse): void {
-    const hovered = this.hovered;
-    if (hovered && (!hovered.isConnected || !hovered.matches(":hover"))) {
-      this.hovered = null;
-      this.avatarClock.hold("pointer", false, this.host.now());
-    }
     for (const avatar of [...this.avatars]) {
       if (!avatar.isConnected) {
         this.avatars.delete(avatar);
@@ -1029,7 +1020,7 @@ export function install(doc: Document, options: Options = {}): Installed {
     const key = event as KeyboardEvent;
     if (!key.repeat && (key.key === "Enter" || key.key === " ")) begin(rippleHost(key.target));
     const breather = nearest(key.target, BREATHING);
-    if (breathes(breather)) life.touch(breather, "key", null);
+    if (breathes(breather)) life.touch(breather, "key");
   }, true);
 
   // The light under the pointer: a mouse or a pen over a control that ripples (or over the avatar of a row) lights it where the pointer
@@ -1058,33 +1049,27 @@ export function install(doc: Document, options: Options = {}): Installed {
     if (host && lightHost(out.relatedTarget) !== host) dim(host);
   });
 
-  // The breath of the controls: the pointer is over one, or the keyboard has come to it.
-  listen(doc, "pointerover", (event) => {
-    const over = event as PointerEvent;
-    if (over.pointerType === "touch") return;
-    const host = nearest(over.target, BREATHING);
-    if (breathes(host) && !host.contains(over.relatedTarget as Node | null)) life.touch(host, "pointer", true);
-    // The avatars breathe while the pointer is over one.
-    const avatar = nearest(over.target, ".avatar");
-    if (avatar && !avatar.contains(over.relatedTarget as Node | null)) {
+  // The breath of the controls and of the avatars: the pointer comes onto one or moves over it, or the keyboard has come to it. Each is a
+  // touch for a moment, as the desktop's controls and avatars are touched, and what was touched rests after its tail and asks for no frame,
+  // though the pointer stays where it is (a pointer that rests is no touch). A pointer that goes from one part of a control to another has
+  // not come onto it, and is touched by its moves.
+  const pointed = (event: Event, coming: boolean) => {
+    const at = event as PointerEvent;
+    if (at.pointerType === "touch") return;
+    const from = coming ? (at.relatedTarget as Node | null) : null;
+    const host = nearest(at.target, BREATHING);
+    if (breathes(host) && !host.contains(from)) life.touch(host, "pointer");
+    const avatar = nearest(at.target, ".avatar");
+    if (avatar && !avatar.contains(from)) {
       life.avatars.add(avatar);
-      life.hovered = avatar;
-      life.stir("pointer", true);
+      life.stir("pointer");
     }
-  });
-  listen(doc, "pointerout", (event) => {
-    const out = event as PointerEvent;
-    const host = nearest(out.target, BREATHING);
-    if (host && !host.contains(out.relatedTarget as Node | null) && life.controls.clocks.has(host)) life.touch(host, "pointer", false);
-    const avatar = nearest(out.target, ".avatar");
-    if (avatar && avatar === life.hovered && !avatar.contains(out.relatedTarget as Node | null)) {
-      life.hovered = null;
-      life.stir("pointer", false);
-    }
-  });
+  };
+  listen(doc, "pointerover", (event) => pointed(event, true));
+  listen(doc, "pointermove", (event) => pointed(event, false));
   listen(doc, "focusin", (event) => {
     const host = nearest(event.target, BREATHING);
-    if (breathes(host) && host.matches(":focus-visible")) life.touch(host, "key", null);
+    if (breathes(host) && host.matches(":focus-visible")) life.touch(host, "key");
   });
   // The page is touched, which wakes the avatars that are on it.
   for (const [type, kind] of [["wheel", "scroll"], ["scroll", "scroll"], ["keydown", "key"]] as const) {

@@ -268,6 +268,10 @@ export class Awake {
       this.arrivalEnd += at - this.stoppedAt;
       this.changeEnd += at - this.stoppedAt;
     }
+    // The age that the pulse reports is counted from the entrance, and the time that the region was stopped is not counted in it: a
+    // window that lost the focus during the entrance would else come back with the age of the end of it, and a reveal that goes by the
+    // age (the water of the map) would jump to its end.
+    if (this.born !== null) this.born += at - this.stoppedAt;
     this.last = at;
   }
 
@@ -581,17 +585,31 @@ export interface Touchable {
 }
 
 /**
- * Has what touches `target` touch its region: the pointer that moves over it, enters it (a hold, which ends as it leaves), the
- * keyboard that comes to it or presses a key (a touch for a moment: a focus that stays is no touch), and the wheel. A scroll of
- * the page that moves the region under the pointer is the wheel's. Returns what takes the handlers away.
+ * How the pointer that is over a region touches it. A picture or a row that shows what runs is `held`: it is awake for as long as the
+ * pointer is over it, which is what the desktop does with them too. Anything else, a control or a mark, is `poked`: the pointer touches
+ * it for a moment where it comes onto it and where it moves over it, and the region rests after the tail of the last touch, with no
+ * frame at all, though the pointer stays where it is (the desktop's: kit/press_life.go, kit/avatar.go).
  */
-export function touches(target: HTMLElement, region: Touchable): () => void {
+export type Over = "held" | "poked";
+
+/**
+ * Has what touches `target` touch its region: the pointer that moves over it and enters it (`over`: a hold, which ends as it leaves,
+ * or a touch for a moment, as the others are), the keyboard that comes to it or presses a key (a touch for a moment: a focus that
+ * stays is no touch), and the wheel. A scroll of the page that moves the region under the pointer is the wheel's. Returns what takes
+ * the handlers away.
+ */
+export function touches(target: HTMLElement, region: Touchable, over: Over = "held"): () => void {
+  const held = over === "held";
   const listeners: [string, EventListener][] = [
-    ["pointerenter", () => region.hold("pointer", true)],
+    ["pointerenter", held ? () => region.hold("pointer", true) : () => region.poke("pointer")],
     ["pointermove", () => region.poke("pointer")],
     ["pointerdown", () => region.poke("pointer")],
-    ["pointerleave", () => region.hold("pointer", false)],
-    ["pointercancel", () => region.hold("pointer", false)],
+    ...(held
+      ? ([
+          ["pointerleave", () => region.hold("pointer", false)],
+          ["pointercancel", () => region.hold("pointer", false)],
+        ] as [string, EventListener][])
+      : []),
     ["focus", () => region.poke("key")],
     ["keydown", () => region.poke("key")],
     ["wheel", () => region.poke("scroll")],

@@ -22,6 +22,7 @@
 import { PartType, type Directive, type ElementPart, type PartInfo } from "lit-html/directive.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Task, TaskStatus } from "./api";
+import { expectRollFrameByFrame } from "./count-fake";
 import { counted } from "./dock-count";
 import { dockLine, forgetDock, lineOf, renderDock } from "./dock";
 import { drawn, textBetweenTags } from "./fake-page";
@@ -128,6 +129,15 @@ describe("the line under the title of the dock", () => {
       { key: "queued", before: "", number: 2, after: " queued" },
     ]);
     expect(line(running(), 0, 0)).toEqual([{ key: "doing", before: "Downloading 42%", after: "" }]);
+  });
+
+  it("says a count of a thousand and more with the separators of its groups, as every count of the page is said, whole and in its pieces", () => {
+    expect(lineOf(line(running(), 1234, 12345))).toBe("Downloading 42% · 1,234 more running · 12,345 queued");
+    expect(lineOf(line(running(), 999, 1000))).toBe("Downloading 42% · 999 more running · 1,000 queued");
+    // The piece keeps the count that it is for, which the number that rolls is written from.
+    expect(line(running(), 1234, 0)[1]).toEqual({ key: "running", before: "", number: 1234, after: " more running" });
+    setLang("zh");
+    expect(lineOf(line(running(), 1234, 0))).toBe("下载中 42% · 另有 1,234 个运行中");
   });
 
   it("puts the number where the language does, so that Chinese reads right", () => {
@@ -442,6 +452,51 @@ describe("the counts of the line", () => {
     // Nothing runs at rest: no frame was asked for, and no timer set.
     expect(frames).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  // Each of the two counts is held to the frames of the roll as well, the one that runs and the one that waits, with more than one place and in both
+  // directions (count-fake.ts: expectRollFrameByFrame): what is left once it has been is the new number, with nothing that plays and no place clipped.
+  it.each<[from: number, to: number]>([
+    [1, 2],
+    [9, 10],
+    [10, 9],
+    [3, 2],
+  ])("rolls the number of those that run from %i to %i frame after frame, and leaves the number of those that wait where it is", (from, to) => {
+    draw(from, 4);
+    const running = hosts.get("running")!;
+    const waiting = hosts.get("queued")!;
+    draw(to, 4);
+    expect(hosts.get("running")).toBe(running);
+    expectRollFrameByFrame(running, String(from), String(to));
+    expect(spoken(waiting)).toBe("4");
+    expect(waiting.children[1].children.every((cell) => cell.children.every((glyph) => glyph.animations.length === 0))).toBe(true);
+  });
+
+  it.each<[from: number, to: number]>([
+    [1, 2],
+    [9, 10],
+    [10, 9],
+    [2, 1],
+  ])("rolls the number of those that wait from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+    draw(0, from);
+    const waiting = hosts.get("queued")!;
+    draw(0, to);
+    expect(hosts.get("queued")).toBe(waiting);
+    expectRollFrameByFrame(waiting, String(from), String(to));
+    expect(frames).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("writes a count of a thousand and more with its separators, in the number that is said and in the digits that are seen", () => {
+    draw(1234, 0);
+    expect([...hosts.keys()]).toEqual(["running"]);
+    expect(spoken(hosts.get("running")!)).toBe("1,234");
+    expect(shown(hosts.get("running")!)).toBe("1,234");
+    expect(cellsOf(hosts.get("running")!)).toHaveLength(5);
+    // It rolls to the number that is a thousand more, and the comma stays where it is while the digit around it changes.
+    draw(1235, 0);
+    expect([spoken(hosts.get("running")!), shown(hosts.get("running")!)]).toEqual(["1,235", "1,235"]);
+    expect(cellsOf(hosts.get("running")!).map((cell) => cell.children.flatMap((glyph) => glyph.animations).length)).toEqual([0, 0, 0, 0, 2]);
   });
 
   it("rolls the places of a number that has two from the right, a step apart", () => {

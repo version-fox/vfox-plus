@@ -120,7 +120,8 @@ describe("what the page draws", () => {
     expect(markup).toContain("data-calm=notices-empty");
     expect(markup).toContain('aria-hidden="true"');
     expect(markup).toContain("#i-notifications");
-    expect(markup).toContain("<h2>No notices</h2>");
+    // (The title has the turn that it comes in on bound to it, which `drawn` leaves out and a space stands for.)
+    expect(markup).toContain("<h2 >No notices</h2>");
     expect(textBetweenTags(markup).trim()).toBe("No notices");
   });
 
@@ -240,7 +241,9 @@ describe("the mark that is awake", () => {
     calm.stop();
   });
 
-  it("wakes when the pointer is over it or moves over it, and keeps it awake while it is over it", () => {
+  // The desktop's mark is touched as the pointer comes onto it and as it moves over it, and rests after the tail of the last touch, though the
+  // pointer stays where it is: a pointer that rests is no touch, and the frames that a mark that is held asks for are a cost for nothing.
+  it("wakes when the pointer comes onto it or moves over it, and rests after the tail though the pointer stays over it, with no frame asked for", () => {
     const node = mark();
     const calm = driver(node);
     calm.start();
@@ -248,17 +251,47 @@ describe("the mark that is awake", () => {
     expect([resting(node), screen.waiting]).toEqual([true, false]);
     node.dispatch("pointerenter");
     expect(screen.waiting).toBe(true);
-    // Held for as long as the pointer is over it, past the tail that a touch has.
-    runTo(calm, WEB_TAIL + 3000);
+    // It breathes in the tail, with the pointer over it, and then rests as it was drawn: no pointerleave is told.
+    runTo(calm, 1000);
+    expect([resting(node), screen.waiting]).toEqual([false, true]);
+    runTo(calm, WEB_TAIL + 600);
+    expect([resting(node), screen.waiting]).toEqual([true, false]);
+    // Then nothing is asked for, whatever time passes with the pointer where it is.
+    const painted = calm.loop.frames;
+    runTo(calm, 120_000);
+    expect(calm.loop.frames).toBe(painted);
+    expect(screen.waiting).toBe(false);
+    calm.stop();
+  });
+
+  it("is kept awake by a pointer that moves over it, for as long as it moves, and rests after the tail of the last move, whether the pointer leaves or not", () => {
+    const node = mark();
+    const calm = driver(node);
+    calm.start();
+    runTo(calm, ENTRANCE_DEFAULT + WEB_TAIL + 2000);
+    node.dispatch("pointerenter");
+    // A move every 100 ms, past the tail of one touch: it stays at full energy, and never rests.
+    for (let moved = 0; moved < WEB_TAIL + 3000; moved += 100) {
+      node.dispatch("pointermove");
+      runTo(calm, 100);
+    }
     expect(screen.waiting).toBe(true);
     expect(resting(node)).toBe(false);
+    // The pointer leaves, which neither cuts the tail short nor makes it longer: it is the tail of the last move.
     node.dispatch("pointerleave");
-    runTo(calm, WEB_TAIL + 2000);
+    runTo(calm, WEB_TAIL - 1000);
+    expect(screen.waiting).toBe(true);
+    runTo(calm, 1600);
     expect([resting(node), screen.waiting]).toEqual([true, false]);
     // A move over it, with no enter (a touch screen), wakes it for a tail of its own.
     node.dispatch("pointermove");
     expect(screen.waiting).toBe(true);
-    runTo(calm, WEB_TAIL + 2000);
+    runTo(calm, WEB_TAIL + 600);
+    expect([resting(node), screen.waiting]).toEqual([true, false]);
+    // A press on it touches it too, and a press that goes on is no more than a touch.
+    node.dispatch("pointerdown");
+    expect(screen.waiting).toBe(true);
+    runTo(calm, WEB_TAIL + 600);
     expect([resting(node), screen.waiting]).toEqual([true, false]);
     calm.stop();
   });

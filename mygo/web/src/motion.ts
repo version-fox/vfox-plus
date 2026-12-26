@@ -194,7 +194,7 @@ interface Cell {
   box: HTMLElement;
   /** What the place shows, or shows once it has rolled: '' for a place that goes. */
   char: string;
-  /** The character that shows, in the flow of the box, and the one that goes out of it while it rolls, over it. */
+  /** The character that shows, in the flow of the box, and the one that goes out of it while it rolls: over it where another comes into the place, in the flow where none does. */
   glyph?: HTMLElement;
   gone?: HTMLElement;
   /** While it rolls: the character that it comes from, how long it waits before it sets off, in seconds, and what plays in it. */
@@ -204,11 +204,25 @@ interface Cell {
 }
 
 /**
+ * Whether the number that `next` writes is beyond the one that `last` writes, whatever separates their digits: it has more digits, or as
+ * many and comes after in the order of the digits (kit.numberGrows, mygo/ui/kit/counted.go). It is what has the digits of a number that
+ * rolls travel upwards, and downwards for one that falls: `1,000` is beyond `999`, and `999` is not beyond `1,000`, which no `Number()` of
+ * either text says, as it has no separators in it. A text that is no count, such as a version, goes by its digits in the same way.
+ */
+export function numberGrows(next: string, last: string): boolean {
+  const [now, was] = [next.replace(/\D/g, ""), last.replace(/\D/g, "")];
+  return now.length !== was.length ? now.length > was.length : now > was;
+}
+
+/**
  * A number that rolls its digits when it changes, as kit.Counter does: each place that changes sends its old digit up and out, fading,
  * while the new one comes in from below, on the fast spatial spring (which overshoots a little, so that it settles) and the fast effects
  * spring (which does not); a number that goes down rolls the other way, and the places roll from the right, ROLL_STEP apart. The
  * places that do not change do not move. The number is named for assistive technology whole, in a text that is not seen, and the
  * digits that are seen are hidden from it. A person who asks for less motion sees the number change at once.
+ *
+ * A character that is no digit, such as the separator of a thousand in `1,234`, is a place of its own: it stays where it is while the digits
+ * around it change, comes in with the digit of the thousand that it belongs to, and goes with it, keeping its room until it has gone.
  *
  *     const counter = new Counter(span, "41");
  *     counter.set("42"); // the 1 rolls up and out, the 2 comes in from below
@@ -318,14 +332,13 @@ export class Counter {
     this.halt();
     const before = this.cells.map((cell) => cell.char);
     const after = Array.from(text);
-    const now = Number(text);
-    const was = Number(before.join(""));
-    const direction = Number.isNaN(now) || Number.isNaN(was) || now > was ? 1 : -1;
+    const direction = numberGrows(text, before.join("")) ? 1 : -1;
     const spatial = SPRINGS.fastSpatial;
     const effects = SPRINGS.fastEffects;
     const duration = settleTime(spatial) * 1000;
     const count = Math.max(before.length, after.length);
     const places: Cell[] = [];
+    const gained: Cell[] = [];
     for (let i = 0; i < count; i++) {
       const right = count - 1 - i;
       const at = before.length - 1 - right;
@@ -333,9 +346,9 @@ export class Counter {
       const char = after[after.length - 1 - right] ?? "";
       let cell = at >= 0 ? this.cells[at] : undefined;
       if (!cell) {
-        // A place that the number gains, to the left of the others.
+        // A place that the number gains, to the left of the others: it is put there with the others that it gains, in the order of the number.
         cell = this.cell("");
-        this.digits.prepend(cell.box);
+        gained.push(cell);
       }
       places.push(cell);
       if (old === char) continue;
@@ -346,9 +359,11 @@ export class Counter {
       cell.char = char;
       cell.wait = wait;
       if (cell.glyph) {
-        // What is in the place goes out, over it.
+        // What is in the place goes out. Where another comes into the place it goes over it, and the new one is in the flow, which gives the place its size;
+        // where none does it stays in the flow, so that the place keeps the width that it has until it is gone, as kit.Counter holds each place as wide as the
+        // wider of its two characters. A digit's place has its width set (1ch), and a separator's has none but that of the comma that it holds.
         cell.gone = cell.glyph;
-        Object.assign(cell.gone.style, { position: "absolute", left: "0", right: "0", top: "0" });
+        if (char !== "") Object.assign(cell.gone.style, { position: "absolute", left: "0", right: "0", top: "0" });
         cell.playing.push(
           cell.gone.animate(
             frames(duration, (seconds) => ({
@@ -384,6 +399,7 @@ export class Counter {
         };
       }
     }
+    this.digits.prepend(...gained.map((cell) => cell.box));
     this.cells = places;
     this.name(text);
   }

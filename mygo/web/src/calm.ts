@@ -27,6 +27,7 @@ import { html } from "lit-html";
 import { Awake, AwakeLoop, browserHost, ENTRANCE_DEFAULT, touches, WEB_TAIL, type AwakeHost, type Pulse, type Touch } from "./awake";
 import { stableHash } from "./dom";
 import { breath, breathPhase } from "./motion";
+import { onTurn } from "./settings-motion";
 import { lessMotion } from "./transition";
 import { icon } from "./ui";
 
@@ -44,11 +45,15 @@ export function calmMark(name: string, symbol: string, state = "") {
   return html`<span class="calm" data-calm=${name} data-state=${state} title=${state} aria-hidden="true">${icon(symbol)}</span>`;
 }
 
-/** The badge of a page that has nothing to list: a large sun with the icon of the page on it, above its title. It is the shape of an empty or failed state (`stateBlock` of ui.ts) with the mark that breathes. */
+/**
+ * The badge of a page that has nothing to list: a large sun with the icon of the page on it, above its title. It is the shape of an empty or
+ * failed state (`stateBlock` of ui.ts) with the mark that breathes, and its parts come in on their turns as those of `stateBlock` do: the badge,
+ * and the title after it.
+ */
 export function calmState(name: string, symbol: string, title: string) {
   return html`<div class="state">
-    <span class="calm badge" data-calm=${name} data-state=${title} aria-hidden="true">${icon(symbol)}</span>
-    <h2>${title}</h2>
+    <span class="calm badge" data-calm=${name} data-state=${title} aria-hidden="true" ${onTurn(0)}>${icon(symbol)}</span>
+    <h2 ${onTurn(1)}>${title}</h2>
   </div>`;
 }
 
@@ -90,7 +95,8 @@ export class CalmMark {
   start(): void {
     if (this.running) return;
     this.running = true;
-    this.stops.push(touches(this.element, this.loop));
+    // The pointer touches the mark where it comes onto it and where it moves over it, and the mark rests after the tail though the pointer stays.
+    this.stops.push(touches(this.element, this.loop, "poked"));
     // The keyboard and the wheel touch the page as a whole, wherever the pointer is.
     const doc = this.element.ownerDocument;
     const win = doc?.defaultView ?? null;

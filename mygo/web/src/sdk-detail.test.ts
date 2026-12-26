@@ -14,13 +14,18 @@
  * limitations under the License.
  */
 
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, confirmDlg, snack, type InstalledSdk, type RunRequest } from "./api";
-import { Counters, numbersIn, placesOf, rolls, settle, spokenOf } from "./count-fake";
-import { allBound, bound, drawn } from "./fake-page";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, settle, spokenOf } from "./count-fake";
+import { allBound, bound, drawn, givenTo } from "./fake-page";
 import { setLang } from "./i18n";
+import { itNeeding } from "./needing";
 import { openMenu, openSheet, type MenuItem, type Sheet } from "./overlay";
-import { detailView, removePlugin, uninstallVersion } from "./sdk-detail";
+import { detailView, quoteWord, removePlugin, uninstallVersion } from "./sdk-detail";
 import { FakeDocument, node } from "./motion-fake";
 import { forgetRows } from "./row-memory";
 import type { DetailState } from "./sdk-data";
@@ -28,6 +33,7 @@ import { navigate } from "./router";
 import { loadTasks, reloadInstalled } from "./data";
 import { state } from "./state";
 import { queueTask, runTask } from "./tasks";
+import { swapped } from "./tab-motion";
 import { forgetToolchain } from "./toolchain-motion";
 
 vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(async () => []), confirmDlg: vi.fn(async () => true), copyText: vi.fn(async () => {}), showError: vi.fn(), snack: vi.fn() }));
@@ -478,8 +484,8 @@ describe("the menus of the versions", () => {
   it("names the buttons of each row for the version that they are of, which assistive technology reads", () => {
     const shown = drawn(detailView(detail));
     expect(shown).toContain("aria-label=More actions for 26.13.0");
-    expect(shown).toContain("aria-label=Use globally: 26.13.0");
-    expect(shown).toContain("aria-label=More ways to use this version: 17-system");
+    expect(shown).toContain("aria-label=Use globally 26.13.0");
+    expect(shown).toContain("aria-label=More ways to use this version 17-system");
   });
 
   it("marks the version in use with the filled mark, which no other has", () => {
@@ -559,6 +565,15 @@ describe("a version that goes", () => {
   });
 });
 
+// Whether this machine has a shell of Unix to read the quoted words with.
+function hasShell(): boolean {
+  try {
+    return execFileSync("sh", ["-c", "printf ok"], { encoding: "utf8" }) === "ok";
+  } catch {
+    return false;
+  }
+}
+
 describe("the commands of a version", () => {
   it("copies the command that runs a program in a version, and says to type it after", async () => {
     const written: string[] = [];
@@ -568,6 +583,47 @@ describe("the commands of a version", () => {
     expect(written).toEqual(["vfox exec nodejs@24.11.1 -- "]);
     expect(snack).toHaveBeenLastCalledWith("Copied. Type the command after it.");
     vi.unstubAllGlobals();
+  });
+
+  // The words that the desktop quotes (mygo/ui/launch_test.go): what a shell reads as more than text is held back.
+  it("copies a version that a shell would read as more than text between quotes, as the desktop does", async () => {
+    const written: string[] = [];
+    vi.stubGlobal("navigator", { clipboard: { writeText: async (text: string) => void written.push(text) } });
+    const { copyExec } = await import("./sdk-detail");
+    for (const version of ["1.0;touch x", "$(calc)", "&calc", "21 x", "it's", "`id`", "1\n2", ""]) await copyExec("nodejs", version);
+    expect(written).toEqual([
+      "vfox exec 'nodejs@1.0;touch x' -- ",
+      "vfox exec 'nodejs@$(calc)' -- ",
+      "vfox exec 'nodejs@&calc' -- ",
+      "vfox exec 'nodejs@21 x' -- ",
+      `vfox exec 'nodejs@it'\\''s' -- `,
+      "vfox exec 'nodejs@`id`' -- ",
+      "vfox exec 'nodejs@1\n2' -- ",
+      "vfox exec nodejs@ -- ",
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it("leaves the versions that vfox takes as they are, and quotes a word only where it has more than plain characters", async () => {
+    const { execCommandLine } = await import("./sdk-detail");
+    for (const [sdk, version] of [["nodejs", "22.21.0"], ["java", "21.0.1+12-tem"], ["golang", "1.23.4"], ["python", "3.13.1_x:y,z=a%b"]]) {
+      expect(execCommandLine(sdk, version)).toBe(`vfox exec ${sdk}@${version} -- `);
+    }
+    expect([quoteWord("22.21.0"), quoteWord("--"), quoteWord("nodejs@22"), quoteWord(""), quoteWord("a b"), quoteWord("it's")]).toEqual(["22.21.0", "--", "nodejs@22", "''", "'a b'", `'it'\\''s'`]);
+  });
+
+  // The shell reads the quoted word back as the word, whatever it holds, and runs nothing that it holds (as mygo/ui/launch_test.go has it).
+  itNeeding(hasShell(), "a shell of Unix (sh)")("is read back by a shell as the word it quotes, and runs nothing that the word holds", () => {
+    const folder = mkdtempSync(join(tmpdir(), "vfox-quote-"));
+    const canary = join(folder, "ran");
+    try {
+      for (const word of [`$(touch ${canary})`, "`touch " + canary + "`", `x;touch ${canary}`, `x&touch ${canary}`, "a b", "it's", "'", "''", '"q"', "a\\b", "*", "~", "$HOME", "1\n2", "é"]) {
+        expect(execFileSync("sh", ["-c", "printf %s " + quoteWord(word)], { encoding: "utf8" })).toBe(word);
+      }
+      expect(existsSync(canary)).toBe(false);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("says which program a shell runs where one hides the commands of the plugin, and nothing else", async () => {
@@ -657,6 +713,37 @@ describe("the count in the tab of the versions", () => {
     expect(placesOf(host)).toEqual([{ digit: "3", rolling: true, going: "4" }]);
   });
 
+  // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes out
+  // and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no place that is clipped.
+  it.each<[from: number, to: number]>([
+    [3, 4],
+    [9, 10],
+    [10, 9],
+    [99, 100],
+  ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+    const versions = (count: number) => Array.from({ length: count }, (_, at) => "20." + at + ".0");
+    installed(versions(from));
+    const [host] = counters.draw(view());
+    installed(versions(to));
+    expect(counters.draw(view())[0]).toBe(host);
+    expectRollFrameByFrame(host, String(from), String(to));
+    expect(drawn(view())).toContain(`<span class="countspoken">Versions (${to})</span>`);
+  });
+
+  it("is the number of the tab at once, in either language, for a person who asks for less motion, with nothing that plays", () => {
+    installed(three);
+    const [host] = counters.draw(view());
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    installed([...three, "20.19.5"]);
+    counters.draw(view());
+    expectInPlaceAtOnce(host, "4");
+    setLang("zh");
+    installed(three);
+    counters.draw(view());
+    expectInPlaceAtOnce(host, "3");
+    expect(drawn(view())).toContain('<span class="countspoken">版本（3）</span>');
+  });
+
   it("rolls from none to the first version, which has the page offer its versions to download in the tab", () => {
     installed([]);
     const [host] = counters.draw(view());
@@ -678,5 +765,51 @@ describe("the count in the tab of the versions", () => {
     expect(spokenOf(host)).toBe("4");
     expect(placesOf(host)).toEqual([{ digit: "4", rolling: false, going: "" }]);
     expect(host.animations).toHaveLength(0);
+  });
+});
+
+// The body of the details holds the pane of the tab that is shown, and tells the motion of the page (tab-motion.ts) which tab it is and which side of
+// the one that was shown it is on where the person chose it: the rows of the tab that goes leave to the other side as the rows of the tab that comes come in.
+describe("the body of the details", () => {
+  const profile = { variables: [], legacyFiles: [], tips: [], docs: [], facets: [], search: null, shorthands: [], guide: { en: "", zh: "" } } as unknown as DetailState["profile"];
+  const given = (over: Partial<DetailState> = {}) => {
+    state.route = { page: "toolchain", sdk: "nodejs", download: false };
+    state.tasks = [];
+    state.inventory = { vfox: { availability: "ready", version: "1.1.1" }, installed: { value: [nodejs(["24.11.1"])] }, registry: { value: [] }, config: { value: [] } };
+    return detailView({ ...detail0, profileRead: true, ...over } as DetailState);
+  };
+  const swaps = (view: unknown) => givenTo(view, swapped({ tab: "", side: 0 })).map((values) => values[0]);
+
+  beforeEach(() => vi.stubGlobal("matchMedia", () => ({ matches: false })));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("says the tab that the page shows, and no side where the page chose it", () => {
+    expect(swaps(given())).toEqual([{ tab: "versions", side: 0 }]);
+    // A plugin that is opened on its options, whatever side an earlier choice had.
+    expect(swaps(given({ tab: "options", profile, tabChanged: false, tabSide: 1 } as Partial<DetailState>))).toEqual([{ tab: "options", side: 0 }]);
+  });
+
+  it("says the side that the person chose: the end for the options, which are after the versions, and the start for the versions", () => {
+    expect(swaps(given({ tab: "options", profile, tabChanged: true, tabSide: 1 } as Partial<DetailState>))).toEqual([{ tab: "options", side: 1 }]);
+    expect(swaps(given({ tab: "versions", profile, tabChanged: true, tabSide: -1 } as Partial<DetailState>))).toEqual([{ tab: "versions", side: -1 }]);
+  });
+
+  it("says the versions where the options are asked for and the plugin has none", () => {
+    expect(swaps(given({ tab: "options", profile: null, tabChanged: true, tabSide: 1 } as Partial<DetailState>))).toEqual([{ tab: "versions", side: 1 }]);
+  });
+
+  it("has the tabs set the side from their order as one is chosen: the end for the options, the start for the versions, and none for the tab that is shown", () => {
+    const chosen = { ...detail0, profileRead: true, profile } as DetailState & { tabSide?: number };
+    // The buttons of the tabs, in the order of the bar: the versions, then the options.
+    const buttons = () => allBound(detailView(chosen), "data-tab=", "@click=") as (() => void)[];
+    given();
+    buttons()[1]();
+    expect([chosen.tab, chosen.tabChanged, chosen.tabSide]).toEqual(["options", true, 1]);
+    // The side of a choice that changes nothing is not changed.
+    chosen.tabSide = 7;
+    buttons()[1]();
+    expect(chosen.tabSide).toBe(7);
+    buttons()[0]();
+    expect([chosen.tab, chosen.tabChanged, chosen.tabSide]).toEqual(["versions", true, -1]);
   });
 });

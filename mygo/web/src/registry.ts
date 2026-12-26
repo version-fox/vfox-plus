@@ -21,6 +21,7 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, fetchOk, messageOf, openExternal, type RegistryEntry } from "./api";
+import { countedText } from "./count-text";
 import { loadInventory, loadTasks, reloadRegistry } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
 import { t, tf } from "./i18n";
@@ -201,6 +202,14 @@ function cards() {
   return html`<div class="grid-cards" id="pluginList" ${arrives("rise")}>${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
 }
 
+/**
+ * The label of the button that opens the plan: "Plan (3)" for the plugins that are picked, whose number rolls as the person picks and
+ * unpicks (count-text.ts), and "Plan" for none, which has no number to roll. The button is named by the whole label, as before.
+ */
+export function planLabel(picked: number) {
+  return countedText(picked ? tf("planOpenPicked", { count: picked }) : t("planOpen"), picked);
+}
+
 export function registryPage() {
   const filters: [Filter, string][] = [
     ["all", t("all")],
@@ -214,7 +223,7 @@ export function registryPage() {
     actions: html`${refreshing
         ? spinner(t("refresh"), true)
         : html`<button type="button" class="iconbtn" id="regRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>`}
-      <button type="button" class="btn tonal" id="planBtn" @click=${openPlan}>${icon("checklist", "sm")}<span>${pickedPlugins().length ? tf("planOpenPicked", { count: pickedPlugins().length }) : t("planOpen")}</span></button>
+      <button type="button" class="btn tonal" id="planBtn" @click=${openPlan}>${icon("checklist", "sm")}<span>${planLabel(pickedPlugins().length)}</span></button>
       ${readOnly() ? nothing : html`<button type="button" class="btn tonal" id="addPluginBtn" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`}`,
   })}
   <div class="row searchrow">

@@ -315,6 +315,31 @@ describe("the clock of a region", () => {
     expect(rest - (1016 + 600_000)).toBeGreaterThan(500);
   });
 
+  // The map reveals its water by the age (atlas-model.ts): a window that lost the focus during the entrance came back with the age of the
+  // end of the pause, and the reveal jumped to its end.
+  it("does not count the time that it was stopped in its age, so that an entrance that a pause cut goes on from where it was", () => {
+    const clock = new Awake({ tail: 2000, entrance: ENTRANCE_BURST });
+    clock.advance(0);
+    expect(clock.advance(400).age).toBeCloseTo(0.4, 6);
+    clock.pause(true, 400);
+    // Stopped, the age stays where it was, whatever the time that passes.
+    expect(clock.advance(400 + 600_000).age).toBeCloseTo(0.4, 6);
+    clock.pause(false, 400 + 600_000);
+    expect(clock.advance(400 + 600_000).age).toBeCloseTo(0.4, 6);
+    expect(clock.advance(400 + 600_000 + 300).age).toBeCloseTo(0.7, 6);
+    // A second pause counts the same: only the time that the region ran is its age, here the 400 seconds from the time that it was back.
+    clock.pause(true, 1_000_000);
+    clock.pause(false, 1_000_000 + 50_000);
+    expect(clock.advance(1_000_000 + 50_000).age).toBeCloseTo(400, 6);
+  });
+
+  it("has no age to shift where it was never drawn, and a pause leaves it so", () => {
+    const clock = new Awake({ tail: 2000, entrance: -1 });
+    clock.pause(true, 100);
+    clock.pause(false, 5000);
+    expect(clock.advance(5000)).toMatchObject({ age: 0 });
+  });
+
   it("lasts a touch made inside a pause from the time that the page is back, whatever the length of the pause or the time into it", () => {
     for (const pause of [10_000, 60_000, 3_600_000]) {
       for (const into of [0, pause / 2, pause - 1000]) {
@@ -737,6 +762,47 @@ describe("what touches a region", () => {
     target.dispatchEvent(new Event("pointermove"));
     target.dispatchEvent(new Event("keydown"));
     expect(region.calls).toHaveLength(8);
+  });
+
+  // A control or a mark that the pointer rests on is no touch: the desktop pokes it as the pointer comes and moves, and it rests after the tail.
+  it("is a touch for a moment where the pointer comes onto a region that is poked and moves over it, and the pointer that goes holds nothing", () => {
+    const target = new EventTarget();
+    const region = recorder();
+    const stop = touches(target as HTMLElement, region, "poked");
+    for (const type of ["pointerenter", "pointermove", "pointerdown", "pointerleave", "pointercancel", "focus", "keydown", "wheel"]) {
+      target.dispatchEvent(new Event(type));
+    }
+    // Nothing is held, so nothing is let go: the tail follows the last touch.
+    expect(region.calls).toEqual(["poke pointer", "poke pointer", "poke pointer", "poke key", "poke key", "poke scroll"]);
+    stop();
+    target.dispatchEvent(new Event("pointerenter"));
+    target.dispatchEvent(new Event("pointermove"));
+    expect(region.calls).toHaveLength(6);
+  });
+
+  it("has a region that is poked rest after its tail with the pointer still over it, and one that is held stay awake for as long as the pointer stays", () => {
+    for (const over of ["poked", "held"] as const) {
+      const screen = new Screen();
+      const clock = new Awake({ tail: 2000, entrance: -1 });
+      const loop = new AwakeLoop(clock, () => undefined, screen.host);
+      loop.connect();
+      screen.run(500);
+      const target = new EventTarget();
+      touches(target as HTMLElement, loop, over);
+      target.dispatchEvent(new Event("pointerenter"));
+      expect(loop.scheduled, over).toBe(true);
+      // A minute with the pointer where it came: no move, no leave.
+      screen.run(60_000);
+      expect(loop.scheduled, over).toBe(over === "held");
+      expect(screen.waiting, over).toBe(over === "held");
+      if (over === "poked") {
+        // And it is awake again for a tail of its own where the pointer moves.
+        target.dispatchEvent(new Event("pointermove"));
+        expect(loop.scheduled, over).toBe(true);
+        screen.run(5000);
+        expect(loop.scheduled, over).toBe(false);
+      }
+    }
   });
 
   it("wakes a region from rest by the keyboard and lets it rest again", () => {
