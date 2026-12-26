@@ -23,9 +23,9 @@
 // many times the machine is slower, up to three times (Machine.Budget): a frame that costs more than that is over its budget.
 //
 // Neither measure sees how many processors the process has, and the frames in which a page is drawn for the first time or a dialog opens
-// cost more on fewer: 1.4 to 1.7 times as much on two as on four, and 2 to 3.3 times as much on one (the 95th percentile of the page of the
-// projects as it is shown is 15 to 17 ms on four, 26 to 28 on two and 45 to 59 on one). The application uses four at the most, so the
-// budgets are held with four (ProcessorsReference): a test that times a frame keeps its process to four at the most (Skip, Measure), and
+// cost more on fewer: up to 1.2 times as much on two as on four, and 1.6 to 1.9 times as much on one (on the runners of CI the 95th percentile
+// of the page of the projects as it is shown is 7 to 9 ms on four, 8 to 9 on two and 14 to 15 on one). The application uses four at the most,
+// so the budgets are held with four (ProcessorsReference): a test that times a frame keeps its process to four at the most (Skip, Measure), and
 // on fewer the budgets stretch by how many times fewer they are, as they do by the speed of the machine, so twice on two. With one the
 // tests skip (MinProcessors), as a budget stretched that far would hold nothing.
 //

@@ -646,14 +646,12 @@ and a pulse, whose hold is the one timer that it sets, is over in half a second.
 
 **What the rise costs.** A group rises without a fade, since the fade of an entrance is a layer as large as what fades, for as long as
 it fades ([memory](memory.md#the-settings-and-the-memory)), and a group is as large as a section of the page: a fade of the sections
-costs the software renderer 25 ms a frame. A rise is a pose, which has the processor paint the groups again where they are. On the
-desktop that is 3 ms for the whole of the page at 1280 × 800 dp, and 3.1 to 3.5 ms (3.7 at the 95th percentile) in the frames in which
-the groups are the only thing that is on its way. It adds nothing to the page coming in as a whole, which every page does
-(`kit.SwitchView`) and which costs the software renderer 14.6 to 15.0 ms a frame, over the budget of 8 ms, with the groups rising and
-14.8 to 15.6 without them (1.01 to 1.04 times): a frame costs what it cost, and the groups go on rising for 10 frames after it, at the
-cost above. On the phone a window of 360 dp that is painted again whole costs 8.5 to 9.5 ms, over the budget, and 1.4 ms at rest; a tab
-does not come in alone but slides in from the side as a whole, which has it painted again whole as it is (7.6 to 7.7 ms a frame, and
-8.0 to 8.1 with the sections rising, 1.04 to 1.06 times), and the phone is drawn by a GPU.
+costs the software renderer 25 ms a frame. Where a GPU draws the window a rise is a pose; where the processor does, a group is laid out
+where it rises from, as a page that comes in is (`kit.MoveBy`), since a pose is painted point by point over all that it moves. It adds
+nothing to the page coming in as a whole, which every page does (`kit.SwitchView`): on three runners of CI a frame of it took 3.0 to
+5.1 ms at the median both with the groups rising and without them (1.01 to 1.05 times), and the groups are in their places by the time
+that the page is. On the phone, whose tab slides in from the side as a whole, a frame took 0.85 to 1.5 ms with the sections rising and
+0.89 to 1.5 without them (0.96 to 1.05 times).
 
 **The colours of the page, on the web.** The elements that have a transition of their own for their background or their text (the items
 of a list, the buttons of a segmented control) run it on the colour of the role as it moves, so they follow the page with the time of the
@@ -679,18 +677,17 @@ coming in with the rise and without it, whose frames may not cost more than 1.25
 frames after it that are the groups' alone, which are held to the budgets: `TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn`,
 `TestTheFramesOfTheSettingsAreWithinTheBudgets`); the pulse, the swatches, the links and the notes are held to the budgets as well.
 
-The frames, on the software renderer of the tests, at the median and at the 95th percentile (budgets: 8 and 16 ms; they allow 2.5 times
-the frame at rest):
+The frames, on the software renderer of the tests on three runners of CI, at the median and at the 95th percentile (budgets: 8 and
+16 ms; they allow 2.5 times the frame at rest, and stretch on a slower machine):
 
 | Frame | Desktop, 1280 × 800 dp | Phone app, 360 × 800 dp |
 | --- | --- | --- |
-| A setting changing, its icon pulsing | 3.4 and 5.6 ms | 1.2 to 1.6 and 2.3 to 2.8 ms (1.1 and 2.2 at rest) |
-| A colour chosen, its ring growing | 3.6 and 6.2 ms | |
-| A link lifting | 3.0 and 5.4 ms | |
-| The notes of a release opening | 4.5 and 12.4 ms | |
-| The groups, as the page is shown, after it came in as a whole | 3.1 to 3.5 and 3.7 ms | |
-| The groups, as the page is shown, with the page coming in as a whole | 14.8 to 15.6 ms (14.6 to 15.0 without them) | 8.0 to 8.1 ms (7.6 to 7.7 without them) |
-| The groups, rising alone | | 8.5 and 10.0 ms (1.4 and 3.5 at rest) |
+| A setting changing, its icon pulsing | 2.6 to 5.2 and 6.7 to 10.4 ms | 0.8 to 1.4 and 1.1 to 3.0 ms (0.8 to 1.2 and 1.2 to 2.4 where nothing moves) |
+| A colour chosen, its ring growing | 2.9 to 5.2 and 7.5 to 13.3 ms | |
+| A link lifting | 2.0 to 3.2 and 3.7 to 7.7 ms | |
+| The notes of a release opening | 5.0 to 7.8 and 9.8 to 15.1 ms | |
+| The groups, as the page is shown, with the page coming in as a whole | 3.0 to 5.1 ms (3.0 to 5.1 without them) | 0.85 to 1.5 ms (0.89 to 1.5 without them) |
+| The groups, rising alone | | 1.0 to 1.6 and 2.1 to 3.6 ms (0.9 to 1.5 and 1.3 to 2.5 at rest) |
 
 A frame at rest allocates nothing on either. A frame in which an icon pulses allocates 4 times on the desktop, which the toolkit takes
 to draw an icon that is scaled, and none on the phone. The web interface draws no frame of its own: in Chrome the click that changes the
@@ -1057,14 +1054,15 @@ pictures do, by the empty window and the work of the shapes that each test measu
 of its attempts), up to three times; the tests that stretched by a rule of their own keep it, and none stretches for the speed by more: the overview of the desktop by
 how much more than 5 ms a frame of the page at rest costs (it was not capped before), and the projects tab of the phone by what a frame of the same tab with
 its tiles asleep costs. The frames in which a page is drawn for the first time or a dialog opens cost more on fewer processors, which neither
-measure of the machine sees: the 95th percentile of the page of the projects as it is shown is 13 ms with 16 processors, 15 to 17 with 4, 26 to 28 with 2 and
-45 to 59 with 1, and that of the notes of a release opening 12, 15 to 17, 21 to 24 and 30 to 32 ms, against the 16 ms of their budgets. The application
+measure of the machine sees: on the runners of CI the 95th percentile of the page of the projects as it is shown is 7 to 9 ms with 4 processors,
+8 to 9 with 2 and 14 to 15 with 1, and that of the notes of a release opening 9 to 13, 11 to 14 and 16 to 20 ms, against the 16 ms of their
+budgets. The application
 keeps the Go scheduler to four processors (`limitProcessors` of `main.go`), so the budgets are held with four (`ProcessorsReference`, which
 `TestTheProcessorsOfTheBudgetsAreThoseThatTheApplicationIsKeptTo` keeps equal to that cap): a test that times frames keeps its process to
 four at the most while it runs, so that a runner with more does not time them faster than the application draws them, and on fewer the
 budgets stretch by how many times fewer the process has, as they do by the speed of the machine: 4/3 with three and 2 with two. That covers
-what the frames cost on two (1.4 to 1.7 times as much as on four). With one processor (`MinProcessors`) the tests skip and say why:
-painting, the collector and the goroutines of the program take turns on it, a frame costs 2 to 3.3 times what it does on four, and a budget
+what the frames cost on two (up to 1.2 times as much as on four). With one processor (`MinProcessors`) the tests skip and say why:
+painting, the collector and the goroutines of the program take turns on it, a frame costs 1.6 to 1.9 times what it does on four, and a budget
 stretched that far would hold nothing. The stretch for the speed is held to three times and the one for the processors is not, and the two
 multiply, to six times at the most for a test that runs. The tests that stretch by a rule of their own (the overview of the desktop, the projects
 tab and the pages of the plugins of the phone) stretch for the processors in the same way, their budgets and their ratios to the frames that

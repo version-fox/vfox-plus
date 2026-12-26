@@ -49,8 +49,8 @@
     不带竞态检测，也不带覆盖率计数器（带它们时这些测试跳过，因为两者都会拖慢预算所守的代码），并且一次一个包，免得有测试与别的测试并排计时；结果从不取自测试缓存（`-count=1`），否则会把上一次运行量到的时间重放一遍。预算是定它那台机器的数，
     测试按跑它的机器来放宽，最多 3 倍：看这台机器画空窗口、做一份固定的绘制所需的处理器计算（`mygo/internal/testsupport/frametime`；`go test -v` 会打印机器与由它得出的预算）慢多少。
     于是 CI 的运行器、被别的工作占着的电脑，守的是一帧在它们那里的花费，而不是在更快的机器上的花费；一帧花得超过预算的 3 倍，就是超了。
-    页面第一次绘制、对话框打开的那几帧，处理器越少花得越多，这两项测量看不到：在同一台机器上，项目页显示时的第 95 百分位，16 个处理器是 13 ms，4 个是 15 到 17 ms，
-    2 个是 26 到 28 ms，1 个是 45 到 59 ms；版本说明打开时的则依次是 12、15 到 17、21 到 24、30 到 32 ms，预算都是 16 ms。应用默认最多用四个处理器
+    页面第一次绘制、对话框打开的那几帧，处理器越少花得越多，这两项测量看不到：在 CI 运行器上，项目页显示时的第 95 百分位，4 个处理器是 7 到 9 ms，
+    2 个是 8 到 9 ms，1 个是 14 到 15 ms；版本说明打开时的则依次是 9 到 13、11 到 14、16 到 20 ms，预算都是 16 ms。应用默认最多用四个处理器
     （`main.go` 的 `limitProcessors`），所以给帧计时的测试在运行期间也最多让进程用四个，否则处理器更多的运行器会量得比应用画得还快；处理器比四个少几倍，
     预算就放宽几倍：三个放宽 4/3，两个放宽 2。只有一个处理器时这些测试跳过并说明原因：绘制、垃圾回收和程序的协程要轮流用这一个处理器，
     放宽到那种程度的预算什么也守不住。两个倍数相乘，只有速度的那个封顶 3 倍，所以跑得起来的测试最多放宽 6 倍；
@@ -310,7 +310,7 @@ CI 不拍这些图，而各场景要等页面上写着的东西：通知列表�
 | 项目 | 项目页，以及停在页首的总览（带页面标题与“待处理”，双主题、双语言）：`projects`、`overview`、`dark-overview`、`zh-overview`、`zh-projects` |
 | `VFOX_PLUS_E2E_SHELLS=windows` | 带全部健康检查结果的总览 `system-overview`、有改动版本的详情 `finding-drift`、本机上不由 vfox 管理的 SDK `system`，展开了 Windows PowerShell 的 Windows 终端 `terminals`，以及展开的电脑上缺少的终端 `terminals-more` |
 | `VFOX_PLUS_E2E_ENVIRONMENTS` | 电脑之外的两个 WSL 发行版、一个开发容器，以及设置里的一台 SSH 主机：某个发行版的总览 `environment`，全部环境的列表 `environments` |
-| 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox`，以及英文版里展开需要管理员的方式的 `install-vfox-more` |
+| 没有 vfox 的电脑，发布信息由截图程序提供 | 说明此事并提供安装的页面 `vfox-missing`，以及安装会做什么（英文与简体中文）：`install-vfox`、`zh-install-vfox`，以及英文版里展开需要管理员的方式的 `install-vfox-more`；展开**高级**的是 `install-vfox-advanced` 与 `zh-install-vfox-advanced`，在它的字段里填了版本的是 `install-vfox-chosen` |
 | 配置档案 | vfox-plus 为它认识的插件（Java、Flutter、Node.js）提供的功能：`java-installed`、`java-available`、`java-choose`、`java-temurin`、`java-install-name`、`java-all`、`flutter-available`、`options`、`options-mirror`、`zh-options`、`zh-java-available`、`options-aliases`、`alias-set`、`link-manual` |
 | Python | Python 的选项与 GraalPy 构建的筛选：`python-options`、`python-install-method` 与 `python-graalpy-community`，深色主题下为 `dark-python-options` |
 | `VFOX_PLUS_E2E_WINDOW=540x960` | 窄布局（窗口窄于 600 dp，且与壁纸正中的图案一样宽，否则更窄的窗口两侧会露出它）：滚动到“在用版本”的总览与一个插件的页面 `compact-overview`、`compact-detail` |
@@ -362,8 +362,8 @@ README 与[用户指南](../user/index.md)引用 `overview`（简体中文是 `z
 浏览器里的网页界面 `web-wide-overview`，以及手机上的 `webapp-en`、`web-phone-project` 与 `web-phone-java-temurin`
 （简体中文是 `webapp-zh`、`web-phone-zh-project` 与 `web-phone-zh-java-temurin`，见下）；还有安卓 App 的
 `android-overview`、`android-projects` 与 `android-sdk`。[使用说明](../user/using.md)引用 `environments`、`projects`
-（`zh-projects`）、`system`、`java-install-name`、`options-mirror` 与 `install-vfox`，中文版引用 `zh-java-available`、
-`zh-options` 与 `zh-install-vfox`。
+（`zh-projects`）、`system`、`java-install-name`、`options-mirror`、`install-vfox` 与 `install-vfox-advanced`，中文版引用
+`zh-java-available`、`zh-options`、`zh-install-vfox` 与 `zh-install-vfox-advanced`。
 [其他设备指南](../user/remote.md)引用 `web-allow`、`web-remote` 与 `web-pair`（简体中文加前缀 `zh-`），以及手机上的
 网页界面：`web-connections-pair` 与 `web-connections`（简体中文是 `web-zh-connections-pair` 与 `web-zh-connections`）。
 [安卓 App 指南](../user/android.md)引用 App 的十一张图，[网关指南](../user/gateway.md)引用网关的图（见下）。其余的图

@@ -38,10 +38,10 @@ var settingsRises = true
 // spatial spring, kit.StaggerDelay after the one before it, and is in its place at once where the system asks for less motion. It is the
 // column, which is as wide as the tab where the rise is turned off (settingsRises) as well.
 //
-// A rise is a pose, which has the processor paint the sections again where they are. With the processor drawing the window, a frame in
-// which the sections rise alone costs 9.5 ms at 360 dp, over the 8 ms of the budget (docs/en/dev/design-system.md#motion), and 1.6 ms at
-// rest; but a tab does not come in alone: it slides in as a whole from the side, as every tab does (tabShell), which costs 7 to 8 ms of
-// each frame of its own with the sections rising and without them, so that the rise adds nothing to a frame of it.
+// Where a GPU draws the window, as a phone does, a rise is a pose. Where the processor does, as in the tests, the sections are laid out where
+// they rise from (kit.MoveBy), so that a frame in which they rise alone costs about what one at rest does, 1 to 1.6 ms at 360 dp on the
+// runners of CI (docs/en/dev/design-system.md#motion); and a tab does not come in alone: it slides in as a whole from the side, as every tab
+// does (tabShell), so that the rise adds nothing to a frame of it.
 func settingsSection(k kit.Ctx, in *kit.Arrivals, build func()) ui.Element { //nolint:unparam // It gives the column back, as kit.Arrivals.Section does.
 	if !settingsRises {
 		return kit.SectionColumn(build)

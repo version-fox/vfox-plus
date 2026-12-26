@@ -66,9 +66,9 @@ container, see [Development environment](environment.md).
    fixed amount of the work that drawing asks of the processor (`mygo/internal/testsupport/frametime`; `go test -v` logs the machine and the
    budgets that it gave): a runner of CI, or a computer that other work keeps busy, is held to what a frame costs it and not to what it
    costs a faster one, and a frame that costs more than three times its budget is over it. The frames in which a page is drawn for the
-   first time or a dialog opens cost more on fewer processors, which that measure does not see: on one machine the 95th percentile of the
-   page of the projects as it is shown is 13 ms with 16 processors, 15 to 17 with 4, 26 to 28 with 2 and 45 to 59 with 1, and that of the
-   notes of a release opening 12, 15 to 17, 21 to 24 and 30 to 32 ms, against the 16 ms of their budgets. The application is kept to four
+   first time or a dialog opens cost more on fewer processors, which that measure does not see: on the runners of CI the 95th percentile of the
+   page of the projects as it is shown is 7 to 9 ms with 4 processors, 8 to 9 with 2 and 14 to 15 with 1, and that of the notes of a release
+   opening 9 to 13, 11 to 14 and 16 to 20 ms, against the 16 ms of their budgets. The application is kept to four
    processors (`limitProcessors` of `main.go`), so a test that times frames keeps its process to four at the most while it runs, as a runner
    with more would time them faster than the application draws them, and with fewer the budgets stretch by how many times fewer than four
    the process has: 4/3 with three and 2 with two. With one, the tests skip and say why: painting, the collector and the goroutines of the
@@ -526,7 +526,7 @@ tools installed too (`VFOX_PLUS_E2E_MACHINE=1`), which the application lists by 
 | the projects | the projects, and the overview at its top, with the title of the page and what needs attention, in both themes and languages: `projects`, `overview`, `dark-overview`, `zh-overview`, `zh-projects` |
 | `VFOX_PLUS_E2E_SHELLS=windows` | the overview with all the findings of the doctor, `system-overview`; what a version that changed says, `finding-drift`; the SDKs of the computer that vfox does not manage, `system`; the shells of Windows, Windows PowerShell opened, `terminals`; and those that the computer lacks, opened, `terminals-more` |
 | `VFOX_PLUS_E2E_ENVIRONMENTS` | two distributions of WSL and a development container beside the computer, and an SSH host of the settings: the overview of one distribution, `environment`, and the list of them all, `environments` |
-| a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox`, and in English with the ways that need an administrator opened, `install-vfox-more` |
+| a computer without vfox, whose releases the pictures serve | the page that says so and offers to install it, `vfox-missing`, and what installing it would do, in English and in Simplified Chinese: `install-vfox`, `zh-install-vfox`, and in English with the ways that need an administrator opened, `install-vfox-more`; with *Advanced* opened, `install-vfox-advanced` and `zh-install-vfox-advanced`, and with a version typed in its field, `install-vfox-chosen` |
 | the profiles | what vfox-plus offers for the plugins that it knows, Java, Flutter and Node.js: `java-installed`, `java-available`, `java-choose`, `java-temurin`, `java-install-name`, `java-all`, `flutter-available`, `options`, `options-mirror`, `zh-options`, `zh-java-available`, `options-aliases`, `alias-set`, `link-manual` |
 | Python | the options of Python and the filter of the GraalPy builds: `python-options`, `python-install-method` and `python-graalpy-community`, and in the dark theme `dark-python-options` |
 | `VFOX_PLUS_E2E_WINDOW=540x960` | the compact layout, where the window is narrower than 600 dp, and as wide as the emblem in the middle of the wallpaper, which would show around a narrower one: the overview scrolled to what is in use and the page of a plugin, `compact-overview`, `compact-detail` |
@@ -602,8 +602,8 @@ browser, `web-wide-overview`, and on a phone, `webapp-en`, `web-phone-project` a
 `web-phone-java-temurin` (`webapp-zh`, `web-phone-zh-project` and `web-phone-zh-java-temurin` in
 Simplified Chinese; see below); and the Android app, `android-overview`, `android-projects` and
 `android-sdk`. The [usage guide](../user/using.md) links `environments`, `projects` (`zh-projects`),
-`system`, `java-install-name`, `options-mirror` and `install-vfox`, and `zh-java-available`, `zh-options` and
-`zh-install-vfox` in Simplified Chinese.
+`system`, `java-install-name`, `options-mirror`, `install-vfox` and `install-vfox-advanced`, and `zh-java-available`, `zh-options`,
+`zh-install-vfox` and `zh-install-vfox-advanced` in Simplified Chinese.
 The [guide to other devices](../user/remote.md) links `web-allow`, `web-remote` and `web-pair` (with the
 prefix `zh-` in Simplified Chinese), and the web interface on a phone: `web-connections-pair` and
 `web-connections` (`web-zh-connections-pair` and `web-zh-connections` in Simplified Chinese). The

@@ -240,12 +240,12 @@ func smDrawnIn(took []time.Duration, drawn []bool, from, to int) (frames []time.
 	return frames
 }
 
-// The rise of the groups is a pose, and the processor paints the groups again where they are: 3 ms for the whole of the page at 1280 by
-// 800 dp. It adds nothing to the frames of the page as it comes in as a whole, which every page does (kit.SwitchView) and which costs the
-// software renderer 14 ms a frame, over the budget of 8 ms, with the groups rising and without them, so that a frame costs what it
-// cost; and the frames that follow, in which the groups are still on their way and nothing else moves, are within the budgets. The
-// frames are those of the best of three tries of each, as the budgets of the kit are measured: a frame that waited for a core is no
-// frame of the page. The budgets are those of the best of the machines that the tries measured (frametime.Machine.Budget and Fastest).
+// Where the processor draws the window, as in the tests, the groups are laid out where they rise from (kit.Arrivals), as the page that comes in
+// as a whole is (kit.SwitchView, kit.MoveBy). The rise adds nothing to the frames of the page as it comes in: they cost the same, 3 to 5 ms at
+// the median on the runners of CI, with the groups rising and without them; and where the groups are still on their way once the page is in, the
+// frames in which only they move are within the budgets. The frames are those of the best of three tries of each, as the budgets of the kit are
+// measured: a frame that waited for a core is no frame of the page. The budgets are those of the best of the machines that the tries measured
+// (frametime.Machine.Budget and Fastest).
 func TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn(t *testing.T) {
 	frametime.Skip(t)
 	const tries = 3
