@@ -606,6 +606,36 @@ func TestEnvironmentSendsVfoxToTheSandbox(t *testing.T) {
 	}
 }
 
+// An application that is run on a display of X, as under xvfb-run, is held to it: GTK would find the compositor of Wayland of
+// the person's desktop by itself.
+func TestEnvironmentHoldsTheApplicationToTheDisplayThatWasChosen(t *testing.T) {
+	for _, c := range []struct {
+		name                      string
+		display, wayland, backend string
+		want                      string
+	}{
+		{"xvfb-run", ":99", "", "", "x11"},
+		{"a desktop of Wayland", ":0", "wayland-0", "", ""},
+		{"a backend that was chosen", ":99", "", "broadway", "broadway"},
+		{"no display of X", "", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("DISPLAY", c.display)
+			t.Setenv("WAYLAND_DISPLAY", c.wayland)
+			t.Setenv("GDK_BACKEND", c.backend)
+			got := ""
+			for _, kv := range environment("/sandbox/home", "/s", "/v", Config{}) {
+				if value, found := strings.CutPrefix(kv, "GDK_BACKEND="); found {
+					got = value
+				}
+			}
+			if got != c.want {
+				t.Errorf("GDK_BACKEND = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestMaterializeFakeVfox(t *testing.T) {
 	dir := t.TempDir()
 	source := filepath.Join(dir, "source")

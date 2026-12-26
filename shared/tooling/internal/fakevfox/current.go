@@ -48,8 +48,9 @@ type sdkJSON struct {
 }
 
 // currentJSON prints what `vfox current --json` prints in the folder wd: the
-// global versions of the capture of `current`, and those that the .vfox.toml and
-// the version files of the folder ask for.
+// global versions of the capture of `current`, with those that were set and
+// taken away since (see StateVariable), and those that the .vfox.toml and the
+// version files of the folder ask for.
 func currentJSON(wd, fixtures, inventory string, out io.Writer) int {
 	names, ok := currentFixtures[inventory]
 	if !ok {
@@ -62,7 +63,11 @@ func currentJSON(wd, fixtures, inventory string, out io.Writer) int {
 		}
 		return string(content)
 	}
-	current := string(DecodePercentB(read(filepath.Join(fixtures, names[0]+".stdout"))))
+	current, _, err := currentText(fixtures, names[0], os.Getenv(StateVariable))
+	if err != nil {
+		fmt.Fprintln(out, err)
+		return 1
+	}
 	installed := installedTree(string(DecodePercentB(read(filepath.Join(fixtures, names[1]+".stdout")))))
 	asked := map[string]string{}
 	if !isRoot(wd) {

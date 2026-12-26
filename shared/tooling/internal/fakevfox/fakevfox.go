@@ -24,7 +24,8 @@
 // such as C:\, on Windows) for commands that are not about a project. It keeps
 // no state unless VFOX_PLUS_FAKE_STATE names a file (see state.go): then what it
 // is asked to add, remove, install and uninstall is in the output of `vfox
-// list`, and without the variable installing a version does not add it to it.
+// list`, and what it is asked to use and unuse globally in that of `vfox
+// current`; without the variable installing a version does not add it to them.
 //
 // It also replays the searches and the plugin information of the plugins that vfox-plus
 // knows more about, every official one. Those of java (`search java`, `search java tem`,
@@ -170,16 +171,12 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return 0
 	case joined == "--version":
 		return reply("version")
-	case joined == "current" && inventory == "plugins":
-		return reply("current-plugins")
-	case joined == "current" && inventory == "profiles":
-		return reply("current-profiles")
-	case joined == "current" && inventory == "python":
-		return reply("current-python")
-	case joined == "current" && inventory == "system":
-		return reply("current-system")
 	case joined == "current":
-		return reply("current")
+		names, ok := currentFixtures[inventory]
+		if !ok {
+			names = currentFixtures[""]
+		}
+		return current(fixtures, names[0], reply, out, errOut)
 	case joined == "available":
 		return reply("available")
 	case joined == "config --list":
@@ -306,9 +303,15 @@ func runCommand(args []string, out, errOut io.Writer) int {
 				}
 			}
 		}
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Now using %s.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "unuse ") && len(args) >= 3:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Unset %s successfully.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "add ") && len(args) >= 2:

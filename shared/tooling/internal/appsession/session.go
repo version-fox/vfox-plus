@@ -366,6 +366,12 @@ func environment(home, socket, vfox string, cfg Config) []string {
 	if cfg.Fixtures != "" {
 		env = append(env, "VFOX_PLUS_FIXTURES="+cfg.Fixtures, "__VFOX_PID=1", "__VFOX_SHELL=bash")
 	}
+	// A display of X was chosen, as xvfb-run does, and none of Wayland. GTK would all the same connect to the compositor that has
+	// the socket wayland-0 in XDG_RUNTIME_DIR, which libwayland tries where WAYLAND_DISPLAY names none (as on a computer with
+	// WSLg), and the window would open on the desktop of the person: without the keyboard, and under their pointer.
+	if os.Getenv("DISPLAY") != "" && os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("GDK_BACKEND") == "" {
+		env = append(env, "GDK_BACKEND=x11")
+	}
 	return append(env, cfg.Env...)
 }
 

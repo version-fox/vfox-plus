@@ -27,15 +27,16 @@ import (
 	"strings"
 )
 
-// StateVariable names the file in which the fake vfox remembers what it was asked to add, remove, install and uninstall. Each
-// change is a line of JSON (Change), appended whole in one write, so that invocations that run together leave whole lines, and
-// `vfox list` answers with the capture of its machine with the changes made to it, in the order that they were asked. Without
-// the variable the fake remembers nothing and `list` answers with the capture as it is, which is what the scenarios that
-// install nothing, and the pictures, see.
+// StateVariable names the file in which the fake vfox remembers what it was asked to add, remove, install and uninstall, and to
+// use or unuse globally. Each change is a line of JSON (Change), appended whole in one write, so that invocations that run
+// together leave whole lines, and `vfox list` and `vfox current` answer with the captures of its machine with the changes made
+// to them, in the order that they were asked. Without the variable the fake remembers nothing and both answer with the captures
+// as they are, which is what the scenarios that change nothing, and the pictures, see.
 //
 // The undo of a plan (mygo/state) reads `vfox list` before and after each installation and each addition of a plugin, and
-// takes back only what it sees the plan add: a fake that forgot would show it nothing that was added, and it would take nothing
-// back. `vfox current` does not follow the changes: it answers with its capture, as it does without the variable.
+// takes back only what it sees the plan add, and it puts a global version back only where `vfox current` still says what the
+// plan set: a fake that forgot would show it nothing that was added or set, and it would take nothing back. `vfox current`
+// follows nothing but the global versions, and the removal of the plugin of one of them.
 const StateVariable = "VFOX_PLUS_FAKE_STATE"
 
 // What a Change does to the machine.
@@ -44,11 +45,14 @@ const (
 	opRemove    = "remove"
 	opInstall   = "install"
 	opUninstall = "uninstall"
+	opUse       = "use"
+	opUnuse     = "unuse"
 )
 
-// Change is a line of the file of StateVariable: what an invocation of add, remove, install or uninstall did to the machine.
+// Change is a line of the file of StateVariable: what an invocation of add, remove, install, uninstall, use or unuse did to the
+// machine.
 type Change struct {
-	// Op is what was done: add or remove a plugin, install or uninstall one of its versions.
+	// Op is what was done: add or remove a plugin, install or uninstall one of its versions, use one of them globally or none.
 	Op string `json:"op"`
 	// Sdk is the plugin that it was done to.
 	Sdk string `json:"sdk"`
@@ -120,7 +124,7 @@ func remember(args []string, errOut io.Writer) int {
 }
 
 // requested is what a command asks of the machine, in the forms that the application sends: none for a command that changes
-// nothing that is listed, and for an addition from a source alone, which says no name.
+// nothing that is listed or in effect globally, and for an addition from a source alone, which says no name.
 func requested(args []string) []Change {
 	if len(args) == 0 {
 		return nil
@@ -152,6 +156,15 @@ func requested(args []string) []Change {
 			if !strings.HasPrefix(arg, "-") {
 				return []Change{{Op: opRemove, Sdk: arg}}
 			}
+		}
+	case opUse, opUnuse:
+		// use --global SDK@VERSION, unuse --global SDK. A use in a project is in its file (ProjectFileNext).
+		if len(args) < 3 || args[1] != "--global" {
+			return nil
+		}
+		sdk, version, _ := strings.Cut(args[2], "@")
+		if sdk != "" && (args[0] == opUnuse || version != "") {
+			return []Change{{Op: args[0], Sdk: sdk, Version: version}}
 		}
 	case opInstall, opUninstall:
 		// install --yes [--reinstall] [--use] [--as NAME] SDK@VERSION…, uninstall SDK@VERSION…
@@ -254,6 +267,70 @@ func list(inventory, fixtures string, reply func(string) int, out, errOut io.Wri
 		// Vfox has no tree to draw for a machine that has nothing, and exits with 1 (list-empty).
 		reply("list-empty")
 		return 1
+	}
+	fmt.Fprint(out, text)
+	showFile(filepath.Join(fixtures, name+".stderr"), errOut)
+	return 0
+}
+
+// currentText is what `vfox current` says of the machine whose capture of it is called name: the capture, with the global
+// versions that the changes of the file at state set and took away. unchanged says that they change nothing of it.
+func currentText(fixtures, name, state string) (text string, unchanged bool, err error) {
+	capture := readCapture(filepath.Join(fixtures, name+".stdout"))
+	changes, err := ReadChanges(state)
+	if err != nil {
+		return capture, true, err
+	}
+	// The version of each plugin that was set, empty where it was taken away, in the order that they were first set.
+	set := map[string]string{}
+	var order []string
+	for _, change := range changes {
+		switch change.Op {
+		case opUse, opUnuse:
+			if _, known := set[change.Sdk]; !known {
+				order = append(order, change.Sdk)
+			}
+			set[change.Sdk] = change.Version
+		case opRemove:
+			delete(set, change.Sdk)
+			order = slices.DeleteFunc(order, func(sdk string) bool { return sdk == change.Sdk })
+		}
+	}
+	if len(order) == 0 {
+		return capture, true, nil
+	}
+	said := map[string]bool{}
+	var out strings.Builder
+	for _, line := range strings.SplitAfter(capture, "\n") {
+		sdk, _, found := strings.Cut(line, " -> ")
+		if version, ok := set[sdk]; found && ok {
+			said[sdk] = true
+			if version == "" {
+				version = "N/A "
+			}
+			line = sdk + " -> " + version + "\n"
+		}
+		out.WriteString(line)
+	}
+	// A plugin that the capture does not have was added since: vfox says it too.
+	for _, sdk := range order {
+		if version := set[sdk]; !said[sdk] && version != "" {
+			out.WriteString(sdk + " -> " + version + "\n")
+		}
+	}
+	return out.String(), out.String() == capture, nil
+}
+
+// current answers `vfox current` for the machine whose capture of it is called name: the capture, with the global versions that
+// are remembered.
+func current(fixtures, name string, reply func(string) int, out, errOut io.Writer) int {
+	text, unchanged, err := currentText(fixtures, name, os.Getenv(StateVariable))
+	switch {
+	case err != nil:
+		fmt.Fprintf(errOut, "the fake vfox cannot say what is in use: %v\n", err)
+		return 1
+	case unchanged:
+		return reply(name)
 	}
 	fmt.Fprint(out, text)
 	showFile(filepath.Join(fixtures, name+".stderr"), errOut)

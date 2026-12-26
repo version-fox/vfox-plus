@@ -218,7 +218,8 @@ func (w *world) Open(page string) time.Time {
 	asked := w.now
 	w.page, w.rowsStuck = page, false
 	for _, b := range w.pictures {
-		b.held = false
+		// What the pointer is over as the page is shown is under it, though it did not move.
+		b.held = page == appsession.Overview && w.at.within(b.bounds)
 	}
 	switch page {
 	case appsession.Overview:
@@ -381,6 +382,18 @@ func TestTheChecksPassAnApplicationThatKeepsThePolicy(t *testing.T) {
 		if strings.HasPrefix(line, "the map of what is in use stopped") && strings.Contains(line, "wheel") {
 			t.Errorf("the checks turned the wheel over the map, which it does not wake: %s", line)
 		}
+	}
+}
+
+func TestTheChecksDoNotDependOnWhereThePointerWasLeft(t *testing.T) {
+	// The pointer of a display that no person is at lies where the display left it, which is in its middle and so over a picture as
+	// like as not: the picture is awake under it, and would never come to rest after the entrance of its page.
+	w := newWorld(policy())
+	w.at = centre(automation.Node{Bounds: w.pictures[0].bounds})
+	w.pictures[0].held = true
+	if message := ended(checksOf(w).onAnApplicationThatHasInstalled); message != "" {
+		t.Errorf("the checks fail an application that keeps the policy, as the pointer was left over a picture: %s\nreported:\n%s", message,
+			strings.Join(w.reports, "\n"))
 	}
 }
 

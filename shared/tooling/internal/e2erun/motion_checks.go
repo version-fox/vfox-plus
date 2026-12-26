@@ -69,6 +69,11 @@ type awakeChecks struct {
 	t awakeTimings
 }
 
+// outside is a place out of the window, which lights nothing. The pointer of a display that no person is at lies where the display
+// left it, in its middle, which is over a picture as like as not and holds it awake: the pointer is taken there before the pictures
+// are watched at rest.
+var outside = point{-100, -100}
+
 // onAnApplicationThatHasInstalled is the first session: the application at the overview, which has both pictures. They come to rest
 // after the entrance of the page and their tail, are awake under the pointer, at the keyboard and under the wheel and rest again, the
 // rows of the toolchain ask for frames as the pointer comes to them and for none at rest, and the motion that the person sets to
@@ -77,6 +82,7 @@ func (c awakeChecks) onAnApplicationThatHasInstalled() {
 	pictures := []awakePicture{installationsPicture, mapPicture}
 
 	c.w.Report("the pictures of the overview come to rest, and stay at rest")
+	c.w.Pointer(outside)
 	mark := c.w.Open(appsession.Overview)
 	c.restsAfterTheEntrance(mark, pictures...)
 	// What the session left (the application reads what is installed again a second after a task ended, and draws the pictures once more
@@ -104,6 +110,7 @@ func (c awakeChecks) onAnApplicationThatHasInstalled() {
 // the pictures once more, as a change of state does with the motion reduced too.
 func (c awakeChecks) withLessMotionFromTheStart() {
 	c.w.Report("with the motion set to Reduced from the start, nothing moves")
+	c.w.Pointer(outside)
 	c.settled("after the installation ended", installationsPicture, mapPicture)
 	c.stillIsStill(installationsPicture, mapPicture)
 	c.rowsAreStill("the toolchain", c.w.Open(appsession.Toolchain))

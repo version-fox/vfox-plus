@@ -15,7 +15,9 @@
 package fakevfox
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -464,21 +466,75 @@ func TestTheCommandsAnswerTheSameWhetherTheFakeRemembersOrNot(t *testing.T) {
 	}
 }
 
-// `vfox current` is the capture of the machine, with the state and without it.
-func TestCurrentDoesNotFollowTheChanges(t *testing.T) {
+// `vfox current` follows the global versions that are set and taken away, as vfox does, and nothing else: in every form that the
+// application asks it, on the machine of every inventory. The undo of a plan puts a global version back only where it still says
+// what the plan set.
+func TestCurrentFollowsOnlyTheGlobalUses(t *testing.T) {
 	ask, _ := remembering(t, theMachine)
 	before, _, _ := ask("current")
 	ask("install --yes nodejs@26.15.0")
 	ask("uninstall nodejs@24.11.1")
-	if after, _, code := ask("current"); after != before || code != 0 {
-		t.Errorf("current says %q after the changes, and said %q before", after, before)
+	t.Setenv("__VFOX_SHELL", "bash")
+	ask("use --project nodejs@22.21.0")
+	says := func(command, want string) {
+		t.Helper()
+		if stdout, stderr, code := ask(command); stdout != want || code != 0 {
+			t.Errorf("%s says %q (exit %d, %q), want %q", command, stdout, code, stderr, want)
+		}
 	}
+	says("current", before)
+
+	ask("use --global nodejs@22.21.0")
+	says("current", "maven -> 3.9.16\nnodejs -> 22.21.0\n")
+	// A plugin that the capture does not have, which was added since.
+	ask("add golang")
+	ask("use --global golang@1.25.0")
+	says("current", "maven -> 3.9.16\nnodejs -> 22.21.0\ngolang -> 1.25.0\n")
+	stdout, _, _ := ask("current --json")
+	var said struct{ Sdks []sdkJSON }
+	if err := json.Unmarshal([]byte(stdout), &said); err != nil {
+		t.Fatalf("current --json: %v: %s", err, stdout)
+	}
+	versions := map[string]string{}
+	for _, sdk := range said.Sdks {
+		if sdk.Active != nil {
+			versions[sdk.Sdk] = *sdk.Active
+		}
+	}
+	if !maps.Equal(versions, map[string]string{"maven": "3.9.16", "nodejs": "22.21.0", "golang": "1.25.0"}) {
+		t.Errorf("current --json says %v", versions)
+	}
+
+	ask("unuse --global nodejs")
+	ask("unuse --global golang")
+	says("current", "maven -> 3.9.16\nnodejs -> N/A \n")
+	// The plugin of a global version that is removed is said no more.
+	ask("use --global golang@1.25.0")
+	ask("remove --yes golang")
+	says("current", "maven -> 3.9.16\nnodejs -> N/A \n")
+	ask("use --global nodejs@24.11.1")
+	says("current", before)
+
+	// The machine of every official plugin answers from captures of its own, in a project too.
+	t.Setenv("VFOX_PLUS_FAKE_INVENTORY", officialInventory)
+	writeFixture(t, os.Getenv("VFOX_PLUS_FIXTURES"), "current-official", "golang -> N/A \nnodejs -> 24.11.1\n", "")
+	writeFixture(t, os.Getenv("VFOX_PLUS_FIXTURES"), "list-official", theMachine, "")
+	ask("use --global golang@1.25.0")
+	says("current", "golang -> 1.25.0\nnodejs -> 24.11.1\n")
+	project := t.TempDir()
+	if err := os.WriteFile(filepath.Join(project, ".vfox.toml"), []byte("[tools]\nnodejs = \"22.21.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// PWD is trusted only where it says "/": the folder is the working directory.
+	t.Setenv("PWD", "")
+	t.Chdir(project)
+	says("current", "golang -> 1.25.0\nnodejs -> 22.21.0\n")
 }
 
 // The state is a file of lines, one for each change that is asked for, in the form that the commands have.
 func TestTheStateHoldsALineForEachChange(t *testing.T) {
 	ask, state := remembering(t, theMachine)
-	t.Setenv("__VFOX_SHELL", "bash") // So that use, which is no change, is not refused.
+	t.Setenv("__VFOX_SHELL", "bash") // So that use is not refused.
 	for _, command := range []string{
 		"add golang",
 		"add --source https://example.test/groovy.zip --alias gv groovy",
@@ -490,6 +546,9 @@ func TestTheStateHoldsALineForEachChange(t *testing.T) {
 		"remove --yes golang",
 		"update golang",
 		"use --global nodejs@24.11.1",
+		"use --project nodejs@22.21.0",
+		"unuse --global golang",
+		"unuse --project nodejs",
 	} {
 		if _, stderr, code := ask(command); code != 0 {
 			t.Fatalf("%s: exit %d, %q", command, code, stderr)
@@ -504,6 +563,8 @@ func TestTheStateHoldsALineForEachChange(t *testing.T) {
 		{Op: "install", Sdk: "nodejs", Version: "25.0.0"},
 		{Op: "uninstall", Sdk: "nodejs", Version: "26.15.0"},
 		{Op: "remove", Sdk: "golang"},
+		{Op: "use", Sdk: "nodejs", Version: "24.11.1"},
+		{Op: "unuse", Sdk: "golang"},
 	}
 	got, err := ReadChanges(state)
 	if err != nil || !slices.Equal(got, want) {
