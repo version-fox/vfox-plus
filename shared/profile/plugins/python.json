@@ -6,8 +6,8 @@
     {
       "name": "latest",
       "meaning": {
-        "en": "The newest CPython release in the list that is not free-threaded; on Linux and macOS it can be a pre-release",
-        "zh": "列表中最新的非自由线程版 CPython 版本；在 Linux 和 macOS 上可能是预发布版"
+        "en": "The newest CPython release in the list that is not free-threaded; on Linux it can be a pre-release",
+        "zh": "列表中最新的非自由线程版 CPython 版本；在 Linux 上可能是预发布版"
       }
     },
     {
@@ -33,8 +33,8 @@
         "zh": "python.org 镜像"
       },
       "help": {
-        "en": "A mirror of www.python.org/ftp/python, for the Windows installers and for the source archives of a source build. The list of versions still comes from the pyenv index, or from python.org on Windows. On Linux and macOS, a mirror keeps CPython on a source build unless the uv-build mirror is set too.",
-        "zh": "www.python.org/ftp/python 的镜像，用于 Windows 安装包，以及源码构建所用的源码包。版本列表仍来自 pyenv 索引，Windows 上则来自 python.org。在 Linux 和 macOS 上，设置镜像后 CPython 会走源码构建，除非同时设置 uv-build 镜像。"
+        "en": "A mirror of www.python.org/ftp/python, for the Windows installers and for the source archives of a source build. The list of versions still comes from the pyenv index, or from python.org on Windows. On Linux, a mirror keeps CPython on a source build unless the uv-build mirror is set too.",
+        "zh": "www.python.org/ftp/python 的镜像，用于 Windows 安装包，以及源码构建所用的源码包。版本列表仍来自 pyenv 索引，Windows 上则来自 python.org。在 Linux 上，设置镜像后 CPython 会走源码构建，除非同时设置 uv-build 镜像。"
       },
       "kind": "url",
       "presets": [
@@ -59,16 +59,16 @@
         "zh": "安装方式"
       },
       "help": {
-        "en": "By default, on Linux and macOS, a CPython release that the uv-build index lists installs as a prebuilt archive, and the others are built from source. Windows keeps the python.org installers. 0: build from source on Linux and macOS. 1: uv-build only, on every platform; a release the index does not list is an error.",
-        "zh": "默认情况下，在 Linux 和 macOS 上，uv-build 索引列出的 CPython 版本安装预编译的压缩包，其余版本从源码构建；Windows 保持使用 python.org 安装包。0：在 Linux 和 macOS 上从源码构建。1：所有平台都只使用 uv-build，索引没有列出的版本会报错。"
+        "en": "By default, on Linux, a CPython release that the uv-build index lists installs as a prebuilt archive, and the others are built from source. Windows keeps the python.org installers. 0: build from source on Linux. 1: uv-build only, on every platform; a release the index does not list is an error.",
+        "zh": "默认情况下，在 Linux 上，uv-build 索引列出的 CPython 版本安装预编译的压缩包，其余版本从源码构建；Windows 保持使用 python.org 安装包。0：在 Linux 上从源码构建。1：所有平台都只使用 uv-build，索引没有列出的版本会报错。"
       },
       "kind": "choice",
       "presets": [
         {
           "value": "0",
           "name": {
-            "en": "Source build on Linux and macOS",
-            "zh": "Linux 和 macOS 上从源码构建"
+            "en": "Source build on Linux",
+            "zh": "Linux 上从源码构建"
           }
         },
         {
@@ -185,8 +185,8 @@
   },
   "tips": [
     {
-      "en": "On Linux and macOS, uv-build installs the CPython releases its index lists; others are built from source.",
-      "zh": "在 Linux 和 macOS 上，uv-build 直接安装索引列出的 CPython 版本，其他版本从源码构建。"
+      "en": "On Linux, uv-build installs the CPython releases its index lists; others are built from source.",
+      "zh": "在 Linux 上，uv-build 直接安装索引列出的 CPython 版本，其他版本从源码构建。"
     },
     {
       "en": "A partial name without t never selects a free-threaded build or a pre-release.",

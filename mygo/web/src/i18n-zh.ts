@@ -817,7 +817,7 @@ export const zh = {
   sshFailureUnknownHostKey: "它的主机密钥尚未知。请先在电脑的终端中连接一次，核对并接受它：",
   sshFailureChangedHostKey: "它的主机密钥已变更：可能有人在中间截获，或主机重装过。请在电脑的终端中核实：",
   sshFailureUnreachable: "请检查它的地址和网络，并确认其上运行着 SSH 服务器。",
-  sshFailureUnsupported: "vfox+ 通过 SSH 管理 Linux 和 macOS，不支持 Windows 等其他系统。",
+  sshFailureUnsupported: "vfox+ 通过 SSH 管理 Linux，不支持 Windows 等其他系统。",
   sshFailureNoClient: "请在电脑上安装 OpenSSH 客户端，然后重试。",
   sshFailureFailed: "电脑上的 ssh 执行失败，原因见详细信息。",
   sshDetails: "详细信息",

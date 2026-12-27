@@ -818,7 +818,7 @@ export const en = {
   sshFailureUnknownHostKey: "Its host key is not known yet. Connect once in a terminal on the computer to check and accept it:",
   sshFailureChangedHostKey: "Its host key changed: someone may be in the way, or it was reinstalled. Check it in a terminal on the computer:",
   sshFailureUnreachable: "Check its address, the network and that an SSH server runs there.",
-  sshFailureUnsupported: "vfox+ manages Linux and macOS over SSH, not Windows or other systems.",
+  sshFailureUnsupported: "vfox+ manages Linux over SSH, not Windows or other systems.",
   sshFailureNoClient: "Install the OpenSSH client on the computer, then try again.",
   sshFailureFailed: "ssh failed on the computer. The details say why.",
   sshDetails: "Details",

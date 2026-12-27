@@ -1417,7 +1417,7 @@
   },
   "installVfoxNoteScript": "Installs into ~/.local/bin. Checks no digest of the download.",
   "@installVfoxNoteScript": {
-    "description": "Under the install script of vfox, on Linux and macOS: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
+    "description": "Under the install script of vfox, on Linux: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
   },
   "installVfoxScriptSystem": "Install script for all users",
   "@installVfoxScriptSystem": {
@@ -3579,7 +3579,7 @@
   },
   "sshShortUnsupported": "Unsupported system",
   "@sshShortUnsupported": {
-    "description": "State of an SSH host that runs neither Linux nor macOS."
+    "description": "State of an SSH host that does not run Linux."
   },
   "sshShortNoClient": "ssh not found",
   "@sshShortNoClient": {
@@ -3653,7 +3653,7 @@
   "@sshFailureUnreachable": {
     "description": "Why an SSH host cannot be reached."
   },
-  "sshFailureUnsupported": "vfox+ manages Linux and macOS over SSH, not Windows or other systems.",
+  "sshFailureUnsupported": "vfox+ manages Linux over SSH, not Windows or other systems.",
   "@sshFailureUnsupported": {
     "description": "Why an SSH host of another system cannot be managed."
   },
@@ -3677,7 +3677,7 @@
   "@sshAdd": {
     "description": "Adds a machine that vfox+ reaches over SSH."
   },
-  "sshAddHelp": "Linux and macOS machines",
+  "sshAddHelp": "Linux machines",
   "@sshAddHelp": {
     "description": "Which machines can be added as SSH hosts, under the item that adds one."
   },

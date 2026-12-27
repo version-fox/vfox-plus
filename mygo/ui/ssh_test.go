@@ -120,7 +120,7 @@ func TestAnSSHHostIsAddedFromTheSettings(t *testing.T) {
 	}
 	ta.openSettings()
 	ta.reveal(kit.RoleListItem, "Add SSH host")
-	ta.mustText("Linux and macOS machines")
+	ta.mustText("Linux machines")
 	ta.item("Add SSH host")
 	ta.mustText("Add SSH host")
 	// What ssh would take for an option, or a shell for more, is refused.
@@ -334,7 +334,7 @@ func TestEachFailureOfSSHSaysWhatToDo(t *testing.T) {
 	}{
 		env.SSHAuthentication: {"Sign-in failed", "The host refused the sign-in. Check the password or verification response, or configure an SSH key or agent, then retry:", true},
 		env.SSHChangedHostKey: {"Host key changed", "Its host key changed: someone may be in the way, or it was reinstalled. Check it in a terminal:", true},
-		env.SSHUnsupported:    {"Unsupported system", "vfox+ manages Linux and macOS over SSH, not Windows or other systems.", false},
+		env.SSHUnsupported:    {"Unsupported system", "vfox+ manages Linux over SSH, not Windows or other systems.", false},
 		env.SSHNoClient:       {"ssh not found", "Install the OpenSSH client on this computer, then try again.", false},
 		env.SSHFailed:         {"Connection failed", "ssh failed. The details say why.", true},
 	} {
