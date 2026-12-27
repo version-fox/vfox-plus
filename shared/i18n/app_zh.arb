@@ -25,6 +25,8 @@
   "planUndoSkipChanged": "这期间它又被改过",
   "planUndoSkipUnread": "无法核对",
   "planUndoSkipInUse": "它还在被使用",
+  "planUndoRunInUse": "未运行：它还在被使用",
+  "planUndoRunUnread": "未运行：无法核对",
   "planUndoSkipMore": "另有 {count} 条",
   "planUndoneNothing": "没有可撤销的内容。",
   "actionClose": "关闭",

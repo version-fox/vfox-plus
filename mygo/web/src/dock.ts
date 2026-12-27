@@ -33,7 +33,7 @@ import { navigate } from "./router";
 import { state } from "./state";
 import { AFTERGLOW } from "./task-motion";
 import { isInstall, lookOfTask, taskMark, taskStages, taskWave } from "./task-parts";
-import { progressText, taskTitle } from "./task-text";
+import { failureText, progressText, taskTitle } from "./task-text";
 import { cancelTask } from "./tasks";
 import { icon } from "./ui";
 
@@ -122,7 +122,7 @@ function view(model: Said) {
     ? tf("taskFailedTitle", { title: taskTitle(task) })
     : [taskTitle(task), taskPlace(state.environments, task.environment)].filter(Boolean).join(" · ");
   const pieces = failed || done ? [] : dockLine(model);
-  const detail = failed ? task.errorMessage || "" : done ? t("statusDone") : lineOf(pieces);
+  const detail = failed ? failureText(task) || "" : done ? t("statusDone") : lineOf(pieces);
   const open = () => navigate({ page: "tasks" });
   const look = lookOfTask(task);
   // How far it has come shows while the task runs and as it ends well.

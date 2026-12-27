@@ -28,7 +28,7 @@ import { loadNotices } from "./data";
 import { fixing, fixFinding, findingAction, foldIgnored, ignoreFinding, ignoredSection, openFinding, reconcileDoctor } from "./findings";
 import { t } from "./i18n";
 import { markAllRead, markNotices, onUndone } from "./notices-actions";
-import { groupsOf, markName, noticeDetail, noticesOf, noticeTitle, noticeTitleCount, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
+import { groupsOf, markName, missingNames, noticeDetail, noticesOf, noticeTitle, noticeTitleCount, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
 import { installing, installMissing, openProject } from "./project-actions";
 import { findProject, installableTools } from "./project-model";
 import { renderNow, update } from "./render";
@@ -283,6 +283,9 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
   const advice = notice.kind === "finding" ? (notice.finding?.hints?.[0] ?? "") : "";
   const line = [advice ? "" : detail, meaning, place === "page" ? when(now, notice) : ""].filter(Boolean);
   const open = opener(notice);
+  // The name that assistive technology reads of the row says every version that is missing, where the line above shortens them, and
+  // a finding says how bad it is with its words, as the desktop does.
+  const spoken = notice.kind === "project" || notice.kind === "missing" ? missingNames(notice.missing ?? []) : detail;
   // The title of a row is emphasized while it is new, as on the desktop (noticeLookOf), but not where it says no fault: a finding
   // that is a notice, and the SDKs of the system.
   const strong = notice.state === "new" && notice.severity !== "info" && notice.kind !== "system";
@@ -292,7 +295,7 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
     data-finding=${ifDefined(notice.kind === "finding" ? notice.finding?.id : undefined)} ?data-system=${notice.kind === "system"}
     ?data-container=${notice.kind === "project"} ?data-strong=${strong} ?data-wrong=${wrong}>
     ${open
-      ? html`<button type="button" class="rowopen" aria-label=${[title, detail, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
+      ? html`<button type="button" class="rowopen" aria-label=${[title, spoken, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
       : nothing}
     ${leading(notice)}
     <span class="grow"><b>${countedTitle(notice, title)}</b>${advice ? html`<span class="muted t-body excerpt" data-vfox>${advice}</span>` : nothing}${line.length

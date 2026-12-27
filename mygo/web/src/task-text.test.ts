@@ -15,9 +15,10 @@
  */
 
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { TASK_OPERATIONS } from "./api";
-import { progressText, statusLabel, statusLine, taskTitle } from "./task-text";
+import { setLang } from "./i18n";
+import { failureText, progressText, statusLabel, statusLine, taskTitle } from "./task-text";
 
 describe("taskTitle", () => {
   it("says what a task does", () => {
@@ -73,5 +74,29 @@ describe("progressText", () => {
     expect(progressText({ status: "running", progress: null })).toBe("Running");
     // A task that waits has no download to say.
     expect(progressText({ status: "queued", progress: 0.5 })).toBe("Queued");
+  });
+});
+
+// An undo that did not run says why by its code, in the language of the page; what vfox+ said in English stays for a failure without one.
+describe("the failure of an undo that did not run", () => {
+  afterEach(() => setLang("en"));
+  const failed = (errorCode?: string) => ({
+    status: "failed" as const,
+    progress: null,
+    errorMessage: errorCode === "planUndoRunUnread" ? "not run: it could not be checked" : "not run: it is still in use",
+    errorCode,
+  });
+
+  it("says the words of its code in Chinese", () => {
+    setLang("zh");
+    expect(statusLine(failed("planUndoRunInUse"), "")).toBe("失败 · 未运行：它还在被使用");
+    expect(statusLine(failed("planUndoRunUnread"), "Ubuntu")).toBe("Ubuntu · 失败 · 未运行：无法核对");
+    expect(failureText(failed("planUndoRunInUse"))).not.toMatch(/not run/);
+  });
+
+  it("keeps the English of the code in English, and what vfox+ said where there is no code", () => {
+    expect(statusLine(failed("planUndoRunInUse"), "")).toBe("Failed · not run: it is still in use");
+    setLang("zh");
+    expect(failureText(failed())).toBe("not run: it is still in use");
   });
 });

@@ -566,6 +566,22 @@ var censusScenes = []censusScene{
 		ta.addProject(censusProject(ta.t))
 		ta.settle()
 	}},
+	// The project of a group, whose row has the tag of the group after its name.
+	{name: "projects-grouped", projects: true, tall: true, reach: func(ta *testApp) {
+		folder := censusProject(ta.t)
+		model := ta.app.model()
+		if _, err := model.Projects.Add(folder); err != nil {
+			ta.t.Fatal(err)
+		}
+		ta.button("Projects")
+		if err := model.CreateGroup("web"); err != nil {
+			ta.t.Fatal(err)
+		}
+		if _, err := model.AddToGroup("web", folder); err != nil {
+			ta.t.Fatal(err)
+		}
+		ta.settle()
+	}},
 	{name: "overview-project", projects: true, tall: true, reach: func(ta *testApp) {
 		ta.button("Projects")
 		ta.addProject(censusProject(ta.t))

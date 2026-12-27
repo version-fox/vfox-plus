@@ -77,12 +77,27 @@ export function progressText(task: Pick<Task, "status" | "progress">): string {
   return task.progress != null ? tf("downloading", { percent: Math.round(task.progress * 100) }) : t("running");
 }
 
+// The codes of a failure that the page says in its own words (the reasons of an undo that did not run, see state.TaskCodeUndoInUse).
+const FAILURE_WORDS: Record<string, Key> = {
+  planUndoRunInUse: "planUndoRunInUse",
+  planUndoRunUnread: "planUndoRunUnread",
+};
+
+/**
+ * What the page says of why a task failed: the words of its code in the language of the page, and what vfox+ said of the failure
+ * where it has no code that the page knows.
+ */
+export function failureText(task: Pick<Task, "errorMessage" | "errorCode">): string {
+  const key = task.errorCode ? FAILURE_WORDS[task.errorCode] : undefined;
+  return key ? t(key) : task.errorMessage;
+}
+
 /**
  * The line under the title of a task, as the lists show it: where it runs (`place`, which is empty on a computer with one
  * environment), how it stands, how far it is while it runs, and for a failure what vfox said of it.
  */
-export function statusLine(task: Pick<Task, "status" | "progress" | "errorMessage">, place: string): string {
+export function statusLine(task: Pick<Task, "status" | "progress" | "errorMessage" | "errorCode">, place: string): string {
   const percent = task.status === "running" && task.progress != null ? Math.round(task.progress * 100) + "%" : "";
-  const message = task.status === "failed" ? task.errorMessage : "";
+  const message = task.status === "failed" ? failureText(task) : "";
   return [place, statusLabel(task.status), percent, message].filter(Boolean).join(" · ");
 }

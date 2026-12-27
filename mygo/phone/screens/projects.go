@@ -204,6 +204,7 @@ func (r *Root) projectRow(k kit.Ctx, rows *pages.Rows, project remote.Project, n
 				ui.Show(func() bool { return now().Source == remote.ProjectContainer }, func() {
 					kit.Tag(k, func() kit.TagSpec { return kit.TagSpec{Label: tr("projectsContainerTag")} })
 				})
+				projectGroupTag(k, now)
 			})
 		},
 		SubtitleWidget: func(foreground func() kit.Color) {
@@ -237,6 +238,20 @@ func (r *Root) projectRow(k kit.Ctx, rows *pages.Rows, project remote.Project, n
 		Trailing: func() { kit.Icon(k, "chevronRight", 24, cs.OnSurfaceVariant, 0) },
 		OnClick:  r.openProject(project.Path),
 	}
+}
+
+// projectGroupTag is the tag of the group that holds the project, after its name, as the desktop and the web interface have it: it grows
+// into the row as the project joins the group and collapses out of it as the project leaves, and it is the tag of the group's name. A
+// project in no group, or one that a computer from before the groups reads as in none, has no tag.
+func projectGroupTag(k kit.Ctx, now func() remote.Project) {
+	ui.DynamicOn(func() string { return now().Group }, func(group string) {
+		if group == "" {
+			return
+		}
+		ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center), kit.CollapseRoom(k)).Children(func() {
+			kit.Tag(k, kit.TagSpec{Label: group, Icon: "group"})
+		})
+	})
 }
 
 // projectState says in a few words how a project stands, and whether that is a

@@ -143,6 +143,31 @@ func TestAProjectRowOpensItsPage(t *testing.T) {
 	}
 }
 
+// A project in a group has the name of the group after its name, as the desktop and the web interface have it; a project in no group
+// has none, so that the group's name is said once for the one project in it.
+func TestAProjectInAGroupShowsTheNameOfItsGroup(t *testing.T) {
+	fake := projectFake(t)
+	fake.Projects = &remote.Projects{Projects: []remote.Project{
+		{Path: "/home/me/app", Name: "app", Source: remote.ProjectAdded, File: true, Group: "Frontend"},
+		{Path: "/home/me/api", Name: "api", Source: remote.ProjectAdded, File: true},
+	}}
+	_, tt := projectWindow(t, fake)
+	sdkWaitText(t, tt, "api")
+	if !sdkHasText(tt, "Frontend") {
+		t.Fatalf("the row of app in the group Frontend has no tag of it; the frame shows %q", tt.Texts())
+	}
+	count := 0
+	for _, text := range tt.Texts() {
+		if text == "Frontend" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("the group Frontend is said %d times, want once (for app alone): %q", count, tt.Texts())
+	}
+	sdkShot(t, tt, "projects-group")
+}
+
 func TestASuggestedFolderIsAdded(t *testing.T) {
 	fake := projectFake(t)
 	_, tt := projectWindow(t, fake)

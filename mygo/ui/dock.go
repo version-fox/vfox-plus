@@ -56,7 +56,7 @@ func (q taskQueue) About(task taskView) pages.TaskInfo {
 // download has come, and what vfox said of a failure.
 func (a *App) taskInfo(task taskView) pages.TaskInfo {
 	about := pages.TaskInfo{
-		Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1, Error: task.Error,
+		Task: pageTask(task), Title: a.taskTitle(task.Command), Progress: -1, Error: task.Error, ErrorCode: task.ErrorCode,
 		Install: task.Command.IsInstall(), Stage: string(task.Stage),
 	}
 	if task.HasProgress {

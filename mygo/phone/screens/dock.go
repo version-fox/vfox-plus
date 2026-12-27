@@ -99,7 +99,7 @@ func taskInfo(task remote.Task) pages.TaskInfo { return taskInfoBy(tr, task) }
 // taskInfoBy is taskInfo with the title said by say, such as once for a message that stays in the language it was said in.
 func taskInfoBy(say sayer, task remote.Task) pages.TaskInfo {
 	about := pages.TaskInfo{
-		Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage,
+		Task: pageTask(task), Title: taskTitleBy(say, task), Progress: -1, Error: task.ErrorMessage, ErrorCode: task.ErrorCode,
 		Install: task.Operation == remote.OperationInstall, Stage: task.Stage,
 	}
 	if task.Progress != nil {

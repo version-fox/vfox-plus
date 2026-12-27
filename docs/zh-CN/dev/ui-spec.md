@@ -326,7 +326,8 @@ vfox+ 设置中填写，手机不修改它。它只向可用的 vfox 询问健�
 列表-详情布局，与[工具链](#工具链)一样从 840 dp 起并排，更窄时一次一个窗格，详情带返回按钮。
 
 - **列表**：页眉 `navProjects` 带 `projectsAdd`；每个项目一项：它的方块标记（名称前两个词的首字母，圆角方块，
-  取头像的一组颜色，让项目彼此区分）与名称，名称旁有一个标记，写缺的版本数，或表示出错；路径是该行的提示，
+  取头像的一组颜色，让项目彼此区分）与名称；名称之后是所在分组的标签（分组的名称，与网页界面相同，项目加入或离开分组时在弹簧上伸入或收起，
+  不在分组里的项目没有此标签），名称旁还有一个标记，写缺的版本数，或表示出错；路径是该行的提示，
   状态（`projectsMissing`、`projectsTools`、`projectsNoFile`、`projectsChecking` 或错误信息）读给辅助技术听，并写在项目页上。
   需要看一眼的项目在前；什么都不缺的项目，在还有别的要看且搜索为空时，折叠在一行（`projectsReady`）下。项目有四个起，列表带搜索
   （`projectsSearchHint`，匹配名称与路径）。开发容器的项目在详情里带 `projectsContainerTag` 标记。列表下方是 `projectsSuggestions`：电脑创建的开发容器（对发行版则是它的 Docker 创建的）
@@ -743,7 +744,7 @@ fade through。完全没有插件时列表（此时是 `sdksEmptyTitle` 与它�
   `diagnostics.onUse`）、`legacyVersionFile.strategy` 与 `path.mode` 菜单（`pathModeLegacy`、
   `pathModeBaseline`、`pathModeAggressive`）、其余文本框（回车或失焦保存；清空重置；vfox 拒绝的值让位给它保留的值），未知键 `configOther`。保存列表或表的键
   （如 `path.preserve`、`diagnostics.ignore`）`vfox config` 无法设置，按 vfox 打印的样子显示，带 `configListReadOnly`，非空时
-  带 `actionReset`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面按同样的名称列出各键并附键名：布尔值用开关，`legacyVersionFile.strategy`（`specified`、
+  带 `actionReset`。桌面应用只在 `path.mode` 为 `baseline` 或 `aggressive` 时显示 `path.preserve`。`aliases` 不在这里编辑：插件的别名在它的选项里。网页界面按同样的名称列出各键并附键名：布尔值用开关，`legacyVersionFile.strategy`（`specified`、
   `latest_installed`、`latest_available`）和 `path.mode` 用菜单，其余是带菜单的文本（*修改*的对话框在 vfox 拒绝时保持打开并说明
   原因；*恢复默认*可撤销），列表只读、*恢复默认*先问；很少改的键折叠在“高级”。开关和菜单立即变化，vfox 拒绝时退回。
   `github.baseUrl`（`configGithubBaseUrl`）打开带预设 `https://gh-proxy.org/https://github.com` 的对话框，只收 `http(s)` 地址，

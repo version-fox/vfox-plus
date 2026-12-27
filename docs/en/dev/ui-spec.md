@@ -551,7 +551,9 @@ pane at a time below, where the detail has a back button.
 
 - **List**: the header `navProjects` with `projectsAdd`; an item for each project with its
   tile (the first letters of the first two words of its name on a rounded square, in one of
-  the colour pairs of the avatars, which tells projects apart) and its name, with a badge
+  the colour pairs of the avatars, which tells projects apart) and its name, after which comes the tag of the group that holds it
+  (the group's name in a tag as the web interface has it, which grows in and collapses out on a spring as the project joins or leaves
+  the group, and is not there for a project in no group), with a badge
   with the number of versions that it misses, or one of an error; its path is the tip of the row, and how it is
   (`projectsMissing`, `projectsTools`, `projectsNoFile`, `projectsChecking` or the error) is said to assistive
   technology and on its page. The projects that need a look come first; those that miss nothing
@@ -1250,7 +1252,8 @@ Grouped in segmented lists:
   rest, and `configOther` for keys the GUI does not know. A key that holds a list or a
   table, such as `path.preserve` or `diagnostics.ignore`, which `vfox config` cannot set,
   is shown as vfox prints it, with `configListReadOnly` and, when it is not empty,
-  `actionReset`. `aliases` is not edited here: the aliases of a plugin are in its options.
+  `actionReset`. The desktop application shows `path.preserve` only while `path.mode` is `baseline` or `aggressive`.
+  `aliases` is not edited here: the aliases of a plugin are in its options.
   The web interface lists the same keys with their names and the keys beside them: switches for booleans, menus for
   `legacyVersionFile.strategy` (`specified`, `latest_installed`, `latest_available`) and `path.mode`, text with a menu
   (*Edit*, whose dialog stays open with what the computer says where vfox refuses the value, and *Reset* with *Undo*) for

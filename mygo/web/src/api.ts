@@ -574,6 +574,8 @@ export interface Task {
   wrote?: string;
   progress: number | null;
   errorMessage: string;
+  /** The code of the reason of a failure that has one, such as planUndoRunInUse: its words are said in the language of the page, and errorMessage otherwise. */
+  errorCode?: string;
   commandLine: string;
   droppedLines: number;
   hasFullLog: boolean;

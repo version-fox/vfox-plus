@@ -138,8 +138,9 @@ type taskView struct {
 	Progress    float64
 	HasProgress bool
 	Stage       vfox.InstallStage
-	// Error is what vfox said of its failure.
-	Error string
+	// Error is what vfox said of its failure, and ErrorCode the code of its reason, where there is one (see state.VfoxTask.ErrorCode).
+	Error     string
+	ErrorCode string
 	// Log is the output that it keeps, after Dropped lines that it dropped; LogFile is where it is whole.
 	Log     []string
 	Dropped int
@@ -154,6 +155,7 @@ func taskViewOf(task *state.VfoxTask) taskView {
 	_, view.Ended = task.FinishedAt()
 	view.Progress, view.HasProgress = task.Progress()
 	view.Error, _ = task.ErrorMessage()
+	view.ErrorCode = task.ErrorCode()
 	// The lines and the count of those dropped before them are read apart. One that was dropped between the two reads moves the
 	// numbers of all the lines by one, so the pair is read again.
 	for {

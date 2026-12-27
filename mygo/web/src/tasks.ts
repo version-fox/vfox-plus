@@ -31,7 +31,7 @@ import { RowMemory } from "./row-memory";
 import { foldingList, rowClock } from "./rows";
 import { readOnlyIn, serverHas, state } from "./state";
 import { isInstall, Linger, lookOfTask, taskMark, taskStages, taskWave } from "./task-parts";
-import { statusLine, taskTitle } from "./task-text";
+import { failureText, statusLine, taskTitle } from "./task-text";
 import { lessMotion } from "./transition";
 import { icon, named, pageHeader, spinner, stateBlock } from "./ui";
 import { INSTALLS, versionTask } from "./version-model";
@@ -178,7 +178,7 @@ function outputView(task: Task, output: Output) {
   }
   const log = (detail.log ?? []).join("\n");
   return html`<div class="tasklog">
-    ${detail.status === "failed" && detail.errorMessage ? html`<p class="failure">${detail.errorMessage}</p>` : nothing}
+    ${detail.status === "failed" && failureText(detail) ? html`<p class="failure">${failureText(detail)}</p>` : nothing}
     <p class="muted"><code>${detail.commandLine}</code></p>
     ${detail.droppedLines ? html`<p class="muted">${tn("droppedOne", "droppedMany", detail.droppedLines)}</p>` : nothing}
     ${detail.hasFullLog
@@ -641,7 +641,7 @@ export function watchTasks(tasks: Task[]): Task[] {
     if (failed && dockSays(tasks, task)) continue;
     // What every interface says of a task that ended: what it was, as done or failed, and for a failure what vfox said, on the next line.
     const title = taskTitle(task);
-    const message = failed ? [tf("taskFailedTitle", { title }), task.errorMessage].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
+    const message = failed ? [tf("taskFailedTitle", { title }), failureText(task)].filter(Boolean).join("\n") : tf("taskSucceeded", { title });
     // Its environment is named on a computer with more than one. One that lists only its own names it where the page shows another all the
     // same: as the message comes, and, on a failure, which stays, also as the page goes to another later. A success is soon gone, and takes
     // the place of one that reads the same, which one that is renamed does not.

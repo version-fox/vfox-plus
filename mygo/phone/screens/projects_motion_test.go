@@ -391,3 +391,41 @@ func TestAProjectThatIsRemovedCollapsesOutAndOneThatComesBackRises(t *testing.T)
 	tt.Advance(time.Second + kit.AvatarEntrance + kit.PhoneTail + time.Second)
 	hold(t, tt, "the project is back", layers)
 }
+
+// The tag of the group comes into the row of a project as the project joins the group, and goes out of the row as it leaves, while the
+// row stays where it is: the computer says the group, the phone reads it again, and the tag follows (as the desktop does).
+func TestTheGroupTagOfARowComesAndGoesAsTheProjectJoinsAndLeaves(t *testing.T) {
+	root, tt, fake := projectsMotion(t, false)
+	untilShown(t, tt, "web")
+	tt.Advance(time.Second + kit.AvatarEntrance + kit.PhoneTail + time.Second)
+	place := below(t, tt, "app")
+	setGroup := func(group string) {
+		fake.mu.Lock()
+		fake.Projects.Projects[0].Group = group
+		fake.mu.Unlock()
+		root.service.RefreshProjects()
+	}
+	waitFrames := func(what string, done func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for !done() {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s; the frame shows %q", what, tt.Texts())
+			}
+			tt.Frame()
+			time.Sleep(2 * time.Millisecond)
+		}
+	}
+	setGroup("Frontend")
+	waitFrames("the tag of the group does not come into the row of app", func() bool { return sdkHasText(tt, "Frontend") })
+	tt.Advance(2 * time.Second)
+	if got := below(t, tt, "app"); got != place {
+		t.Errorf("the row of app moved from %.1f to %.1f dp below the button as the tag came", place, got)
+	}
+	setGroup("")
+	waitFrames("the tag of the group does not go out of the row of app", func() bool { return !sdkHasText(tt, "Frontend") })
+	tt.Advance(2 * time.Second)
+	if got := below(t, tt, "app"); got != place {
+		t.Errorf("the row of app moved from %.1f to %.1f dp below the button as the tag went", place, got)
+	}
+}

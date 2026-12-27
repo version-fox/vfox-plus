@@ -358,6 +358,10 @@ func (a *App) undoSkippedText(skipped *state.UndoSkippedError) string {
 		switch {
 		case skip.Reason == state.UndoUnknown:
 			reason = a.T("planUndoSkipUnknown")
+			if skip.Err != nil {
+				// Why the read failed, as the state says it (UndoSkip.Message), after the reason of the window.
+				reason += ": " + skip.Err.Error()
+			}
 		case skip.Reason == state.UndoUnwritable:
 			reason = a.T("planUndoSkipUnwritable")
 		case skip.Reason == state.UndoAmbiguous:

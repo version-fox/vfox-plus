@@ -78,6 +78,19 @@ func TestTheNumberOfTheReadyProjectsRollsAsAnotherIsReady(t *testing.T) {
 			if !reduced && !rolled {
 				t.Errorf("the number of the ready projects changed and did not roll")
 			}
+			// What vfox says of a new project comes in while the page is watched, and a project that is still being read may tell of what
+			// it misses a moment later, which the notices read 100 ms of real time after that: the window is at rest only once no project
+			// is loading and the notices have read what they know, which noticesKnown has them do now. It comes after the frames above,
+			// which measure the roll, as settling there would finish the roll before they count it.
+			ta.until("the projects to finish loading", func() bool {
+				for _, ref := range ta.app.model().Projects.List() {
+					if ta.app.model().Projects.Status(ref.Path).IsLoading() {
+						return false
+					}
+				}
+				return true
+			})
+			ta.noticesKnown()
 			ta.tester.Advance(afterTheTails)
 			if !ta.folds("4 ready") {
 				t.Errorf("the fold does not say 4 ready once the number rolled: %q", ta.texts())

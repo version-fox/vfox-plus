@@ -176,6 +176,27 @@ describe("the row of a notice on the overview", () => {
 });
 
 // The rows of what needs attention looked alike, and nothing told an error from a word at a glance.
+// The line under the title shortens the versions that are missing (`nodejs 22, maven 3.9.16, go 1.27 +3`), but the name that assistive
+// technology reads of the row names every one of them, as the desktop does.
+describe("the name of the row of the versions that are missing", () => {
+  const six: [string, string][] = [["nodejs", "22"], ["maven", "3.9.16"], ["go", "1.27"], ["java", "21"], ["zig", "0.16"], ["rust", "1.90"]];
+
+  it("names every version that a project misses, where the line under the title counts the rest", () => {
+    const row = flat(noticeRow(project("shop", six), "overview", NOW));
+    expect(row).toContain("<span>nodejs 22, maven 3.9.16, go 1.27 +3</span>");
+    expect(row).toContain("aria-label=shop: 6 versions are missing, nodejs 22, maven 3.9.16, go 1.27, java 21, zig 0.16, rust 1.90");
+    expect(row).not.toContain("+3,");
+  });
+
+  it("names every global version that is not installed, in Chinese with the separator of the language", () => {
+    const row = flat(noticeRow(absent(six), "overview", NOW));
+    expect(row).toContain("aria-label=6 global versions are not installed, nodejs 22, maven 3.9.16, go 1.27, java 21, zig 0.16, rust 1.90");
+    setLang("zh");
+    const zh = flat(noticeRow(project("shop", six), "overview", NOW));
+    expect(zh).toContain("aria-label=shop 缺少 6 个版本, nodejs 22、maven 3.9.16、go 1.27、java 21、zig 0.16、rust 1.90");
+  });
+});
+
 describe("how bad a notice is", () => {
   const rowOf = (notice: Notice, place: "overview" | "page" = "overview") => flat(noticeRow(notice, place, NOW));
 

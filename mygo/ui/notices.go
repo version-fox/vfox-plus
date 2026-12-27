@@ -363,19 +363,26 @@ func (a *App) noticeItem(k kit.Ctx, n notice.Notice) kit.ListItemSpec {
 		ID: n.ID, Title: title, TitleCount: noticeCount(n), TitleStyle: &style, Subtitle: a.noticeLine(n), Tone: look.tone,
 		Leading: a.noticeLeading(k, n, look),
 	}
-	if n.Kind == notice.KindFinding {
-		// How bad it is, which the badge of the row shows, is said to assistive technology.
-		item.Name = title + ", " + pages.SeverityLabel(a.T, n.Severity)
-	}
-	if n.Kind == notice.KindProject || n.Kind == notice.KindMissing {
-		// The line under the title names the first of the versions, and counts the rest: assistive technology reads them all.
+	item.Name = a.noticeName(n)
+	return item
+}
+
+// noticeName is the name that assistive technology reads of the row of n, where the title alone is not all of it: how bad a finding
+// is, which the badge of the row shows, and every version that a project or the global versions miss, which the line under the title
+// shortens. It is nothing for the rest, whose title is the name, and rolls its count as it changes.
+func (a *App) noticeName(n notice.Notice) string {
+	title := pages.Title(a.T, n)
+	switch n.Kind {
+	case notice.KindFinding:
+		return title + ", " + pages.SeverityLabel(a.T, n.Severity)
+	case notice.KindProject, notice.KindMissing:
 		missing := make([]string, len(n.Missing))
 		for i, version := range n.Missing {
 			missing[i] = version.Sdk + " " + version.Required
 		}
-		item.Name = title + ", " + strings.Join(missing, ", ")
+		return title + ", " + strings.Join(missing, a.T("listSeparator"))
 	}
-	return item
+	return ""
 }
 
 // overviewID is the ID that the row of n has for the automation of the end-to-end tests: the overview keeps the IDs that its
@@ -772,7 +779,12 @@ func (a *App) noticeRow(k kit.Ctx, model *state.EnvModel, e noticeEntry, positio
 		}
 		item := a.noticeItem(k, n)
 		item.ID, item.Position = "notice:"+n.ID, position()
-		item.Name = strings.Join(nonEmpty(pages.Title(a.T, n), a.noticeLine(n), a.noticeTime(n, now())), ", ")
+		// The name is the one of the overview's row, which says how bad a finding is and every version that is missed, and the time after it.
+		name := item.Name
+		if name == "" {
+			name = item.Title
+		}
+		item.Name = strings.Join(nonEmpty(name, a.noticeTime(n, now())), ", ")
 		// The line under the title is the versions that are missed, where there are any, and how long ago: in two parts, so that the
 		// second goes under the first where the row is too narrow for both.
 		item.Subtitle = ""

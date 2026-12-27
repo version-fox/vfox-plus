@@ -312,6 +312,38 @@ describe("the GitHub mirror of vfox", () => {
   });
 });
 
+// What is kept in the PATH has a meaning only with the modes that rebuild it, as the desktop shows it (mygo/ui/settings.go).
+describe("path.preserve, which is shown only with the modes that rebuild the PATH", () => {
+  const withMode = (value: string | null) => {
+    const others = state.inventory!.config.value!.filter((entry) => entry.Key !== "path.mode");
+    state.inventory!.config.value = value === null ? others : [...others, { Key: "path.mode", Value: value }];
+  };
+
+  it.each([
+    ["unset", null],
+    ["legacy", "legacy"],
+  ])("is not shown with path.mode %s", (_, value) => {
+    withMode(value);
+    expect(section()).not.toContain("data-config=path.preserve");
+  });
+
+  it.each(["baseline", "aggressive"])("is shown with path.mode %s", (value) => {
+    withMode(value);
+    expect(section()).toContain("data-config=path.preserve");
+  });
+
+  // The mode that is chosen shows at once, and the row comes or goes with it, as the desktop draws it at each change.
+  it("comes and goes as the mode is chosen", async () => {
+    withMode("legacy");
+    const baseline = setConfig("path.mode", "baseline");
+    expect(section()).toContain("data-config=path.preserve");
+    await baseline;
+    const legacy = setConfig("path.mode", "legacy");
+    expect(section()).not.toContain("data-config=path.preserve");
+    await legacy;
+  });
+});
+
 // vfox moves what it installed with `vfox migrate`; setting storage.sdkPath alone made the versions seem to vanish.
 describe("moving the installed versions", () => {
   beforeEach(() => (state.inventory!.features = ["moveStorage"]));

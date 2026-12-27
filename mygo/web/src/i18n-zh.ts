@@ -512,6 +512,8 @@ export const zh = {
   planUndoSkipChanged: "这期间它又被改过",
   planUndoSkipUnread: "无法核对",
   planUndoSkipInUse: "它还在被使用",
+  planUndoRunInUse: "未运行：它还在被使用",
+  planUndoRunUnread: "未运行：无法核对",
   planUndoSkipMore: "另有 {count} 条",
   tasksMoreQueued: "另有 {n} 个排队",
   chooseHint: "按名称或简称搜索",

@@ -41,8 +41,10 @@ type TaskInfo struct {
 	// Progress is how far its download has come, from 0 to 1, and negative where it does
 	// not say.
 	Progress float64
-	// Error is what vfox said of a failure, empty where it said nothing.
-	Error string
+	// Error is what vfox said of a failure, empty where it said nothing, and ErrorCode the code of its reason where it has one: its
+	// words are said in the language of the page (see Failure).
+	Error     string
+	ErrorCode string
 	// Install says that the task installs a version, which has stages, and Stage is the stage that vfox said it reached (resolve, download,
 	// verify, unpack or done), empty before it said any: the row of the stages and the shape of the mark follow it.
 	Install bool
@@ -61,6 +63,17 @@ func (t TaskInfo) Doing(text Text) string {
 		return text("taskDownloading", "percent", int(math.Round(t.Progress*100)))
 	}
 	return text("taskRunning")
+}
+
+// Failure is what the page says of why a task failed: the message of its code in the language of text (the codes of
+// state.TaskCodeUndoInUse and the others, which the three interfaces say in their own language), and what vfox said
+// where the failure has no code that the page knows.
+func (t TaskInfo) Failure(text Text) string {
+	switch t.ErrorCode {
+	case "planUndoRunInUse", "planUndoRunUnread":
+		return text(t.ErrorCode)
+	}
+	return t.Error
 }
 
 // StatusLine is the line under the title of a task in the lists of the tasks, as the web interface says it
@@ -86,7 +99,7 @@ func (t TaskInfo) StatusLine(text Text) string {
 		percent = strconv.Itoa(int(math.Round(t.Progress*100))) + "%"
 	}
 	if t.Status == Failed {
-		message = t.Error
+		message = t.Failure(text)
 	}
 	return join(" · ", t.Place, word, percent, message)
 }
@@ -104,7 +117,7 @@ func (t TaskInfo) Ended(text Text) string {
 	case Succeeded:
 		return text("taskSucceeded", "title", title)
 	case Failed:
-		return strings.TrimSpace(text("taskFailed", "title", title) + "\n" + t.Error)
+		return strings.TrimSpace(text("taskFailed", "title", title) + "\n" + t.Failure(text))
 	}
 	return ""
 }

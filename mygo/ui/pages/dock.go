@@ -349,7 +349,7 @@ func dockWords(text Text, d docked) (title, detail string) {
 	about := d.about
 	switch d.kindOf() {
 	case dockFailed:
-		return text("taskFailed", "title", about.Title), strings.TrimSpace(about.Error)
+		return text("taskFailed", "title", about.Title), strings.TrimSpace(about.Failure(text))
 	case dockDone:
 		return join(" · ", about.Title, about.Place), text("taskStatusSucceeded")
 	}

@@ -175,9 +175,10 @@ func projectsRest(t *testing.T, ta *testApp, what string, layers int) {
 	}
 }
 
-// follow draws frames, 16 ms each (Frame: Advance(16 ms) draws two) and running what the application posts, until name has been shown in frames of them once ready says
-// that its row is made, and says where it was in each. The first of them is the frame that lays the row out, which draws nothing of
-// it, and is left out.
+// follow draws frames, 16 ms each (Frame: Advance(16 ms) draws two) and running what the application posts, until the row of the project
+// called name has been shown in frames of them once ready says that its row is made, and says where it was in each. The row is the
+// title in the list (rowTitle): the title of the detail of a project has the same name, and may be drawn first under load. The first
+// of the frames is the one that lays the row out, which draws nothing of it, and is left out.
 func (ta *testApp) follow(t *testing.T, name string, ready func() bool, frames int) []mui.Rect {
 	t.Helper()
 	var path []mui.Rect
@@ -188,16 +189,27 @@ func (ta *testApp) follow(t *testing.T, name string, ready func() bool, frames i
 			t.Fatalf("%q was shown in %d frames of the %d that were asked for (ready %v, found now %v, on screen: %q)", name, len(path), frames, ready(), found, ta.tester.Texts())
 		}
 		ta.runMain()
-		ta.tester.Frame()
+		nodes := ta.nodes()
 		time.Sleep(2 * time.Millisecond)
 		if !ready() {
 			continue
 		}
-		if box, ok := ta.tester.Find(name); ok {
+		if box, ok := rowTitle(nodes, name); ok {
 			path = append(path, box)
 		}
 	}
 	return path[1:]
+}
+
+// rowTitle is where the title of the row of the project called name is now: the text that the list scopes to that name, as rowTexts
+// has it, read from its element, which is where the row is drawn while it drops (the snapshot's Rect is its place in the layout).
+func rowTitle(nodes []*kit.Node, name string) (mui.Rect, bool) {
+	for _, n := range nodes {
+		if n.Role == kit.RoleText && n.Text == name && n.Scope == name && n.El.Valid() {
+			return n.El.Bounds(), true
+		}
+	}
+	return mui.Rect{}, false
 }
 
 // afterTheTails is how long the page needs, once it is shown, for the entrance of its tiles, the shake of those that miss tools and the

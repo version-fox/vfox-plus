@@ -110,6 +110,14 @@
   "@planUndoSkipInUse": {
     "description": "Why the undo of a plan leaves an installation, or a plugin that the plan added: a use that is not taken back may still point at it, and taking it away would leave that asking for a version that is not there."
   },
+  "planUndoRunInUse": "not run: it is still in use",
+  "@planUndoRunInUse": {
+    "description": "The line under the title of an undo task that did not run, because the version it would take away is still in use, or a plugin still has versions: the reason of the failure, as the task says it in English."
+  },
+  "planUndoRunUnread": "not run: it could not be checked",
+  "@planUndoRunUnread": {
+    "description": "The line under the title of an undo task that did not run, because what is there now could not be read, so that it could not be checked whether the version is still in use."
+  },
   "planUndoSkipMore": "and {count} more",
   "@planUndoSkipMore": {
     "description": "The end of the list of the commands that the undo of a plan left as they are, where there are more of them than the message lists (the first four), so that the message never grows taller than a window.",

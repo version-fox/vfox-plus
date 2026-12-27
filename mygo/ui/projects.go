@@ -321,7 +321,7 @@ func (a *App) projectItem(k kit.Ctx, model *state.EnvModel, view projectView, se
 				return view.err == nil && view.project.Missing() > 0
 			}})
 		},
-		TitleWidget: a.projectTitle(k, view.ref.Name(), now),
+		TitleWidget: a.projectTitle(k, model, path, view.ref.Name(), now),
 		// What is chosen in the list is not what was opened from elsewhere.
 		OnClick: func() {
 			a.shell.origin.Set(destNone)

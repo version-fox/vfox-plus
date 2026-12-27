@@ -49,6 +49,8 @@ interface Known {
   title: Key;
   icon: string;
   kind: "switch" | "choice" | "text" | "list" | "storage" | "github";
+  /** Whether the row is shown, by the value that the page shows of a key (a row without it is shown whenever vfox has its key). */
+  shownWhen?: (valueOf: (key: string) => string) => boolean;
   /** What the row says of the setting. */
   help?: Key;
   /** What a text or a folder that is empty stands for. */
@@ -93,7 +95,15 @@ const ADVANCED: Known[] = [
   { key: "cache.availableHookDuration", title: "configCache", icon: "cached", kind: "text", help: "configCacheHelp" },
   { key: "plugin.http.timeout", title: "configHttpTimeout", icon: "timer", kind: "text", help: "configTimeoutHelp" },
   { key: "plugin.http.downloadTimeout", title: "configDownloadTimeout", icon: "timer", kind: "text", help: "configTimeoutHelp" },
-  { key: "path.preserve", title: "configPathPreserve", icon: "table-rows", kind: "list", help: "configPathPreserveHelp" },
+  // What is kept in the PATH has a meaning only with the modes that rebuild it: with legacy, or none chosen, it is not shown (as the desktop does).
+  {
+    key: "path.preserve",
+    title: "configPathPreserve",
+    icon: "table-rows",
+    kind: "list",
+    help: "configPathPreserveHelp",
+    shownWhen: (valueOf) => valueOf("path.mode") !== "legacy" && valueOf("path.mode") !== "",
+  },
   { key: "diagnostics.ignore", title: "configDiagnosticsIgnore", icon: "visibility-off", kind: "list" },
 ];
 
@@ -602,7 +612,8 @@ function sections() {
   if (!section || (section.loading && !section.value && !section.error)) return spinner();
   if (section.error && !section.value?.length) return unread(section.error);
   const entries = new Map((section.value ?? []).map((entry) => [entry.Key, entry]));
-  const rowsOf = (known: Known[]) => known.filter((one) => entries.has(one.key)).map((one) => row(one, entries.get(one.key)!));
+  const rowsOf = (known: Known[]) =>
+    known.filter((one) => entries.has(one.key) && (one.shownWhen?.(configValue) ?? true)).map((one) => row(one, entries.get(one.key)!));
   const others = (section.value ?? []).filter((entry) => !KNOWN.has(entry.Key) && !ELSEWHERE.has(entry.Key));
   return html`${GROUPS.map(rowsOf)
       .filter((rows) => rows.length)

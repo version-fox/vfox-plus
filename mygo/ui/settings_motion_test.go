@@ -248,7 +248,9 @@ func smDrawnIn(took []time.Duration, drawn []bool, from, to int) (frames []time.
 // (frametime.Machine.Budget and Fastest).
 func TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn(t *testing.T) {
 	frametime.Skip(t)
-	const tries = 3
+	// Five tries, and the median of what each try measures (rather than the least of them, which is the calmest moment of one side
+	// alone, and so is lopsided when the processor is busy): a busy moment is then one try of five that the median passes over.
+	const tries = 5
 	var without, with []time.Duration
 	var slide int
 	var after []time.Duration
@@ -260,31 +262,39 @@ func TestTheRiseOfTheGroupsAddsNothingToAFrameOfThePageComingIn(t *testing.T) {
 		} else {
 			machine = machine.Fastest(frameMachine(t))
 		}
-		// The frames that the page without the rise draws as it comes in are those of the page coming in as a whole.
-		took, drawn := smOpened(t, false)
-		if try == 0 {
-			for slide = 0; slide < len(drawn) && drawn[slide]; slide++ {
+		// The two are run in turn, and the order turns in each try, so that neither is always the one that warms up or the one that
+		// waits for the processor.
+		for _, rise := range []bool{try%2 == 1, try%2 == 0} {
+			took, drawn := smOpened(t, rise)
+			if !rise {
+				// The frames that the page without the rise draws as it comes in are those of the page coming in as a whole: the first
+				// try, which runs the page without the rise first, says where that is.
+				if try == 0 {
+					for slide = 0; slide < len(drawn) && drawn[slide]; slide++ {
+					}
+				}
+				if frames := smDrawnIn(took, drawn, 0, slide); len(frames) > 0 {
+					without = append(without, smPercentile(frames, 0.5))
+				}
+				continue
 			}
-		}
-		if frames := smDrawnIn(took, drawn, 0, slide); len(frames) > 0 {
-			without = append(without, smPercentile(frames, 0.5))
-		}
-		took, drawn = smOpened(t, true)
-		if frames := smDrawnIn(took, drawn, 0, slide); len(frames) > 0 {
-			with = append(with, smPercentile(frames, 0.5))
-		}
-		// The ones after them are those of the groups that are still on their way: the try that costs least says what they cost.
-		if frames := smDrawnIn(took, drawn, slide, len(took)); len(frames) >= 3 && (after == nil || smPercentile(frames, 0.5) < smPercentile(after, 0.5)) {
-			after = frames
+			if frames := smDrawnIn(took, drawn, 0, slide); len(frames) > 0 {
+				with = append(with, smPercentile(frames, 0.5))
+			}
+			// The ones after them are those of the groups that are still on their way: the try that costs least says what they cost.
+			if frames := smDrawnIn(took, drawn, slide, len(took)); len(frames) >= 3 && (after == nil || smPercentile(frames, 0.5) < smPercentile(after, 0.5)) {
+				after = frames
+			}
 		}
 	}
 	if slide < 10 {
 		t.Fatalf("the page without the rise drew %d frames as it came in: it comes in as a whole in more", slide)
 	}
-	best := func(medians []time.Duration) time.Duration { return slices.Min(medians) }
-	t.Logf("the %d frames of the page coming in as a whole, at the median: %v without the rise of the groups, %v with it", slide, best(without), best(with))
-	if ratio := float64(best(with)) / float64(best(without)); ratio > 1.25 {
-		t.Errorf("a frame of the page coming in costs %v with the groups rising and %v without them: %.2f times, where the rise adds nothing to a page that is painted again whole", best(with), best(without), ratio)
+	// The median over the tries on each side is the cost of a frame of the page coming in.
+	costWithout, costWith := smPercentile(without, 0.5), smPercentile(with, 0.5)
+	t.Logf("the %d frames of the page coming in as a whole, at the median of %d tries: %v without the rise of the groups, %v with it", slide, tries, costWithout, costWith)
+	if ratio := float64(costWith) / float64(costWithout); ratio > 1.25 {
+		t.Errorf("a frame of the page coming in costs %v with the groups rising and %v without them: %.2f times, where the rise adds nothing to a page that is painted again whole", costWith, costWithout, ratio)
 	}
 	if after == nil {
 		// A rise rests within kit.RisePrecision of its place (0.34 s), and the last of the groups sets off 0.21 s after the first: they

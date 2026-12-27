@@ -513,6 +513,8 @@ export const en = {
   planUndoSkipChanged: "it was changed since",
   planUndoSkipUnread: "it could not be checked",
   planUndoSkipInUse: "it is still in use",
+  planUndoRunInUse: "not run: it is still in use",
+  planUndoRunUnread: "not run: it could not be checked",
   planUndoSkipMore: "and {count} more",
   tasksMoreQueued: "{n} more queued",
   chooseHint: "Search by name or short name",

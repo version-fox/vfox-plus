@@ -101,6 +101,10 @@ func tenProjectsFake(t *testing.T) *sdkFake {
 			project.Missing = 1 + i%2
 			project.Tools = append(project.Tools, remote.ProjectTool{Sdk: "golang", Required: "1.28.1", Plugin: true})
 		}
+		if i%2 == 0 {
+			// Half of the projects are in a group, whose tag is the row's (projectGroupTag).
+			project.Group = "Frontend"
+		}
 		projects = append(projects, project)
 	}
 	fake.Projects = &remote.Projects{Projects: projects, Suggestions: []string{"/workspaces/docs"}}
