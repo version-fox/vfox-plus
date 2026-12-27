@@ -190,8 +190,19 @@ func TestAnUndoOfAnotherEnvironmentIsNamedAfterItAndGoesThere(t *testing.T) {
 				}}
 			}},
 		{"a plan that is done", func() *testsupport.FakeProcessRunner {
-			return projectRunner().On("use --global nodejs@24.11.1", core.ProcessOutput{}).On("use --global nodejs@22.21.0", core.ProcessOutput{}).
-				On("current", core.ProcessOutput{Stdout: "nodejs -> 24.11.1\n"})
+			// The undo puts back what the use found before it ran, so the current version moves only with the use.
+			var used atomic.Bool
+			return projectRunner().On("use --global nodejs@22.21.0", core.ProcessOutput{}).
+				OnDynamic("use --global nodejs@24.11.1", func() core.ProcessOutput {
+					used.Store(true)
+					return core.ProcessOutput{}
+				}).
+				OnDynamic("current", func() core.ProcessOutput {
+					if used.Load() {
+						return core.ProcessOutput{Stdout: "nodejs -> 24.11.1\n"}
+					}
+					return core.ProcessOutput{Stdout: "nodejs -> 22.21.0\n"}
+				})
 		}, "", func(_ *testing.T, ta *testApp, local *state.EnvModel) offer {
 			ta.app.applyPlan(local, snackPlan(local))
 			return offer{"1 command done.", "Undo", func() {

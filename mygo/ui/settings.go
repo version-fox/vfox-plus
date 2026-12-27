@@ -1077,7 +1077,7 @@ func (a *App) configText(
 							reset = kit.IconButton(k, func() kit.IconButtonSpec {
 								// Every field with a value has the button: the name says which field it resets.
 								tooltip := a.T("actionReset")
-								return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: tooltip, Name: tooltip + " " + hint(), Size: 32, OnClick: func() {
+								return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: tooltip, Name: tooltip + " " + title(), Size: 32, OnClick: func() {
 									if reset.Focused() {
 										input.Focus()
 									}

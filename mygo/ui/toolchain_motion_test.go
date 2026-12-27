@@ -517,7 +517,7 @@ func TestTheRowOfAVersionBecomesTheProgressAndThenTheCheck(t *testing.T) {
 		t.Fatalf("no row of 26.15.0; the frame shows %q", ta.texts())
 	}
 	level := text.Y + text.H/2
-	install, ok := buttonLevelWith(ta, "Install", level)
+	install, ok := buttonLevelWith(ta, "Install nodejs 26.15.0", level)
 	if !ok {
 		t.Fatalf("no button to install 26.15.0; the frame shows %q", ta.texts())
 	}

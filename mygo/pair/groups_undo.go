@@ -15,6 +15,7 @@
 // The undo of a change of a version of a group, which the computer runs as a whole. A browser that did it project by project went
 // on only while the page was open: closed part way, it left the projects that it had not reached on the new version, with no undo to
 // offer. The computer keeps the change, as it keeps a plan (see plan.go), and takes it back the way the desktop does (UndoGroupUse).
+
 package pair
 
 import (
@@ -179,21 +180,26 @@ func groupUseLeft(err error) []GroupLeftDTO {
 			}
 			return
 		}
-		switch e := err.(type) {
-		case *state.UndoUnknownError:
-			for _, folder := range e.Folders {
-				left = append(left, GroupLeftDTO{Path: folder, Reason: "unknown"})
+		var (
+			unknown    *state.UndoUnknownError
+			unwritable *state.UndoUnwritableError
+			changed    *state.UndoChangedError
+			refused    *state.UndoRefusedError
+		)
+		add := func(reason string, folders []string) {
+			for _, folder := range folders {
+				left = append(left, GroupLeftDTO{Path: folder, Reason: reason})
 			}
-		case *state.UndoUnwritableError:
-			for _, folder := range e.Folders {
-				left = append(left, GroupLeftDTO{Path: folder, Reason: "unwritable"})
-			}
-		case *state.UndoChangedError:
-			for _, folder := range e.Folders {
-				left = append(left, GroupLeftDTO{Path: folder, Reason: "changed"})
-			}
-		case *state.UndoRefusedError:
-			left = append(left, GroupLeftDTO{Path: e.Folder, Reason: "refused", Message: e.Err.Error()})
+		}
+		switch {
+		case errors.As(err, &unknown):
+			add("unknown", unknown.Folders)
+		case errors.As(err, &unwritable):
+			add("unwritable", unwritable.Folders)
+		case errors.As(err, &changed):
+			add("changed", changed.Folders)
+		case errors.As(err, &refused):
+			left = append(left, GroupLeftDTO{Path: refused.Folder, Reason: "refused", Message: refused.Err.Error()})
 		}
 	}
 	walk(err)
