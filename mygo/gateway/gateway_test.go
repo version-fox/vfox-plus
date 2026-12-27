@@ -282,7 +282,7 @@ func TestABrowserThatIsPairedPairsAnotherWithALink(t *testing.T) {
 	}
 	// The link that it gives is one-time, and no cache keeps it.
 	token := first.send(http.MethodGet, "/api/token", nil, nil)
-	token.Body.Close()
+	_ = token.Body.Close()
 	if got := token.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("/api/token has Cache-Control %q, want no-store", got)
 	}

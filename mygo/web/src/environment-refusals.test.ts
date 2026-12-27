@@ -152,8 +152,8 @@ const sheet = () => vi.mocked(openSheet).mock.lastCall![0] as Sheet;
 const press = (part: unknown, mark: string) => (bound(part, mark, "@click=") as (event?: unknown) => unknown)();
 
 /** Presses the control of the row of a key of the configuration in the settings. */
-function pressConfig(entry: ConfigEntry, mark: string): void {
-  state.inventory = inventory([entry]) as never;
+function pressConfig(entry: ConfigEntry, mark: string, before: ConfigEntry[] = []): void {
+  state.inventory = inventory([...before, entry]) as never;
   (bound(configSection(), mark, "@click=") as (event: unknown) => void)({ currentTarget: {} });
 }
 
@@ -251,7 +251,8 @@ const cases: Case[] = [
   {
     name: "the reset of a list of the settings of vfox",
     asks: to("DELETE", "/config"),
-    press: () => pressConfig({ Key: "path.preserve", Value: "[/usr/bin]", List: true }, "data-config-reset="),
+    // path.preserve is shown only with a path mode that rebuilds the PATH, so the mode is set first.
+    press: () => pressConfig({ Key: "path.preserve", Value: "[/usr/bin]", List: true }, "data-config-reset=", [{ Key: "path.mode", Value: "baseline" }]),
   },
   {
     name: "the dialog that edits a setting of vfox",
