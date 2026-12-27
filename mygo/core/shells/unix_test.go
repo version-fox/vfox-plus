@@ -60,7 +60,7 @@ func newUnix(goos string) *unix {
 		"machineAllHosts", "/opt/microsoft/powershell/7/profile.ps1", "policy", "Unrestricted",
 	))
 	u.machine = shells.Machine{
-		OS: goos, Runner: u.runner, Files: disk, Disk: disk, LoginShells: goos == "darwin",
+		OS: goos, Runner: u.runner, Files: disk, Disk: disk,
 		Environment: map[string]string{
 			"HOME": "/home/me", "SHELL": "/bin/zsh", "PATH": "relative:/mnt/c/tools:/usr/local/bin:/usr/bin:/bin",
 		},
@@ -163,12 +163,6 @@ func TestBashOfLoginShells(t *testing.T) {
 		state      shells.State
 		note       string
 	}{
-		{"macOS without a login file", "darwin", map[string]string{rc: bashLine}, shells.StateInactive, "/home/me/.bash_profile"},
-		{
-			"macOS with a login file that loads .bashrc", "darwin",
-			map[string]string{rc: bashLine, "/home/me/.bash_profile": "[[ -r ~/.bashrc ]] && . ~/.bashrc\n"}, shells.StateActive, "",
-		},
-		{"macOS with the line for the system", "darwin", map[string]string{"/etc/profile": bashLine}, shells.StateActive, ""},
 		{"a distribution of WSL without a login file", "linux", map[string]string{rc: bashLine}, shells.StateActive, ""},
 		{
 			"a distribution of WSL with a login file that loads nothing", "linux",
@@ -205,25 +199,6 @@ fi
 	u.disk.set("/home/me/.profile", "# nothing\n")
 	if shell := shellOf(t, detect(t, u.machine), "bash:/usr/bin/bash"); shell.State != shells.StateActive {
 		t.Errorf("got %+v", shell)
-	}
-}
-
-func TestMacOSOffersZshFirstAndReadsItsLoginFiles(t *testing.T) {
-	u := newUnix("darwin")
-	delete(u.machine.Environment, "SHELL")
-	u.disk.set("/home/me/.zprofile", zshLine+"\n")
-	u.runner.on("/usr/local/bin/nu", func([]string, core.ProcessOptions) reply { return reply{code: 1} })
-	found := detect(t, u.machine)
-	if found[0].Family != shells.FamilyZsh {
-		t.Errorf("got %q", ids(found))
-	}
-	if zsh := found[0]; zsh.State != shells.StateActive || zsh.ActivatedIn != "/home/me/.zprofile" {
-		t.Errorf("got %+v", zsh)
-	}
-	// Nushell keeps its configuration where macOS has it.
-	nushell := shellOf(t, found, "nushell:/usr/local/bin/nu")
-	if nushell.File != "/home/me/Library/Application Support/nushell/config.nu" || nushell.Version != "" {
-		t.Errorf("got %+v", nushell)
 	}
 }
 

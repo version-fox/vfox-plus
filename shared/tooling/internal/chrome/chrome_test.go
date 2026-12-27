@@ -126,7 +126,6 @@ func TestChromeGoesWithoutItsSandboxWhereItCannotHaveIt(t *testing.T) {
 		"Podman":              {computer{"linux", 1000, has("/run/.containerenv"), person.getenv}, true},
 		"systemd-nspawn, LXC": {computer{"linux", 1000, person.exists, set("container", "lxc")}, true},
 		"Kubernetes":          {computer{"linux", 1000, person.exists, set("KUBERNETES_SERVICE_HOST", "10.96.0.1")}, true},
-		"macOS, as root":      {computer{"darwin", 0, person.exists, person.getenv}, false},
 		"Windows":             {computer{"windows", -1, person.exists, person.getenv}, false},
 	} {
 		if got := c.computer.sandboxUnusable(); got != c.unusable {
@@ -289,7 +288,7 @@ func TestFind(t *testing.T) {
 	t.Setenv("CHROME_BIN", "")
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
-	if _, err := Find(""); err == nil && runtime.GOOS != "darwin" {
+	if _, err := Find(""); err == nil {
 		t.Error("found a Chrome in an empty PATH")
 	}
 	if err := os.WriteFile(filepath.Join(bin, "chromium"), []byte("#!/bin/sh\n"), 0o755); err != nil {

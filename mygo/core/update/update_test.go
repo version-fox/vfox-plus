@@ -138,9 +138,6 @@ func TestPlatformAssetFollowsHowTheApplicationWasInstalled(t *testing.T) {
 			t.Errorf("bundle is the windows fallback: %+v", asset)
 		}
 	}
-	if _, ok := PlatformAsset(release, "darwin", "arm64", Standalone); ok {
-		t.Error("there is no package for macOS")
-	}
 }
 
 // The program of a test is built where no package puts the application, and the
@@ -179,7 +176,6 @@ func TestDetectInstallation(t *testing.T) {
 		{"a snap that is the root", "linux", "/home/me/vfox-plus", map[string]string{"SNAP": "/"}, Standalone},
 		{"no program", "linux", "", snap, Standalone},
 		{"Windows", "windows", `C:\Program Files\WindowsApps\dev.vfox.VfoxPlus\vfox-plus.exe`, nil, Standalone},
-		{"macOS", "darwin", "/usr/lib/vfox-plus/vfox-plus", nil, Standalone},
 	} {
 		if got := DetectInstallation(c.goos, c.executable, c.environment); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)

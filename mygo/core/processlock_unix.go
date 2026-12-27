@@ -77,5 +77,5 @@ func directoryIdentity(path string) (index, volume uint64, err error) {
 	if !ok {
 		return 0, 0, fmt.Errorf("no inode of %s", path)
 	}
-	return uint64(stat.Ino), uint64(stat.Dev), nil //nolint:unconvert,gosec // Dev is an int32 on macOS.
+	return uint64(stat.Ino), uint64(stat.Dev), nil //nolint:unconvert,gosec // Dev is an int32 on some Unix systems.
 }

@@ -64,11 +64,6 @@ func AssetName(version, goos, goarch string) (string, error) {
 	arch := architectures[goarch]
 	switch goos {
 	case "linux":
-	case "darwin":
-		system = "macos"
-		if goarch != "amd64" && goarch != "arm64" {
-			arch = ""
-		}
 	case "windows":
 		extension = ".zip"
 		if goarch != "386" && goarch != "amd64" && goarch != "arm64" {
@@ -258,7 +253,6 @@ type Options struct {
 // and what its install script needs.
 var programs = map[string][]string{
 	"windows": {"winget", "scoop"},
-	"darwin":  {"brew", "bash", "curl", "wget"},
 	"linux":   {"brew", "bash", "curl", "wget", "apt-get", "dnf", "yum", "yay", "paru"},
 }
 
@@ -278,7 +272,7 @@ func InstallScript(tag string) string {
 // those that do (see Command.Administrator).
 func Commands(goos string, has func(program string) bool, options Options) []Command {
 	var found []Command
-	unix := goos == "linux" || goos == "darwin"
+	unix := goos == "linux"
 	if unix {
 		if script, ok := scriptCommand(has, options, false); ok {
 			found = append(found, script)

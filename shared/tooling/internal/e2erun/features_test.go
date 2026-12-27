@@ -155,7 +155,7 @@ func TestPathsAreTheSameWhereTheSystemSaysSo(t *testing.T) {
 	}
 	upper := strings.ToUpper(directory)
 	switch same := samePath(directory, upper); {
-	case (runtime.GOOS == "windows" || runtime.GOOS == "darwin") && !same:
+	case runtime.GOOS == "windows" && !same:
 		t.Errorf("%s and %s are two paths on a system that has no case", directory, upper)
 	case runtime.GOOS == "linux" && same && upper != directory:
 		t.Errorf("%s and %s are one path on a system that has one", directory, upper)

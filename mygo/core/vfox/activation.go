@@ -129,14 +129,12 @@ func quoted(word string) string {
 // Activations are the ways to activate vfox in the shells of an operating system,
 // as runtime.GOOS names it. The first is the one to offer: the shell that the
 // environment names in SHELL, or the usual one of the system (PowerShell on
-// Windows, Zsh on macOS and Bash elsewhere).
+// Windows and Bash elsewhere).
 func Activations(goos string, environment map[string]string) []Activation {
 	var shells []string
 	switch goos {
 	case "windows":
 		shells = []string{"pwsh", "bash", "clink", "nushell"}
-	case "darwin":
-		shells = []string{"zsh", "bash", "fish", "nushell", "pwsh"}
 	default:
 		shells = []string{"bash", "zsh", "fish", "nushell", "pwsh"}
 	}

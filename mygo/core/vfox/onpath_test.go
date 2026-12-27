@@ -87,22 +87,7 @@ func TestFindProgramsTakesTheAliasesOfTheStore(t *testing.T) {
 	}
 }
 
-func TestTheStandInOfJavaOnMacOSNeedsAJDK(t *testing.T) {
-	if runtime.GOOS == "darwin" {
-		t.Skip("the JDKs of this machine count")
-	}
-	home := t.TempDir()
-	present := func(path string) bool { return path == "/usr/bin/java" || path == "/opt/homebrew/bin/java" }
-	environment := map[string]string{"PATH": "/usr/bin:/opt/homebrew/bin", "HOME": home}
-	if got := vfox.FindCommands("darwin", environment, []string{"java"}, present); len(got) != 1 || got[0].Path != "/opt/homebrew/bin/java" {
-		t.Errorf("without a JDK: %+v", got)
-	}
-	if err := os.MkdirAll(filepath.Join(home, "Library", "Java", "JavaVirtualMachines", "temurin-21.jdk"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if got := vfox.FindCommands("darwin", environment, []string{"java"}, present); len(got) != 1 || got[0].Path != "/usr/bin/java" {
-		t.Errorf("with a JDK: %+v", got)
-	}
+func TestTheJavaOfLinuxCountsAsACommandOfTheMachine(t *testing.T) {
 	if !vfox.IsCommandOfTheMachine("linux", nil, "/usr/bin/java") {
 		t.Error("the java of Linux counts")
 	}

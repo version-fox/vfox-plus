@@ -142,14 +142,11 @@ func windowsOffers(system System, has func(Family) bool) []Offer {
 	return offers
 }
 
-// unixOffers are the offers of Linux and macOS.
+// unixOffers are the offers of Linux.
 func unixOffers(system System, has func(Family) bool) []Offer {
 	release := parseOSRelease(system.Release)
 	manager := ""
-	switch system.OS {
-	case "darwin":
-		manager = "brew"
-	case "linux":
+	if system.OS == "linux" {
 		manager = release.manager()
 	}
 	install := func(name string) []string { return installCommands(manager, system.Root, name) }
@@ -183,7 +180,7 @@ func unixOffers(system System, has func(Family) bool) []Offer {
 	return offers
 }
 
-// powerShellOffer is PowerShell on Linux and macOS: a command of Homebrew or of
+// powerShellOffer is PowerShell on Linux: a command of Homebrew or of
 // Alpine, and elsewhere the page that says how the repository of Microsoft is added.
 func powerShellOffer(system System, release osRelease, manager string) Offer {
 	offer := Offer{ID: OfferPowerShell, Name: "PowerShell", URL: powerShellPage}

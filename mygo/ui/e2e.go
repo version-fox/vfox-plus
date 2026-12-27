@@ -144,7 +144,7 @@ func (a *App) followControlFile() {
 }
 
 // placedTray is an icon in the tray whose place on the screen the desktop tells, which the tools
-// of the end-to-end tests read: it is the one thing that Windows and macOS tell the application
+// of the end-to-end tests read: it is the one thing that Windows tells the application
 // about its icon. A Linux panel draws the icon itself and tells nothing, so the icon of Linux is no
 // placed tray, and there the tools ask the host of the tray.
 type placedTray interface {

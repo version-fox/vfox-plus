@@ -118,8 +118,7 @@ func firstOnPath(locator *VfoxLocator, directories, extensions []string, name st
 // machine whose operating system is goos with environment, belongs to an SDK of
 // the machine. It does not for the files of vfox, which it puts on the PATH of
 // an activated shell, for the aliases of Windows that open the Microsoft Store
-// for a program that is not installed, and for the `java` of macOS without any
-// JDK, which asks to install one.
+// for a program that is not installed.
 func IsCommandOfTheMachine(goos string, environment map[string]string, path string) bool {
 	slashed := strings.ReplaceAll(path, `\`, "/")
 	// The paths of Windows are the same whatever the case of their letters.
@@ -140,30 +139,10 @@ func IsCommandOfTheMachine(goos string, environment map[string]string, path stri
 			return false
 		}
 	}
-	switch goos {
-	case "windows":
+	if goos == "windows" {
 		return !strings.Contains(slashed, "/microsoft/windowsapps/")
-	case "darwin":
-		return path != "/usr/bin/java" && path != "/usr/bin/javac" || hasJDK(environment["HOME"])
 	}
 	return true
-}
-
-// jdkDirectories are where macOS keeps the JDKs, of every user and of one.
-var jdkDirectories = []string{"/Library/Java/JavaVirtualMachines"}
-
-// hasJDK reports whether macOS has a JDK for its `java` stand-in to run.
-func hasJDK(home string) bool {
-	directories := jdkDirectories
-	if home != "" {
-		directories = append(directories[:len(directories):len(directories)], home+"/Library/Java/JavaVirtualMachines")
-	}
-	for _, directory := range directories {
-		if entries, err := os.ReadDir(directory); err == nil && len(entries) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // windowsExtensions are the extensions of the programs of Windows, those of

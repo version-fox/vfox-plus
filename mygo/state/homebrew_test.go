@@ -26,8 +26,6 @@ func TestWithHomebrew(t *testing.T) {
 		path string
 		want string
 	}{
-		{"darwin", "/usr/bin:/bin", "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin"},
-		{"darwin", "", "/opt/homebrew/bin:/usr/local/bin"},
 		{"linux", "/usr/bin", "/usr/bin:/home/linuxbrew/.linuxbrew/bin"},
 		{"windows", `C:\Windows`, `C:\Windows`},
 	} {

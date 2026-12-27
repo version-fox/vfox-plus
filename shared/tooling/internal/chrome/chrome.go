@@ -32,9 +32,6 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-// macChrome is where Chrome lives on macOS, which has no google-chrome in PATH.
-const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
 // Find returns the browser to start: the one that was named, then
 // $CHROME_BIN, then the first of the usual names in PATH. (chromedp looks for
 // a browser itself when it is not told, but it does not know the name that
@@ -50,9 +47,6 @@ func Find(named string) (string, error) {
 		if path, err := exec.LookPath(name); err == nil {
 			return path, nil
 		}
-	}
-	if info, err := os.Stat(macChrome); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-		return macChrome, nil
 	}
 	return "", errors.New("no Chrome found (set -chrome or CHROME_BIN)")
 }

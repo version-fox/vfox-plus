@@ -50,7 +50,8 @@ const (
 	SSHChangedHostKey SSHFailure = "changedHostKey"
 	// SSHUnreachable: there is no connection to the host, or it broke.
 	SSHUnreachable SSHFailure = "unreachable"
-	// SSHUnsupported: the host runs neither Linux nor macOS.
+	// SSHUnsupported: the host is not Linux, the only system vfox-plus manages
+	// over SSH.
 	SSHUnsupported SSHFailure = "unsupported"
 	// SSHNoClient: the machine of the application has no ssh.
 	SSHNoClient SSHFailure = "noClient"
@@ -87,7 +88,7 @@ func (e *SSHError) Error() string {
 	case SSHUnreachable:
 		text = e.Host + " cannot be reached over SSH. Check the address and the network, and that an SSH server runs there."
 	case SSHUnsupported:
-		text = e.Host + " runs neither Linux nor macOS: vfox+ manages no other system over SSH."
+		text = e.Host + " is not Linux: vfox+ manages no other system over SSH."
 	case SSHNoClient:
 		text = "The OpenSSH client (ssh) was not found on this computer."
 	default:
@@ -286,7 +287,7 @@ func (h *sshHost) reach(ctx context.Context, runner *remoteRunner) (*remoteRunne
 	if err != nil {
 		return nil, look{}, h.explain(ctx, err)
 	}
-	if found.platform.OS != "linux" && found.platform.OS != "darwin" {
+	if found.platform.OS != "linux" {
 		return nil, look{}, h.failed(SSHUnsupported, "uname -s: "+found.platform.OS)
 	}
 	return runner, found, nil

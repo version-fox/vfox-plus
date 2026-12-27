@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//go:build linux || darwin || windows
+//go:build linux || windows
 
 package env_test
 
@@ -305,7 +305,7 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	waitUntil(t, "the server", func() bool { return strings.Contains(served.String(), "listening") })
 	vfoxRun(client.Install("testsdk", "2.0.0"))
 	// The installation held the lock of the folder of vfox in the home, which the
-	// command before made, where the environment has flock (not on macOS).
+	// command before made, where the environment has flock.
 	own := path.Join(home, ".vfox")
 	if connection.Files.IsDir(path.Join(home, ".version-fox")) {
 		own = path.Join(home, ".version-fox")
@@ -342,10 +342,6 @@ func exerciseVfox(t *testing.T, e environmentTest) {
 	// sleeping reports whether a command `sleep seconds` runs there.
 	sleeping := func(seconds string) bool {
 		script := `for p in /proc/[0-9]*; do tr '\0' ' ' <"$p/cmdline" 2>/dev/null; echo; done | grep -c "^sleep $1 \$" || true`
-		if connection.Platform.OS == "darwin" {
-			// macOS has no /proc.
-			script = `ps -A -o args= | grep -c "^sleep $1\$" || true`
-		}
 		return run(t, connection, script, seconds) != "0"
 	}
 	waitUntil(t, "the command to run", func() bool { return sleeping("61") })

@@ -38,7 +38,6 @@ func TestAWordIsQuotedForTheShellItIsCopiedTo(t *testing.T) {
 		{"linux", "a b", "'a b'"},
 		{"linux", "1.0;touch x", "'1.0;touch x'"},
 		{"linux", "$(calc)", "'$(calc)'"},
-		{"darwin", "&calc", "'&calc'"},
 		{"linux", "it's", `'it'\''s'`},
 		{"windows", "nodejs@22.21.0", "nodejs@22.21.0"},
 		{"windows", "--", "--"},
@@ -189,10 +188,6 @@ func TestATerminalIsStartedTheWayOfEachSystem(t *testing.T) {
 		if ok != test.ok || (ok && !reflect.DeepEqual(got, test.want)) {
 			t.Errorf("%s: %+v %v, want %+v", test.goos, got, ok, test.want)
 		}
-	}
-	got, ok := terminalLaunch("darwin", has(), []string{"/Users/a b/vfox", "exec", "x@1", "--", "/bin/zsh"})
-	if !ok || got.name != "osascript" || got.args[1] != `tell application "Terminal" to do script "'/Users/a b/vfox' exec x@1 -- /bin/zsh"` {
-		t.Errorf("%+v", got)
 	}
 }
 

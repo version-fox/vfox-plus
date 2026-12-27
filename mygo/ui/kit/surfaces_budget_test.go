@@ -263,11 +263,11 @@ func TestAnAwakeControlAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 		t.Errorf("a frame of a window at rest allocates %.0f times", rest)
 	}
 	// The kit is the same code on every system, with no build tag, and a frame of it allocates 2 times on Linux, the gradient. On the
-	// runners of Windows and of macOS the frame was found to allocate 8 and 10 times (the toolkit that draws it, or the system that
+	// runners of Windows the frame was found to allocate 8 and 10 times (the toolkit that draws it, or the system that
 	// draws the text of it, which are not the kit's: the trace above says which lines make them), so their limit is those with some
 	// room for the system, and what the breath itself would allocate in each frame, a closure or a slice, is looked for on Linux.
 	limit := breathAllocations
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if runtime.GOOS == "windows" {
 		limit = 16
 	}
 	if awake > limit {

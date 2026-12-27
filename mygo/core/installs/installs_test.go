@@ -153,8 +153,6 @@ func TestShared(t *testing.T) {
 		{Machine{OS: "linux", Environment: map[string]string{"HOME": "/home/me"}}, "/usr/local/go", false},
 		{Machine{OS: "linux", Environment: map[string]string{"HOME": "/home/me"}}, "/usr/lib/jvm/java-17", false},
 		{Machine{OS: "linux"}, "/home/linuxbrew/.linuxbrew", true},
-		{Machine{OS: "darwin"}, "/opt/homebrew", true},
-		{Machine{OS: "darwin"}, "/opt/homebrew/Cellar/go/1.2", false},
 		{Machine{OS: "freebsd"}, "/usr", true},
 		{Machine{OS: "windows"}, "C:/", true},
 		{Machine{OS: "windows"}, "C:/ProgramData/chocolatey", true},
@@ -211,7 +209,7 @@ func TestResultsOfWindows(t *testing.T) {
 
 // Every source of the profiles of the repository has a name.
 func TestEverySourceHasAName(t *testing.T) {
-	for _, goos := range []string{"linux", "darwin", "windows"} {
+	for _, goos := range []string{"linux", "windows"} {
 		for plugin, rules := range repositoryRules(t, goos) {
 			for _, rule := range rules {
 				if _, known := sourceNames[rule.Source]; !known {

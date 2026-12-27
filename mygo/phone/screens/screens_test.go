@@ -21,7 +21,6 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -245,11 +244,8 @@ func fingerTap(t *testing.T, tt *ui.Tester, text string) {
 }
 
 // backKey is the key that the router takes as the way back, which is the system's
-// back gesture on a phone: Alt+Left on Linux and Windows, Cmd+[ on macOS.
+// back gesture on a phone: Alt+Left.
 func backKey() (ui.Modifiers, ui.Key) {
-	if runtime.GOOS == "darwin" {
-		return ui.Cmd, ui.KeyBracketLeft
-	}
 	return ui.Alt, ui.KeyLeft
 }
 

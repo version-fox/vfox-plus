@@ -78,7 +78,7 @@ func TestTheProgramTakesNoArguments(t *testing.T) {
 }
 
 func TestTheProgramSaysWhenItHasNowhereToRemember(t *testing.T) {
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" || runtime.GOOS == "plan9" {
+	if runtime.GOOS == "windows" || runtime.GOOS == "plan9" {
 		t.Skip("the configuration directory of this system does not come from HOME alone")
 	}
 	output, code := program(t, environment())

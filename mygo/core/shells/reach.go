@@ -74,8 +74,8 @@ func (m Machine) reach() vfoxReach {
 		}
 	}
 	// The terminals of a person have the folders that package managers install into on their
-	// PATH, which an application that a desktop started often does not: a Mac's Finder starts
-	// it with /usr/bin:/bin:/usr/sbin:/sbin. Those of the user, such as the one that the
+	// PATH, which an application that a desktop started often does not: a desktop launcher
+	// starts it with a short PATH such as /usr/bin:/bin:/usr/sbin:/sbin. Those of the user, such as the one that the
 	// application installs vfox into, are what the PATH of the machine is asked about.
 	reach.byName = reach.byName || m.managed(folder)
 	return reach
@@ -85,7 +85,7 @@ func (m Machine) reach() vfoxReach {
 // the PATH of a terminal has by the way that the manager is installed.
 func (m Machine) managed(folder string) bool {
 	if m.OS != "windows" {
-		return slices.Contains([]string{"/usr/local/bin", "/usr/bin", "/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"},
+		return slices.Contains([]string{"/usr/local/bin", "/usr/bin", "/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"},
 			m.clean(folder))
 	}
 	// The installers of Windows add Program Files and the shims of Scoop to the PATH of the machine

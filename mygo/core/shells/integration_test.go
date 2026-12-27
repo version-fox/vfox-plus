@@ -271,7 +271,7 @@ func TestActivatingTheShellsOfTheMachine(t *testing.T) {
 				t.Errorf("after activating: %+v, activation said %+v", after, result.Shell)
 			}
 			// What a person has to do besides the line keeps the shell inactive,
-			// such as a login file of Bash on macOS that does not load ~/.bashrc.
+			// such as a login file of Bash that does not load ~/.bashrc.
 			_, login := after.NoteOf(shells.NoteLoginFile)
 			_, policy := after.NoteOf(shells.NoteExecutionPolicy)
 			if after.State != shells.StateActive && !login && !policy {
@@ -295,7 +295,7 @@ func TestActivatingTheShellsOfTheMachine(t *testing.T) {
 // sameFile reports whether two paths name the same file. A system may spell one in
 // more than one way: Nushell names its configuration folder as it is on disk once
 // it exists, such as C:\Users\runneradmin for the C:\Users\RUNNER~1 of the folder of
-// the test on Windows, and /private/var for /var on macOS.
+// the test on Windows.
 func sameFile(a, b string) bool {
 	x, errA := os.Stat(a)
 	y, errB := os.Stat(b)

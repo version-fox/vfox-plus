@@ -67,7 +67,7 @@ func TestParseArgs(t *testing.T) {
 }
 
 func TestTheApplicationOfWindowsHasNoConsole(t *testing.T) {
-	for goos, windows := range map[string]bool{"windows": true, "linux": false, "darwin": false} {
+	for goos, windows := range map[string]bool{"windows": true, "linux": false} {
 		flags := config{goos: goos}.ldflags()
 		if got := strings.Contains(flags, "-H=windowsgui"); got != windows {
 			t.Errorf("%s: ldflags %q", goos, flags)

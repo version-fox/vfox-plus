@@ -98,7 +98,7 @@ func TestTheActivationsInTheShells(t *testing.T) {
 
 // TestTheHealthCheckWithTheRealVfox runs the health check of the application with the real vfox that
 // VFOX_PLUS_TEST_ACTIVATION_VFOX names, outside an activated shell, as a graphical application runs it. vfox finds
-// there that its caller is not activated, which it exits with 1 for on Linux and macOS; the application reads the
+// there that its caller is not activated, which it exits with 1 for on Linux; the application reads the
 // report all the same, and leaves that finding out of it.
 func TestTheHealthCheckWithTheRealVfox(t *testing.T) {
 	executable := os.Getenv("VFOX_PLUS_TEST_ACTIVATION_VFOX")

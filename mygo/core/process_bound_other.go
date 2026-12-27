@@ -18,7 +18,7 @@ package core
 
 import "os/exec"
 
-// startBound starts cmd as any other process. macOS, which the application compiles for and is not released for, has no parent
+// startBound starts cmd as any other process. A system such as the BSDs has no parent
 // death signal and nothing like a job, and a process that watches its parent from outside would need a helper process of its
 // own to do it. The process ends when the application stops it, and not when the application is killed or crashes.
 func startBound(cmd *exec.Cmd) (*BoundProcess, error) {

@@ -698,7 +698,6 @@ func TestCleanFolderIsAnAbsolutePathWithoutWhatDoesNotMatter(t *testing.T) {
 		{"linux", "/work/app", "/work/app", nil},
 		{"linux", "  /work//app/./lib/../  ", "/work/app", nil},
 		{"linux", "/../..", "/", nil},
-		{"darwin", "/Users/me/app/", "/Users/me/app", nil},
 		{"linux", "work/app", "", settings.ErrNotAbsolute},
 		{"linux", "", "", settings.ErrNotAbsolute},
 		{"linux", `C:\work`, "", settings.ErrNotAbsolute},

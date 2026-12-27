@@ -223,7 +223,6 @@ func (m Machine) fold(path string) string {
 // sharedRoots are folders that hold the programs of many installs.
 var sharedRoots = map[string][]string{
 	"linux":   {"/", "/usr", "/usr/local", "/opt", "/home/linuxbrew/.linuxbrew", "/snap"},
-	"darwin":  {"/", "/usr", "/usr/local", "/opt", "/opt/homebrew", "/opt/local"},
 	"windows": {"c:", "c:/windows", "c:/windows/system32", "c:/programdata/chocolatey", "c:/program files", "c:/program files (x86)"},
 }
 

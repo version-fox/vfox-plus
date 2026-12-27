@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The shells of Linux and macOS, on the machine of the application and on the
+// The shells of Linux, on the machine of the application and on the
 // others.
 
 package shells
@@ -124,7 +124,7 @@ func (m Machine) loginShell() string {
 // searchDirectories are the folders besides PATH that shells are looked for in,
 // which desktop launchers often leave out of PATH.
 func (m Machine) searchDirectories() []string {
-	directories := []string{"/usr/local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin"}
+	directories := []string{"/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"}
 	if home := m.variable("HOME"); home != "" {
 		directories = append(directories,
 			path.Join(home, ".linuxbrew", "bin"), path.Join(home, ".local", "bin"), path.Join(home, ".cargo", "bin"))
@@ -207,9 +207,6 @@ func (m Machine) finder(files *startupFiles) *finder {
 // startup files f reads. login is the login shell, which is the default one.
 func (m Machine) unixShells(f *finder, login string, programs []program) []Shell {
 	order := []Family{FamilyBash, FamilyZsh, FamilyFish, FamilyNushell, FamilyPowerShell}
-	if m.OS == "darwin" {
-		order = []Family{FamilyZsh, FamilyBash, FamilyFish, FamilyNushell, FamilyPowerShell}
-	}
 	slices.SortStableFunc(programs, func(a, b program) int {
 		return slices.Index(order, a.family) - slices.Index(order, b.family)
 	})
@@ -257,10 +254,9 @@ func (m Machine) unixActivation(f *finder, shell *Shell, p program) {
 		if m.LoginShells {
 			system = append(system, "/etc/profile")
 		}
-		// Terminals of macOS read no ~/.bashrc without a login file that loads
-		// it; what the files of the system of a distribution of WSL load is not
+		// What the files of the system of a distribution of WSL load is not
 		// followed.
-		f.bash(shell, bashFiles{home: home, variables: variables, system: system, login: m.LoginShells, loads: m.OS != "darwin"})
+		f.bash(shell, bashFiles{home: home, variables: variables, system: system, login: m.LoginShells, loads: true})
 	case FamilyZsh:
 		system := []string{"/etc/zshenv", "/etc/zsh/zshenv", "/etc/zshrc", "/etc/zsh/zshrc"}
 		if m.LoginShells {

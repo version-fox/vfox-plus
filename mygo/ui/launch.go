@@ -121,15 +121,6 @@ func terminalLaunch(goos string, found func(name string) bool, program []string)
 		}
 		// start opens a console of its own for the program, which is the shell of the environment.
 		return launch{name: "cmd", args: append([]string{"/c", "start", "vfox exec"}, program...)}, true
-	case "darwin":
-		words := make([]string, len(program))
-		for i, word := range program {
-			words[i] = quoteWord(goos, word)
-		}
-		script := strings.ReplaceAll(strings.ReplaceAll(strings.Join(words, " "), `\`, `\\`), `"`, `\"`)
-		return launch{name: "osascript", args: []string{
-			"-e", `tell application "Terminal" to do script "` + script + `"`, "-e", `tell application "Terminal" to activate`,
-		}}, true
 	}
 	for _, terminal := range terminalPrograms {
 		if !found(terminal.name) {

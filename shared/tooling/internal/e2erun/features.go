@@ -173,7 +173,7 @@ func samePath(a, b string) bool {
 		return filepath.Clean(path)
 	}
 	a, b = resolve(a), resolve(b)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if runtime.GOOS == "windows" {
 		return strings.EqualFold(a, b)
 	}
 	return a == b

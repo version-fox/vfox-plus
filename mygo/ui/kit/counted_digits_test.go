@@ -75,9 +75,9 @@ func TestTheDigitsThatAreNotAllAsWideFailOnTheLinuxRunnerOfCIAndSkipAnywhereElse
 		ci      string
 		want    digitsOutcome
 	}{
-		{true, "linux", "true", digitsRun}, {true, "linux", "", digitsRun}, {true, "windows", "true", digitsRun}, {true, "darwin", "", digitsRun},
+		{true, "linux", "true", digitsRun}, {true, "linux", "", digitsRun}, {true, "windows", "true", digitsRun},
 		{false, "linux", "true", digitsFail}, {false, "linux", "1", digitsFail},
-		{false, "linux", "", digitsSkip}, {false, "darwin", "true", digitsSkip}, {false, "windows", "true", digitsSkip}, {false, "windows", "", digitsSkip},
+		{false, "linux", "", digitsSkip}, {false, "windows", "true", digitsSkip}, {false, "windows", "", digitsSkip},
 	} {
 		if got := digitsOutcomeOf(c.tabular, c.goos, c.ci); got != c.want {
 			t.Errorf("digits all as wide %v on %s with CI=%q: the outcome is %d, want %d", c.tabular, c.goos, c.ci, got, c.want)
