@@ -1417,7 +1417,7 @@
   },
   "installVfoxNoteScript": "Installs into ~/.local/bin. Checks no digest of the download.",
   "@installVfoxNoteScript": {
-    "description": "Under the install script of vfox, on Linux: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
+    "description": "Under the install script of vfox, on Linux and macOS: where it installs, and that, unlike the install that the application does, nothing checks the SHA-256 of what it downloads."
   },
   "installVfoxScriptSystem": "Install script for all users",
   "@installVfoxScriptSystem": {
