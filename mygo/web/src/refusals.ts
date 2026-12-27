@@ -92,6 +92,8 @@ const words: Record<string, Key | null> = {
   planEmpty: "refusalPlanEmpty",
   noSuchPlanRun: "refusalNoSuchPlanRun",
   planUndone: "refusalPlanUndone",
+  noSuchGroupUse: "refusalNoSuchGroupUse",
+  groupUseUndone: "refusalGroupUseUndone",
   notExport: "refusalNotExport",
   nothingToUndo: "refusalNothingToUndo",
   gatewayNotPaired: "refusalGatewayNotPaired",

@@ -168,6 +168,8 @@ type Server struct {
 	backup backupUndo
 	// plans are the applied plans, which can be cancelled and taken back.
 	plans planRuns
+	// groupUses are the changes of a version of a group that the computer keeps to take back (see serveGroupUseUndo).
+	groupUses groupUseRuns
 	// updates answers /api/update (update.go).
 	updates updateInfo
 }
@@ -254,6 +256,7 @@ func NewServer(options Options) (result *Server, err error) {
 	mux.HandleFunc("/api/groups", server.serveGroups)
 	mux.HandleFunc("/api/groups/members", server.serveGroupMembers)
 	mux.HandleFunc("/api/groups/use", server.serveGroupUse)
+	mux.HandleFunc("/api/groups/use/undo", server.serveGroupUseUndo)
 	mux.HandleFunc("/api/groups/versions", server.serveGroupVersions)
 	mux.HandleFunc("/api/plan", server.servePlan)
 	mux.HandleFunc("/api/plan/apply", server.servePlanApply)

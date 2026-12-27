@@ -1075,7 +1075,9 @@ func (a *App) configText(
 						mui.Show(func() bool { return stored() != "" && !a.readOnly(model) }, func() {
 							var reset mui.Element
 							reset = kit.IconButton(k, func() kit.IconButtonSpec {
-								return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: a.T("actionReset"), Size: 32, OnClick: func() {
+								// Every field with a value has the button: the name says which field it resets.
+								tooltip := a.T("actionReset")
+								return kit.IconButtonSpec{ID: key + ".reset", Icon: "close", Tooltip: tooltip, Name: tooltip + " " + hint(), Size: 32, OnClick: func() {
 									if reset.Focused() {
 										input.Focus()
 									}

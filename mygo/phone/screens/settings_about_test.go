@@ -99,6 +99,15 @@ func TestTheSettingsShowTheLicensesOfEverythingTheAppIsBuiltFrom(t *testing.T) {
 	if !showsLine(tt, "Nothing matches “zzzz no such work”.") {
 		t.Errorf("a search that finds nothing is not said; the frame shows %q", tt.Texts())
 	}
+	// Clearing the search goes back to the first work: the list kept the row that a match had put at its top, which hid
+	// the works before it.
+	for range len("zzzz no such work") {
+		tt.Key(0, ui.KeyBackspace)
+	}
+	settle(tt)
+	if !showsLine(tt, entries[0].title) {
+		t.Errorf("clearing the search leaves the list scrolled past %q; the frame shows %q", entries[0].title, tt.Texts())
+	}
 
 	if !pressDialog(t, root, tt, "Close") {
 		t.Fatalf("the dialog has no Close; the frame shows %q", tt.Texts())

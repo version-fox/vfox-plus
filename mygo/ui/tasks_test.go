@@ -400,7 +400,7 @@ func TestTheOutputOfATaskStaysOpenWhenItsRowScrollsAway(t *testing.T) {
 	// Another one is looked at, so that the focus leaves the first row, and the list is scrolled to its end.
 	ta.buttonNear("Install maven@3.9.1", "Show output")
 	open := func() bool {
-		_, ok := ta.inRow("Install maven@3.9.0", func(n *kit.Node) bool { return n.Role == kit.RoleButton && n.Name == "Hide output" })
+		_, ok := ta.inRow("Install maven@3.9.0", func(n *kit.Node) bool { return n.Role == kit.RoleButton && strings.HasPrefix(n.Name, "Hide output") })
 		return ok
 	}
 	if !open() {

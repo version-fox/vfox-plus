@@ -139,6 +139,9 @@ func (r *Root) showLicenses() {
 		open := ui.NewSignalFunc([]int(nil), slices.Equal[[]int])
 		found := ui.NewMemoFunc(func() []int { return licensesMatching(entries, query.Get()) },
 			func(a, b []int) bool { return slices.Equal(a, b) })
+		// The list keeps its first visible row when its items change, so a search that matched something else first would
+		// leave the top entries above the edge after the field is cleared: the list goes back to its top on every change.
+		var licenses *ui.ListElement[int, int]
 		isOpen := func(i int) bool {
 			if strings.TrimSpace(query.Get()) != "" {
 				return !slices.Contains(open.Get(), -1-i)
@@ -167,14 +170,19 @@ func (r *Root) showLicenses() {
 					kit.SearchBar(k, func() kit.SearchBarSpec {
 						return kit.SearchBarSpec{
 							ID: "licenseSearch", Hint: tr("phoneLicensesSearch"), Text: query, ClearTooltip: tr("phoneClearSearch"),
-							OnChange: func(string) { open.Set(nil) },
+							OnChange: func(string) {
+								open.Set(nil)
+								if licenses != nil {
+									licenses.ScrollTo(0, s.Start)
+								}
+							},
 						}
 					}).Style(s.Margin(0, 0, 8, 0))
 					ui.Show(func() bool { return len(found.Get()) == 0 }, func() {
 						kit.Label(k, func() string { return tr("phoneLicensesNone", "query", strings.TrimSpace(query.Get())) },
 							kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(s.Padding(0, 0, 8, 0), kit.CollapseRoom(k))
 					})
-					ui.List(func() []int { return found.Get() }, func(i int) int { return i }, func(i int, _ ui.ListRow) {
+					licenses = ui.List(func() []int { return found.Get() }, func(i int) int { return i }, func(i int, _ ui.ListRow) {
 						ui.Column().Children(func() {
 							kit.Discloses(kit.ListGroup(k, func() []kit.ListItemSpec {
 								icon := "expandMore"

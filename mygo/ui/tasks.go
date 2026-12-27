@@ -249,8 +249,10 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position, arrives .
 				switch b {
 				case 1:
 					kit.IconButton(k, func() kit.IconButtonSpec {
+						// Every row has the button: the name says whose task it cancels.
+						tooltip := a.T("actionCancel")
 						return kit.IconButtonSpec{
-							ID: "cancel", Icon: "cancel", Tooltip: a.T("actionCancel"),
+							ID: "cancel", Icon: "cancel", Tooltip: tooltip, Name: tooltip + " " + a.taskTitle(task().Command),
 							OnClick: func() {
 								if t := task().Task; t != nil {
 									a.workspace.Tasks.Cancel(t)
@@ -260,8 +262,9 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position, arrives .
 					})
 				case 2:
 					kit.IconButton(k, func() kit.IconButtonSpec {
+						tooltip := a.T("actionRetry")
 						return kit.IconButtonSpec{
-							ID: "retry", Icon: "retry", Tooltip: a.T("actionRetry"),
+							ID: "retry", Icon: "retry", Tooltip: tooltip, Name: tooltip + " " + a.taskTitle(task().Command),
 							OnClick: func() {
 								if t := task().Task; t != nil {
 									a.retry(t)
@@ -285,7 +288,7 @@ func (a *App) taskRow(k kit.Ctx, id int, position func() kit.Position, arrives .
 				if expanded.Get() {
 					tooltip = a.T("taskHideOutput")
 				}
-				return kit.IconButtonSpec{ID: "toggle", Icon: "expandMore", Tooltip: tooltip, OnClick: toggle, Rotation: 180 * turn.Get()}
+				return kit.IconButtonSpec{ID: "toggle", Icon: "expandMore", Tooltip: tooltip, Name: tooltip + " " + a.taskTitle(task().Command), OnClick: toggle, Rotation: 180 * turn.Get()}
 			}), expanded.Get, nil)
 		})
 	}

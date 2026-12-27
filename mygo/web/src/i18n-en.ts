@@ -55,6 +55,8 @@ export const en = {
   refusalPlanEmpty: "The plan has nothing to do.",
   refusalNoSuchPlanRun: "The computer no longer keeps this plan.",
   refusalPlanUndone: "This plan was taken back already.",
+  refusalNoSuchGroupUse: "The computer no longer keeps this change of a group.",
+  refusalGroupUseUndone: "This change of a group was taken back already.",
   refusalNotExport: "This file is not an export of vfox+ settings.",
   refusalNothingToUndo: "Not undone: it was changed since",
   projectGroups: "Groups",

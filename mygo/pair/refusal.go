@@ -162,6 +162,10 @@ const (
 	CodeNoSuchPlanRun = "noSuchPlanRun"
 	// CodePlanUndone: the plan was taken back already.
 	CodePlanUndone = "planUndone"
+	// CodeNoSuchGroupUse: there is no such change of a version of a group, which the computer forgets once it has others after it.
+	CodeNoSuchGroupUse = "noSuchGroupUse"
+	// CodeGroupUseUndone: the change of a version of a group was taken back already.
+	CodeGroupUseUndone = "groupUseUndone"
 
 	// CodeInstallRunning: vfox is being installed already.
 	CodeInstallRunning = "installRunning"

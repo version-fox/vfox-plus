@@ -598,7 +598,7 @@ func TestResettingASettingOfVfoxKeepsTheKeyboardThere(t *testing.T) {
 	reset := func(scope string) *kit.Node {
 		t.Helper()
 		for _, n := range ta.nodes() {
-			if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == scope {
+			if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, "Reset to default") && n.Scope == scope {
 				return n
 			}
 		}
@@ -740,7 +740,7 @@ func TestResettingAValueOfTheConfigurationIsUndone(t *testing.T) {
 	}
 	var reset *kit.Node
 	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == "Reset to default" && n.Scope == "Plugin registry" {
+		if n.Role == kit.RoleButton && strings.HasPrefix(n.Name, "Reset to default") && n.Scope == "Plugin registry" {
 			reset = n
 		}
 	}

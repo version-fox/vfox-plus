@@ -258,7 +258,7 @@ func TestTheFoldersOfDevelopmentContainersAreSuggested(t *testing.T) {
 // busy is whether the row of the project shows the progress of a task, and its Cancel.
 func (ta *testApp) busy(row string) bool {
 	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == "Cancel" && n.Scope == row {
+		if n.Role == kit.RoleButton && (n.Name == "Cancel" || strings.HasPrefix(n.Name, "Cancel ")) && n.Scope == row {
 			return true
 		}
 	}
@@ -268,7 +268,7 @@ func (ta *testApp) busy(row string) bool {
 // has is whether the row has the button.
 func (ta *testApp) has(row, button string) bool {
 	for _, n := range ta.nodes() {
-		if n.Role == kit.RoleButton && n.Name == button && n.Scope == row {
+		if n.Role == kit.RoleButton && (n.Name == button || strings.HasPrefix(n.Name, button+" ")) && n.Scope == row {
 			return true
 		}
 	}

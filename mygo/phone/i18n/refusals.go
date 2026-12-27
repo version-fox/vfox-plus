@@ -89,6 +89,8 @@ var refusalWords = map[string]string{
 	"planEmpty":              "refusalPlanEmpty",
 	"noSuchPlanRun":          "refusalNoSuchPlanRun",
 	"planUndone":             "refusalPlanUndone",
+	"noSuchGroupUse":         "refusalNoSuchGroupUse",
+	"groupUseUndone":         "refusalGroupUseUndone",
 	"installRunning":         "refusalInstallRunning",
 	"notPlanned":             "refusalNotPlanned",
 	"gatewayNotPaired":       "refusalGatewayNotPaired",

@@ -41,8 +41,11 @@ func (ta *testApp) mustBeNamedApart(tooltip string, names ...string) {
 			ta.t.Errorf("the tooltip of %q is %q, and says what the button does: %q", name, button.Tooltip, tooltip)
 		}
 	}
-	if _, ok := ta.find(kit.RoleButton, tooltip); ok {
-		ta.t.Errorf("a button is named by its tooltip, %q, which every row has", tooltip)
+	// The tooltip alone is the name of none: a button that starts with it, as "Change Download mirror" does, is named apart.
+	for _, n := range ta.nodes() {
+		if n.Role == kit.RoleButton && n.Name == tooltip {
+			ta.t.Errorf("a button is named by its tooltip, %q, which every row has", tooltip)
+		}
 	}
 }
 

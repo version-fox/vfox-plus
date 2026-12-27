@@ -171,6 +171,8 @@ export interface Release {
 
 /** What a change of a version of a group queued (POST /api/groups/use). */
 export interface GroupUse {
+  /** The name of the change for its undo (`POST /api/groups/use/undo`), which the computer keeps; absent where the computer is older. */
+  id?: string;
   tasks: Task[];
   skipped: GroupMember[];
   /**

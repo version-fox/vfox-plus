@@ -55,6 +55,8 @@ export const zh = {
   refusalPlanEmpty: "计划无事可做。",
   refusalNoSuchPlanRun: "电脑已不再保存这个计划。",
   refusalPlanUndone: "这个计划已经撤销过了。",
+  refusalNoSuchGroupUse: "电脑已不再保存这次分组的改动。",
+  refusalGroupUseUndone: "这次分组的改动已经撤销过了。",
   refusalNotExport: "此文件不是 vfox+ 设置的导出文件。",
   refusalNothingToUndo: "未撤销：这期间它又被改过",
   projectGroups: "分组",

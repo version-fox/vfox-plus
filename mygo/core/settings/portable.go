@@ -86,7 +86,14 @@ var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIA
 var addressWithUser = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://[^/?#\s@]*@|(^|[\s,;=])[^\s/?#@:\\]{2,}:(?:[^/\s@\\]|/[^/\s@\\])[^\s@\\]*@(?:[a-z0-9.\-]*[a-z][a-z0-9.\-]*(?::[0-9]+)?|[0-9]+(?:\.[0-9]+){3}(?::[0-9]+)?)`)
 
 // IsSecretName reports whether the environment variable name looks like it holds a secret.
-func IsSecretName(name string) bool { return secretName.MatchString(name) }
+func IsSecretName(name string) bool {
+	// PWD on its own is the working directory that the shell keeps in a variable (shellVariables of mygo/core/env), and no password;
+	// PWD as a word of a longer name, such as DB_PWD, still is one.
+	if name == "PWD" {
+		return false
+	}
+	return secretName.MatchString(name)
+}
 
 // IsSecretVariable reports whether the environment variable is one that holds a secret: by its name (IsSecretName), or by its
 // value, which names a user in an address such as http://alice:hunter2@proxy.corp:8080 or alice:hunter2@proxy.corp:8080. A variable

@@ -52,6 +52,9 @@ type GroupsDTO struct {
 
 // GroupUseDTO is what a change of a version of a group queued.
 type GroupUseDTO struct {
+	// ID names the change for its undo (POST /api/groups/use/undo {id}), which the computer keeps: an undo of it takes the change back
+	// on the computer, whatever happens to the page that asked.
+	ID    string    `json:"id,omitempty"`
 	Tasks []TaskDTO `json:"tasks"`
 	// Skipped are the projects that cannot take the version, with why.
 	Skipped []GroupMemberDTO `json:"skipped"`
@@ -269,7 +272,7 @@ func (s *Server) serveGroupUse(writer http.ResponseWriter, request *http.Request
 		}
 		return
 	}
-	dto := GroupUseDTO{Tasks: []TaskDTO{}, Skipped: []GroupMemberDTO{}, Before: map[string]string{}, Remembered: use.Remembered}
+	dto := GroupUseDTO{ID: s.groupUses.add(model, use), Tasks: []TaskDTO{}, Skipped: []GroupMemberDTO{}, Before: map[string]string{}, Remembered: use.Remembered}
 	for _, task := range use.Tasks {
 		dto.Tasks = append(dto.Tasks, taskDTO(task, 50))
 	}

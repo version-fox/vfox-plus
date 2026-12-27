@@ -20,7 +20,6 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/internal/testsupport"
-	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
 
 // globalMissingApp is the application of a computer whose global settings ask for a Maven that is not installed.
@@ -69,7 +68,7 @@ func TestTheNoticeOfAMissingVersionOpensItsPlugin(t *testing.T) {
 	if got := ta.app.shell.selectedSdk.Peek(); ta.app.shell.destination.Peek() != destToolchain || got != "maven" {
 		t.Errorf("the notice opens %v, %q", ta.app.shell.destination.Peek(), got)
 	}
-	if _, ok := ta.find(kit.RoleButton, "Install"); !ok {
+	if _, ok := ta.exactButton("Install"); !ok {
 		t.Errorf("the header installs the version: %q", ta.texts())
 	}
 }
@@ -86,13 +85,13 @@ func TestAMissingVersionBeingInstalledAndUsedIsNotInstalledAgain(t *testing.T) {
 	ta.app.runIn(model, command, err)
 	ta.until("the installation to run", func() bool { return len(ta.runner.Calls("install --yes --use maven@9.9.9")) == 1 })
 	ta.until("the notice", func() bool { return ta.text("A global version is not installed") })
-	if button, ok := ta.find(kit.RoleButton, "Install"); ok && button.Enabled {
+	if button, ok := ta.exactButton("Install"); ok && button.Enabled {
 		t.Errorf("the overview installs it again: %q", ta.texts())
 	}
 	ta.button("Toolchain")
 	ta.item("maven, Missing 9.9.9")
 	ta.settle()
-	if _, ok := ta.find(kit.RoleButton, "Install"); ok {
+	if _, ok := ta.exactButton("Install"); ok {
 		t.Errorf("the header installs it again: %q", ta.texts())
 	}
 }

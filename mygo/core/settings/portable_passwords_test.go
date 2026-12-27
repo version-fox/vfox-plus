@@ -60,6 +60,8 @@ func TestTheVariablesThatHoldAPasswordOrAPassphrase(t *testing.T) {
 	for name, secret := range map[string]bool{
 		"DB_PASS": true, "pass": true, "GPG_PASSPHRASE": true, "SSH_PASSPHRASE_FILE": true, "BYPASS_LIST": false, "PASSPORT_DIR": false,
 		"PASSPORTS": false, "MYSQL_PWD": true, "DB_PWD": true, "OLDPWD": false, "PWDIR": false,
+		// The shell's own working directory is no password, and an export keeps it.
+		"PWD": false,
 	} {
 		if got := settings.IsSecretName(name); got != secret {
 			t.Errorf("IsSecretName(%q) = %v, want %v", name, got, secret)
@@ -73,6 +75,8 @@ func TestTheVariablesThatHoldAPasswordOrAPassphrase(t *testing.T) {
 		{"X", "bob:s3cret@registry.corp", true},
 		{"HTTP_PROXY", "alice:pa/ss@proxy:8080", true},
 		{"HTTP_PROXY", "alice:p?ss#1@proxy.example", true},
+		// A proxy that is named by its address, with a port, carries the same credentials as one that is named by its host name.
+		{"HTTP_PROXY", "alice:secret@10.0.0.5:3128", true},
 		// Known false positive, kept on purpose: `name:value@host.tld` has the shape of `user:password@host` that bob:s3cret@registry.corp
 		// has, which must stay secret, so the two cannot be told apart by their shape (see IsSecretVariable).
 		{"X", "contact:bob@x.com", true},

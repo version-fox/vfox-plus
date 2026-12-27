@@ -20,7 +20,7 @@
 
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
-import { api, apiIn, inEnvironment, messageOf, showError, snack, unsaved, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
+import { ApiError, api, apiIn, inEnvironment, messageOf, showError, snack, unsaved, type Group, type GroupMember, type GroupUse, type Project, type RunRequest } from "./api";
 import { countedText } from "./count-text";
 import { loadGroups, loadTasks, onTasks, reloadProjectsOf } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
@@ -211,6 +211,8 @@ interface Pending extends Queued {
   unwritable: Record<string, true>;
   /** The version that the group held for the plugin before, "" where it held none. */
   remembered: string;
+  /** The name of the change that the computer keeps to take it back whole; absent where the computer is older and keeps none. */
+  id?: string;
 }
 
 const pending: Pending[] = [];
@@ -273,6 +275,7 @@ async function queueUse(environment: string, group: string, sdk: string, version
     unlink: use.unlink ?? {},
     unwritable: use.unwritable ?? {},
     remembered: use.remembered ?? "",
+    id: use.id,
   });
   // The list is asked for as well as waited for: the tasks may all have ended, and been read, before the answer came, which would leave the group
   // busy until the next event of a task.
@@ -405,11 +408,45 @@ async function undoGroupUse(one: Pending, paths: string[], wrote: Record<string,
   const running = snack(t("undoRunning"), undefined, undefined, true, one.environment);
   let ending: Ending | null = null;
   try {
-    ending = await putBackGroupUse(one, paths, wrote);
+    // The computer takes the change back whole where it keeps it; a computer that does not keep it (no route, or the change forgotten)
+    // is asked project by project, as before.
+    const taken = one.id ? await takeBackOnComputer(one) : null;
+    ending = taken ? taken.ending : await putBackGroupUse(one, paths, wrote);
   } finally {
     running();
   }
   if (ending) snack(ending.text, undefined, undefined, ending.stays, one.environment);
+}
+
+/** What the computer answered an undo of a change of a group with: the tasks that put the projects back, and the projects it left as they are. */
+interface GroupUndo {
+  tasks?: unknown[];
+  left?: { path: string; reason: "unknown" | "unwritable" | "changed" | "refused"; message?: string }[];
+}
+
+/**
+ * Takes the change back on the computer, in one request that the computer finishes even where the page is gone by then (`POST
+ * /api/groups/use/undo`, which is what the desktop's undo does, `UndoGroupUse`), and says what it left as it is. It is null where the
+ * computer does not answer that route, or has forgotten the change: the projects are then put back one by one, as before.
+ */
+async function takeBackOnComputer(one: Pending): Promise<{ ending: Ending | null } | null> {
+  let reply: GroupUndo;
+  try {
+    reply = (await apiIn(one.environment, "/api/groups/use/undo", { method: "POST", body: JSON.stringify({ id: one.id }) })) as GroupUndo;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    return { ending: { text: messageOf(error), stays: false } };
+  }
+  // What was put back is on the page of the tasks, as on the desktop, and what was left as it is is said after it, as the undo one by one says it.
+  if ((reply.tasks ?? []).length && state.environment === one.environment) navigate({ page: "tasks" });
+  const left = reply.left ?? [];
+  if (!left.length) return { ending: null };
+  const read = await reloadProjectsOf(one.environment);
+  const projects = read ? read.projects : [];
+  const kinds = (reason: string) => left.filter((item) => item.reason === reason).map((item) => item.path);
+  const refused: Refused[] = left.filter((item) => item.reason === "refused").map((item) => ({ path: item.path, message: item.message ?? "" }));
+  const text = undoProjectsText(kinds("unknown"), kinds("unwritable"), kinds("changed"), [], refused, projects);
+  return { ending: { text, stays: true } };
 }
 
 async function putBackGroupUse(one: Pending, paths: string[], wrote: Record<string, string>): Promise<Ending | null> {

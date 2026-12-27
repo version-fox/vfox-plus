@@ -57,13 +57,26 @@ func (ta *testApp) openTasks() {
 // buttonNear clicks the button in the list item that is called row.
 func (ta *testApp) buttonNear(row, name string) {
 	ta.t.Helper()
-	if _, ok := ta.inRow(row, func(n *kit.Node) bool { return n.Role == kit.RoleButton && n.Name == name }); !ok {
+	// A button of a row says which row it is of ("Show output Install maven@3.9.16"): the name it is found by is its start,
+	// where no button in the row has the name exactly.
+	named := func(n *kit.Node, exact bool) bool {
+		if n.Role != kit.RoleButton {
+			return false
+		}
+		if exact {
+			return n.Name == name
+		}
+		return strings.HasPrefix(n.Name, name+" ")
+	}
+	if _, ok := ta.inRow(row, func(n *kit.Node) bool { return named(n, true) || named(n, false) }); !ok {
 		ta.t.Fatalf("no button %q next to %q: %q", name, row, ta.texts())
 	}
 	if !ta.press(func(nodes []*kit.Node) (*kit.Node, bool) {
-		for _, n := range nodes {
-			if n.Role == kit.RoleButton && n.Name == name && n.Scope == row {
-				return n, true
+		for _, exact := range []bool{true, false} {
+			for _, n := range nodes {
+				if named(n, exact) && n.Scope == row {
+					return n, true
+				}
 			}
 		}
 		return nil, false

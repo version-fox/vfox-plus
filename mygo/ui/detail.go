@@ -1222,15 +1222,20 @@ func (a *App) availableVersionRow(k kit.Ctx, d *detailState, version func() core
 				}
 				// Two icon buttons: the installation, and the menu with the one that uses the version once it is installed.
 				mui.Row().Style(s.Gap(gapXS), s.Align(s.Center)).Children(func() {
+					// Every version has the buttons: the name says which version each installs.
 					kit.IconButton(k, func() kit.IconButtonSpec {
+						tooltip := a.T("versionInstall")
 						return kit.IconButtonSpec{
-							ID: "install", Icon: "install", Tooltip: a.T("versionInstall"), Disabled: a.readOnly(model),
-							OnClick: func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
+							ID: "install", Icon: "install", Tooltip: tooltip, Name: tooltip + " " + name + " " + version().Version,
+							Disabled: a.readOnly(model),
+							OnClick:  func() { a.queueIn(model)(model.Cli.Install(name, version().Version)) },
 						}
 					})
 					kit.IconButton(k, func() kit.IconButtonSpec {
+						tooltip := a.T("versionInstallOptions")
 						return kit.IconButtonSpec{
-							ID: "install-options", Icon: "more", Tooltip: a.T("versionInstallOptions"), Disabled: a.readOnly(model),
+							ID: "install-options", Icon: "more", Tooltip: tooltip, Name: tooltip + " " + name + " " + version().Version,
+							Disabled:     a.readOnly(model),
 							Menu:         []kit.MenuItem{{Label: a.T("versionInstallUse"), Icon: "check", OnClick: installAndUse}},
 							MenuAlignEnd: true,
 						}

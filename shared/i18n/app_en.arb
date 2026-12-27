@@ -5698,6 +5698,14 @@
   "@refusalPlanUndone": {
     "description": "Phone app: why the computer refused a request, by the code planUndone of the remote protocol: the plan was taken back already."
   },
+  "refusalNoSuchGroupUse": "The computer no longer keeps this change of a group.",
+  "@refusalNoSuchGroupUse": {
+    "description": "Phone app: why the computer refused a request, by the code noSuchGroupUse of the remote protocol: there is no such change of a group."
+  },
+  "refusalGroupUseUndone": "This change of a group was taken back already.",
+  "@refusalGroupUseUndone": {
+    "description": "Phone app: why the computer refused a request, by the code groupUseUndone of the remote protocol: the change of a group was taken back already."
+  },
   "refusalNoDirectory": "The folder {path} does not exist.",
   "@refusalNoDirectory": {
     "description": "Phone app: why the computer refused a request, by the code noDirectory of the remote protocol: the folder is not there.",

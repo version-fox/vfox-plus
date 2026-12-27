@@ -501,7 +501,9 @@ func (a *App) commandCard(k kit.Ctx, id, command string) mui.Element {
 				kit.Label(k, command, kit.Type(kit.BodyMedium), cs.OnSurface, kit.Selectable(), kit.Monospace(), kit.Breakable()).
 					Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Padding(gapS, 0))
 				kit.IconButton(k, func() kit.IconButtonSpec {
-					return kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: a.T("actionCopy"), OnClick: func() {
+					// A page can show several commands: the name says which one is copied, on one line.
+					tooltip := a.T("actionCopy")
+					return kit.IconButtonSpec{ID: "copy", Icon: "copy", Tooltip: tooltip, Name: tooltip + " " + strings.Join(strings.Fields(command), " "), OnClick: func() {
 						a.copy(command)
 						a.notify(a.T("actionCopied"))
 					}}

@@ -153,7 +153,7 @@ func realScenario(s *appsession.Session, server, pluginSource string) {
 		return percent > 0
 	})
 	s.ClickButton("Cancel")
-	s.WaitUntil("vfox to exit", 30*time.Second, func(t automation.Tree) bool { return t.RowSays("1.0.0", "Install") })
+	s.WaitUntil("vfox to exit", 30*time.Second, func(t automation.Tree) bool { return t.RowSays("1.0.0", "Install testsdk 1.0.0") })
 	s.CheckNoTaskFailed()
 	s.Check(!strings.Contains(s.Vfoxcmd("list", "testsdk"), "1.0.0"), "vfox does not list the partial version")
 	control("release")

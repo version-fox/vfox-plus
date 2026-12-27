@@ -285,7 +285,12 @@ func isPressable(n automation.Node) bool {
 // are an item of a menu, a toggle button (a filter chip, a segment of a connected group),
 // a radio button (a color swatch) and a disclosure (a button that shows something below it).
 func isButton(n automation.Node, name string) bool {
-	if n.Label != name || !n.CanDo(automation.Press) {
+	return n.Label == name && isButtonRole(n)
+}
+
+// isButtonRole reports whether a node of this role is a button a scenario presses.
+func isButtonRole(n automation.Node) bool {
+	if !n.CanDo(automation.Press) {
 		return false
 	}
 	switch n.Role {
@@ -293,6 +298,27 @@ func isButton(n automation.Node, name string) bool {
 		return true
 	}
 	return false
+}
+
+// buttonNamed reports whether n is the button that name calls. A button of a row says which row it is of, as "Install 24.11.0"
+// in the row of 24.11.0, so a label that starts with name and a space is that button too; a button with the label exactly
+// wins over those, where inScope allows it.
+func buttonNamed(t automation.Tree, n automation.Node, name string, inScope func(automation.Node) bool) bool {
+	if !isButtonRole(n) || !inScope(n) {
+		return false
+	}
+	if n.Label == name {
+		return true
+	}
+	if !strings.HasPrefix(n.Label, name+" ") {
+		return false
+	}
+	for _, m := range t.Nodes {
+		if m.Label == name && isButtonRole(m) && inScope(m) {
+			return false
+		}
+	}
+	return true
 }
 
 // PressKey presses the first element with the key that the application gave it.
@@ -305,7 +331,9 @@ func (s *Session) PressKey(key string) {
 // ClickButton presses the button that is called name: its label, or its tooltip
 // for a button with an icon only.
 func (s *Session) ClickButton(name string) {
-	s.pressWhere(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) })
+	s.pressWhere(fmt.Sprintf("the button %q", name), func(t automation.Tree, n automation.Node) bool {
+		return buttonNamed(t, n, name, func(automation.Node) bool { return true })
+	})
 }
 
 // ClickButtonThatEnds presses the button that is called name, which ends the application as it is pressed: the
@@ -316,7 +344,9 @@ func (s *Session) ClickButtonThatEnds(name string) {
 	// The choice that asked the question is taken on the main thread, so the window that shows it may come
 	// after the choice: a read of the window before it is there would fail at once, not wait.
 	s.WaitFor("the window that asks the question", defaultWait, s.HasWindow)
-	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(_ automation.Tree, n automation.Node) bool { return isButton(n, name) }, true)
+	s.pressWhereThen(fmt.Sprintf("the button %q", name), func(t automation.Tree, n automation.Node) bool {
+		return buttonNamed(t, n, name, func(automation.Node) bool { return true })
+	}, true)
 }
 
 // ClickItem presses the list item whose title starts with title.
@@ -328,8 +358,11 @@ func (s *Session) ClickItem(title string) {
 
 // ClickButtonNear presses the button name in the list item that is titled row.
 func (s *Session) ClickButtonNear(row, name string) {
+	inRow := func(t automation.Tree, n automation.Node) bool {
+		return t.Within(n, func(parent automation.Node) bool { return t.HasTitle(parent, row) })
+	}
 	s.pressWhere(fmt.Sprintf("the button %q next to %q", name, row), func(t automation.Tree, n automation.Node) bool {
-		return isButton(n, name) && t.Within(n, func(parent automation.Node) bool { return t.HasTitle(parent, row) })
+		return buttonNamed(t, n, name, func(m automation.Node) bool { return inRow(t, m) })
 	})
 }
 
