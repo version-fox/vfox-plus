@@ -438,7 +438,7 @@ WSL 发行版里 Windows 盘上的程序。
 未添加的插件还列出 PATH 上的命令：
 
 - 已有链接版本指向其目录的安装不再列出。
-- 除 SDK 外还装着其他程序的目录（如 `/usr`、`/usr/local`、`/opt/homebrew`、主目录或 Windows 的 shim 目录）只显示、
+- 除 SDK 外还装着其他程序的目录（如 `/usr`、`/usr/local`、主目录或 Windows 的 shim 目录）只显示、
   不提供链接，否则 vfox 会把整个目录的程序排到 PATH 最前面。
 - 链接时建议一个没有已安装版本使用的名称：插件给的名称或版本号，其次 `<版本>-<来源>`；没有版本，或版本无法变成 vfox
   接受的名称时，为 `system`，其次 `<来源>` 与 `<来源>-2`。总会有一个名称。
@@ -647,7 +647,7 @@ Nushell），否则 Windows 为 PowerShell，其他为 Bash。
 新开的 shell 只有在 vfox 所在文件夹位于 `PATH` 里时，才能按 `vfox` 这个名字找到它。包管理器装的 vfox 是这样，应用
 [安装 vfox](#安装-vfox) 所用的用户文件夹则不是（`~/.local/bin`，Windows 上是 `%LOCALAPPDATA%\Programs\vfox`）：
 用户自己加进去之前，没有任何 `PATH` 含有它。用户的终端把包管理器安装的文件夹放在 `PATH` 里（`/usr/bin`、`/usr/local/bin`、
-`/opt/homebrew/bin`、Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
+Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
 而桌面启动的应用往往没有。应用知道
 vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是上面那些，或者程序不叫 `vfox` 时，它展示并写入的那一行就改为按完整路径调用程序（`Activation.Calling`），并按各 shell 读取一个词的方式加引号：
 
@@ -698,7 +698,7 @@ PowerShell 以 `-NoProfile -NonInteractive` 询问，并去掉启动应用的 Po
 `PSExecutionPolicyPreference`；它用 base64 回答，任何代码页都能原样传回。以它自己的 `$PROFILE` 为准，因为 Windows
 可能把用户的文档文件夹挪到别处（如 OneDrive）；没有按时回答的，则按 Windows 给出的文档文件夹查看。
 
-Linux 上，shell 是登录 shell、`PATH`、常见文件夹（`/usr/local/bin`、`/opt/homebrew/bin`、Linuxbrew、
+Linux 上，shell 是登录 shell、`PATH`、常见文件夹（`/usr/local/bin`、Linuxbrew、
 `~/.local/bin`、`~/.cargo/bin`、`/snap/bin`、`/usr/bin`、`/bin`）与 `/etc/shells` 指到的 `bash`、`zsh`、`fish`、
 `nu` 与 `pwsh`，每个文件只列一次，不含 WSL 挂载的 Windows 盘（`/mnt/<盘符>`）。各自用 `--version` 报版本；本机上还会问
 PowerShell 与 Nushell 它们的文件在哪。在其他环境里，一个 `sh` 脚本一次找出登录 shell、各 shell 及版本、启动文件、用户编号与

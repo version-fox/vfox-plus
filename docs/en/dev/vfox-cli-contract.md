@@ -593,7 +593,7 @@ for an install comes first) and, for a plugin that is not added, its commands on
 
 - An install whose folder a linked version names already is left out.
 - A folder that holds other programs besides the SDK, such as `/usr`, `/usr/local`,
-  `/opt/homebrew`, the home folder or a shim folder of Windows, is shown but not offered to be
+  the home folder or a shim folder of Windows, is shown but not offered to be
   linked, since vfox would put all of its programs first on the PATH.
 - Linking proposes a name that no installed version has: the name of the plugin, or the version, then
   `<version>-<source>`, and `system` without a version, or with a version that no name that vfox takes
@@ -884,7 +884,7 @@ for a vfox of a package manager, and not for the folder of the user that the app
 [installs vfox into](#installing-vfox) (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox`
 on Windows), which no `PATH` has until the person adds it. The terminals of a person have the
 folders that package managers install into on their `PATH` (`/usr/bin`, `/usr/local/bin`,
-`/opt/homebrew/bin`, Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
+Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
 aliases of the Store), which an application that a desktop started often does not. Where the application knows where vfox is and its folder is on no `PATH` of the machine, and is
 none of those, or the program is not called
 `vfox`, the line that it shows and writes calls the program by its whole path instead
@@ -957,7 +957,7 @@ of the user, such as to OneDrive; one that does not answer in time is looked at 
 the documents folder that Windows names.
 
 On Linux, the shells are `bash`, `zsh`, `fish`, `nu` and `pwsh` that the
-login shell, `PATH`, the usual folders (`/usr/local/bin`, `/opt/homebrew/bin`,
+login shell, `PATH`, the usual folders (`/usr/local/bin`,
 Linuxbrew, `~/.local/bin`, `~/.cargo/bin`, `/snap/bin`, `/usr/bin`, `/bin`) and
 `/etc/shells` name, each file once, without the drives of Windows that WSL mounts
 (`/mnt/<letter>`). Each says its version with `--version`; on the computer,

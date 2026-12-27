@@ -271,10 +271,10 @@ func (h *sshHost) configure(ctx context.Context) (shared, known bool, err error)
 	return shared, true, nil
 }
 
-// maxSocketPath is the longest path of a socket that ssh can make: the 104 bytes
-// of sun_path of macOS (108 of Linux), one of which ends it, less the 17 of the
-// suffix under which ssh makes the socket.
-const maxSocketPath = 104 - 1 - 17
+// maxSocketPath is the longest path of a socket that ssh can make: the 108 bytes
+// of sun_path, one of which ends it, less the 17 of the suffix under which ssh
+// makes the socket.
+const maxSocketPath = 108 - 1 - 17
 
 // socketDirectory makes a directory for the user only that holds the socket of a
 // shared connection: in the runtime directory of the session, where the path

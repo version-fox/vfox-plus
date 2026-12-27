@@ -362,8 +362,7 @@ the environment cannot be reached any more, is waited for 10 seconds at most.
 Besides running vfox, the application asks whether a folder exists, reads the files of an installed
 plugin (its own profile and its Lua) and copies in the plugin files that vfox is to add:
 `core.Files`. In an environment, shell scripts do this, and their arguments are never part of them. A
-folder is read as a tar archive in base64, of at most 32 MiB and 2000 files, without the files in
-which macOS keeps attributes (`COPYFILE_DISABLE=1`); the script that packs a larger one is ended once
+folder is read as a tar archive in base64, of at most 32 MiB and 2000 files, and the script that packs a larger one is ended once
 it has written 32 MiB, which are dropped, rather than read to its end. What a script reads is printed in base64
 by a function that returns the exit code of the program that read it, which a pipe into `base64`
 would lose: a file that its user may not read is a permission error, as on the computer, and

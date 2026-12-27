@@ -60,8 +60,8 @@ func TestTheVariablesThatHoldAPasswordOrAPassphrase(t *testing.T) {
 	for name, secret := range map[string]bool{
 		"DB_PASS": true, "pass": true, "GPG_PASSPHRASE": true, "SSH_PASSPHRASE_FILE": true, "BYPASS_LIST": false, "PASSPORT_DIR": false,
 		"PASSPORTS": false, "MYSQL_PWD": true, "DB_PWD": true, "OLDPWD": false, "PWDIR": false,
-		// The shell's own working directory is no password, and an export keeps it.
-		"PWD": false,
+		// The name says a password; the value tells the working directory of the shell apart (see IsSecretVariable).
+		"PWD": true,
 	} {
 		if got := settings.IsSecretName(name); got != secret {
 			t.Errorf("IsSecretName(%q) = %v, want %v", name, got, secret)
@@ -136,6 +136,18 @@ func TestTheValuesThatAreOrAreNotAddressesWithAUser(t *testing.T) {
 	} {
 		if got := settings.IsSecretVariable(c.name, c.value); got != c.secret {
 			t.Errorf("IsSecretVariable(%q, %q) = %v, want %v", c.name, c.value, got, c.secret)
+		}
+	}
+}
+
+// PWD holds the working directory of the shell, or a password that someone named so: the path is kept, the rest is left out.
+func TestPWDIsKeptOnlyWhereItHoldsAPath(t *testing.T) {
+	for value, secret := range map[string]bool{
+		"": false, "/home/u/work": false, `C:\Users\u`: false, "d:/work": false,
+		"hunter2": true, "correct horse": true, "a/b": true,
+	} {
+		if got := settings.IsSecretVariable("PWD", value); got != secret {
+			t.Errorf("IsSecretVariable(PWD, %q) = %v, want %v", value, got, secret)
 		}
 	}
 }

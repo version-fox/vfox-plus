@@ -19,6 +19,7 @@
 package pair
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -151,6 +152,11 @@ func (s *Server) serveGroupUseUndo(writer http.ResponseWriter, request *http.Req
 	}
 	if errors.Is(err, errGroupUseUndone) {
 		refuse(writer, http.StatusConflict, CodeGroupUseUndone, "This change of a group was taken back already.")
+		return
+	}
+	// The deadline may pass while the projects are read, which queues nothing.
+	if errors.Is(err, context.DeadlineExceeded) && len(tasks) == 0 {
+		refuseTimeout(writer, "The computer did not answer in time.")
 		return
 	}
 	left := groupUseLeft(err)

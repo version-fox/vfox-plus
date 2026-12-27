@@ -75,6 +75,9 @@ var portableKeys = []string{
 // PATH, PATHEXT, BYPASS_LIST and OLDPWD are no secrets.
 var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|COOKIE|SESSION|API_?KEY|ACCESS_?KEY|AUTH|(^|_)(KEY|PAT|PASS|PASSPHRASE|PWD)($|_))`)
 
+// absolutePath matches a path from the root: of Linux, or of a drive of Windows.
+var absolutePath = regexp.MustCompile(`^(/|[A-Za-z]:[\\/])`)
+
 // addressWithUser matches an address that names a user with a password: scheme://user:password@host, where the authority ends at a
 // / ? or #, or, without a scheme, user:password@host, where the host is a host name (letters, digits, hyphens and dots, with a
 // letter in it, so that a version such as 22.21.0 is none), an IPv4 address with a port, or a name with a port (as proxy.example:8080
@@ -87,11 +90,6 @@ var addressWithUser = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://[^/?#\s@]*@|(
 
 // IsSecretName reports whether the environment variable name looks like it holds a secret.
 func IsSecretName(name string) bool {
-	// PWD on its own is the working directory that the shell keeps in a variable (shellVariables of mygo/core/env), and no password;
-	// PWD as a word of a longer name, such as DB_PWD, still is one.
-	if name == "PWD" {
-		return false
-	}
 	return secretName.MatchString(name)
 }
 
@@ -100,6 +98,10 @@ func IsSecretName(name string) bool {
 // that no name of a secret says
 // is one all the same where an address carries the credentials of the person: a proxy, a registry.
 func IsSecretVariable(name, value string) bool {
+	// PWD that holds a path is the working directory that the shell keeps in that variable, and no password.
+	if name == "PWD" && (value == "" || absolutePath.MatchString(value)) {
+		return false
+	}
 	return IsSecretName(name) || addressWithUser.MatchString(value)
 }
 
