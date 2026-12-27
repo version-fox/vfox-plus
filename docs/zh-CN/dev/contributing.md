@@ -325,7 +325,7 @@ CI 不拍这些图，而各场景要等页面上写着的东西：通知列表�
 运行假 vfox，设置里的 SSH 主机也一样；`ssh` 类型的环境可以说明无法连接的原因（`Failure`）。为了让图片不依赖机器上的程序，它在 PATH 上不查找任何用于推荐插件的命令，也不查找安装 vfox 的各种方式所需的程序，只认
 `VFOX_PLUS_E2E_COMMANDS` 列出的命令，如 `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
 （[`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)）；它扮演 `VFOX_PLUS_E2E_SHELLS` 指定系统（`linux`、`windows` 或
-`darwin`，不设时为本机系统）的 Shell，而不是机器上实际有的（[`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)）；它不查找其他工具安装的 SDK，只有设置了
+`linux` 或 `windows`，不设时为本机系统）的 Shell，而不是机器上实际有的（[`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)）；它不查找其他工具安装的 SDK，只有设置了
 `VFOX_PLUS_E2E_MACHINE` 时查找本机操作系统对应的假机器（[`mygo/internal/fakemachine`](../../../mygo/internal/fakemachine/fakemachine.go)，
 见 [`mygo/installs_e2e.go`](../../../mygo/installs_e2e.go)）；安装 vfox 时从 `VFOX_PLUS_E2E_VFOX_RELEASES` 给出的地址读取发布信息，未设置时
 不读取任何地方（[`mygo/releases_e2e.go`](../../../mygo/releases_e2e.go)）。装满官方插件的机器也有自带的 SDK，插件能找到它们，

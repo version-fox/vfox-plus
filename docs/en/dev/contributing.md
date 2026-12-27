@@ -544,7 +544,7 @@ connected to (`Failure`). So that no picture depends on the programs of the mach
 for the plugins that could be added or the programs that the ways to install vfox need, but those that
 `VFOX_PLUS_E2E_COMMANDS` lists, such as `python3=/usr/bin/python3,go=/usr/local/go/bin/go`
 ([`mygo/commands_e2e.go`](../../../mygo/commands_e2e.go)); and it plays the shells of the system that
-`VFOX_PLUS_E2E_SHELLS` names (`linux`, `windows` or `darwin`; that of the machine without it) rather than those that
+`VFOX_PLUS_E2E_SHELLS` names (`linux` or `windows`; that of the machine without it) rather than those that
 the machine has ([`mygo/commands_shells_e2e.go`](../../../mygo/commands_shells_e2e.go)); it looks for no SDKs
 of other tools, but for those of the fake machine of its operating system
 ([`mygo/internal/fakemachine`](../../../mygo/internal/fakemachine/fakemachine.go)) where `VFOX_PLUS_E2E_MACHINE` is
