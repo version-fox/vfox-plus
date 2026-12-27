@@ -105,7 +105,9 @@ type VfoxTask struct {
 	taken      TakenValue
 	takenKnown bool
 	takenReady bool
-	takenDone  chan struct{}
+	// takenErr is why that value could not be read, where the read failed (see takenError).
+	takenErr  error
+	takenDone chan struct{}
 	// watch asks the queue to read the installed SDKs of the environment before the command starts and once it has succeeded,
 	// with the locks held (see TaskView.EnqueueWatched), and around is what it read; the mutex of the task guards it.
 	watch  bool
@@ -150,6 +152,8 @@ type VfoxTask struct {
 	hasExitCode  bool
 	errorMessage string
 	hasError     bool
+	// errorCode names the reason of a failure that has one (see codedError), empty where it has none.
+	errorCode string
 	// finalizer releases a resource the task owns, such as the private copy
 	// of a local plugin file. It runs exactly once, when the task is
 	// announced as finished, cancelled before it ran or when the queue is
@@ -172,7 +176,16 @@ type VfoxTask struct {
 	announced sync.Once
 }
 
-func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, logDir string) *VfoxTask {
+// readsBeforeStart says that the queue reads, with the locks held and before vfox starts, what the command takes away: what an
+// unuse or an alias unset takes (see vfox.VfoxCommand.TakesAway), and, for a use in a project, the project file as it was, which
+// the undo of a plan puts back (see VfoxTask.Taken). A global use replaces what its watched task reads around it instead (see
+// VfoxTask.Around).
+func readsBeforeStart(command vfox.VfoxCommand) bool {
+	return command.TakesAway() || command.Operation == vfox.OperationUse && command.WorkingDirectory != ""
+}
+
+// newTask makes a task of command, which reads what it takes away before it starts where reads is set (see readsBeforeStart).
+func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, logDir string, reads bool) *VfoxTask {
 	if maxLogLines <= 0 {
 		maxLogLines = defaultMaxLogLines
 	}
@@ -185,7 +198,7 @@ func newTask(id int, command vfox.VfoxCommand, maxLogLines, keptLogLines int, lo
 		maxLogLines: maxLogLines, keptLogLines: keptLogLines, logDir: logDir, status: TaskQueued,
 		ctx: ctx, stop: stop, done: make(chan struct{}), takenDone: make(chan struct{}),
 	}
-	if !command.TakesAway() {
+	if !reads {
 		task.takenReady, task.takenKnown = true, true
 		close(task.takenDone)
 	}
@@ -275,6 +288,21 @@ func (t *VfoxTask) Taken() (value TakenValue, ready, known bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.taken, t.takenReady, t.takenKnown
+}
+
+// takenError is why the value that the command takes away could not be read before it started, where the read failed, and nil
+// where it did not or was not made.
+func (t *VfoxTask) takenError() error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.takenErr
+}
+
+// setTakenError keeps why the read of the value failed (see takenError).
+func (t *VfoxTask) setTakenError(err error) {
+	t.mu.Lock()
+	t.takenErr = err
+	t.mu.Unlock()
 }
 
 // resetTaken says that no value was taken, as the command never started. It is
@@ -396,6 +424,14 @@ func (t *VfoxTask) ErrorMessage() (string, bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.errorMessage, t.hasError
+}
+
+// ErrorCode returns the code of the reason of the failure, such as TaskCodeUndoInUse, where the failure has one: a client says the
+// words of the code in its own language, and the message otherwise. It is empty where the task did not fail, or its failure has none.
+func (t *VfoxTask) ErrorCode() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.errorCode
 }
 
 // Log returns the output lines of the process (standard output and error
@@ -525,7 +561,7 @@ func (t *VfoxTask) cancel() (TaskStatus, core.RunningProcess) {
 		t.stop()
 	case TaskRunning:
 		t.status = TaskCancelled
-		t.errorMessage, t.hasError = "", false
+		t.errorMessage, t.hasError, t.errorCode = "", false, ""
 		t.stop()
 		return previous, t.process
 	}
@@ -547,7 +583,7 @@ func (t *VfoxTask) abandon() {
 	}
 	t.process = nil
 	t.status = TaskCancelled
-	t.errorMessage, t.hasError = "", false
+	t.errorMessage, t.hasError, t.errorCode = "", false, ""
 	t.startedAt, t.hasStarted = time.Time{}, false
 	t.finishedAt, t.hasFinished = time.Now(), true
 	// Its log holds the notes of the application at most.
@@ -593,7 +629,7 @@ func (t *VfoxTask) settle(code int) {
 		if message == "" {
 			message = "vfox exited with code " + strconv.Itoa(code)
 		}
-		t.errorMessage, t.hasError = message, true
+		t.errorMessage, t.hasError, t.errorCode = message, true, ""
 	}
 	t.trimKeptLocked()
 	t.finishLogFile(t.status == TaskFailed)
@@ -780,6 +816,11 @@ func (t *VfoxTask) forget() {
 
 // fail moves the task to failed with message, unless it was cancelled.
 func (t *VfoxTask) fail(message string) {
+	t.failCoded(message, "")
+}
+
+// failCoded is fail with the code of the reason, which is empty where the reason has none (see ErrorCode).
+func (t *VfoxTask) failCoded(message, code string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.finishTakenLocked(TakenValue{}, false)
@@ -787,7 +828,7 @@ func (t *VfoxTask) fail(message string) {
 	t.finishedAt, t.hasFinished = time.Now(), true
 	if t.status != TaskCancelled {
 		t.status = TaskFailed
-		t.errorMessage, t.hasError = message, true
+		t.errorMessage, t.hasError, t.errorCode = message, true, code
 	}
 	t.trimKeptLocked()
 	t.finishLogFile(t.status == TaskFailed)
@@ -1100,7 +1141,7 @@ func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer fu
 		}
 		return task
 	}
-	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
+	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir, readsBeforeStart(command))
 	task.lane, task.Environment, task.watch, task.gate = in, in.environment, watch, gate
 	if finalizer != nil {
 		task.finalizer = finalizer
@@ -1122,7 +1163,7 @@ func (q *TaskQueue) enqueueTask(in *lane, command vfox.VfoxCommand, finalizer fu
 // cannot make its command again does.
 func (q *TaskQueue) enqueueFailed(in *lane, command vfox.VfoxCommand, remake Remake, origin *VfoxTask, message string) *VfoxTask {
 	q.mu.Lock()
-	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir)
+	task := newTask(q.nextID, command, q.MaxLogLines, q.KeptLogLines, q.TaskLogDir, readsBeforeStart(command))
 	task.lane, task.Environment, task.remake, task.origin = in, in.environment, remake, origin
 	q.nextID++
 	q.all.PushBack(task)
@@ -1440,12 +1481,13 @@ func (q *TaskQueue) run(task *VfoxTask) {
 	q.mu.Lock()
 	read := task.lane.taken
 	q.mu.Unlock()
-	if task.Command.TakesAway() {
+	if readsBeforeStart(task.Command) {
 		var value TakenValue
 		var readErr error
 		if read != nil {
 			value, readErr = readTaken(task, read)
 		}
+		task.setTakenError(readErr)
 		if readErr == nil && read != nil && task.Status() != TaskCancelled && !q.IsDisposed() {
 			task.setTaken(value, true)
 		} else {
@@ -1466,7 +1508,7 @@ func (q *TaskQueue) run(task *VfoxTask) {
 			return
 		}
 		if err != nil {
-			task.fail(errorMessage(err))
+			task.failCoded(errorMessage(err), errorCode(err))
 			return
 		}
 	}
@@ -1678,6 +1720,15 @@ func errorMessage(err error) string {
 		return vfoxErr.Message
 	}
 	return err.Error()
+}
+
+// errorCode is the code of the reason why a command could not run, where err has one (see codedError), and empty otherwise.
+func errorCode(err error) string {
+	var coded codedError
+	if errors.As(err, &coded) {
+		return coded.code
+	}
+	return ""
 }
 
 func errorString(recovered interface{}) string {

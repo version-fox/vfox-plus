@@ -500,6 +500,9 @@ type Task struct {
 	FinishedAt   string   `json:"finishedAt,omitempty"`
 	ExitCode     *int     `json:"exitCode,omitempty"`
 	ErrorMessage string   `json:"errorMessage,omitempty"`
+	// ErrorCode names the reason of a failure that has one, such as planUndoRunInUse, as the computer gives it (see
+	// mygo/pair/webapi.go): the words of the code are said in the language of the app, and ErrorMessage otherwise.
+	ErrorCode    string   `json:"errorCode,omitempty"`
 	LastLine     string   `json:"lastLine,omitempty"`
 	Log          []string `json:"log"`
 	DroppedLines int      `json:"droppedLines"`

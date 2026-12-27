@@ -291,6 +291,8 @@ vfox 进程运行时另持跨进程文件锁，两个用户的应用、或两个
  "log": ["…"], "droppedLines": 0}
 ```
 
+失败的任务带 `errorMessage`，即 vfox 或电脑所说的话；失败有自己的原因代码时还带 `errorCode`（如 `planUndoRunInUse`，表示撤销因版本仍在使用而没有执行）。客户端按代码用自己的语言说出原因，遇到不认识的代码就显示 `errorMessage`，没有则不显示；比代码更旧的电脑不发 `errorCode`。
+
 在项目文件夹里干活的任务（如 `project` 作用域的 `use` 与 `unuse`）带有 `path`，即该文件夹。`aliasSet` 与 `aliasUnset` 任务还带有 `alias`，即它所指的别名，任务标题会说出它。安装版本第二个副本的任务带 `copyOf`（来源版本），`version` 是副本的名称。
 带 `unlink` 的项目 `use` 任务还会带 `unlink: true`。项目 `use` 成功后任务带 `wrote`：vfox 在项目文件里写下的版本，也就是命令所指名字对应的已安装版本（`22` 记为 `22.21.0`，别名记为它所指的版本）；没读到时省略，旧版电脑不带它。
 
@@ -538,7 +540,7 @@ vfox 得到上传内容的一份副本，放在该环境中 vfox 临时目录下
  "suggestions": ["/home/me/other"]}
 ```
 
-`source` 为 `added`，开发容器的项目为 `container`（不能忘掉）。`error` 说明项目为何读不了。`file` 表示是否有
+`source` 为 `added`，开发容器的项目为 `container`（不能忘掉）。`group` 为持有该项目的分组名称，不在任何分组里则省略；没有分组的旧版电脑同样省略，客户端不显示标签。`error` 说明项目为何读不了。`file` 表示是否有
 `.vfox.toml` 或 `vfox.toml`。`unlink: true` 表示项目文件要求 vfox 不创建该版本的符号链接。没有 `current`（vfox 在该文件夹里生效的版本）的工具即缺失；`fallback` 是要求的版本没有安装时实际生效的版本（如全局版本），没有则省略。`legacy` 为 true 表示这个版本是项目里的版本文件（如 `.nvmrc` 或 `.tool-versions`）要求的、项目文件没有写这个工具：客户端不提供把它从项目中移除。缺失、没有 `candidates`（写法只写了一部分或用别名
 指到的已安装版本）且没有 `refused` 时可以安装。工具可以交给 vfox 时没有 `refused`；插件名或版本是路径时它为 `path`
 （见 [CLI 契约](vfox-cli-contract.md#进程)，vfox 会把它拼进自己的文件夹路径），不是 vfox 接受的名称或版本时为

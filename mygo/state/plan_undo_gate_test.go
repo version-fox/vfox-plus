@@ -318,6 +318,30 @@ func TestAnUninstallationAsksAtItsTurnWhetherTheVersionIsTheGlobalOne(t *testing
 	}
 }
 
+// What is not run says why in a code as well as in English, so that a client that has the words of the reason says them in its
+// own language; the English message stays for a client that does not know the code.
+func TestAnUninstallationThatIsNotRunNamesItsReasonByCode(t *testing.T) {
+	for _, c := range []struct {
+		name, code string
+		since      func(world *planWorld)
+	}{
+		{"it is used since", "planUndoRunInUse", func(world *planWorld) { world.setCurrent("nodejs", "24.11.1") }},
+		{"nothing can be read", "planUndoRunUnread", func(world *planWorld) { world.failLists(true) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			world := installingNodeWorld()
+			_, undo, release := waitingUndo(t, world, state.PlanEntry{Sdk: "nodejs", Version: "24.11.1"})
+			c.since(world)
+			release()
+			ended(t, undo.Tasks)
+			if got := undo.Tasks[0].ErrorCode(); got != c.code {
+				t.Errorf("code %q, want %q", got, c.code)
+			}
+			world.failLists(false)
+		})
+	}
+}
+
 // A plugin that the plan added is not removed while it has a version installed once the turn of that comes, such as one that the
 // person installed since: `vfox remove` takes every version with it.
 func TestARemovalAsksAtItsTurnWhetherThePluginHasAVersion(t *testing.T) {

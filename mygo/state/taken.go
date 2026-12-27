@@ -64,6 +64,16 @@ func (m *EnvModel) TakenBy(ctx context.Context, command vfox.VfoxCommand) (Taken
 			return TakenValue{}, err
 		}
 		return takenInProject(files, command.WorkingDirectory, command.Sdk)
+	case vfox.OperationUse:
+		// A use in a project replaces what its project file asks for (see readsBeforeStart). A global one is read around it.
+		if command.WorkingDirectory == "" {
+			return TakenValue{}, nil
+		}
+		files, _, err := m.Vfox.Machine()
+		if err != nil {
+			return TakenValue{}, err
+		}
+		return takenInProjectOf(files, command.WorkingDirectory, command.Sdk, true)
 	case vfox.OperationAliasUnset:
 		aliases, err := cli.Aliases(command.Sdk)
 		if err != nil {
@@ -86,7 +96,39 @@ func (m *EnvModel) WrittenBy(_ context.Context, command vfox.VfoxCommand) (Taken
 	if err != nil {
 		return TakenValue{}, err
 	}
-	return takenInProject(files, command.WorkingDirectory, command.Sdk)
+	return takenInProjectOf(files, command.WorkingDirectory, command.Sdk, false)
+}
+
+// takenInProjectOf is takenInProject where withToolVersions says so: a use in a project replaces what the folder asks for as
+// the application reads it, which is its .tool-versions where it has no project file (see state/projects.go).
+func takenInProjectOf(files core.Files, folder, sdk string, withToolVersions bool) (TakenValue, error) {
+	taken, err := takenInProject(files, folder, sdk)
+	if err != nil || taken.Version != "" || !withToolVersions || hasProjectFile(files, folder) {
+		return taken, err
+	}
+	content, err := files.ReadFile(files.Join(folder, vfox.ToolVersionsFile), vfox.MaxProjectFile)
+	if errors.Is(err, fs.ErrNotExist) {
+		return TakenValue{}, nil
+	}
+	if err != nil {
+		return TakenValue{}, err
+	}
+	for _, one := range vfox.ParseToolVersions(content) {
+		if strings.EqualFold(one.Sdk, sdk) {
+			return TakenValue{Version: one.Version}, nil
+		}
+	}
+	return TakenValue{}, nil
+}
+
+// hasProjectFile reports whether folder has one of the project files that vfox reads before a .tool-versions.
+func hasProjectFile(files core.Files, folder string) bool {
+	for _, name := range vfox.ProjectFiles {
+		if _, err := files.ReadFile(files.Join(folder, name), vfox.MaxProjectFile); !errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+	return false
 }
 
 // takenInProject reads the version of sdk that the project file of folder asks

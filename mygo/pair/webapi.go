@@ -104,15 +104,18 @@ type TaskDTO struct {
 	Status      string   `json:"status"`
 	Progress    *float64 `json:"progress,omitempty"`
 	// Stage is the stage that vfox said an installation reached.
-	Stage        string   `json:"stage,omitempty"`
-	CreatedAt    string   `json:"createdAt"`
-	StartedAt    string   `json:"startedAt,omitempty"`
-	FinishedAt   string   `json:"finishedAt,omitempty"`
-	ExitCode     *int     `json:"exitCode,omitempty"`
-	ErrorMessage string   `json:"errorMessage,omitempty"`
-	LastLine     string   `json:"lastLine,omitempty"`
-	Log          []string `json:"log"`
-	Dropped      int      `json:"droppedLines"`
+	Stage        string `json:"stage,omitempty"`
+	CreatedAt    string `json:"createdAt"`
+	StartedAt    string `json:"startedAt,omitempty"`
+	FinishedAt   string `json:"finishedAt,omitempty"`
+	ExitCode     *int   `json:"exitCode,omitempty"`
+	ErrorMessage string `json:"errorMessage,omitempty"`
+	// ErrorCode names the reason of a failure that has one, such as planUndoRunInUse: a client says its words in its own language,
+	// and shows ErrorMessage for a code it does not know, or none.
+	ErrorCode string   `json:"errorCode,omitempty"`
+	LastLine  string   `json:"lastLine,omitempty"`
+	Log       []string `json:"log"`
+	Dropped   int      `json:"droppedLines"`
 	// HasFullLog reports whether the failed task kept its complete output on
 	// disk, beyond the tail above; fetch it from GET /api/tasks/<id>/log.
 	HasFullLog bool `json:"hasFullLog,omitempty"`
@@ -157,6 +160,7 @@ func taskDTO(task *state.VfoxTask, tailLines int) TaskDTO {
 	}
 	if message, ok := task.ErrorMessage(); ok {
 		dto.ErrorMessage = message
+		dto.ErrorCode = task.ErrorCode()
 	}
 	if last, ok := task.LastLine(); ok {
 		dto.LastLine = last

@@ -405,6 +405,8 @@ back. A task looks like this:
  "log": ["…"], "droppedLines": 0}
 ```
 
+A failed task has `errorMessage`, what vfox or the computer said, and, where the failure has a reason with a code of its own, `errorCode` (such as `planUndoRunInUse`, a task that an undo did not run because the version is still in use). A client says the words of a code in its own language and shows `errorMessage` for a code that it does not know, or none; a computer that is older than the code sends no `errorCode`.
+
 A task that works in the folder of a project, such as a use or an unuse in the project scope, has
 `path`, that folder. A task of `aliasSet` or `aliasUnset` also has `alias`, the alias that it names, which the
 title of the task says. An install of a second copy of a version has `copyOf`, that version, while `version` is the
@@ -737,7 +739,8 @@ whose own path it then uses; no request names a folder of the machine for the ap
 ```
 
 `source` is `added`, or `container` for the project of a development container, which cannot be forgotten.
-`error` says why a project cannot be read. `file` says whether it has a `.vfox.toml` or a `vfox.toml`. `unlink: true` says the
+`group` is the name of the group that holds the project, left out where it is in none; a client that does not know it shows no tag,
+and a computer from before the groups leaves it out. `error` says why a project cannot be read. `file` says whether it has a `.vfox.toml` or a `vfox.toml`. `unlink: true` says the
 project file asks vfox not to make a symlink for the version. A tool is missing without
 `current`, the version that vfox puts in effect in the folder; `fallback` is the version that is in effect instead of
 `required` where that is not installed, such as the global one, left out where none is. `legacy` is true where a

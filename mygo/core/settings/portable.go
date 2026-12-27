@@ -70,19 +70,27 @@ var portableKeys = []string{
 	"lightweight", "editor", "updateMirror", "searches", "extraEnvironment", "projects", "ignoredFindings", "groups",
 }
 
-// secretName matches the name of an environment variable that holds a secret, which an export leaves out. KEY and PAT (a personal
-// access token) are words of the name, between the underscores that it has: the names KEYBOARD_LAYOUT, PATH and PATHEXT are no secrets.
-var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|COOKIE|SESSION|API_?KEY|ACCESS_?KEY|AUTH|(^|_)(KEY|PAT)($|_))`)
+// secretName matches the name of an environment variable that holds a secret, which an export leaves out. KEY, PAT (a personal
+// access token), PASS, PASSPHRASE and PWD are words of the name, between the underscores that it has: the names KEYBOARD_LAYOUT,
+// PATH, PATHEXT, BYPASS_LIST and OLDPWD are no secrets.
+var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|COOKIE|SESSION|API_?KEY|ACCESS_?KEY|AUTH|(^|_)(KEY|PAT|PASS|PASSPHRASE|PWD)($|_))`)
 
-// addressWithUser matches an address that names a user, with a password or without: scheme://user:password@host. What follows
-// the host (a path, a query) is not looked at, and an @ after one of them is no user.
-var addressWithUser = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://[^/?#\s@]*@`)
+// addressWithUser matches an address that names a user with a password: scheme://user:password@host, where the authority ends at a
+// / ? or #, or, without a scheme, user:password@host, where the host is a host name (letters, digits, hyphens and dots, with a
+// letter in it, so that a version such as 22.21.0 is none), an IPv4 address with a port, or a name with a port (as proxy.example:8080
+// is). The user and the password of the second form have no backslash and the user is at least two characters, so that a Windows
+// path such as C:\vfox\cache\nodejs@22.21.0 or C:/tools/a@b.c (a drive letter first) is no address. The password of the second form
+// may hold / ? and #, but not start with // (that is a scheme, which the first form is about), and it has no white space before the
+// @. What follows the host is not looked at, and an @ after one of them is no user. A name that is none of a host, such as a single
+// word, is no address either.
+var addressWithUser = regexp.MustCompile(`(?i)[a-z][a-z0-9+.\-]*://[^/?#\s@]*@|(^|[\s,;=])[^\s/?#@:\\]{2,}:(?:[^/\s@\\]|/[^/\s@\\])[^\s@\\]*@(?:[a-z0-9.\-]*[a-z][a-z0-9.\-]*(?::[0-9]+)?|[0-9]+(?:\.[0-9]+){3}(?::[0-9]+)?)`)
 
 // IsSecretName reports whether the environment variable name looks like it holds a secret.
 func IsSecretName(name string) bool { return secretName.MatchString(name) }
 
 // IsSecretVariable reports whether the environment variable is one that holds a secret: by its name (IsSecretName), or by its
-// value, which names a user in an address such as http://alice:hunter2@proxy.corp:8080. A variable that no name of a secret says
+// value, which names a user in an address such as http://alice:hunter2@proxy.corp:8080 or alice:hunter2@proxy.corp:8080. A variable
+// that no name of a secret says
 // is one all the same where an address carries the credentials of the person: a proxy, a registry.
 func IsSecretVariable(name, value string) bool {
 	return IsSecretName(name) || addressWithUser.MatchString(value)
