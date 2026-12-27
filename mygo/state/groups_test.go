@@ -115,6 +115,9 @@ func listedProject(t *testing.T, model *state.EnvModel, content string) string {
 	if _, err := model.Projects.Add(folder); err != nil {
 		t.Fatal(err)
 	}
+	// A task of the folder that still runs writes into it while it is removed. This runs before the removal, which was
+	// registered earlier.
+	t.Cleanup(func() { finished(t, model.Tasks.Tasks()...) })
 	return folder
 }
 

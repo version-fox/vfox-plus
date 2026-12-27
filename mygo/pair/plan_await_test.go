@@ -220,6 +220,21 @@ func undoUntil(t *testing.T, call func(method, path, body string) (int, string),
 	}
 }
 
+// settled waits until the tasks of model are over with. A task says that it succeeded before the queue has read what it left
+// installed, which its undo compares with: a test that changes that in between changes what the task is taken to have set.
+func settled(t *testing.T, model *state.EnvModel) {
+	t.Helper()
+	for _, task := range model.Tasks.Tasks() {
+		select {
+		case <-task.Done():
+		case <-time.After(10 * time.Second):
+			t.Fatalf("timed out waiting for %q", task.Command.CommandLine())
+		}
+	}
+	// The end of a task reads the installed SDKs again, which a test that holds the reads must not take for one of its own.
+	<-model.Installed.EnsureLoaded()
+}
+
 func commandsOf(tasks []pair.TaskDTO) []string {
 	var lines []string
 	for _, task := range tasks {
@@ -325,6 +340,7 @@ func TestWebAPlanOfWhichOneTaskSucceededIsTakenBackOnce(t *testing.T) {
 	maven, nodejs := run.Tasks[0].ID, run.Tasks[1].ID
 	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, maven), `"status":"failed"`)
 	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, nodejs), `"status":"succeeded"`)
+	settled(t, model)
 	undo := undoUntil(t, call, run.ID)
 	if !slices.Equal(undo.Undone, []int{nodejs}) || !slices.Equal(commandsOf(undo.Tasks), []string{"vfox use --global nodejs@24.11.1"}) || len(undo.Skipped) != 0 {
 		t.Fatalf("%+v", undo)
@@ -411,6 +427,7 @@ func TestWebTheUndoOfAPlanGoesOnWhereItsClientIsGone(t *testing.T) {
 	session := webSession(t, server)
 	run := runOfPlan(t, calling(t, server, session), pair.PlanEntryDTO{Sdk: "nodejs", Version: "24.11.1", Scope: "global"})
 	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
+	settled(t, model)
 
 	holding.Store(true)
 	asking, leave := context.WithCancel(context.Background())
@@ -475,6 +492,7 @@ func TestWebAPlanLeavesAUseThatWasChangedSinceAsItIs(t *testing.T) {
 		t.Fatalf("%+v", run.Tasks)
 	}
 	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
+	settled(t, model)
 	current.Store("20.19.0")
 	undo := undoUntil(t, call, run.ID)
 	if len(undo.Tasks) != 0 || !slices.Equal(undo.Undone, []int{run.Tasks[0].ID}) || len(undo.Skipped) != 1 {

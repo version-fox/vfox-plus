@@ -104,6 +104,7 @@ func TestWebPlanPreviewsAndAppliesAsOneRun(t *testing.T) {
 	}
 	// The use has succeeded before the run is cancelled: where the cancel comes first, nothing is left to take back below.
 	waitTaskStatus(t, server, session, fmt.Sprintf(`{"id":%d}`, run.Tasks[0].ID), `"status":"succeeded"`)
+	settled(t, model)
 	id, _ := json.Marshal(map[string]string{"id": run.ID})
 	if status, text = call(http.MethodPost, "/api/plan/cancel", string(id)); status != http.StatusCreated || !strings.Contains(text, `"tasks"`) {
 		t.Errorf("cancel: %d %s", status, text)
