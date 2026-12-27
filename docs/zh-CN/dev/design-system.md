@@ -212,8 +212,8 @@ mygo：`mygo/ui/kit/theme.go` 的 `Emph`。
 `TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses` 用系统给 `sans-serif` 和 `monospace` 的字体画这些场景
 （日志里写着跑它的机器上那是哪种字体），`TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` 用系统和桌面拿来排界面的
 字体族里最宽的三个（Verdana、DejaVu Sans、Geneva、Inter 等，由文字引擎量出来；日志里写着每个比 `sans-serif` 宽多少）。两个都取
-最窄窗口的 100 % 和 200 %，以及最宽的窗口。Verdana 是每台 Windows 和每台 Mac 都有的、文字字体里最宽的一个，比 Segoe UI 宽 15 %，
-比 macOS 的系统字体宽 10 %；在这两个系统上，它不在被测试的字体之列时，测试会失败。选择不是“引擎列出的所有字体族里最宽的”：
+最窄窗口的 100 % 和 200 %，以及最宽的窗口。Verdana 是每台 Windows 都有的、文字字体里最宽的一个，比 Segoe UI 宽 15 %，
+在它不在被测试的字体之列的系统上，测试会失败。选择不是“引擎列出的所有字体族里最宽的”：
 那样会选到 Segoe Script、Zapfino 和一个表情字体，没有哪个屏幕是用它们排的。其中最宽的一个也用中文画一遍（360 dp 宽的 100 % 和 200 %，以及 1280 dp 宽），
 屏幕上不是中文的部分，SDK 的名字、版本和路径，用它排，汉字则用系统为它们选的字体。
 
@@ -226,14 +226,13 @@ CI 取的机器因此都被卡在它们自己字体都没有的宽度上。底�
 
 CI 在文字引擎和字体不是 Linux 那一套的地方取普查，每个平台不止一个版本，让布局在那里被验证，而不是假设它成立：在 Windows Server 2025、
 Windows Server 2022 和 ARM 版 Windows 11 上，DirectWrite 给 `sans-serif` 的是 Segoe UI 和 Arial，给 `monospace` 的是 Cascadia Mono、
-Consolas 和 Courier New；在 macOS 26、macOS 15 和 Intel 上的 macOS 15 上，Core Text 给的是系统字体及其等宽版本。这几个平台上都没有
+Consolas 和 Courier New。这几个平台上都没有
 Ubuntu Sans，所以普查本身就是用平台自己的字体画的。Linux 上，任务除了运行器给 `sans-serif` 的 DejaVu Sans（它找出了别的字体没找出的
 一个芯片），还装上桌面用来排文字的字体（Adwaita Sans、Cantarell、Noto Sans、Inter、Open Sans、Roboto、Lato、Liberation Sans、FreeSans）。
 各屏幕在所有这些字体里都满足预算。普查信的是文字引擎量出来的宽度：`TestTheScreensAreWithinTheBudgetsMeasureWhatTheyDraw` 把底栏的标签
 按它用的字重和字号，在默认字体族和最宽的字体族里各画两遍，一遍想多宽就多宽，一遍放进引擎量出的宽度的盒子里；盒子把哪个标签截断了，
 或者量出的宽度不是画出来的宽度，测试就失败：在 CI 取的所有平台上，它没有找到一个被量出宽度的盒子截断的标签。普查按这个宽度、精确到
-0.05 dp 来判定，因为引擎在宽度比文字想要的少任何一点时都会加省略号。普查原先留的 1 dp 余量，漏过了一个只差 0.4 dp 的标签：macOS 上
-Verdana（只有常规和粗体，所以 500 的字重画成粗体）在 360 dp 宽的 200 % 下，底栏里的 *Settings* 画成了 *Settin…*，CI 在三台 Mac 上量到它是 72.26 dp，槽位有 72。
+0.05 dp 来判定，因为引擎在宽度比文字想要的少任何一点时都会加省略号。普查原先留的 1 dp 余量，漏过了一个只差 0.4 dp 的标签。
 
 ## 动效
 

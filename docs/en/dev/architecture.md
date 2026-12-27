@@ -315,8 +315,6 @@ locations that a desktop launcher's `PATH` often lacks:
 - on Linux: `/usr/local/bin`, `/usr/bin`, `~/.local/bin`, `~/bin`,
   `~/.linuxbrew/bin`, `/home/linuxbrew/.linuxbrew/bin` and `/snap/bin`, looking
   for `vfox`;
-- on macOS, such as an [SSH host](environments.md#ssh-hosts): those of Linux and
-  `/opt/homebrew/bin`;
 - on Windows: `%ProgramFiles%/vfox`, `%LOCALAPPDATA%/Programs/vfox`,
   `%LOCALAPPDATA%/Microsoft/WindowsApps`, `~/scoop/shims` and `~/.vfox/bin`,
   looking for `vfox.exe` (`PATH` is split at `;`, and its entries may be quoted).
@@ -606,7 +604,7 @@ flowchart TB
   thread of Go ends only when a goroutine that locked it does), and on Windows it runs in a job that
   ends its processes with the last handle to it (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, in the code
   of `mygo/core/process_windows.go` that holds the processes of the tasks), which the system closes
-  when the application ends. macOS has neither, so there the program ends when the application stops
+  when the application ends. Either way the program ends when the application stops
   it: `App.shutDown` closes the host, and the tunnel with it, on every way to quit that runs it (the
   quit of the window, SIGINT and SIGTERM, which mygo turns into a quit, the end of a session, and
   `os.Exit` after a failure of the window), and not when the application is killed or crashes, or
@@ -711,7 +709,7 @@ wrapper that runs vfox takes with `flock` where the environment has it
 ([Running commands](environments.md#running-commands)).
 
 The lock of a data directory (`core.NewDataDirectoryLock`) is on the directory itself, which Linux
-and macOS lock with flock(2), and on a lock file. Windows locks no folder: there a file of the
+locks with flock(2), and on a lock file. Windows locks no folder: there a file of the
 computer stands for the directory, `%ProgramData%\vfox-plus\locks\<volume>-<index>.lock`, named
 after the serial number of its volume and the index of its file, so that every task of the computer
 takes the same one by every path to the directory, whatever its user may write in or beside it. The
@@ -767,7 +765,7 @@ and GNOME, where the AppIndicator extension of the shell shows it in the panel (
 extension). Others are not supported: KDE Plasma and the desktops whose tray is of the old kind (XEmbed)
 are for the user to leave for GNOME, or to do without the icon, as the application then runs without
 it. The code does not refuse them (on Linux the icon is made wherever a StatusNotifierWatcher is on the
-session bus, and on macOS it is in the menu bar), and nothing of it is tested or promised.
+session bus), and nothing of it is tested or promised.
 Its menu has *Open vfox+* and *Quit vfox+*. It is the way back to the window, and the way to end the
 application, that a process without a window would otherwise lack. The code is `mygo/ui/tray.go`, with
 the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tray_other.go`.
@@ -780,8 +778,7 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   has the ID of the application, by which a desktop keeps the settings it has for the icon. Each
   appearance is a new item under a name of its own on the bus, `org.freedesktop.StatusNotifierItem-PID-N`,
   with a counter. Opening the window gives the name up, so the desktop takes the icon out of its panel and
-  forgets the item; closing the window again makes the next item, under the next name. On Windows and on
-  macOS the ID keeps the place that the user gave the icon, which mygo 0.9.1 honours.
+  forgets the item; closing the window again makes the next item, under the next name. On Windows the ID keeps the place that the user gave the icon, which mygo 0.9.1 honours.
   This is the protocol's way, and it is the one that GNOME Shell handles. The library that the application
   loaded before (libayatana-appindicator3) kept one item for the life of the application. GNOME Shell kept
   the indicator it had for an item that registered again under the same ID, hidden, so the icon stayed out
@@ -789,8 +786,7 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   of the shell's memory each time). `vfxtool e2e-run tray-gnome` checks both.
 - **A seam, like the window.** `desktop.newTray` takes `trayOptions` (the PNG, the tool tip, the
   entries as label and click, and what activation does) and returns a `trayIcon` (`Update`,
-  `Destroy`). `newNativeTray` puts the item on the bus on Linux, and calls `mygo.NewTray` on Windows and
-  macOS. The tests replace it with a recorder (`fakeTray`) that clicks the entries.
+  `Destroy`). `newNativeTray` puts the item on the bus on Linux, and calls `mygo.NewTray` on Windows. The tests replace it with a recorder (`fakeTray`) that clicks the entries.
 - **The menu is the way back.** On Linux the item is a menu (`ItemIsMenu`), so a click on the icon shows
   it, and the panel needs no activation for that. The item also takes `Activate`, which brings the window
   back, for a desktop that calls it on a click instead of showing the menu.

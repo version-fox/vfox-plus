@@ -297,8 +297,7 @@ and `monospace` (its log says which font that is on the machine that runs it), a
 `TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas` in the three widest of the families that systems and
 desktops set their interface in (Verdana, DejaVu Sans, Geneva, Inter and the like, as the text engine measures them; its log
 says how much wider than `sans-serif` each is). Both take the narrowest window at 100 % and 200 %, and the widest. Verdana
-is the widest of the fonts of text that every Windows and every Mac has, 15 % wider than Segoe UI and 10 % wider than the
-system font of macOS, and the test fails on those systems where it is not among the fonts that it tries. The widest of every
+is the widest of the fonts of text that every Windows has, 15 % wider than Segoe UI, and the test fails on those systems where it is not among the fonts that it tries. The widest of every
 family that the engines list is not the choice: that is Segoe Script, Zapfino and an emoji font, which no screen is set in. The
 widest of them is drawn in Chinese, too (360 dp at 100 % and at 200 %, and 1280 dp), where what is not Chinese on a screen, the
 names of the SDKs, the versions and the paths, is set in it, and the Han characters in the font that the system chooses for them.
@@ -313,8 +312,7 @@ font of the machine): by two fifths at every size of text, in 360 dp at 100 %, 1
 were found not to hold.
 CI takes the census where the text engine and the fonts are not those of Linux, and in more than one version of each, so that
 the layout is held in them and not assumed to hold: on Windows Server 2025, Windows Server 2022 and Windows 11 on ARM, where
-DirectWrite has Segoe UI and Arial for `sans-serif` and Cascadia Mono, Consolas and Courier New for `monospace`, and on macOS
-26, macOS 15 and macOS 15 on Intel, where Core Text gives the system font and its monospaced kind. There is no Ubuntu Sans on
+DirectWrite has Segoe UI and Arial for `sans-serif` and Cascadia Mono, Consolas and Courier New for `monospace`. There is no Ubuntu Sans on
 those, so that the census itself is in the font of the platform. On Linux the job installs the fonts that the desktops set
 their text in (Adwaita Sans, Cantarell, Noto Sans, Inter, Open Sans, Roboto, Lato, Liberation Sans and FreeSans) beside DejaVu
 Sans, which the runners give for `sans-serif` and which found a chip that the others did not. The screens are within the
@@ -323,8 +321,7 @@ draws the labels of the navigation bar, at the weights and sizes that it uses, i
 they want and once in a box of the width that the engine measured, and fails when the box cuts one or the width is not the one that
 is drawn: it has found no label, on any platform that CI takes, that a box of the measured width cuts. The census holds a text to that
 width to 0.05 dp, as the engine ends a line with an ellipsis for any width that it has less than the text wants. A dp of slack, which
-the census had, hid a label that was short by 0.4 dp: *Settings* drawn as *Settin…* in the bar on macOS, in Verdana (which has a
-regular and a bold, so that the weight of 500 is drawn as bold) at 200 % in 360 dp, where CI measured it at 72.26 dp on the three Macs, and its slot had 72.
+the census had, hid a label that was short by 0.4 dp.
 
 ## Motion
 

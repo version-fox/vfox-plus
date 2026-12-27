@@ -250,7 +250,6 @@ vfox 配置（代理、仓库、存储目录等）**不是**这些设置的一�
 
 - Linux：`/usr/local/bin`、`/usr/bin`、`~/.local/bin`、`~/bin`、
   `~/.linuxbrew/bin`、`/home/linuxbrew/.linuxbrew/bin` 和 `/snap/bin`，找 `vfox`；
-- macOS（例如 [SSH 主机](environments.md#ssh-主机)）：Linux 的各处以及 `/opt/homebrew/bin`；
 - Windows：`%ProgramFiles%/vfox`、`%LOCALAPPDATA%/Programs/vfox`、
   `%LOCALAPPDATA%/Microsoft/WindowsApps`、`~/scoop/shims` 和 `~/.vfox/bin`，找
   `vfox.exe`（`PATH` 按 `;` 分隔，条目可以带引号）。Windows 的变量名不区分大小写：它把 `PATH` 写作 `Path`。
@@ -444,7 +443,7 @@ flowchart TB
   比应用活得更久的隧道会继续把它的地址转发到 `127.0.0.1` 和那个端口，下一个监听该端口的程序就会被它连到。在 Linux 上，启动它的线程
   结束时内核会向它发 SIGKILL（`Pdeathsig`；由一个守着自己线程的 goroutine 启动程序并等它结束，因为 Go 的线程只有在锁定它的 goroutine
   结束时才会结束），在 Windows 上它运行在一个作业里，该作业在最后一个句柄关闭时结束其中的进程（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，
-  代码在 `mygo/core/process_windows.go`，和容纳任务进程的作业是同一份），应用结束时由系统关闭这个句柄。macOS 两者都没有，那里的程序只在应用
+  代码在 `mygo/core/process_windows.go`，和容纳任务进程的作业是同一份），应用结束时由系统关闭这个句柄。无论哪种，程序都只在应用
   让它结束时才结束：`App.shutDown` 会关闭 host，隧道随之结束，凡是会运行它的退出方式都一样（窗口退出、mygo 当作退出的 SIGINT 与 SIGTERM、
   会话结束、窗口失败后的 `os.Exit`）；应用被强行结束或崩溃，或收到第二个信号（mygo 会立即退出）时则不会。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
@@ -524,7 +523,7 @@ stateDiagram-v2
 再按同样的顺序拿环境内数据目录的锁，后者由运行 vfox 的包装脚本在环境里有 `flock` 时用它拿
 （[运行命令](environments.md#运行命令)）。
 
-数据目录的锁（`core.NewDataDirectoryLock`）加在目录本身上（Linux 与 macOS 用 flock(2)），同时加在一个锁文件上。
+数据目录的锁（`core.NewDataDirectoryLock`）加在目录本身上（Linux 用 flock(2)），同时加在一个锁文件上。
 Windows 不能给目录加锁，改由本机的一个锁文件代替它：`%ProgramData%\vfox-plus\locks\<卷序列号>-<文件索引>.lock`，按目录所在卷的
 序列号和它的文件索引命名，所以本机的每条任务无论经哪个路径到达这个目录、无论其用户能不能在目录里面或旁边写东西，拿的都是
 同一个。本机用户共用这个文件夹：各人都能在里面建文件，也能给别人建的、自己可读的文件加锁。`storage.sdkPath` 的文件夹里
@@ -559,7 +558,7 @@ umask 的影响（`core.SharedLockMode`：所有人可读；能写该目录的�
 应用没有窗口时，由托盘里的一个图标代表它。它在应用测试的两种桌面上受支持：Windows 11，图标在通知区域；
 GNOME，由 Shell 的 AppIndicator 扩展把它显示在面板里（Ubuntu 默认启用这个扩展）。其他桌面不受支持：
 KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或者不用这个图标，没有图标时应用照常运行。
-代码并不拒绝它们（Linux 上会话总线上有 StatusNotifierWatcher 就会创建图标；macOS 则是菜单栏），
+代码并不拒绝它们（Linux 上会话总线上有 StatusNotifierWatcher 就会创建图标），
 但这些都没有测试，也不作承诺。菜单有*打开 vfox+*和*退出 vfox+*。没有窗口的进程原本缺少的两样东西，回到窗口的路和结束应用的路，由它提供。代码在
 `mygo/ui/tray.go`，Linux 的图标在 `mygo/ui/tray_linux.go`，mygo 的图标在 `mygo/ui/tray_other.go`。
 
@@ -568,12 +567,12 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
 - **身份。**Linux 上图标是 StatusNotifierItem 协议的一个条目，由代码自己（用 godbus）放到会话总线上，不通过桌面的库。
   条目带着应用的 ID，桌面凭它保存对这个图标的设置。每次出现都是会话总线上的一个新条目，用一个名字：
   `org.freedesktop.StatusNotifierItem-PID-N`，N 是计数器。打开窗口时放掉这个名字，桌面于是把图标从面板里拿掉并忘记该条目；
-  再次关窗时，下一个名字的新条目出现。Windows 与 macOS 上，ID 保留用户给图标定下的位置（mygo 0.9.1 遵守这一点）。
+  再次关窗时，下一个名字的新条目出现。Windows 上，ID 保留用户给图标定下的位置（mygo 0.9.1 遵守这一点）。
   这是协议的做法，也是 GNOME Shell 能正确处理的做法。应用以前加载的库（libayatana-appindicator3）在应用的整个生命周期里只保留一个条目：
   GNOME Shell 对同一 ID 重新注册的条目保留着原来隐藏的指示器，图标在第一次出现之后就留在面板外，而且每次出现都会留下一个隐藏的指示器
   （每次约 1.6 MB 的 Shell 内存）。`vfxtool e2e-run tray-gnome` 检查这两点。
 - **与窗口一样是一道接缝。**`desktop.newTray` 接收 `trayOptions`（PNG、提示文字、由标签与点击组成的条目、以及激活时做什么），
-  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 在 Linux 上把条目放到总线上，在 Windows 与 macOS 上调用 `mygo.NewTray`；
+  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 在 Linux 上把条目放到总线上，在 Windows 上调用 `mygo.NewTray`；
   测试用一个记录器（`fakeTray`）替换它，并由它点击条目。
 - **回到窗口靠菜单。**Linux 上条目本身就是菜单（`ItemIsMenu`），点击图标即显示菜单，不需要激活。条目也实现了 `Activate`，
   供那些不显示菜单、而是对点击调用 `Activate` 的桌面使用，它同样打开窗口。

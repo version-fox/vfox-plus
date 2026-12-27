@@ -19,11 +19,11 @@
 
 ### SSH 主机
 
-在桌面应用设置的 **SSH 主机**分区或运行环境列表中，用**添加 SSH 主机**添加经 SSH 访问的 Linux 或 macOS 机器。不支持 Windows 机器。
+在桌面应用设置的 **SSH 主机**分区或运行环境列表中，用**添加 SSH 主机**添加经 SSH 访问的 Linux 机器。不支持 Windows 机器。
 
 - **目标**是你 `~/.ssh/config` 里的名字（输入时会提示）、主机名或 `user@host`；名称、端口和身份文件都是可选的。
 - vfox-plus 用电脑上的 OpenSSH 客户端登录，沿用它的密钥、代理和配置。OpenSSH 需要密码、密钥口令或键盘交互式回答（例如验证码）时，桌面应用会显示遮蔽输入的提示；经跳板机（`ProxyJump`）时提示会写明是在问谁。ssh 需要确认（例如是否把密钥加入代理）时给出是/否，需要触摸安全密钥时会提示，触摸后提示自动关闭。从网页或手机发起连接也一样。如果轻量模式下窗口已关闭，应用会重新打开窗口来显示提示；关闭窗口即取消提示。回答只用于本次登录，不会保存，也不会发送到浏览器或手机。
-- 在 Linux 和 macOS 上，只在连接时问一次：vfox-plus 保持一个由各命令共享的连接，直到你退出它或移除主机。连接中断时下一条命令会重新登录；关闭提示后，主机视为未连接，直到你按**连接**。`~/.ssh/config` 里配置了 `ControlPath` 的主机按你的配置共享。Windows 的 OpenSSH 不能共享连接，每条命令都会询问密码或验证码，请使用密钥或代理。早于 8.1 的版本（如 Windows Server 2019 自带的 7.7）根本无法询问：请使用密钥或代理，或升级它。退出 vfox-plus 时，它会结束正在你的主机上运行的命令；需要重新登录才能结束时（例如 Windows 上用密码的主机），命令会继续运行。
+- 在 Linux 上，只在连接时问一次：vfox-plus 保持一个由各命令共享的连接，直到你退出它或移除主机。连接中断时下一条命令会重新登录；关闭提示后，主机视为未连接，直到你按**连接**。`~/.ssh/config` 里配置了 `ControlPath` 的主机按你的配置共享。Windows 的 OpenSSH 不能共享连接，每条命令都会询问密码或验证码，请使用密钥或代理。早于 8.1 的版本（如 Windows Server 2019 自带的 7.7）根本无法询问：请使用密钥或代理，或升级它。退出 vfox-plus 时，它会结束正在你的主机上运行的命令；需要重新登录才能结束时（例如 Windows 上用密码的主机），命令会继续运行。
 - 从网页界面或手机端 App 发起的连接会一直等到你在电脑上回答。
 - 它只信任你接受过的主机密钥，跳板机的也一样：对新主机，先在终端里连接一次，把 ssh 显示的指纹与主机的核对。（你的 ssh 配置允许跳板机接受新密钥时，它会照办，和在终端里一样。）
 - 按**连接**之前不会建立任何连接；连接过的主机一直保持连接，直到你退出 vfox-plus，或它要求重新登录而你关闭了提示。无法连接时，页面会说明原因和做法，并给出可复制的命令。
@@ -46,7 +46,7 @@
 - **在用版本**：画成流域的地图：插件是泉眼，被使用的版本是水潭，项目与全局版本是小岛，由河流相连，可以拖动旋转；也可以切到
   **列表**：有在用版本的插件，以及你的项目和其中每个工具的版本。点节点或行打开对应页面。
 - **终端**：本机的各种 Shell 以及各自是否激活了 vfox：Windows 上有 PowerShell 7、Windows PowerShell、命令提示符、Git Bash、
-  Nushell 与各 WSL 发行版，Linux 与 macOS 上有 Bash、Zsh、fish、Nushell 与 PowerShell。展开一个可看到写入启动文件的那一行
+  Nushell 与各 WSL 发行版，Linux 上有 Bash、Zsh、fish、Nushell 与 PowerShell。展开一个可看到写入启动文件的那一行
   或要运行的命令（带复制按钮），以及阻止激活的原因（如 PowerShell 的执行策略）。**激活**会在你同意后替你写入，并说明改哪个
   文件；Clink 需手动设置。vfox 所在的文件夹不在任何 `PATH` 里时（**安装 vfox** 用的文件夹，在你自己把它加进去之前就不在），
   这一行按完整路径调用 vfox，新终端才找得到它；按名字调用它的那一行（例如早先版本写下的）会让这个 Shell 处于未激活状态，
@@ -69,7 +69,7 @@ vfox+ 只在电脑上判定一次：你在电脑上标的，手机端 App 和浏
 
 从总览的**查看**或工具链的“地球放大镜”图标打开**本机 SDK**页面，它按 SDK 列出电脑上除了 vfox 版本之外的东西：其他工具
 安装的 SDK（nvm、fnm、Volta、SDKMAN!、asdf、mise、pyenv、conda、uv、pnpm、Homebrew、apt 及 LLVM 的 apt 包、Snap、Scoop，
-以及 Windows 与 macOS 的安装程序等，在各插件[档案](../dev/profiles.md#安装位置)所列的位置查找，不运行任何东西），以及插件
+以及 Windows 的安装程序等，在各插件[档案](../dev/profiles.md#安装位置)所列的位置查找，不运行任何东西），以及插件
 找到的安装（`vfox link --detect`，不改动任何东西）。筛选标签可以只看某一来源。
 
 - **链接**把一个安装链接为其插件的版本，文件保留在原处。插件还没添加时，**添加并链接**先添加插件；SDK 标题上的按钮链接它的
@@ -122,7 +122,7 @@ vfox+ 只在电脑上判定一次：你在电脑上标的，手机端 App 和浏
 版本的菜单还能在该版本的环境里运行命令，也就是 `vfox exec` 做的事：
 
 - **复制 vfox exec 命令**复制 `vfox exec nodejs@22.21.0 --`，要运行的命令由你接在后面输入。每个运行环境都有，网页界面也有；手机端 App 没有。桌面端会按该环境的 Shell 的读法给需要引号的版本加引号；网页界面不知道你用的是哪种 Shell，按 Unix 的 Shell 加引号，所以版本里带有 `^` 或 `%`（vfox 接受它们）时，在命令提示符里请自己输入这条命令。
-- **在此环境中打开终端**打开一个终端，它的 Shell 运行在该环境里：Windows 上是命令提示符，macOS 上是“终端”，Linux 上是依次
+- **在此环境中打开终端**打开一个终端，它的 Shell 运行在该环境里：Windows 上是命令提示符，Linux 上是依次
   找到的第一个 `x-terminal-emulator`、GNOME Terminal、Konsole、Xfce Terminal、kitty、Alacritty 或 xterm，Shell 用你的 `$SHELL`。
   只在这台电脑上提供；打不开终端时改为复制命令，并在提示条里说明。
 
@@ -190,13 +190,13 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 插件 [vfox-maven](https://github.com/version-fox/vfox-maven) 与 [vfox-php](https://github.com/version-fox/vfox-php) 的功能同样不止列出版本：桌面应用与网页界面都有，手机端 App 也有：
 
 - **按名称安装。** `latest` 安装最新的稳定版；预发布版按名称安装，如 `4.0.0-rc-7`。PHP 的 `latest` 是最新的发行版，在 Windows 上是它的线程安全构建；`8.4` 这样的版本线，或 `8` 这样的主版本，会安装其中最新的版本。
-- **PHP 的构建。** 在 Linux 和 macOS 上，不带后缀的版本是非线程安全构建，`-zts` 名称指线程安全构建，如 `8.5.12-zts`；`vfox search php` 不列出 `-zts` 构建。在 Windows 上，不带后缀的版本是线程安全构建，`-nts` 指非线程安全构建。
-- **筛选 Chip。** Windows 上 PHP 有一个“构建”筛选，带 TS 与 NTS 两个 Chip。Linux 和 macOS 没有这个筛选。
-- **构建选项。** 在 Linux 和 macOS 上，**选项**页签列出 PEAR、mhash 与 PCRE JIT，各有一个**更改**按钮。PHP 7.4 及以后默认不包含 PEAR，`PHP_WITH_PEAR=yes` 才会构建 `pear` 与 `pecl`；PHP 8.4 及以后默认不包含 mhash 函数，`PHP_WITH_MHASH=yes` 才会构建。两者设置后 configure 都会打印弃用警告。PCRE JIT 默认开启。
+- **PHP 的构建。** 在 Linux 上，不带后缀的版本是非线程安全构建，`-zts` 名称指线程安全构建，如 `8.5.12-zts`；`vfox search php` 不列出 `-zts` 构建。在 Windows 上，不带后缀的版本是线程安全构建，`-nts` 指非线程安全构建。
+- **筛选 Chip。** Windows 上 PHP 有一个“构建”筛选，带 TS 与 NTS 两个 Chip。Linux 没有这个筛选。
+- **构建选项。** 在 Linux 上，**选项**页签列出 PEAR、mhash 与 PCRE JIT，各有一个**更改**按钮。PHP 7.4 及以后默认不包含 PEAR，`PHP_WITH_PEAR=yes` 才会构建 `pear` 与 `pecl`；PHP 8.4 及以后默认不包含 mhash 函数，`PHP_WITH_MHASH=yes` 才会构建。两者设置后 configure 都会打印弃用警告。PCRE JIT 默认开启。
 - **自由文本的选项。** `PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以**选项**页签不提供它们。请在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置；应用会把这一列表传给每条 vfox 命令。
 - **本机已有的安装。** **链接本机已有…**会列出 `M2_HOME` 与 `MAVEN_HOME` 指向的 Maven，以及系统软件包、Homebrew、SDKMAN、asdf、mise、Scoop 与 Chocolatey 装的 Maven；Maven 1 探测不到，请用**选择文件夹…**。PHP 也会列出机器上已有的 PHP。
 - **Java 运行时。** Maven 需要 Java 运行时，但插件不会安装它：把 JDK 放进 `PATH` 或设置 `JAVA_HOME`。Maven 1.1 只能在 JDK 8 上运行。
-- **构建耗时。** 在 Linux 和 macOS 上，PHP 从源码编译，需要一段时间。在 Linux 上，编译前会先检查依赖并列出缺少的软件包，缺少时不会开始编译；在 macOS 上，构建使用 Homebrew 的库，没有安装 Homebrew 时会停止。
+- **构建耗时。** 在 Linux 上，PHP 从源码编译，需要一段时间。在 Linux 上，编译前会先检查依赖并列出缺少的软件包，缺少时不会开始编译。
 - **Windows 运行库。** 在 Windows 上，缺少 Visual C++ 2015-2026 运行库，或运行库比 PHP 构建所需的更旧时，安装会在 Windows 请求授权后将其添加。例如 PHP 8.6 由 Visual Studio 2026 构建，需要比 Visual Studio 2022 自带的更新的运行库。
 
 ### Dart、Kotlin 与 .NET
@@ -205,7 +205,7 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 [vfox-kotlin](https://github.com/version-fox/vfox-kotlin) 与
 [vfox-dotnet](https://github.com/version-fox/vfox-dotnet) 在三个界面里也提供这些功能：
 
-- **Dart 的通道。** `stable`、`dev` 与 `beta` 安装该通道上最新的版本，在安装时解析。同时发布在多个通道上的版本会为每个通道各列一次，所以 `vfox search dart` 可能出现两个相同的版本号，注记里写有通道；**通道**筛选可以选择其一。`latest` 是列表中版本号最大的版本，可能是 dev 构建；最新的稳定版请用 `stable`。插件不安装 arm64 构建，尽管 Dart 的官方归档里有 Linux、macOS 和 Windows 的 arm64 SDK。
+- **Dart 的通道。** `stable`、`dev` 与 `beta` 安装该通道上最新的版本，在安装时解析。同时发布在多个通道上的版本会为每个通道各列一次，所以 `vfox search dart` 可能出现两个相同的版本号，注记里写有通道；**通道**筛选可以选择其一。`latest` 是列表中版本号最大的版本，可能是 dev 构建；最新的稳定版请用 `stable`。插件不安装 arm64 构建，尽管 Dart 的官方归档里有 Linux 和 Windows 的 arm64 SDK。
 - **Kotlin。** 版本要完整写出，如 `2.1.0`；`latest` 是 Kotlin 发布页面上最新的版本。若该页面无法读取，搜索与安装会报出原因，而不会猜测版本。有预编译包的平台会一并安装 Kotlin/Native。`kotlinc` 与 `kotlinc-native` 需要 PATH 上有 Java 17 或更高版本，插件不会安装。
 - **.NET 的名称与变体。** 通道或发行版如 `8`、`8.0` 或 `8.0.34` 会安装 SDK；`-runtime` 与 `-aspnetcore` 安装较小的发行版，**发行版**筛选可以按它们收窄列表。通道与 `latest` 选的是最新稳定版，只有通道里没有稳定版时才选预览版；`11.0.0-rc.3` 这样的完整版本号直接指定预览版。找不到适用于本机平台的匹配版本时，安装会报错并指出该版本，且不安装任何东西。插件会设置 `DOTNET_ROOT` 与 `PATH`；Linux 上的 SDK 还需要 ICU、libssl 与 zlib。
 - **本机已有的安装与变量。** **链接本机已有…**会列出机器上已有的 SDK —— Dart SDK（包括 Flutter 自带的）、来自 SDKMAN、asdf、mise、Homebrew、IDE 自带与 `KOTLIN_HOME` 的 Kotlin 编译器，以及 `DOTNET_ROOT` 与 `DOTNET_HOME` 指向的 .NET SDK。这三个插件不读取变量，也没有旧版版本文件，所以**选项**页签只有说明、可安装的名称与文档。
@@ -221,29 +221,29 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 
 ### Erlang 与 Clang
 
-插件 [vfox-erlang](https://github.com/version-fox/vfox-erlang) 与 [vfox-clang](https://github.com/version-fox/vfox-clang) 在三个界面里也提供这些功能。vfox-erlang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过；Windows arm64 上 Erlang/OTP 29.x 会在下载前被拒绝，因为它没有 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。vfox-clang 在 Linux、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过。
+插件 [vfox-erlang](https://github.com/version-fox/vfox-erlang) 与 [vfox-clang](https://github.com/version-fox/vfox-clang) 在三个界面里也提供这些功能。vfox-erlang 在 Linux 与 Windows（x86-64 与 arm64）上检查过；Windows arm64 上 Erlang/OTP 29.x 会在下载前被拒绝，因为它没有 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。vfox-clang 在 Linux 与 Windows（x86-64 与 arm64）上检查过。
 
 - **预编译的 Erlang/OTP。** 在 Linux 上，**预编译构建**选项选一个 Ubuntu 版本（20.04、22.04 或 24.04），就用它的预编译构建安装 Erlang/OTP，而不从源码编译。此时版本列表是预编译构建，按发行版号列出，如 `29.1.2`；最新的构建因版本而异，在 Ubuntu 20.04 上是 28.4.2。名称 `OTP-29.1.2` 也会安装该发行版的预编译构建。预编译安装按发行版号记录，所以请用 `erlang@29.1.2` 运行它：`vfox exec erlang@OTP-29.1.2` 找不到它，会开始安装它，未设置 `USE_PREBUILT_OTP` 时这是一次源码构建。选项留空则从源码编译，需要很长时间，并需要插件源码编译页面中列出的编译工具。选择了预编译构建时，`latest` 是列表中最新的发行版。搜索缓存按插件保存，与选项无关，所以使用预编译构建前请关闭它，见插件的预编译页面。预编译压缩包在解压前，会按 Bob 的 `builds.txt` 为它列出的 SHA-256 校验，安装会打印 `Verifying checksum`；没有列出 SHA-256 的构建会带着警告安装。
 - **Erlang 的设置。** `OTP_CONFIGURE_ARGS` 把参数传给 configure，如 `--without-javac`；`MAKEFLAGS` 设置 make 的选项，如 `-j8`。请在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置。
 - **文档。** **选项**页签链接到 vfox-erlang 的文档网站（英文与简体中文），以及它的预编译页面、源码编译页面和 README。
 - **Windows。** 在 Windows x86-64 上，`vfox exec erlang@29.1.2 -- erl` 按裸名找不到 `erl`（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。`-- erl.exe` 可以运行它。安装使用官方安装器，插件不校验它，所以会提示未提供校验和。从 1.2.6 起，`erlang@OTP-<版本号>` 也会安装该版本。在 Windows arm64 上，发行版发布 32 位安装器时插件就使用它：`erlang@28.5.0.9` 可以安装，`-- erl.exe` 可以运行。29.x 只发布 64 位安装器，所以在 Windows arm64 上 `erlang@29.1.2` 会在下载前停止，并给出说明（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)；[#49](https://github.com/version-fox/vfox-erlang/issues/49) 提出了这项需求）。
-- **Clang。** `latest` 安装列表中标为 latest 的版本。**Conda 频道**选项选择 pixi 安装 clang 所用的 conda 频道，预设为 prefix.dev 与清华镜像；留空则为 conda-forge。每次安装先下载 pixi，约需 1 至 2 分钟，再从频道下载 clang，在 250 至 850 kB/s 的网络上约需 6 至 14 分钟。在 GitHub 的 macOS 运行器上（网络很快），`latest` 的安装在 Apple 芯片上用了 6 秒，在 Intel 上用了 15 秒，安装的 clang 可以运行。`vfox search clang` 列出 conda-forge 为你的平台发布的版本，所以某些平台上列表较短：Windows arm64 上只有最新版本，macOS arm64 上比 Linux 少两个版本。
+- **Clang。** `latest` 安装列表中标为 latest 的版本。**Conda 频道**选项选择 pixi 安装 clang 所用的 conda 频道，预设为 prefix.dev 与清华镜像；留空则为 conda-forge。每次安装先下载 pixi，约需 1 至 2 分钟，再从频道下载 clang，在 250 至 850 kB/s 的网络上约需 6 至 14 分钟。`vfox search clang` 列出 conda-forge 为你的平台发布的版本，所以某些平台上列表较短：Windows arm64 上只有最新版本。
 - **Windows。** 在 Windows 上，`vfox exec clang@23.1.6 -- clang` 会运行 shell 的 PATH 上的 clang（如果有，例如 LLVM 安装程序装的），而不是 vfox 装的那个；`-- clang.exe` 运行的是 vfox 装的那个（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。从 vfox-clang 0.5.5 起，插件在 Windows arm64 上也能用 pixi 的 arm64 压缩包安装 clang。Windows arm64 上 `vfox search clang` 只列出最新版本。
 - **Clang 的 GitHub 地址。** 插件用 `GITHUB_URL` 获取版本列表与 pixi 的下载。它没有预设，请在*设置 → 环境变量*里把它设为保持 GitHub 路径的镜像。镜像最好也提供每个压缩包旁边的 `.sha256` 文件：没有它时，安装会提示未提供校验和；镜像返回其他错误时，安装会停止。
 - **pixi 的校验和。** Clang 安装时下载的 pixi 压缩包，会在解压之前按 pixi 在旁边发布的 SHA-256 校验。pixi 没有发布时，安装会打印 `WARNING: Checksum is not provided, skip verify...` 并跳过校验；读不到 SHA-256 时，安装停止。
-- **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect clang` 会找出机器上已有的 clang，如 conda、Homebrew 与系统 llvm 目录中的安装，并链接它们，而不再安装一份。在 Linux、macOS 与 Windows 上检查过。在 macOS 上它找到了 Homebrew 的 llvm；在 Windows（x86-64 与 arm64）上它找到了 LLVM 安装程序装的 clang 与 Visual Studio 自带的 clang。不加 `-y` 时不会链接任何东西。
+- **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect clang` 会找出机器上已有的 clang，如 conda、Homebrew 与系统 llvm 目录中的安装，并链接它们，而不再安装一份。在 Linux 与 Windows 上检查过。在 Windows（x86-64 与 arm64）上它找到了 LLVM 安装程序装的 clang 与 Visual Studio 自带的 clang。不加 `-y` 时不会链接任何东西。
 - **家目录。** 源码编译 Erlang/OTP 时，若安装路径含单引号、双引号、美元符号、反引号、空格、制表符或换行符，会在下载之前停止并说明是哪个字符。安装路径位于 `VFOX_HOME` 下；未设置 `VFOX_HOME` 时，位于用户主目录下的 vfox 目录中。把 `VFOX_HOME` 设为不含这些字符的路径后，检查即可通过。预编译构建可以在含空格的路径下安装。
 
 ### Elixir
 
-插件 [vfox-elixir](https://github.com/version-fox/vfox-elixir) 在三个界面里提供这些功能。它在 Linux（x86-64 与 arm64）、macOS（Apple 芯片与 Intel）与 Windows（x86-64 与 arm64）上检查过。在 Windows 上，列表是安装包的列表：`latest` 安装的是 `1.19.5-elixir-otp-28`。安装包能完成，并且与 Erlang/OTP 28 一起可以运行，例如 `vfox exec erlang@28.5.0.9 elixir@1.19.5-elixir-otp-28 -- elixir.bat -v`，输出 `Elixir 1.19.5 (compiled with Erlang/OTP 28)`（x86-64 与 arm64 都检查过）。在 Windows arm64 上，`erlang@29.1.2` 会被拒绝，因为它没有发布 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。
+插件 [vfox-elixir](https://github.com/version-fox/vfox-elixir) 在三个界面里提供这些功能。它在 Linux（x86-64 与 arm64）与 Windows（x86-64 与 arm64）上检查过。在 Windows 上，列表是安装包的列表：`latest` 安装的是 `1.19.5-elixir-otp-28`。安装包能完成，并且与 Erlang/OTP 28 一起可以运行，例如 `vfox exec erlang@28.5.0.9 elixir@1.19.5-elixir-otp-28 -- elixir.bat -v`，输出 `Elixir 1.19.5 (compiled with Erlang/OTP 28)`（x86-64 与 arm64 都检查过）。在 Windows arm64 上，`erlang@29.1.2` 会被拒绝，因为它没有发布 32 位安装器（[vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48)、[#49](https://github.com/version-fox/vfox-erlang/issues/49)）。
 
 - **先装 Erlang/OTP。** Elixir 用 Erlang/OTP 编译，运行时也需要 PATH 上有 `erl`。vfox 不会为 Elixir 安装 Erlang/OTP。源码构建在 PATH 上没有 `erlc` 时，会使用 vfox 已安装的 Erlang/OTP 的 `erlc`。请先用 erlang 插件安装 Erlang/OTP，再与 Elixir 一起运行，例如 `vfox exec erlang@29.1.2 elixir@1.20.5 -- elixir --version`。单独运行 `vfox exec elixir@1.20.5 -- elixir --version` 会以 `exec: erl: not found` 失败。
 - **预编译构建。** 在 Linux 上，**预编译构建**选项用 hex.pm 的预编译构建安装 Elixir，而不从源码编译。构建名称带有它所需的 Erlang/OTP 版本，如 `1.20.5-otp-29`，`vfox search elixir hex` 只列出这样的名称。不带 `-otp-N` 后缀的名称（如 `1.20.5`）不会列出；如果手动输入，安装会打印警告，并且这个构建可能无法用你的 Erlang/OTP 运行。选项不改变 `vfox search elixir`，它列出的是发行版。选项留空则从源码编译：源码构建约需一分钟，`VFOX_HOME` 的路径中不能有空格，也不能有引号、美元符号或 & 这样的 shell 字符；预编译构建不受此限制。
 - **校验和。** 预编译构建会按 hex.pm 的 `builds.txt` 为它发布的 SHA-256 校验。索引中没有 SHA-256 的构建，会带警告安装，并且不做校验。
 - **版本。** `latest` 是列表的第一行：Linux 上是 `1.20-latest`，检查时它运行为 1.20.5。使用预编译构建时，`latest` 会在下载前停止，请输入 `1.20.5-otp-29` 这样的构建名称。请完整写出版本，如 `1.20.5`。源码构建中，`1.16` 这样的部分版本号不是发行版，因为它的标签不存在。
 - **搜索。** 无论选项如何，`vfox search elixir` 都列出发行版；`vfox search elixir hex` 列出预编译构建。插件文档说 vfox 对每次搜索的列表最多保留 12 小时。
-- **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect elixir` 会找出机器上已有的 Elixir 安装，来自 asdf、mise、Homebrew、Scoop、系统目录与 PATH，并链接它们，而不再安装一份。在 Linux 上检查过；在 macOS 与 Windows 上只运行了探测，那里没有其他 Elixir，所以没有找到可链接的安装。
+- **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect elixir` 会找出机器上已有的 Elixir 安装，来自 asdf、mise、Homebrew、Scoop、系统目录与 PATH，并链接它们，而不再安装一份。在 Linux 上检查过；在 Windows 上只运行了探测，那里没有其他 Elixir，所以没有找到可链接的安装。
 - **文档。** **选项**页签链接到 vfox-elixir 的文档网站（英文与简体中文），以及它的 README。
 
 ### etcd、Deno、Groovy、Scala 与 Zig
@@ -259,8 +259,8 @@ Node.js 24，勾选**安装后使用**可一次装好即用。**添加版本**�
 - **Deno。** 列表从 0.36.0 开始，它是 Linux x86-64 上第一个有下载文件的发行版。插件在解压后为 Deno 设置可执行位，所以 0.36.0 可以运行。0.2.3 之前的插件安装的 0.36.0 没有可执行位：请重新安装它。
 - **Zig。** 列表需要 ziglang.org：它无法访问时，整个列表都会失败。machengine.org 是可选的：无法访问时，列表只显示官方发行版，并给出警告。列表中没有的名称会被拒绝，什么也不会安装。ziglang.org 没有发布的 Mach 构建从 pkg.hexops.org 下载，仍会检查它的校验和。
 - **本机已有的安装。** **链接本机已有…**运行的 `vfox link --detect zig` 会找出机器上已有的 Zig 安装，来自 asdf、mise、zvm、Scoop、系统目录与 PATH，并链接它们，而不再安装一份。无法运行的 zig 不会被列出，vfox 管理的安装与 VFOX_HOME 下的任何内容也不会被列出。在 Linux 与 Windows（x86-64 与 arm64）上检查过：Scoop 与 Program Files 中两个 zig 版本的副本被找到，vfox 自己的安装被排除。
-- **etcd。** failpoint 构建由 `BUILD_WITH_FAILPOINT=yes` 开启，它会按所选版本从源码构建，并启用 failpoint。需要 PATH 上有 Git、Go 和 GNU Make，并且比安装发行版耗时更长。在 Linux 与 macOS 上检查过：3.4.32、3.5.12、3.6.0 与 3.7.4 在 x86-64 Linux 上能构建出带 failpoint 的版本；3.5.12 在 arm64 Linux 与两种 Mac 上也能。没有 gofail 目标的发行版（如 3.5.5）会在克隆之前被拒绝，安装时会指出该版本；哪些发行版有 gofail 目标，见插件文档的 failpoint 页面。请用 `GOFAIL_HTTP` 检查结果。只有值 `yes` 会开启该构建：`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。**选项**页签不为它提供开关。从 0.2.5 起，这些拒绝不再打印 Lua 栈追踪（[vfox-etcd #31](https://github.com/version-fox/vfox-etcd/issues/31)）。
-- **Windows 上的 failpoint。** 在 Windows 上不构建 failpoint：安装会说明 `BUILD_WITH_FAILPOINT` 只支持 Linux 与 macOS，然后安装该版本的官方 Windows 构建；它按公布的校验和校验，并且不带 failpoint。
+- **etcd。** failpoint 构建由 `BUILD_WITH_FAILPOINT=yes` 开启，它会按所选版本从源码构建，并启用 failpoint。需要 PATH 上有 Git、Go 和 GNU Make，并且比安装发行版耗时更长。在 Linux 上检查过：3.4.32、3.5.12、3.6.0 与 3.7.4 在 x86-64 Linux 上能构建出带 failpoint 的版本；3.5.12 在 arm64 Linux 上也能。没有 gofail 目标的发行版（如 3.5.5）会在克隆之前被拒绝，安装时会指出该版本；哪些发行版有 gofail 目标，见插件文档的 failpoint 页面。请用 `GOFAIL_HTTP` 检查结果。只有值 `yes` 会开启该构建：`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。**选项**页签不为它提供开关。从 0.2.5 起，这些拒绝不再打印 Lua 栈追踪（[vfox-etcd #31](https://github.com/version-fox/vfox-etcd/issues/31)）。
+- **Windows 上的 failpoint。** 在 Windows 上不构建 failpoint：安装会说明 `BUILD_WITH_FAILPOINT` 只支持 Linux，然后安装该版本的官方 Windows 构建；它按公布的校验和校验，并且不带 failpoint。
 - **Windows。** 在 Windows 上，`vfox exec` 按裸名找不到 `deno`、`etcd` 或 `zig`（[vfox#787](https://github.com/version-fox/vfox/issues/787)）。带 `.exe` 的名称可以运行它们，例如 `vfox exec deno@2.9.8 -- deno.exe --version`。
 - **Windows arm64。** vfox-etcd 没有 Windows arm64 构建：3.5.12、3.6.0 与 3.7.4 只发布 amd64 的 Windows zip。安装会停止，并给出一条消息，指明该平台没有构建并给出发行页面，不打印栈追踪（[vfox-etcd #28](https://github.com/version-fox/vfox-etcd/issues/28)）。Deno 与 Zig 会安装并运行它们的 arm64 构建（以 Deno 2.9.8 与 Zig 0.17.1 检查过），`.exe` 名称同上。Groovy 与 Scala 会安装，并在检查时安装的 Temurin JDK 21 上运行。
 - **文档。** etcd 的**选项**页签链接到 vfox-etcd 的文档网站（英文与简体中文）、它的文档与 README。vfox-deno 与 vfox-groovy 的**选项**页签链接各自的文档（英文与简体中文）以及 README。

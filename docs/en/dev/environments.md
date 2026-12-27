@@ -146,7 +146,7 @@ started to look.
 A person adds machines that the computer reaches over SSH, in the settings of the desktop
 application ([`sshHosts`](architecture.md#settings)): a destination — a name of `~/.ssh/config`, a
 host or `user@host` —, a name (by default the host of the destination), and optionally a port and an
-identity file. Linux and macOS hosts are supported; Windows and other systems are not. Only the
+identity file. Linux hosts are supported; Windows and other systems are not. Only the
 computer adds, edits and removes them: the [web interface and the phone app](remote-protocol.md#environments)
 list them and connect to them. The dialog that adds one suggests the names of the `Host` lines of
 `~/.ssh/config` and the files that it includes, without the patterns and negations
@@ -239,7 +239,7 @@ the computer and what ssh said (`env.SSHError`):
 | `unknownHostKey` | the key of the host is not known yet | to connect once in a terminal to check and accept it |
 | `changedHostKey` | the key changed, or was revoked | to verify it, as someone may be in the way |
 | `unreachable` | there is no connection, or it broke | to check the address, the network and the SSH server |
-| `unsupported` | the host runs neither Linux nor macOS | which systems are supported |
+| `unsupported` | the host does not run Linux | which systems are supported |
 | `noClient` | the computer has no ssh | to install the OpenSSH client |
 | `failed` | ssh failed otherwise | what ssh said |
 
@@ -248,7 +248,7 @@ fails there is followed by `cmd /c ver`, which says that it is Windows.
 
 ### Sharing a connection
 
-On Linux and macOS the commands of a connected host share one connection, as OpenSSH shares one with
+On Linux the commands of a connected host share one connection, as OpenSSH shares one with
 `ControlMaster`, so that a host that asks for a password or a code is asked once, not before every
 command. The application holds it with an `ssh` of its own
 (`-o ControlMaster=yes -o ControlPersist=no -o ControlPath=<socket>`) that runs `cat` on the host
@@ -281,9 +281,8 @@ computer, WSL and containers, and up to two minutes for SSH so a person can answ
 prompt:
 
 1. A script prints the system and the machine (`uname`), the entry of the user in the password
-   database and the environment of a process (`/proc/self/environ`, or, where there is none, as on
-   macOS, the variables that `awk` sees). The system has to be Linux, macOS or FreeBSD, and Linux or
-   macOS over SSH. `HOME` and `SHELL` come from the password database when the environment lacks
+   database and the environment of a process (`/proc/self/environ`, or, where there is none, the variables
+   that `awk` sees). The system has to be Linux or FreeBSD, and Linux over SSH. `HOME` and `SHELL` come from the password database when the environment lacks
    them.
 2. vfox is looked for where [vfox is located](architecture.md#locating-vfox) on the computer, with
    the `PATH` of the environment. A person can set the path of vfox of each environment instead.
@@ -318,7 +317,7 @@ The wrapper, a script of one line that never changes:
    with the `sh` of the environment as it was before its variables were changed, which holds the
    locks of the data directories of vfox inside, as the task queue takes those of the computer
    (see [Settings and tasks](#settings-and-tasks)), where the environment has `flock` (that of
-   util-linux or of BusyBox; macOS has none). Those are the folder of vfox in the home
+   util-linux or of BusyBox). Those are the folder of vfox in the home
    (`~/.version-fox` where it is there, else `~/.vfox`), `VFOX_HOME` and the folder that `vfox
    config storage.sdkPath` says, each once and only where it is there, in the order of what they
    are, their inode and then their device, as on the computer. The shell first locks, for each, the
@@ -415,11 +414,11 @@ An SSH host suggests no folders of projects, and its shells start as login shell
   its environment next to the settings as well, `tasks.lock` for the computer and `tasks-<hash>.lock`
   for another, which is all that a vfox+ from before the locks of the data directories takes: a task
   of the computer takes it after the locks of the data directories, and one of another environment
-  before them. An environment without `flock`, such as a host of macOS, has that lock only, which
+  before them. An environment without `flock` has that lock only, which
   holds for one settings folder: there, a task waits for no task of another settings folder, nor of
   the computer, that changes the same data directory. A lock holds within one system: a folder that
   two systems share through a file share, such as a drive of Windows that a distribution of WSL
-  mounts, or a folder of macOS or Windows that a container of Docker Desktop mounts, is not locked
+  mounts, or a folder of Windows that a container of Docker Desktop mounts, is not locked
   between them. Two machines that share a folder over a network file system such as NFS wait for
   each other by the lock files, which its server holds: those inside the folders of vfox, and that
   beside the folder of `storage.sdkPath`, where the folder that holds it is shared too (see
@@ -450,7 +449,7 @@ does, and is cancelled, as is a command whose processes ignore the signal:
 - with WSL, on Windows:
   `VFOX_PLUS_TEST_WSL_DISTRIBUTION=<name> go test -run TestDistributionsOfWSL -v ./core/env/`, for a
   distribution made for the test, with vfox at `/usr/local/bin/vfox`, which the test terminates.
-- with an OpenSSH server on this machine, on Linux and macOS:
+- with an OpenSSH server on this machine, on Linux:
   `VFOX_PLUS_TEST_SSH_HOSTS=<user@127.0.0.1,…> VFOX_PLUS_TEST_SSH_PORT=<port> VFOX_PLUS_TEST_SSH_KEY=<key>
   VFOX_PLUS_TEST_SSH_KNOWN_HOSTS=<file> go test -run TestSSHHosts -v ./core/env/`, for hosts made for
   the test, with vfox on their `PATH`; optional `VFOX_PLUS_TEST_SSH_PASSWORD_HOST` and
@@ -465,8 +464,7 @@ on Linux; distributions imported from the root file system of Alpine on Windows 
 test of WSL runs a second time in the context of the installed [MSIX package](packaging-windows.md), as
 the application runs on Windows; and, on Linux, an SSH server of its own on localhost, with a user for
 each of Bash, fish and tcsh as its login shell, whose startup files print before every command, plus
-users that require a password and a key followed by a password. On macOS, an SSH server of its own
-signs in the user of the runner. The tests of `core/env`, with the sign-ins to the servers of the
-tests, run on Linux, macOS and Windows (x64 and ARM), on Windows with the OpenSSH client of Windows
+users that require a password and a key followed by a password. An SSH server of its own signs in the user of the runner. The tests of `core/env`, with the sign-ins to the servers of the
+tests, run on Linux and Windows (x64 and ARM), on Windows with the OpenSSH client of Windows
 and with that of Git (`VFOX_PLUS_TEST_SSH_CLIENT=ssh.exe` in Git Bash). On Linux they also run with the
 OpenSSH 8.2 of Ubuntu 20.04, in a container with a terminal (`script`).

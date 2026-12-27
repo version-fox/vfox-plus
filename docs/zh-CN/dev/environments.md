@@ -95,7 +95,7 @@ flowchart LR
 
 ## SSH 主机
 
-用户在桌面应用的设置中添加电脑经 SSH 访问的机器（[`sshHosts`](architecture.md#设置)）：目标（`~/.ssh/config` 里的名字、主机名或 `user@host`）、名称（默认取目标中的主机名），以及可选的端口和身份文件。支持 Linux 和 macOS 主机，不支持 Windows 等其他系统。只有电脑上能添加、编辑和移除主机，[网页端和手机端应用](remote-protocol.md#运行环境)只能列出并连接它们。添加主机的对话框会推荐 `~/.ssh/config` 及其 `Include` 的文件中 `Host` 行里的名字，不含通配符和否定模式（`env.SSHConfigAliases`）；不读取系统的配置。
+用户在桌面应用的设置中添加电脑经 SSH 访问的机器（[`sshHosts`](architecture.md#设置)）：目标（`~/.ssh/config` 里的名字、主机名或 `user@host`）、名称（默认取目标中的主机名），以及可选的端口和身份文件。支持 Linux 主机，不支持 Windows 等其他系统。只有电脑上能添加、编辑和移除主机，[网页端和手机端应用](remote-protocol.md#运行环境)只能列出并连接它们。添加主机的对话框会推荐 `~/.ssh/config` 及其 `Include` 的文件中 `Host` 行里的名字，不含通配符和否定模式（`env.SSHConfigAliases`）；不读取系统的配置。
 
 发现不会查找 SSH 主机，用户要求（*连接*）之前不会连接任何主机，在此之前主机处于 `stopped` 状态。连接过的主机一直保持连接直到应用退出，改名后也一样，除非它拒绝让应用重新登录（见[共享连接](#共享连接)）。移除主机或改动它的目标、端口或身份文件会忘掉这个连接（`env.ErrForgotten`）；移除主机时它的设置也一并删除。
 
@@ -130,7 +130,7 @@ ssh -T -x -a -o BatchMode=no -o ConnectTimeout=10 -o ServerAliveInterval=15
 | `unknownHostKey` | 主机密钥尚未知 | 在终端里连接一次，核对并接受它 |
 | `changedHostKey` | 密钥已变更或被吊销 | 核实它：可能有人在中间截获 |
 | `unreachable` | 无法建立连接，或连接中断 | 检查地址、网络和 SSH 服务器 |
-| `unsupported` | 主机运行的不是 Linux 或 macOS | 支持哪些系统 |
+| `unsupported` | 主机运行的不是 Linux | 支持哪些系统 |
 | `noClient` | 电脑上没有 ssh | 安装 OpenSSH 客户端 |
 | `failed` | ssh 以其他方式失败 | ssh 的原话 |
 
@@ -138,7 +138,7 @@ Windows 服务器用 `cmd` 或 PowerShell 运行命令，它们没有 `sh`；在
 
 ### 共享连接
 
-在 Linux 和 macOS 上，已连接主机的命令共享一个连接，即 OpenSSH 的 `ControlMaster` 共享方式，所以要求密码或验证码的主机只问一次，而不是每条命令都问。应用用自己的一个 `ssh`（`-o ControlMaster=yes -o ControlPersist=no -o ControlPath=<套接字>`）持有这个连接，它在主机上运行 `cat` 并保持其输入打开：应用结束时（无论怎样结束）它随之结束，不会有已登录的连接比应用活得更久。每条命令以 `-o ControlMaster=no` 使用它。套接字放在一个新建的、仅用户可访问的目录里：路径足够短时在 `XDG_RUNTIME_DIR` 中，否则在 `/tmp`；目录随连接一起删除。
+在 Linux 上，已连接主机的命令共享一个连接，即 OpenSSH 的 `ControlMaster` 共享方式，所以要求密码或验证码的主机只问一次，而不是每条命令都问。应用用自己的一个 `ssh`（`-o ControlMaster=yes -o ControlPersist=no -o ControlPath=<套接字>`）持有这个连接，它在主机上运行 `cat` 并保持其输入打开：应用结束时（无论怎样结束）它随之结束，不会有已登录的连接比应用活得更久。每条命令以 `-o ControlMaster=no` 使用它。套接字放在一个新建的、仅用户可访问的目录里：路径足够短时在 `XDG_RUNTIME_DIR` 中，否则在 `/tmp`；目录随连接一起删除。
 
 - 打开之前，应用用 `ssh -G` 查询主机的配置：配置了自己 `ControlPath` 的主机按配置共享，应用不另作处理。
 - 由一条命令打开连接，同时需要它的命令等待，所以只问一次。丢失的连接（例如网络中断，由 `ServerAliveInterval` 发现）在下一条命令时重新打开。此时主机拒绝登录或提示无人回答的话，主机不再算已连接，用户重新连接之前不会再询问。
@@ -151,7 +151,7 @@ Windows 服务器用 `cmd` 或 PowerShell 运行命令，它们没有 `sh`；在
 
 `Environment.Connect` 查看运行中的环境，不做改动：电脑、WSL 与容器最长 30 秒；SSH 最长两分钟，以便用户回答认证提示：
 
-1. 一段脚本打印系统和机器类型（`uname`）、用户在密码数据库中的条目，以及进程的环境变量（`/proc/self/environ`；没有它时，如 macOS，取 `awk` 看到的变量）。系统须为 Linux、macOS 或 FreeBSD，经 SSH 时须为 Linux 或 macOS。环境变量里缺少 `HOME` 和 `SHELL` 时取自密码数据库。
+1. 一段脚本打印系统和机器类型（`uname`）、用户在密码数据库中的条目，以及进程的环境变量（`/proc/self/environ`；没有它时，取 `awk` 看到的变量）。系统须为 Linux 或 FreeBSD，经 SSH 时须为 Linux。环境变量里缺少 `HOME` 和 `SHELL` 时取自密码数据库。
 2. 按[在电脑上查找 vfox](architecture.md#查找-vfox) 的位置查找 vfox，使用该环境的 `PATH`。用户也可以为每个环境单独指定 vfox 路径。
 
 结果是 `env.Connection`：平台（决定使用[插件配置档案](profiles.md)的哪些部分）、该环境的进程运行器和文件接口、环境变量、vfox、工作目录，以及电脑上的路径与它内部路径的对应关系。
@@ -173,7 +173,7 @@ sh -c '<包装脚本>' vfox-plus <目录> <yes|no> <程序> <参数>…
    使目标程序成为自己的会话和进程组的组长，它启动的一切都在这个进程组里；
 5. 运行任务的 vfox 时，目标程序是一个 shell：`sh -c '<持锁脚本>' vfox-plus <vfox> <参数>…`，用的是改环境变量之前环境里的 `sh`。
    它像任务队列为电脑加锁那样（见[设置与任务](#设置与任务)），在环境内锁住 vfox 的各数据目录，前提是环境里有
-   `flock`（util-linux 或 BusyBox 的；macOS 没有）。数据目录是主目录下 vfox 的文件夹（有 `~/.version-fox` 时是它，
+   `flock`（util-linux 或 BusyBox 的）。数据目录是主目录下 vfox 的文件夹（有 `~/.version-fox` 时是它，
    否则是 `~/.vfox`）、`VFOX_HOME`，以及 `vfox config storage.sdkPath` 给出的文件夹，每个只锁一次、只锁存在的，
    顺序与电脑上一样，按目录本身的 inode、再按设备号。shell 先依次用 `flock` 锁住每个目录本身，并在 vfox 自己的文件夹
    里面锁 `.vfox-plus.lock`（`storage.sdkPath` 的文件夹里绝不创建）；再按同一顺序锁目录旁边的文件
@@ -213,7 +213,7 @@ SSH 主机不推荐项目文件夹，它的 shell 以登录 shell 启动。
 ## 设置与任务
 
 - 电脑本身的设置位置不变（`vfoxExecutable`、`extraEnvironment`）；其他环境的设置按 ID 放在 `environments` 下，没有任何设置的环境没有条目。插件配置档案列出的变量设置到当前显示的环境上。主题、语言、更新镜像和各搜索的选项属于整个应用。
-- 每个运行环境内任务一次执行一个，不同环境之间并行，因为各自有独立的数据目录。跨进程时，每条任务对其命令可能改动的每个 vfox 数据目录（主目录下 vfox 的文件夹、`VFOX_HOME` 和 `storage.sdkPath` 的文件夹；锁的具体形式见[架构](architecture.md#窗口与轻量模式)）各持有一把锁，这样共用一个数据目录的都会轮流执行：两个用户或两个设置文件夹的应用，以及换个方式看到的这台电脑本身，例如 SSH 主机就是这台电脑，或容器挂载了它的 `~/.vfox`。电脑本身的任务在启动 vfox 之前拿这些锁（见[架构](architecture.md#窗口与轻量模式)），其他环境的任务则在环境内由[包装脚本](#运行命令)用 `flock` 拿。每条任务还持有所在环境在设置文件旁的锁，电脑本身是 `tasks.lock`，其他环境是 `tasks-<哈希>.lock`；数据目录加锁之前的 vfox+ 只拿这一把：电脑本身的任务在数据目录的锁之后拿它，其他环境的任务在那些锁之前拿它。没有 `flock` 的环境（如 macOS 主机）只有这一把锁，它只对一个设置文件夹有效：在那里，任务不会等待另一个设置文件夹的任务、也不会等待电脑本身改动同一数据目录的任务。锁只在同一个系统内有效：两个系统经文件共享共用的文件夹，例如 WSL 发行版挂载的 Windows 驱动器，或 Docker Desktop 的容器挂载的 macOS、Windows 文件夹，在两个系统之间不加锁。两台机器经 NFS 之类的网络文件系统共用文件夹时，靠由服务器执行的锁文件互相等待：vfox 自己文件夹里面的那些，以及 `storage.sdkPath` 文件夹旁边的那个（父目录也在共享上时；见[架构](architecture.md#窗口与轻量模式)）。
+- 每个运行环境内任务一次执行一个，不同环境之间并行，因为各自有独立的数据目录。跨进程时，每条任务对其命令可能改动的每个 vfox 数据目录（主目录下 vfox 的文件夹、`VFOX_HOME` 和 `storage.sdkPath` 的文件夹；锁的具体形式见[架构](architecture.md#窗口与轻量模式)）各持有一把锁，这样共用一个数据目录的都会轮流执行：两个用户或两个设置文件夹的应用，以及换个方式看到的这台电脑本身，例如 SSH 主机就是这台电脑，或容器挂载了它的 `~/.vfox`。电脑本身的任务在启动 vfox 之前拿这些锁（见[架构](architecture.md#窗口与轻量模式)），其他环境的任务则在环境内由[包装脚本](#运行命令)用 `flock` 拿。每条任务还持有所在环境在设置文件旁的锁，电脑本身是 `tasks.lock`，其他环境是 `tasks-<哈希>.lock`；数据目录加锁之前的 vfox+ 只拿这一把：电脑本身的任务在数据目录的锁之后拿它，其他环境的任务在那些锁之前拿它。没有 `flock` 的环境只有这一把锁，它只对一个设置文件夹有效：在那里，任务不会等待另一个设置文件夹的任务、也不会等待电脑本身改动同一数据目录的任务。锁只在同一个系统内有效：两个系统经文件共享共用的文件夹，例如 WSL 发行版挂载的 Windows 驱动器，或 Docker Desktop 的容器挂载的 Windows 文件夹，在两个系统之间不加锁。两台机器经 NFS 之类的网络文件系统共用文件夹时，靠由服务器执行的锁文件互相等待：vfox 自己文件夹里面的那些，以及 `storage.sdkPath` 文件夹旁边的那个（父目录也在共享上时；见[架构](architecture.md#窗口与轻量模式)）。
 - 任务记录所属环境，任务列表显示所有环境的任务。
 
 ## 测试
@@ -222,6 +222,6 @@ SSH 主机不推荐项目文件夹，它的 shell 以登录 shell 启动。
 
 - Docker（Linux 上）：`VFOX_PLUS_TEST_DOCKER_VFOX=<Linux 版 vfox 1.1.1> go test -run TestDevelopmentContainersOfDocker -v ./core/env/`。为 `VFOX_PLUS_TEST_DOCKER_IMAGES` 中的每个镜像（默认是 `mygo/versions.env` 的 `ALPINE_IMAGE` 与 `DEBIAN_IMAGE`，CI 也用它们测试）创建一个带 `dev.vfox.vfox-plus.test` 标签的容器，测试后删除。
 - WSL（Windows 上）：`VFOX_PLUS_TEST_WSL_DISTRIBUTION=<名称> go test -run TestDistributionsOfWSL -v ./core/env/`，需要一个专为测试准备、在 `/usr/local/bin/vfox` 装有 vfox 的发行版，测试会终止它。
-- 本机的 OpenSSH 服务器（Linux 与 macOS 上）：`VFOX_PLUS_TEST_SSH_HOSTS=<user@127.0.0.1,…> VFOX_PLUS_TEST_SSH_PORT=<端口> VFOX_PLUS_TEST_SSH_KEY=<密钥> VFOX_PLUS_TEST_SSH_KNOWN_HOSTS=<文件> go test -run TestSSHHosts -v ./core/env/`，需要专为测试准备、`PATH` 上有 vfox 的主机；可选的 `VFOX_PLUS_TEST_SSH_PASSWORD_HOST` 与 `VFOX_PLUS_TEST_SSH_MFA_HOST` 再测试仅密码登录和“公钥+密码”。`VFOX_PLUS_TEST_SSH_PASSWORD` 是测试密码；这些主机的命令必须共享一个只询问一次的连接，被拒绝的提示也只问一次。测试只读取它自己写的 ssh 配置，还会区分未知/已变更主机密钥、认证失败和关闭的端口。
+- 本机的 OpenSSH 服务器（Linux 上）：`VFOX_PLUS_TEST_SSH_HOSTS=<user@127.0.0.1,…> VFOX_PLUS_TEST_SSH_PORT=<端口> VFOX_PLUS_TEST_SSH_KEY=<密钥> VFOX_PLUS_TEST_SSH_KNOWN_HOSTS=<文件> go test -run TestSSHHosts -v ./core/env/`，需要专为测试准备、`PATH` 上有 vfox 的主机；可选的 `VFOX_PLUS_TEST_SSH_PASSWORD_HOST` 与 `VFOX_PLUS_TEST_SSH_MFA_HOST` 再测试仅密码登录和“公钥+密码”。`VFOX_PLUS_TEST_SSH_PASSWORD` 是测试密码；这些主机的命令必须共享一个只询问一次的连接，被拒绝的提示也只问一次。测试只读取它自己写的 ssh 配置，还会区分未知/已变更主机密钥、认证失败和关闭的端口。
 
-CI 三项都运行（[`mygo.yml`](../../../.github/workflows/mygo.yml)）：Linux 上用 Alpine 和 Debian 容器；Windows Server 2025 上用 Alpine 根文件系统导入的发行版，WSL 测试还会在已安装的 [MSIX 包](packaging-windows.md)上下文中再跑一遍，与应用在 Windows 上的运行方式一样；在 Linux 上还启动一个只监听 localhost 的 SSH 服务器，分别为以 Bash、fish 和 tcsh 为登录 shell的用户（它们的启动文件在每条命令前打印内容），以及只用密码登录、需要公钥和密码两步认证的用户。macOS 上另启动一个 SSH 服务器，让运行器的用户登录。`core/env` 的测试（含登录测试服务器的那些）在 Linux、macOS 和 Windows（x64 与 ARM）上运行，Windows 上分别用 Windows 自带的 OpenSSH 客户端和 Git 的 `ssh`（在 Git Bash 里设 `VFOX_PLUS_TEST_SSH_CLIENT=ssh.exe`）。Linux 上还在一个带终端（`script`）的 Ubuntu 20.04 容器里，用它的 OpenSSH 8.2 跑一遍。
+CI 三项都运行（[`mygo.yml`](../../../.github/workflows/mygo.yml)）：Linux 上用 Alpine 和 Debian 容器；Windows Server 2025 上用 Alpine 根文件系统导入的发行版，WSL 测试还会在已安装的 [MSIX 包](packaging-windows.md)上下文中再跑一遍，与应用在 Windows 上的运行方式一样；在 Linux 上还启动一个只监听 localhost 的 SSH 服务器，分别为以 Bash、fish 和 tcsh 为登录 shell的用户（它们的启动文件在每条命令前打印内容），以及只用密码登录、需要公钥和密码两步认证的用户。另启动一个 SSH 服务器，让运行器的用户登录。`core/env` 的测试（含登录测试服务器的那些）在 Linux 和 Windows（x64 与 ARM）上运行，Windows 上分别用 Windows 自带的 OpenSSH 客户端和 Git 的 `ssh`（在 Git Bash 里设 `VFOX_PLUS_TEST_SSH_CLIENT=ssh.exe`）。Linux 上还在一个带终端（`script`）的 Ubuntu 20.04 容器里，用它的 OpenSSH 8.2 跑一遍。

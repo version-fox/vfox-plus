@@ -37,7 +37,7 @@ tasks.
 
 ### SSH hosts
 
-Add a Linux or macOS machine that you reach over SSH with **Add SSH host**, in the
+Add a Linux machine that you reach over SSH with **Add SSH host**, in the
 **SSH hosts** section of the settings of the desktop application or in its list of
 environments. Windows machines are not supported.
 
@@ -53,7 +53,7 @@ environments. Windows machines are not supported.
   window was closed in lightweight mode, vfox+ opens it to show the prompt, and
   closing the window cancels it. The answer is used only for that sign-in; vfox+
   never saves it or sends it to the browser or phone.
-- On Linux and macOS you are asked once when you connect: vfox-plus keeps one
+- On Linux you are asked once when you connect: vfox-plus keeps one
   connection, which its commands share, until you quit it or remove the host. If it
   breaks, the next command signs in again; close the prompt, and the host counts as
   not connected until you press **Connect**. A host whose `~/.ssh/config` has a
@@ -101,7 +101,7 @@ environments. Windows machines are not supported.
   each of their tools. A press on a node or a row opens it.
 - **Terminals**: the shells of the computer, such as PowerShell 7, Windows PowerShell, Command Prompt, Git
   Bash, Nushell and the distributions of WSL on Windows, and Bash, Zsh, fish, Nushell and PowerShell on
-  Linux and macOS, with whether vfox is activated in each. Open one for the line to add to its startup file,
+  Linux, with whether vfox is activated in each. Open one for the line to add to its startup file,
   or the command to run, with a copy button, and for what keeps vfox from it, such as the execution policy
   of PowerShell. **Activate** writes it for you once you agree, naming the file that changes; Clink is set up
   by hand. Where the folder of vfox is on no `PATH` (the folder that **Install vfox** uses is on none until you add it),
@@ -132,7 +132,7 @@ the marks are kept when the application closes.
 **SDKs on this computer**, which **View** on the overview and the globe-and-magnifier icon of the toolchain
 open, lists by SDK what the computer has besides the versions of vfox: the installs that other tools made, such
 as nvm, fnm, Volta, SDKMAN!, asdf, mise, pyenv, conda, uv, pnpm, Homebrew, apt (and LLVM's apt packages), Snap,
-Scoop and the installers of Windows and macOS, found in the places that each plugin's
+Scoop and the installers of Windows, found in the places that each plugin's
 [profile](../dev/profiles.md#installs) names without running anything, and what your plugins find
 (`vfox link --detect`, which changes nothing). Chips filter the list by what installed them.
 
@@ -224,8 +224,7 @@ The menu of a version also runs a command in the environment of that version, wh
   version that needs them as the shell of the environment reads them; the web interface cannot tell which shell yours
   is and quotes for a shell of Unix, so for a version that holds `^` or `%`, which vfox takes, type the command yourself in
   Command Prompt.
-- **Open terminal here** opens a terminal whose shell runs in that environment: Command Prompt on Windows, Terminal on
-  macOS, and on Linux the first terminal that it finds of `x-terminal-emulator`, GNOME Terminal, Konsole, Xfce Terminal, kitty,
+- **Open terminal here** opens a terminal whose shell runs in that environment: Command Prompt on Windows, and on Linux the first terminal that it finds of `x-terminal-emulator`, GNOME Terminal, Konsole, Xfce Terminal, kitty,
   Alacritty and xterm, with your `$SHELL`. It is offered for the computer only; where no terminal opens, the command is
   copied instead, and the message says so.
 
@@ -334,13 +333,12 @@ too:
   by its name, such as `4.0.0-rc-7`. For PHP, `latest` is the newest release, which on
   Windows is the thread-safe build, and a line such as `8.4`, or a major such as `8`,
   installs its newest release.
-- **PHP builds.** On Linux and macOS a plain version is the non-thread-safe build; `-zts` names the
+- **PHP builds.** On Linux a plain version is the non-thread-safe build; `-zts` names the
   thread-safe one, as in
   `8.5.12-zts`, and `vfox search php` does not list `-zts` builds. On Windows a plain
   version is the thread-safe build, and `-nts` names the non-thread-safe one.
-- **Filter chips.** On Windows, PHP has a **Build** filter with the chips TS and NTS. Linux
-  and macOS have no such filter.
-- **Build options.** On Linux and macOS, the **Options** tab lists PEAR, mhash and PCRE JIT,
+- **Filter chips.** On Windows, PHP has a **Build** filter with the chips TS and NTS. Linux has no such filter.
+- **Build options.** On Linux, the **Options** tab lists PEAR, mhash and PCRE JIT,
   each with **Change**. From PHP 7.4 PEAR is left out by default, and `PHP_WITH_PEAR=yes` builds
   with its `pear` and `pecl` commands; from PHP 8.4 the mhash functions are left out by default,
   and `PHP_WITH_MHASH=yes` builds with them. Both switches print a deprecation warning when set.
@@ -354,10 +352,9 @@ too:
   already installed.
 - **Java runtime.** Maven runs on a Java runtime that the plugin does not install: put a JDK
   on `PATH` or set `JAVA_HOME`. Maven 1.1 runs on JDK 8 only.
-- **Build time.** On Linux and macOS, PHP is compiled from its source, which takes a while.
+- **Build time.** On Linux, PHP is compiled from its source, which takes a while.
   On Linux the build checks its dependencies first and names any missing packages, so nothing
-  is compiled before a missing one is reported. On macOS it uses the libraries of Homebrew and
-  stops where Homebrew is missing.
+  is compiled before a missing one is reported.
 - **Windows runtime.** On Windows the install adds the Visual C++ 2015-2026 runtime when it
   is missing or older than the PHP build needs, after Windows asks for permission. PHP 8.6,
   for instance, is built with Visual Studio 2026 and needs a newer runtime than the one that
@@ -376,7 +373,7 @@ three interfaces:
   the channel in the note; the **Channel** filter picks one. `latest` is the highest
   number in the list, which may be a dev build; use `stable` for the newest stable
   SDK. The plugin does not install arm64 builds, although the official Dart archive
-  has arm64 SDKs for Linux, macOS and Windows.
+  has arm64 SDKs for Linux and Windows.
 - **Kotlin.** A version is a Kotlin release in full, such as `2.1.0`; `latest` is the
   newest release on the Kotlin release page. If that page cannot be read, search and
   install say why instead of guessing a version. Kotlin/Native is bundled on hosts
@@ -422,8 +419,8 @@ all three interfaces:
 
 The plugins [vfox-erlang](https://github.com/version-fox/vfox-erlang) and
 [vfox-clang](https://github.com/version-fox/vfox-clang) offer these extras in all three
-interfaces. vfox-erlang was checked on Linux, on macOS (Apple silicon and Intel) and on Windows x86-64 and arm64; on Windows arm64, Erlang/OTP 29.x is refused before the download, because its release has no 32-bit installer ([vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48), [#49](https://github.com/version-fox/vfox-erlang/issues/49)). vfox-clang was
-checked on Linux (x86-64 and arm64), on macOS (Apple silicon and Intel) and on Windows (x86-64 and
+interfaces. vfox-erlang was checked on Linux and on Windows x86-64 and arm64; on Windows arm64, Erlang/OTP 29.x is refused before the download, because its release has no 32-bit installer ([vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48), [#49](https://github.com/version-fox/vfox-erlang/issues/49)). vfox-clang was
+checked on Linux (x86-64 and arm64) and on Windows (x86-64 and
 arm64).
 
 - **Prebuilt Erlang/OTP.** On Linux, the **Prebuilt build** option picks an Ubuntu release,
@@ -453,11 +450,9 @@ arm64).
   channel** option picks the conda channel that pixi installs clang from; its presets are
   prefix.dev and a Tsinghua mirror, and an empty option means conda-forge. Each install
   downloads pixi first, which took 1 to 2 minutes, and then clang from the channel, which took
-  6 to 14 minutes, on a network of 250 to 850 kB/s. On GitHub's macOS runners, which have a fast
-  network, an install of `latest` took 6 seconds on Apple silicon and 15 seconds on Intel, and the
-  clang it installed ran. `vfox search clang` lists the versions that conda-forge publishes for your
-  platform, so the list is shorter on some platforms: on Windows arm64 only the latest version, and on
-  macOS arm64 two versions fewer than on Linux.
+  6 to 14 minutes, on a network of 250 to 850 kB/s. `vfox search clang` lists the versions that
+  conda-forge publishes for your platform, so the list is shorter on some platforms: on Windows arm64
+  only the latest version.
 - **Windows.** On Windows, `vfox exec clang@23.1.6 -- clang` runs the clang on the shell's PATH when
   there is one, such as the LLVM installer's, and not the clang that vfox installed; `-- clang.exe`
   runs the installed one ([vfox#787](https://github.com/version-fox/vfox/issues/787)). From vfox-clang 0.5.5 the
@@ -472,7 +467,7 @@ arm64).
   that pixi publishes beside it, before vfox unpacks it. When pixi publishes none, the install
   prints `WARNING: Checksum is not provided, skip verify...` and skips the check; when the SHA-256
   cannot be read, the install stops.
-- **Installs on the machine.** `vfox link --detect clang`, which **Link one on this computer…** runs, finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It was checked on Linux, on macOS and on Windows. On macOS the detection found Homebrew's llvm; on Windows,
+- **Installs on the machine.** `vfox link --detect clang`, which **Link one on this computer…** runs, finds the clang installations that are already on the machine, such as those of conda, Homebrew and the system llvm directories, and links them instead of installing another copy. It was checked on Linux and on Windows. On Windows,
 on x86-64 and arm64, it found the clang of the LLVM installer and the one that Visual Studio bundles.
 Without `-y`, nothing is linked.
 - **Home directory.** A source build of Erlang/OTP is refused before the download starts when its install path contains an apostrophe, a double quote, a dollar sign, a backtick, a space, a tab or a newline; the refusal names the character. The install path is under `VFOX_HOME`, or, when `VFOX_HOME` is not set, under vfox's directory in your home directory. With a path that has none of those characters, the check passes. A prebuilt build works with a space in the path.
@@ -480,7 +475,7 @@ Without `-y`, nothing is linked.
 ### Elixir
 
 The plugin [vfox-elixir](https://github.com/version-fox/vfox-elixir) offers these extras in all
-three interfaces. It was checked on Linux (x86-64 and arm64), on macOS (Apple silicon and Intel) and on
+three interfaces. It was checked on Linux (x86-64 and arm64) and on
 Windows x86-64 and arm64. On Windows the list is the one of the installers: `latest` installs
 `1.19.5-elixir-otp-28`. On Windows arm64 the installer completes too, and Elixir runs with an Erlang/OTP 28 release such as `erlang@28.5.0.9`: `vfox exec erlang@28.5.0.9 elixir@1.19.5-elixir-otp-28 -- elixir.bat -v` prints `Elixir 1.19.5 (compiled with Erlang/OTP 28)`, on x86-64 and on arm64. On Windows arm64 `erlang@29.1.2` is refused, because its release has no 32-bit installer ([vfox-erlang #48](https://github.com/version-fox/vfox-erlang/issues/48), [#49](https://github.com/version-fox/vfox-erlang/issues/49)).
 
@@ -508,8 +503,8 @@ Windows x86-64 and arm64. On Windows the list is the one of the installers: `lat
 - **Searching.** `vfox search elixir` lists the releases whatever the option is, and
   `vfox search elixir hex` lists the pre-built builds. The plugin's documentation says that vfox
   keeps each list for up to 12 hours.
-- **Installs on the machine.** `vfox link --detect elixir`, which **Link one on this computer…** runs, finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It was checked on Linux; on macOS and on Windows the detection ran
-  and found nothing, since no other Elixir is installed on those runners.
+- **Installs on the machine.** `vfox link --detect elixir`, which **Link one on this computer…** runs, finds the Elixir installations already on the machine, from asdf, mise, Homebrew, Scoop, the system directories and PATH, and links them instead of installing another copy. It was checked on Linux; on Windows the detection ran
+  and found nothing, since no other Elixir is installed on that runner.
 - **Documentation.** The **Options** tab links to the documentation website of vfox-elixir,
   in English and in Simplified Chinese, and to its README.
 
@@ -558,16 +553,15 @@ interfaces, with the limits that their lists have today:
 zig versions in Scoop's apps directory and in Program Files were found, and vfox's own install was left out.
 - **etcd.** The failpoint build, switched on by `BUILD_WITH_FAILPOINT=yes`, builds the version
   you ask for from source with failpoints. It needs Git, Go and GNU Make on the `PATH`, and it
-  takes longer than an install from a release. It was checked on Linux and on macOS: 3.4.32,
-  3.5.12, 3.6.0 and 3.7.4 build with failpoints on x86-64 Linux, and 3.5.12 on arm64 Linux and
-  on both kinds of Mac. A release without a gofail target, such as 3.5.5, is refused before
+  takes longer than an install from a release. It was checked on Linux: 3.4.32,
+  3.5.12, 3.6.0 and 3.7.4 build with failpoints on x86-64 Linux, and 3.5.12 on arm64 Linux. A release without a gofail target, such as 3.5.5, is refused before
   anything is cloned, and the install names it; the failpoint page of its documents lists the
   releases that have one. Check the result with `GOFAIL_HTTP`. Only `yes` turns the build on:
   `1` and `YES` are refused, and `no` or an empty value installs the official build. The
   **Options** tab offers no switch for it. Since 0.2.5 these refusals print no Lua stack traceback
   ([vfox-etcd #31](https://github.com/version-fox/vfox-etcd/issues/31)).
 - **Failpoints on Windows.** On Windows the failpoint build is not made. The install prints that
-  `BUILD_WITH_FAILPOINT` is only supported on Linux and macOS, and it installs the official Windows
+  `BUILD_WITH_FAILPOINT` is only supported on Linux, and it installs the official Windows
   build of the version, which is checked against its published checksum and has no failpoints.
 - **Windows.** On Windows, `vfox exec` does not find `deno`, `etcd` or `zig` by its bare name
   ([vfox#787](https://github.com/version-fox/vfox/issues/787)). The name with `.exe` runs them, for

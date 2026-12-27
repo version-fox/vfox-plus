@@ -52,7 +52,7 @@ window shows, under its title bar.
 
 ## Keyboard
 
-**Keys.** `Ctrl+K` (`⌘K` on macOS) opens and closes the command palette, which the navigation also has a button for
+**Keys.** `Ctrl+K` opens and closes the command palette, which the navigation also has a button for
 (the rail, and the top of a narrow window). `Ctrl+1` to `Ctrl+5` open the overview, the projects, the toolchain, the
 settings and the tasks, and `Ctrl+,` the settings; the tooltips of the navigation name them. `/` and `Ctrl+F` focus the
 search of the page; on a page without one `/` opens the palette. `Escape` goes where the back button leads: the tasks and

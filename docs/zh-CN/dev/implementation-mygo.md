@@ -349,13 +349,13 @@ GTK 3 时，同构建 GDK 打开 OpenGL 时 Home 页 PSS 约 78 MB，不打开�
   同一批元素，所以组件给它们命名（图标按钮 tooltip 即其名；任务行说出它的状态）。mygo 读屏支持
   未在此用 Orca 试过。
 - **输入法**走 GTK 4（IBus、Fcitx、Wayland text input）。
-- **Linux x86-64 跑全、测全、打包。**mygo 另有 Windows 与 macOS 后端，应用可为它们及
+- **Linux x86-64 跑全、测全、打包。**mygo 另有 Windows 后端，应用可为它及
   Linux arm64 编译（`vfxtool build --goos windows --goarch amd64` 等）。Windows 在 CI 的 `run-windows`
   任务里跑 `fake`、`python`、`plugins` 与 `tray` 场景。Windows 11 打包为
   未签名 `.msixbundle`（x64 与 arm64），CI 校验，发布时签名；CI 的包用 `Add-AppxPackage -AllowUnsigned` 安装
-  屏幕的普查在 CI 里也在 Windows（Server 2025 与 2022，以及 ARM 版 11）和 macOS（26 与 15，以及 Intel 上的 15）上取（`census` 任务）：
+  屏幕的普查在 CI 里也在 Windows（Server 2025 与 2022，以及 ARM 版 11）上取（`census` 任务）：
   一个平台的文字引擎和字体会把布局怎么样，要由那个平台的机器来说。`core` 已跨平台：进程终止（Unix 上进程组先 `SIGTERM` 再 `SIGKILL`，Windows 上结束作业）、无论应用怎样结束都随应用结束的进程（`StartBound`：Linux 上是父进程死亡信号，
-  Windows 上是最后一个句柄关闭时结束其中进程的作业，macOS 上没有）、`PATH` 分隔
+  Windows 上是最后一个句柄关闭时结束其中进程的作业）、`PATH` 分隔
   （`:` 与 `;`）、vfox 查找（`vfox` 与 `vfox.exe` 及 Windows 回退目录）、设置位置
   （`~/.config` 与 `%APPDATA%`）。
 - **手机端应用是 `mygo/phone`，不在此。**它的屏幕是 mygo 自己的，由 `ui/kit` 搭成，不是安卓 View，也不是 WebView。

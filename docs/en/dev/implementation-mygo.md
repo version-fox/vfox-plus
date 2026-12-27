@@ -492,18 +492,18 @@ in the heaps of Go and of C. mygo 0.11.1 with GTK 3, which maps its files whole,
   tooltip of an icon button is its name; the row of a task says its status). mygo's
   screen reader support has not been tried with Orca here.
 - **Input methods** are the ones of GTK 4 (IBus, Fcitx, the Wayland text input).
-- **Linux on x86-64 is the platform that is run and tested in full.** mygo has its own backends
-  for Windows and macOS, and the application compiles for them and for Linux on
+- **Linux on x86-64 is the platform that is run and tested in full.** mygo has its own backend
+  for Windows, and the application compiles for it and for Linux on
   arm64 (`vfxtool build --goos windows --goarch amd64` and the like). Windows runs the
   scenarios `fake`, `python`, `plugins` and `tray` in CI (the job `run-windows`). Windows 11
   is packaged as an unsigned `.msixbundle` (x64 and arm64) and validated in CI, and
   the release signs it; a CI package installs with `Add-AppxPackage -AllowUnsigned`. The census of
-  the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) and on macOS (26 and 15, and 15 on Intel) in CI too
+  the screens is taken on Windows (Server 2025 and 2022, and 11 on ARM) in CI too
   (the job `census`): what the text
   engine and the fonts of a platform do to a layout is for a machine of that platform to say. `core` is
   portable: process termination (a group of processes with `SIGTERM`, then `SIGKILL`, on Unix; a job on Windows), a process that
   ends with the application however that ends (`StartBound`: the parent death signal on Linux, a job that ends its processes
-  with its last handle on Windows, nothing on macOS), `PATH`
+  with its last handle on Windows), `PATH`
   splitting (`:` vs `;`), vfox lookup (`vfox` vs `vfox.exe` with Windows fallback
   directories) and the settings location (`~/.config` vs `%APPDATA%`) follow the
   platform.

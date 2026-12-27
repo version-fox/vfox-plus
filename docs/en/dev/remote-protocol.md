@@ -25,7 +25,7 @@ the API only. The web interface is a single page that the gateway serves (see
   application quits or starts again. An ended session answers 401 and must pair again. Links and sessions go by
   the wall clock of the computer: the time that it sleeps counts, so a session that would end in the night has
   ended when the computer wakes in the morning (Go compares two readings of `time.Now` by its monotonic clock,
-  which stops during a sleep on Linux and macOS, so the server takes its times without that reading).
+  which stops during a sleep on Linux, so the server takes its times without that reading).
 - A paired device can run programs on the computer, as the person who runs vfox+: `POST /api/plugins`
   adds a plugin from any URL, and a plugin is a Lua program that vfox runs; and a browser that is paired
   with the gateway can have the gateway connect to any address that its container reaches (see
