@@ -47,7 +47,7 @@ func dialogRoom() (width, height float32) {
 }
 
 // DialogSpec describes a Material 3 dialog: a modal surface with an icon, a title,
-// content and actions. It scales in on a spring and fades in.
+// content and actions. It grows on a spring, from the control that opened it, and fades in.
 type DialogSpec struct {
 	// Icon is shown above the title, if any.
 	Icon string
@@ -109,6 +109,10 @@ type dialogEntry struct {
 	// pop is how the panel comes and goes, which the row of the dialog makes: it outlives the panel, which shrinks as it
 	// goes.
 	pop *pop
+	// opener is the control whose click opened the dialog, which the panel grows from and goes back into (pop); hasOpener says
+	// that there is one: a dialog that a timer or a task opens has none.
+	opener    ui.Element
+	hasOpener bool
 }
 
 // ShowDialog opens a dialog. id identifies it: a dialog with the id that is already open is left as it is. build is the
@@ -123,6 +127,8 @@ func (e *Env) ShowDialog(id string, build func(k Ctx, close func()) DialogSpec) 
 		}
 	}
 	d := &dialogEntry{id: id, build: build, open: ui.NewSignal(true)}
+	// A dialog that a click opens grows from the control that was clicked.
+	d.opener, d.hasOpener = e.opener()
 	e.dialogs.Set(append(slices.Clone(e.dialogs.Peek()), d))
 }
 
@@ -180,7 +186,10 @@ func (e *Env) dialogsView() {
 				e.closed(d)
 			}
 		})
-		d.pop = newPop(k, 0.8, DefaultSpatial, true)
+		d.pop = newPop(k, popDialog, DefaultSpatial, true)
+		if d.hasOpener {
+			d.pop.growsFrom(d.opener)
+		}
 		d.view(k)
 	})
 }
@@ -212,6 +221,16 @@ func (d *dialogEntry) view(k Ctx) {
 			in := safe.Get()
 			return s.Pad(in.Top, in.Right, in.Bottom, in.Left)
 		}), k.Background(cs.Scrim.Alpha(0.32)))
+		// mygo fades the backdrop as the panel comes and goes (DialogBase), by its opacity, which draws it, and the panel in it, into a layer as
+		// large as the window in each frame of it. Where the processor draws the window, that layer costs more than the rest of the frame: the
+		// scrim comes and goes by its colour instead, which is no layer, and the panel fades on its own.
+		if env.Software.Peek() {
+			backdrop.Style(s.Dynamic(func() s.Attr {
+				t := env.theme.Get()
+				clear, whole := s.Background(cs.Scrim.Alpha(0).In(t)), s.Opacity(1)
+				return s.Of(s.Enter(clear, whole), s.Exit(clear, whole), transition(t, SlowEffects, ui.Transition{Colors: true}))
+			}))
+		}
 		padding := float32(dialogPadding)
 		if spec.Headless {
 			padding = 0
@@ -227,7 +246,7 @@ func (d *dialogEntry) view(k Ctx) {
 		if spec.Tall {
 			panel.Style(s.Height(height))
 		}
-		d.pop.in(panel, 0.5, 0.5)
+		d.pop.in(panel, 0)
 		// The panel is a dialog for the census, and what it holds is in it.
 		en := k.register(panel, Node{Role: RoleDialog, Name: ui.Untrack(title), Enabled: true, Modal: true}, liveNode{})
 		if en != nil {

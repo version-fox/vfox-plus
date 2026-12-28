@@ -85,7 +85,7 @@ const (
 // writes to the standard error of the command, which it is given on descriptor 9:
 // what the shell would say there of a signal that ended vfox, such as
 // "Terminated" of dash and of the sh of BusyBox, is not of vfox. Where it takes no
-// lock, it becomes vfox: an environment without flock, as macOS has none, has the
+// lock, it becomes vfox: an environment without flock has the
 // lock next to the settings of the application only.
 //
 // A file that is missing is made as writable as the folder that it locks, as on
@@ -172,7 +172,7 @@ const wrapperName = "vfox-plus"
 // since a shell that waits for what it started ends by itself, with the code 0, once
 // they have ended, if its own SIGTERM is behind theirs: a command that was asked to
 // end ends by that, and not as one that was done. Each pause of a tenth lasts longer
-// where a program is slow to start, as on the runners of macOS, so the waits
+// where a program is slow to start, so the waits
 // stop by the clock as well, wherever `date +%s` tells it, with a second to spare
 // for it counting whole seconds. It is one line, like the wrapper.
 const ender = `vfox_plus_tree() { echo "$1"; for vfox_plus_child in $(ps -A -o pid= -o ppid= 2>/dev/null | awk -v parent="$1" '$2 == parent { print $1 }'); do vfox_plus_tree "$vfox_plus_child"; done; }; ` +

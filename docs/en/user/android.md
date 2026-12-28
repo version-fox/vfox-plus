@@ -29,10 +29,15 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 4. On the phone, open vfox+. The pairing page has three ways to get the link, side by
    side.
 
-   **Photo** (拍照) takes a photo of the code with the camera. Android asks for the
-   camera once. If you refuse, the app says *Camera access is off* and offers
-   **Open settings** (打开设置), or a picture instead. Point the camera at the code and
-   tap **Take the photo** (拍摄).
+   **Photo** (拍照) opens the camera in a viewfinder and reads the code live: point the
+   camera at the code, inside the frame, and the app takes the link as soon as it sees
+   it, with no tap. Android asks for the camera once. If you refuse, the app says
+   *Camera access is off* and offers **Open settings** (打开设置), or a picture instead.
+   A code that is no vfox+ link, such as a Wi-Fi code, is named *That code is not a
+   pairing link.* and the camera goes on reading. If the code does not come into focus,
+   or the camera cannot read it, tap **Take the photo** (拍摄) to read a photo of it. A
+   phone without a camera that the app can use says *The camera is not available.*, and
+   the picture and the pasted link are what is left.
 
    **Picture** (相册) chooses a picture of the code from the library of the phone.
    Only PNG and JPEG pictures can be read.
@@ -41,8 +46,8 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
    also type or paste the link into the field *Pairing link* (配对链接) and tap
    **Connect**.
 
-   A photo or a picture needs no **Connect**: the app checks the PC as soon as it reads
-   the code.
+   The camera, a photo and a picture need no **Connect**: the app checks the PC as soon
+   as it reads the code.
 
 5. The app checks the PC and shows *Trust this computer?* (信任这台电脑吗？) with the
    address that the link names and the SHA-256 fingerprint of the certificate of the PC.
@@ -58,7 +63,7 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
 
 | The pairing page | The question that asks to trust the computer |
 | --- | --- |
-| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://basepic.com/rdHQH5Ky/android-pairing.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://basepic.com/cd84wMwv/android-trust.png) |
+| ![The pairing page of the phone app, with the field for the pairing link and the buttons Paste, Photo and Picture](https://iili.io/Eqm2fbLM.png) | ![The question Trust this computer?, with the fingerprint of the certificate of the PC and the buttons Cancel and Trust and pair](https://iili.io/P6iXY3fb.png) |
 
 The link works once and expires after five minutes. If the app says that the link is
 invalid, already used or expired, make a new one on the PC. A link that the browser of the
@@ -81,15 +86,16 @@ application shows, with the differences that
 
 | Overview | Projects | Toolchain | Settings |
 | --- | --- | --- | --- |
-| ![The overview of the phone app](https://basepic.com/V7BAzcWd/android-overview.png) | ![The projects in the phone app](https://basepic.com/sfvvYZYT/android-projects.png) | ![The toolchain in the phone app](https://basepic.com/Z9zTFB9j/android-toolchain.png) | ![The settings of the phone app](https://basepic.com/PxeXfE9B/android-settings.png) |
+| ![The overview of the phone app](https://iili.io/LkWwKWgC.png) | ![The projects in the phone app](https://iili.io/M8Nwo3fd.png) | ![The toolchain in the phone app](https://iili.io/tpwwyFMe.png) | ![The settings of the phone app](https://iili.io/mJdXT3D8.png) |
 
 Where the computer, or a distribution, a container or a host of it, has no vfox, one that does not work or one
 older than 1.1.1, the app offers **Install vfox** (安装 vfox) or **Update vfox** (更新 vfox), which the computer
 carries out as [its application does](using.md#when-vfox-is-missing), where its vfox+ is new enough to.
 
 **Overview** shows the version of vfox with a refresh button; **Activity** (进行中), the installations that
-run with the stage that vfox is at (resolve, download, verify, unpack), pictured in the mode that its header
-chooses (**Conveyor** 传送带, **Orbit** 轨道仪表, **Loom** 织机, **Locks** 船闸 or **Rhythm** 节拍), with the
+run with the stage that vfox is at (resolve, download, verify, unpack), on a **conveyor** (传送带), which
+other work that runs replaces by itself with its own picture (an **orbit** 轨道仪表 for the version in use, a
+**loom** 织机 for plugins, canal **locks** 船闸 for moving the versions, a **rhythm** 节拍 for an uninstall), with the
 tasks that wait or run; **Needs attention** (待处理), the projects that miss versions, with **Install** (补齐),
 the SDKs of the computer that vfox does not manage yet, with **View** (查看), which opens **SDKs on the
 computer** (电脑上的 SDK): what other tools installed, by SDK, filtered by what installed them. Tap **Link**
@@ -159,6 +165,12 @@ refuses without a dialog says why in a message, in the same way. A dialog also c
 the environment that it was opened for is gone, when the phone pairs with another PC, or when
 the PC stops accepting the phone.
 
+Most changes that can be taken back do not ask first: they happen at once and the message that follows has **Undo**
+(撤销), for as long as what they changed is as they left it. This holds for **Mark as read**, **Remove from list**,
+**Remove alias** (删除别名), **Remove from project** where a version of the tool is in effect, giving up the global version
+of a plugin, ignoring a finding of the health check and **Reset** (重置) of a vfox config value that had one. Nothing that
+deletes files is among them.
+
 Uninstalling a version and removing a plugin ask first, and name what goes: the plugin, with
 its version for an uninstall, which says that the files are deleted, or, for the version in use, that vfox
 switches to another installed version, if there is one; and for a plugin, how many installed versions
@@ -168,7 +180,7 @@ button that cancels it.
 
 | The page of a plugin | Adding a plugin | The tasks |
 | --- | --- | --- |
-| ![The page of nodejs, with its installed versions](https://basepic.com/iKak42wr/android-sdk.png) | ![The dialog that adds a plugin from a source or a file](https://basepic.com/Xf9TqQ2y/android-add-plugin.png) | ![The list of the tasks](https://basepic.com/8VL5Gjr4/android-tasks.png) |
+| ![The page of nodejs, with its installed versions](https://iili.io/RX3PYyTp.png) | ![The dialog that adds a plugin from a source or a file](https://iili.io/qEBTKeTx.png) | ![The list of the tasks](https://iili.io/c2zwtWoA.png) |
 
 **Settings** has these sections, from the top:
 
@@ -190,6 +202,13 @@ button that cancels it.
   the port. A port that the PC cannot use, such as one that another program holds, is
   refused: the field says why and holds the port of the PC again. The range of the ports,
   1024 to 65535, is said only when what you typed is not one.
+- **Paired devices** (已配对设备): the devices that are paired with the PC, each with where it paired from, when it paired
+  and was last seen, and the device that invited it; this phone is marked *This phone* (这台手机). **Revoke** (撤销) asks
+  *Revoke this device?* (撤销这台设备？) first, ends that device at once and every device that it invited, and says
+  *… was revoked.* Revoking this phone, or a device that invited it, ends the connection of this phone: pair again with a
+  new link. The section is left out while the list is read, and where the vfox+ of the PC is too old to have one; if the
+  list cannot be read, it says so with **Retry** (重试). It is the same list as
+  [on the PC](remote.md#paired-devices).
 - **Application** (应用): **vfox executable** (vfox 可执行文件), **Application language**
   (应用语言), which the PC keeps, and **Interface language** (界面语言), which changes only
   the screens of this phone. Both offer *system* (跟随系统), *English* and *简体中文*. Then
@@ -204,14 +223,27 @@ button that cancels it.
   menu of one and choose **Edit** (修改) to change it, or **Reset** (重置) to remove it.
 - **About** (关于): **Open-source licenses** (开源许可) opens the licenses of what the app is built
   from: the Go modules and the standard library, the ported code, the icons, and the Java and
-  Kotlin libraries of Android, such as AndroidX, CameraX and ZXing.
+  Kotlin libraries of Android, such as AndroidX, CameraX and ZXing. The field *Search licenses* (搜索许可证) finds the
+  notices that have the word, in their title or their text, and opens them; without a match it says *Nothing matches “…”.*
+  Tap a work to open or close its notice.
 
 The app follows the dark theme of the phone, and its text size and motion follow the
 system's settings.
 
 | The pairing page in the dark theme | The overview in the dark theme |
 | --- | --- |
-| ![The pairing page of the phone app in the dark theme](https://basepic.com/XWTXhXAq/android-dark-pairing.png) | ![The overview of the phone app in the dark theme](https://basepic.com/MDPWJise/android-dark-overview.png) |
+| ![The pairing page of the phone app in the dark theme](https://iili.io/qh9XXvKE.png) | ![The overview of the phone app in the dark theme](https://iili.io/LxRBuYAE.png) |
+
+## Search and commands
+
+The **Search** (搜索) button at the top of each destination opens the command palette, the one of
+the desktop application: type to find a page, an installed SDK, a project or a plugin of the
+registry, and tap the entry to go there. The words of a query ask for an action: *use go 1.22*
+switches the version in use, *install java 21* opens the versions of Java to download, searched
+for 21, *add zig* adds the plugin, and *open app* opens the project. The palette lists the SDKs,
+projects and plugins of the PC that the phone shows, and no *use* or *add* where its vfox is too
+old to change anything. With a keyboard attached to the phone, **Ctrl+K** opens and closes the
+palette, ↑ and ↓ choose an entry, **Enter** runs it and **Esc** closes it.
 
 ## When the phone cannot reach the PC
 
@@ -237,10 +269,15 @@ fingerprint in the settings of the PC, as in step 5.
 
 ## What differs from the desktop application
 
-- **The camera** takes a photo of the code. It does not scan the code live.
 - **Projects** are added on the computer, but for the folders of its development containers, and the
   phone cannot copy an install path.
 - **Terminals** are activated on the computer: the phone copies what activates them.
+- **Groups of projects, the editor, `vfox exec` and the backup of the settings** are in the desktop
+  application. The web interface has them too, except the editor and **Open terminal here**. The phone app has
+  none of them, and no *What's new* for an update.
+- **The install plan** is in the phone app too: **Plan** in the header of the registry, and **Preview a plan** in the
+  command palette (Ctrl+K). The icon on a plugin card picks it for the plan; **Apply** queues the commands on the computer as one run,
+  with **Cancel** until they have run and **Undo** once they have.
 - **SSH hosts** are added, edited and removed on the PC; the phone connects to them. If OpenSSH
   needs a password or verification code, the prompt appears on the PC; the answer is not sent to
   the phone.

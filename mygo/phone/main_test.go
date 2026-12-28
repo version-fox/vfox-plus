@@ -81,7 +81,7 @@ func TestTheModelIsThatOfAnAndroidPhoneOnly(t *testing.T) {
 			t.Errorf("%s: the model is %q, want %q", tc.name, got, tc.want)
 		}
 	}
-	for _, goos := range []string{"linux", "darwin", "windows"} {
+	for _, goos := range []string{"linux", "windows"} {
 		asked := false
 		got := deviceModel(goos, func() string {
 			asked = true

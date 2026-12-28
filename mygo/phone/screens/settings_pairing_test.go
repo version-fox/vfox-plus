@@ -15,8 +15,12 @@
 package screens
 
 import (
+	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -86,4 +90,88 @@ func TestThePairingDetailsSayWhetherTheyAreShown(t *testing.T) {
 	envClick(t, tt, "Link and certificate")
 	pairWaitFor(t, tt, "AB:CD")
 	foldSays(t, tt, "Link and certificate", "Expanded")
+}
+
+// pairingsAsked are the pairing links that the computer was asked for, as it recorded them: the method, the path and the address.
+func pairingsAsked(f *tsFake) []string {
+	var asked []string
+	for _, call := range f.tsRecorded() {
+		if strings.HasPrefix(call, "POST /api/web/pairing") {
+			asked = append(asked, call)
+		}
+	}
+	return asked
+}
+
+// pairingDialogAsking opens the pairing dialog, and returns once the computer has the request of its link, whose answer it keeps.
+func pairingDialogAsking(t *testing.T) (*Root, *ui.Tester, *tsFake) {
+	t.Helper()
+	f := settingsServer(t)
+	settingsListening(f)
+	root, tt := settingsWindow(t, f)
+	tsWaitText(t, tt, "Show code")
+	arrived, _ := f.tsHoldReply(t, http.MethodPost, "/api/web/pairing", nil)
+	if err := tt.Click("Show code"); err != nil {
+		t.Fatalf("Click(Show code): %v", err)
+	}
+	tsWaitUntil(t, tt, "the link to be asked for", func() bool { return closed(arrived) })
+	return root, tt, f
+}
+
+// A link that the app's going to the background cancelled while the computer made it is no failure to show: the dialog goes on waiting,
+// and asks again, for the address that it had, as the app comes back.
+func TestAPairingLinkThatTheAppLeftWhileItWasAskedForIsAskedAgainAsTheAppComesBack(t *testing.T) {
+	root, tt, f := pairingDialogAsking(t)
+	root.Service().Suspend()
+	// The request ends as the app goes, and the dialog has it before the app comes back.
+	for range 20 {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tsHas(tt, "Retry") || tsHas(tt, "Something went wrong.") {
+		t.Fatalf("the dialog says that the link could not be made, where the app only went away; the frame shows %q", tt.Texts())
+	}
+	root.Service().Resume()
+	tsWaitText(t, tt, "Each link works once, for five minutes.")
+	asked := pairingsAsked(f)
+	if len(asked) != 2 || asked[0] != asked[1] {
+		t.Errorf("the computer was asked for %q, want the link of the same address twice", asked)
+	}
+}
+
+// The app may come back before the dialog has the answer of the request that its going away cancelled: nothing tells the dialog then
+// but the answer itself, which asks again at once.
+func TestAPairingLinkThatTheAppLeftAndCameBackToBeforeTheAnswerWasSeenIsAskedAgain(t *testing.T) {
+	root, tt, f := pairingDialogAsking(t)
+	root.Service().Suspend()
+	root.Service().Resume()
+	tsWaitText(t, tt, "Each link works once, for five minutes.")
+	asked := pairingsAsked(f)
+	if len(asked) != 2 || asked[0] != asked[1] {
+		t.Errorf("the computer was asked for %q, want the link of the same address twice", asked)
+	}
+	if tsHas(tt, "Retry") || tsHas(tt, "Something went wrong.") {
+		t.Errorf("the dialog says that the link could not be made; the frame shows %q", tt.Texts())
+	}
+}
+
+// A dialog that was closed while its link was being made asks the computer for no other as the app goes away and comes back: nobody
+// would see it.
+func TestAPairingDialogThatWasClosedWhileItsLinkWasAskedForAsksForNoOtherAsTheAppComesBack(t *testing.T) {
+	root, tt, f := pairingDialogAsking(t)
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("Click(Close): %v; the frame shows %q", err, tt.Texts())
+	}
+	tsSettle(tt)
+	root.Service().Suspend()
+	root.Service().Resume()
+	for range 20 {
+		tt.Advance(100 * time.Millisecond)
+		tt.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if asked := pairingsAsked(f); len(asked) != 1 {
+		t.Errorf("the computer was asked for %q: a link that nobody sees was made", asked)
+	}
 }

@@ -147,7 +147,7 @@ func TestThePluginSearchMatchesNamesAndHomepages(t *testing.T) {
 	tt.Key(0, ui.KeyBackspace)
 	tt.Key(0, ui.KeyBackspace)
 	tt.Type("nothing")
-	availWaitText(t, tt, "No plugins match.")
+	availWaitText(t, tt, "No plugin matches “nothing”.")
 	availShot(t, tt, "plugins-no-match")
 }
 

@@ -21,6 +21,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core/notice"
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
+	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 )
 
 // noticeIDs are the IDs of notices, in their order.
@@ -301,20 +302,63 @@ func TestAnOlderReadDoesNotPutBackWhatWasMarked(t *testing.T) {
 	}
 }
 
-// An undo that is pressed once the phone shows another computer or environment goes nowhere, and says so.
-func TestAMarkOfAnotherPlaceIsNotMade(t *testing.T) {
+// An undo that is pressed once the phone shows another environment marks the notices in the environment where the mark was made, and
+// tells what it changed there; what the phone shows of the environment that it shows is left alone.
+func TestAMarkOfAnotherEnvironmentIsMadeThere(t *testing.T) {
+	d, svc := threeNotices(t)
+	ids := noticeIDs(loaded(t, svc.Notices).Notices)[:1]
+	place := svc.Place()
+	changed := make(chan []string, 1)
+	told := func(ids []string) { changed <- ids }
+	wait := func(what string) []string {
+		t.Helper()
+		select {
+		case ids := <-changed:
+			return ids
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for %s", what)
+			return nil
+		}
+	}
+	svc.MarkNoticesAt(place, true, ids, false, told)
+	wait("the mark")
+	svc.SelectEnvironment("container:0123456789ab")
+	svc.MarkNoticesAt(place, false, ids, false, told)
+	if got := wait("the undo"); !slices.Equal(got, ids) {
+		t.Errorf("the undo changed %v, want %v", got, ids)
+	}
+	if n := d.countOf("POST", "/api/notices"); n != 2 {
+		t.Errorf("the computer was asked for %d marks of its own notices, want the mark and its undo", n)
+	}
+	if n := d.countOf("POST", "/api/environments/container:0123456789ab/notices"); n != 0 {
+		t.Errorf("%d marks were made in the environment that the phone shows", n)
+	}
+	if said := svc.TakeNotices(); len(said) != 0 {
+		t.Errorf("the phone says %+v", said)
+	}
+	svc.SelectEnvironment(remote.LocalEnvironment)
+	for _, n := range loaded(t, svc.Notices).Notices {
+		if n.ID == ids[0] && n.State != notice.StateNew {
+			t.Errorf("the notice is %q after the undo, want it new again", n.State)
+		}
+	}
+}
+
+// An undo that is pressed once the phone shows another computer goes nowhere, and says so.
+func TestAMarkOfAnotherComputerIsNotMade(t *testing.T) {
 	d, svc := threeNotices(t)
 	ids := noticeIDs(loaded(t, svc.Notices).Notices)
 	place := svc.Place()
-	svc.SelectEnvironment("container:0123456789ab")
+	pairedWith(t, svc, d)
+	svc.TakeNotices()
 	svc.MarkNoticesAt(place, false, ids, false, func([]string) { t.Error("a mark that was not made was told") })
 	var said []Notice
 	waitFor(t, "the refusal to be said", marksOf(svc, &said))
 	if len(said) != 1 || said[0].Kind != KindPlaceChanged {
 		t.Errorf("the refusal is %+v, want a change of place", said)
 	}
-	if n := d.countOf("POST", "/api/notices") + d.countOf("POST", "/api/environments/container:0123456789ab/notices"); n != 0 {
-		t.Errorf("%d marks were made for a place that is not shown", n)
+	if n := d.countOf("POST", "/api/notices"); n != 0 {
+		t.Errorf("%d marks were made for a computer that the phone left", n)
 	}
 }
 

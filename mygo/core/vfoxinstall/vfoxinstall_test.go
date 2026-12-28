@@ -38,13 +38,10 @@ func TestAssetName(t *testing.T) {
 		{"linux", "arm", "vfox_1.1.0_linux_armv7.tar.gz"},
 		{"linux", "386", "vfox_1.1.0_linux_i386.tar.gz"},
 		{"linux", "loong64", "vfox_1.1.0_linux_loong64.tar.gz"},
-		{"darwin", "arm64", "vfox_1.1.0_macos_aarch64.tar.gz"},
-		{"darwin", "amd64", "vfox_1.1.0_macos_x86_64.tar.gz"},
 		{"windows", "amd64", "vfox_1.1.0_windows_x86_64.zip"},
 		{"windows", "arm64", "vfox_1.1.0_windows_aarch64.zip"},
 		{"windows", "386", "vfox_1.1.0_windows_i386.zip"},
 		{"windows", "arm", ""},
-		{"darwin", "386", ""},
 		{"linux", "riscv64", ""},
 		{"freebsd", "amd64", ""},
 	} {
@@ -62,7 +59,6 @@ func TestDirectory(t *testing.T) {
 		want        string
 	}{
 		{"linux", map[string]string{"HOME": "/home/u/"}, "/home/u/.local/bin"},
-		{"darwin", map[string]string{"HOME": "/Users/u"}, "/Users/u/.local/bin"},
 		{"linux", map[string]string{"HOME": "u"}, ""},
 		{"windows", map[string]string{"LocalAppData": `C:\Users\u\AppData\Local\`}, `C:\Users\u\AppData\Local\Programs\vfox`},
 		{"windows", map[string]string{"HOME": "/home/u"}, ""},
@@ -206,8 +202,6 @@ func TestTheWaysThatNeedNoAdministratorComeFirst(t *testing.T) {
 	}{
 		{"windows", everything, "scoop winget"},
 		{"windows", []string{"winget", "brew"}, "winget"},
-		{"darwin", everything, "script homebrew script-system"},
-		{"darwin", []string{"brew", "apt-get"}, "homebrew"},
 		{"linux", everything, "script homebrew script-system apt dnf aur"},
 		{"linux", []string{"apt-get", "brew"}, "homebrew apt"},
 		{"linux", []string{"apt-get", "bash", "curl"}, "script script-system apt"},
@@ -297,9 +291,6 @@ sudo apt-get install vfox`
 	if got := vfoxinstall.Programs("linux"); !slices.Equal(got, []string{"brew", "bash", "curl", "wget", "apt-get", "dnf", "yum", "yay", "paru"}) {
 		t.Errorf("%q", got)
 	}
-	if got := vfoxinstall.Programs("darwin"); !slices.Equal(got, []string{"brew", "bash", "curl", "wget"}) {
-		t.Errorf("%q", got)
-	}
 	if got := vfoxinstall.Programs("windows"); !slices.Equal(got, []string{"winget", "scoop"}) {
 		t.Errorf("%q", got)
 	}
@@ -369,9 +360,6 @@ func TestTheInstallScriptOfVfox(t *testing.T) {
 	}
 	// It is Unix's: nothing for Windows.
 	if got := vfoxinstall.Commands("windows", has("bash", "curl"), vfoxinstall.Options{Release: release}); len(got) != 0 {
-		t.Errorf("%+v", got)
-	}
-	if got := vfoxinstall.Commands("darwin", has("bash", "curl"), vfoxinstall.Options{Release: release}); ids(got) != "script script-system" {
 		t.Errorf("%+v", got)
 	}
 	// What cannot be an address or a word of a command is not given to a shell.

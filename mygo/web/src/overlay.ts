@@ -27,11 +27,14 @@ import { closeOnScrim, focusInto, syncModality } from "./modal";
 import { giveBack } from "./page-focus";
 import { update } from "./render";
 import { state } from "./state";
-import { leaveCopy } from "./transition";
+import { popIn, popOut, roll, takeOpener, unroll } from "./surfaces";
+import { lessMotion } from "./transition";
 import { icon } from "./ui";
 
 export interface MenuItem {
   id?: string;
+  /** What tells the entry from the others of the menu where two of them read the same: the label where it is left out. */
+  key?: string;
   icon: string;
   label: string;
   danger?: boolean;
@@ -76,7 +79,7 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
   render(
     html`${repeat(
       items,
-      (item) => item.label,
+      (item) => item.key ?? item.label,
       (item) => html`<button type="button" role=${item.selected === undefined ? "menuitem" : "menuitemradio"}
         aria-checked=${item.selected === undefined ? nothing : String(item.selected)} class=${item.danger ? "danger" : ""} data-item=${item.id ?? ""}
         @click=${() => {
@@ -101,6 +104,8 @@ export function openMenu(anchor: Element, items: MenuItem[], { alignEnd = false 
   menu.style.left = Math.max(MENU_EDGE, x) + "px";
   menu.style.top = top + "px";
   menu.style.maxHeight = maxHeight + "px";
+  // It grows from the point where its box meets that of its anchor (surfaces.ts: pivot), and its entries come after one another.
+  unroll(menu, box, alignEnd);
   // The focus starts on the choice of a menu of choices, and else on the first entry, which a long menu scrolls to.
   const first = menu.querySelector<HTMLElement>('button[aria-checked="true"]') ?? menu.querySelector<HTMLElement>("button");
   first?.focus({ preventScroll: true });
@@ -135,7 +140,7 @@ export function closeMenu(): void {
   opener?.setAttribute("aria-expanded", "false");
   const menu = menuElement();
   if (!menu?.classList.contains("open")) return;
-  leaveCopy(menu);
+  roll(menu);
   menu.classList.remove("open");
 }
 
@@ -145,10 +150,30 @@ export interface Sheet {
   icon?: string;
   /** What the sheet shows; it is drawn again with the page. */
   body: (close: () => void) => unknown;
+  /**
+   * Which step of a flow the sheet shows, where it has more than one (the field that asks, and then what that asked for): the body
+   * of a step that comes moves in from the end where the step is further on than the one before it, and from the start where it is
+   * a step back, as a page that opens over another does (`.sheetstep` of the style sheet). The step that the sheet opens with does
+   * not move: the sheet itself comes in.
+   */
+  step?: () => number;
   onClose?: () => void;
 }
 
-let current: { sheet: Sheet; key: number } | null = null;
+/** From which side the body of a step arrives: none for the first. */
+export type StepWay = "" | "forward" | "back";
+
+/**
+ * The way that the body of the step arrives, where `before` is the step that was shown last (none for the first drawing) and `way`
+ * is the way of the last change: the step that is further on comes forward, one that is behind it comes back, and the same step
+ * keeps the way that it came, which its element still plays (a drawing again does not make the element again).
+ */
+export function stepWay(before: number | undefined, step: number, way: StepWay): StepWay {
+  if (before === undefined || step === before) return way;
+  return step > before ? "forward" : "back";
+}
+
+let current: { sheet: Sheet; key: number; step?: number; way: StepWay } | null = null;
 let opened = 0;
 // What had the focus before the sheet opened.
 let before: HTMLElement | null = null;
@@ -156,17 +181,25 @@ let before: HTMLElement | null = null;
 const scrim = () => document.getElementById("sheet");
 
 function onEscape(event: KeyboardEvent): void {
-  if (event.key === "Escape" && !composing(event) && !document.getElementById("scrim")?.classList.contains("open")) closeSheet();
+  if (event.key !== "Escape" || composing(event) || event.defaultPrevented) return;
+  // What lies over the sheet takes the key first: the confirmation, and the menu of a button of the sheet. The listener of the menu
+  // is added a moment after the menu opens, so this one, which is older, hears the key before it, and the menu is still open here;
+  // it closes with this key, and the sheet with the next one (shortcuts.ts reads an open menu as covering the page the same way).
+  if (document.getElementById("scrim")?.classList.contains("open") || menuElement()?.classList.contains("open")) return;
+  closeSheet();
 }
 
 /** Opens a sheet, in the place of one that is open; the result closes it. */
 export function openSheet(sheet: Sheet): () => void {
   const element = scrim();
   if (!element) return () => {};
+  // The control that was pressed to open it, which the sheet grows from (surfaces.ts); none for a sheet that a timer or an answer opens.
+  const opener = takeOpener();
+  const coming = !element.classList.contains("open");
   if (!current) before = document.activeElement as HTMLElement | null;
   current?.sheet.onClose?.();
   const key = ++opened;
-  current = { sheet, key };
+  current = { sheet, key, way: "" };
   element.classList.add("open");
   closeOnScrim(element, closeSheet);
   document.addEventListener("keydown", onEscape);
@@ -179,6 +212,8 @@ export function openSheet(sheet: Sheet): () => void {
     if (current?.key === key && dialog) focusInto(dialog);
   }, 50);
   update();
+  // A sheet that replaces one that is open does not come again; the one that is opened grows from its control.
+  if (coming) popIn(element, opener);
   return () => {
     if (current?.key === key) closeSheet();
   };
@@ -189,7 +224,8 @@ export function closeSheet(): void {
   if (!current || !element) return;
   const sheet = current.sheet;
   current = null;
-  leaveCopy(element);
+  // It goes back into the control that it grew from, on a copy of it (surfaces.ts), and is gone at once.
+  popOut(element);
   element.classList.remove("open");
   closeOnScrim(element, null);
   document.removeEventListener("keydown", onEscape);
@@ -227,5 +263,17 @@ export function renderSheet(): void {
   render(sheet.icon ? icon(sheet.icon) : nothing, mark);
   // A sheet that sends a request closes when the computer accepts it, which may be after another sheet took its place: the
   // close that it is given closes it alone.
-  render(keyed(key, sheet.body(() => (current?.key === key ? closeSheet() : undefined))), box);
+  const body = sheet.body(() => (current?.key === key ? closeSheet() : undefined));
+  if (!sheet.step) {
+    render(keyed(key, body), box);
+    return;
+  }
+  // A step is its own element, made as the step changes, which plays the way that it came by: the style sheet moves it. For a person
+  // who asks for less motion it has no way to play, and is there at once: the style sheet would have it start from where it comes
+  // for a frame.
+  const step = sheet.step();
+  current.way = stepWay(current.step, step, current.way);
+  current.step = step;
+  const way = lessMotion() ? "" : current.way;
+  render(keyed(key, keyed(step, html`<div class=${("sheetstep " + way).trim()}>${body}</div>`)), box);
 }

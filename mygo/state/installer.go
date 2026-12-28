@@ -372,13 +372,11 @@ func (i *VfoxInstaller) plan(ctx context.Context) (*InstallPlan, error) {
 var runsAsRoot = func() bool { return os.Geteuid() == 0 }
 
 // withHomebrew is environment with the folders that Homebrew installs into at the
-// end of its PATH, which an application that a Mac's desktop started and the
+// end of its PATH, which an application that a desktop started and the
 // commands of an SSH session often leave out.
 func withHomebrew(goos string, environment map[string]string) map[string]string {
 	var folders string
 	switch goos {
-	case "darwin":
-		folders = "/opt/homebrew/bin:/usr/local/bin"
 	case "linux":
 		folders = "/home/linuxbrew/.linuxbrew/bin"
 	default:

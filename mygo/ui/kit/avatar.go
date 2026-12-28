@@ -29,11 +29,19 @@ import (
 // StableHash is a hash of a text that is the same on every run and in every
 // implementation of vfox-plus (FNV-1a over the UTF-16 code units), which picks
 // the shape and the colours of an avatar.
+//
+// It allocates nothing, as an avatar asks for it at every frame that draws it: the code units are those of the runes of the text
+// (a rune that is not in the Basic Multilingual Plane is two), which are read in place.
 func StableHash(text string) uint32 {
 	hash := uint32(0x811C9DC5)
-	for _, unit := range utf16.Encode([]rune(text)) {
-		hash ^= uint32(unit)
-		hash *= 0x01000193
+	for _, r := range text {
+		if r >= 0x10000 {
+			high, low := utf16.EncodeRune(r)
+			hash = (hash ^ uint32(high)) * 0x01000193 //nolint:gosec // A surrogate is never negative.
+			hash = (hash ^ uint32(low)) * 0x01000193  //nolint:gosec // A surrogate is never negative.
+			continue
+		}
+		hash = (hash ^ uint32(r)) * 0x01000193 //nolint:gosec // A rune of a string is never negative.
 	}
 	return hash
 }
@@ -163,21 +171,53 @@ type AvatarValue interface {
 
 // Avatar is the avatar of a plugin: its initial, or its two letters
 // (core.Monogram), on a shape picked by a hash of its name, in one of three colour
-// pairs. Hovering spins the shape by 30°.
+// pairs. Hovering spins the shape by 30°. The shape breathes while it is awake (Awake): as it comes (AvatarEntrance), while the
+// pointer moves over it and for the tail after, and rests as the shape that was drawn, asking for no frame.
 func Avatar[A AvatarValue](k Ctx, spec A) ui.Element {
 	a := follow[AvatarSpec](spec)
+	env := k.Env
+	c := ui.Current()
 	size := peek(a).Size
 	if size == 0 {
 		size = 40
 	}
 	hovered := ui.NewSignal(false)
-	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).
-		OnHover(func(in bool) { hovered.Set(in) })
+	wake := k.NewAwake(AwakeSpec{Entrance: AvatarEntrance})
+	// Its breath is ahead of the clock by what its name makes it, so that avatars side by side are not in step.
+	offset := BreathPhase(StableHash(peek(a).Name))
+	var shape ui.Path
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center))
+	// The pointer touches the clock as it comes and as it moves over the avatar, and paints it again where it rested. One that only
+	// is there, where the window opened under it, comes while the avatar comes in, and the clock takes it for part of the entrance.
+	poke := func() {
+		rested := !wake.Awake(c.Now())
+		wake.Poke(TouchPointer, c.Now())
+		if rested {
+			box.Repaint()
+		}
+	}
+	box.OnHover(func(in bool) {
+		hovered.Set(in)
+		if in {
+			poke()
+		}
+	}).OnPointerMove(func(float32, float32) { poke() })
+	// A window that is hidden or has lost the focus stops it at once, and it goes on from where it was when the window is back.
+	active, hidden := c.WindowActive(), c.WindowHidden()
+	ui.Effect(func() {
+		wake.Pause(!active.Get() || hidden.Get(), c.Now())
+		box.Repaint()
+	})
 	rotation := k.Animate(func() float32 { return Flag(hovered.Get()) * math.Pi / 6 }, FastSpatial)
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		spec := ui.Untrack(a)
 		background, _ := AvatarColors(spec.Name)
-		fillShape(p, DecorativeShape(spec.Name).Cubics, r, float64(rotation.Peek()), k.Now(background))
+		col := k.Now(background)
+		if col.A == 0 || r.W <= 0 || r.H <= 0 {
+			return
+		}
+		pulse := wake.Tick(p, env.theme.Peek().Still(p.ReduceMotion()))
+		p.FillPath(BreathPath(&shape, DecorativeShape(spec.Name).Cubics, r, float64(rotation.Peek()), float64(pulse.Energy), pulse.Phase+offset), col)
 	})
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		spec := ui.Untrack(a)

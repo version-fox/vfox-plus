@@ -20,6 +20,8 @@
 // from a plugin through a version of it to those who use that.
 
 import { arrange, CROWD_RISE, CROWD_SIZE, CROWD_WHOLE, toolVersion, walk, type Arrangement } from "./atlas-crowd";
+import type { Touch } from "./atlas-touch";
+import { Awake, WEB_TAIL } from "./awake";
 import { Bounds, Camera, NARROW, type Point, type Size } from "./camera";
 import { shorten, stableHash } from "./dom";
 import { CROWD_RESTING, CROWD_WIDEST, RIVER_WIDEST, type Channel, type Ground } from "./river";
@@ -67,14 +69,21 @@ export const PILL_ABOVE = 4;
 export const CROWD_PILL_ABOVE = 2;
 const NAME_GAP = 2;
 
-/** How long the water takes to flow in once the map appears, and how long it flows on afterwards, in milliseconds. */
+/**
+ * How long the water takes to flow in once the map appears, in milliseconds: as long as the entrance of the clock of the map
+ * (awake.ts), which holds its energy for all of it but the last quarter of a second and lets go of it there, quickly. A map that
+ * nothing touches rests as it ends; the tail of the clock is for what a person touches.
+ */
 export const ARRIVAL = 1400;
-export const LINGERING = 6000;
 /** How many frames a second the map draws while its water flows. */
 export const FLOW_RATE = 24;
 
 /** A camera that looks at the land of a map, `halfWidth` to each side, whose nodes `crowd` places where it is crowded. */
 export class LandCamera extends Camera {
+  /** The sine and the cosine of the yaw, which the life of the map (atlas-life.ts) turns the ground by. */
+  readonly sinYaw: number;
+  readonly cosYaw: number;
+
   constructor(
     yaw: number,
     pitch: number,
@@ -83,6 +92,13 @@ export class LandCamera extends Camera {
     readonly crowd: Arrangement | null = null,
   ) {
     super(yaw, pitch, scale);
+    this.sinYaw = Math.sin(yaw);
+    this.cosYaw = Math.cos(yaw);
+  }
+
+  /** Where a node stands on the ground of the land that the camera looks at. */
+  foot(node: MapNode): Ground {
+    return foot(node, this.halfWidth, this.crowd);
   }
 
   /** Half the depth of the land. */
@@ -318,8 +334,8 @@ export function move(map: SceneMap, selected: string, direction: Direction, crow
 }
 
 /**
- * What a map remembers between frames: how it is turned, the nodes that the pointer and the keyboard are on, and how far
- * its water has flowed.
+ * What a map remembers between frames: how it is turned, the nodes that the pointer and the keyboard are on, and the clock of
+ * its water (awake.ts, mygo/ui/picture/atlas.go), which says how far it has flowed and whether it goes on.
  */
 export interface AtlasState {
   yaw: number;
@@ -334,15 +350,26 @@ export interface AtlasState {
   /** Whether the map has the focus, and whether the keyboard focus shows. */
   focused: boolean;
   focusVisible: boolean;
-  /** When the map was first drawn, in milliseconds; null before. */
-  born: number | null;
-  /** How far the water has flowed, in seconds, and when it last moved on, in milliseconds; null while it rests. */
-  flow: number;
-  flowed: number | null;
+  /**
+   * The clock of the water: awake as the map appears (for its entrance, which has no tail), while the pointer is over it, as the
+   * keyboard touches it or it changes, and while an installation fills a bed, and for a tail after what touched it, with the water
+   * slowing as the tail goes.
+   */
+  wake: Awake;
 }
 
 export function newAtlasState(): AtlasState {
-  return { yaw: 0, pitch: PITCH, hovered: "", over: false, selected: "", byKeys: false, focused: false, focusVisible: false, born: null, flow: 0, flowed: null };
+  return {
+    yaw: 0,
+    pitch: PITCH,
+    hovered: "",
+    over: false,
+    selected: "",
+    byKeys: false,
+    focused: false,
+    focusVisible: false,
+    wake: new Awake({ tail: WEB_TAIL, entrance: ARRIVAL, rate: FLOW_RATE }),
+  };
 }
 
 /** How a node shows: how far it grew as the one that is pointed at, and faded as one that is not linked to it. */
@@ -371,33 +398,31 @@ export interface Water {
   /** The seconds that it has flowed. */
   flow: number;
   flowing: boolean;
+  /** How awake the map is, from 0 to 1: the energy of its clock, which the small detail of the map moves by; 0 at rest and with less motion. */
+  energy: number;
 }
 
 /**
- * Moves the water of a map on to `now`: it flows in as the map appears and goes on for `lingering` ms, and afterwards only
- * while the map is watched (under the pointer or the keyboard) or something installs. It rests while nothing moves.
+ * Moves the water of a map on to `now` by the clock of the map: it flows in as the map appears, while the pointer is over it
+ * (`watched`), as the keyboard touches it or it changes (pokes of the clock) and while an installation fills a bed, and for a
+ * tail after the last of that, slowing down. It rests while nothing wakes it. A crowded map has the tail too: a frame of it costs
+ * a browser, whose canvas is drawn by the graphics card, as little as a frame of another (docs/en/dev/design-system.md#awake-on-touch).
  */
-export function tick(state: AtlasState, now: number, options: { still: boolean; watched: boolean; installing: boolean; lingering?: number }): Water {
-  state.born ??= now;
-  const age = now - state.born;
-  let reveal = 1;
-  let flowing = false;
-  if (!options.still) {
-    reveal = Math.min(Math.max(age / ARRIVAL, 0), 1);
-    flowing = options.watched || options.installing || age < ARRIVAL + (options.lingering ?? LINGERING);
-  }
-  if (flowing) {
-    // A frame that comes late, as after a pause, moves the water on by a tenth of a second at most.
-    if (state.flowed !== null) state.flow += Math.min(Math.max((now - state.flowed) / 1000, 0), 0.1);
-    state.flowed = now;
-  } else {
-    state.flowed = null;
-  }
-  return { reveal, flow: state.flow, flowing };
+export function tick(state: AtlasState, now: number, options: { still: boolean; watched: boolean; installing: boolean }): Water {
+  const clock = state.wake;
+  clock.hold("pointer", options.watched, now);
+  clock.hold("state", options.installing, now);
+  const pulse = clock.advance(now, options.still);
+  const reveal = options.still ? 1 : Math.min(Math.max((pulse.age * 1000) / ARRIVAL, 0), 1);
+  return { reveal, flow: pulse.phase, flowing: pulse.awake, energy: options.still || !pulse.awake ? 0 : pulse.energy };
 }
 
 /** What one painting of the map draws. */
 export interface AtlasFrame extends Water {
+  /** The time of the frame, in milliseconds. */
+  now: number;
+  /** What the pointer did on the map, which the small detail of the map is led by: noted by the drawing (atlas-touch.ts) if it is not given. */
+  touch?: Touch | null;
   map: SceneMap;
   camera: LandCamera;
   looks: Map<string, Look>;
@@ -433,12 +458,13 @@ export function atlasFrame(
     ]),
   );
   const installing = map.nodes.some((node) => node.state === "installing");
-  // Only the rivers of what is lit have a current on a crowded map.
-  const water = options.crowd
-    ? { still: options.still, watched: !!lit, installing, lingering: 0 }
-    : { still: options.still, watched: state.over || keys, installing };
+  // The pointer that is over the map holds it awake wherever it is, a crowded map too: it is touched as the other pictures are, and a frame
+  // of it costs a browser as little as theirs (docs/en/dev/design-system.md#pictures). Only the rivers of what is lit have a current on a
+  // crowded map, which is what the frames draw (atlas-draw.ts), and not what keeps them coming.
+  const water = { still: options.still, watched: state.over, installing };
   return {
     ...tick(state, now, water),
+    now,
     map,
     camera: atlasCamera(options.size, options.yaw, options.pitch, options.crowd),
     looks,
@@ -463,6 +489,8 @@ export interface Stream {
   fade: number;
   /** A river of a crowded map that rests: a pale line with no rim or current, until what it joins is pointed at. */
   quiet: boolean;
+  /** The place of its link among those of the map. */
+  index: number;
 }
 
 /**
@@ -519,7 +547,7 @@ export function streams(frame: Pick<AtlasFrame, "map" | "camera" | "lit" | "line
     const installed = crowd ? source : mouth.kind === "version" ? mouth : null;
     if (link.state === "installing") front = Math.min(front, installed?.progress ?? 0);
     const fade = lit ? Math.max(looks.get(link.from)!.fade, looks.get(link.to)!.fade) : 0;
-    result.push({ link, channel, sdk: version.sdk ?? "", front, related, fade, quiet });
+    result.push({ link, channel, sdk: version.sdk ?? "", front, related, fade, quiet, index: i });
   });
   return result.sort((a, b) => Number(a.related) - Number(b.related));
 }

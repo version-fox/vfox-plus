@@ -136,7 +136,16 @@ func Connect(ctx context.Context, loopbackFile, host string) (*Computer, error) 
 // PairingLink asks the computer for a new pairing link for the phone, which works once, and for five minutes
 // from now.
 func (c *Computer) PairingLink(ctx context.Context) (string, error) {
-	return pairingURL(ctx, c.client, c.base, c.cookie, c.host)
+	link, _, err := c.PairingCode(ctx)
+	return link, err
+}
+
+// PairingCode asks the computer for a new pairing link, as PairingLink does, and for the code of it that the
+// computer shows to be scanned: the SVG that the web interface draws (mygo/pair.QRSVG), whose one path holds a bar
+// for each run of dark modules. `vfxtool measure-apk --check-live-scan` draws it as the picture that the camera of
+// the emulator sees.
+func (c *Computer) PairingCode(ctx context.Context) (link, svg string, err error) {
+	return pairingCode(ctx, c.client, c.base, c.cookie, c.host)
 }
 
 // allowOtherDevices turns on the access of other devices, which starts their server.
@@ -186,31 +195,33 @@ func webListening(ctx context.Context, client *http.Client, base, cookie string)
 	return state.Listening, nil
 }
 
-// pairingURL asks the server for a pairing link for host, and checks that it is the address of the
-// server that the phone reaches.
-func pairingURL(ctx context.Context, client *http.Client, base, cookie, host string) (string, error) {
+// pairingCode asks the server for a pairing link for host and the code of it, and checks that the link is the
+// address of the server that the phone reaches.
+func pairingCode(ctx context.Context, client *http.Client, base, cookie, host string) (link, svg string, err error) {
 	body, err := json.Marshal(map[string]string{"host": host})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	response, err := do(ctx, client, http.MethodPost, base+"/api/web/pairing", cookie, string(body))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("asking for a pairing link: %s", response.Status)
+		return "", "", fmt.Errorf("asking for a pairing link: %s", response.Status)
 	}
 	var answer struct {
 		URL string `json:"url"`
+		SVG string `json:"svg"`
 	}
-	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<16)).Decode(&answer); err != nil {
-		return "", err
+	// The code is a path of a bar for each run of dark modules: some tens of KB for a link of the size of this one.
+	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&answer); err != nil {
+		return "", "", err
 	}
 	if !strings.HasPrefix(answer.URL, "https://"+host+":") || !strings.Contains(answer.URL, "/auth/connect/") {
-		return "", fmt.Errorf("the pairing link is not for %s", host)
+		return "", "", fmt.Errorf("the pairing link is not for %s", host)
 	}
-	return answer.URL, nil
+	return answer.URL, answer.SVG, nil
 }
 
 // do sends one request, with the Cookie header of the session passed on by hand when there is one, and

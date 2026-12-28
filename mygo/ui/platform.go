@@ -90,6 +90,15 @@ func (a *App) chooseFile(options chooseOptions) string {
 	if win := a.window(); win != nil {
 		parent, _ = win.(*mygo.Window)
 	}
+	if options.Save {
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+			Parent: parent, Title: options.Title, DefaultPath: options.Initial, Filters: filters, CreateDirectories: true,
+		})
+		if err != nil {
+			log.Printf("the file chooser failed: %v", err)
+		}
+		return path
+	}
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent: parent, Title: options.Title, DefaultPath: options.Initial, Filters: filters, Directory: options.Directory,
 	})

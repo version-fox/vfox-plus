@@ -326,19 +326,31 @@ func TestWebDoctorOfAVfoxThatGoesWhileItChecksIsRefused(t *testing.T) {
 	type answer struct {
 		status int
 		body   string
+		err    error
 	}
 	answered := make(chan answer, 1)
+	// The goroutine does not stop the test (see exchange): the test is told what went wrong, and stops itself.
 	go func() {
-		status, body := webGet(t, server.BaseURL()+"/api/doctor", session)
-		answered <- answer{status, body}
+		status, body, err := exchange(http.MethodGet, server.BaseURL()+"/api/doctor", session, "", "")
+		answered <- answer{status, body, err}
 	}()
-	<-asked
+	// A request that fails before vfox is asked ends the wait too, as it would never ask.
+	select {
+	case <-asked:
+	case got := <-answered:
+		t.Fatalf("the report was answered before vfox was asked for it: %d %s (%v)", got.status, got.body, got.err)
+	case <-time.After(20 * time.Second):
+		t.Fatal("vfox is not asked for the report")
+	}
 
 	runner.SetMissingExecutable(true)
 	model.Vfox.Check()
 
 	select {
 	case got := <-answered:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
 		var refusal pair.Refusal
 		decodeJSON(t, got.body, &refusal)
 		if got.status != http.StatusBadGateway || refusal.Code != pair.CodeVfoxNotFound {

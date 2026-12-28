@@ -580,6 +580,23 @@ func (ta *testApp) find(role kit.Role, name string) (*kit.Node, bool) {
 	return ta.findIn(ta.nodes(), role, name)
 }
 
+// exactButton finds the button that is called name exactly, where find also takes a button that starts with name and a space,
+// as "Install 24.11.0" in the row of 24.11.0 starts with "Install". An absence is checked with this one: "Install and use"
+// is no "Install".
+func (ta *testApp) exactButton(name string) (*kit.Node, bool) {
+	nodes := ta.nodes()
+	modal := false
+	for _, n := range nodes {
+		modal = modal || n.Modal && n.Visible() && n.Scope != "tooltip"
+	}
+	for _, n := range nodes {
+		if n.Role == kit.RoleButton && n.Name == name && n.Modal == modal {
+			return n, true
+		}
+	}
+	return nil, false
+}
+
 // findIn is find among nodes.
 func (ta *testApp) findIn(nodes []*kit.Node, role kit.Role, name string) (*kit.Node, bool) {
 	modal := false
@@ -589,6 +606,15 @@ func (ta *testApp) findIn(nodes []*kit.Node, role kit.Role, name string) (*kit.N
 	for _, n := range nodes {
 		if n.Role == role && n.Modal == modal && (n.Name == name || role == kit.RoleListItem && strings.HasPrefix(n.Name, name)) {
 			return n, true
+		}
+	}
+	// A button of a row says which row it is of ("Install 24.11.0"), so the name it is found by is its start, when no
+	// button has the name exactly.
+	if role == kit.RoleButton {
+		for _, n := range nodes {
+			if n.Role == role && n.Modal == modal && strings.HasPrefix(n.Name, name+" ") {
+				return n, true
+			}
 		}
 	}
 	return nil, false
@@ -709,5 +735,21 @@ func saveSnapshot(t *testing.T, dir, name string, img image.Image) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, name+".png"), encoded.Bytes(), 0o600); err != nil { //nolint:gosec // Likewise.
 		t.Fatal(err)
+	}
+}
+
+// mustNamed fails unless something on the screen is named name for assistive technology: a mark that has no text, and a tip.
+func (ta *testApp) mustNamed(name string) {
+	ta.t.Helper()
+	if _, ok := ta.tester.AccessNamed(name); !ok {
+		ta.t.Fatalf("nothing is named %q; the screen says %q", name, ta.texts())
+	}
+}
+
+// mustButton fails unless the screen has a button named name.
+func (ta *testApp) mustButton(name string) {
+	ta.t.Helper()
+	if _, ok := ta.find(kit.RoleButton, name); !ok {
+		ta.t.Fatalf("no button %q; the screen says %q", name, ta.texts())
 	}
 }

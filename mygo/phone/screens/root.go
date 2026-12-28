@@ -76,6 +76,9 @@ type Root struct {
 	// that asks to trust a computer was asked for, which a dialog that is open asks about the link anew by.
 	linkText  *ui.Signal[string]
 	pairAsked *ui.Signal[int]
+	// resumed is how many times the app came back from the background (Service.Resumes), which a dialog that asked the computer
+	// for something in a call of its own, as the pairing dialog, asks again by where the going away cancelled the call.
+	resumed *ui.Signal[int]
 	// starting holds the environments that the phone asked the computer to start, and
 	// that it has not answered about yet.
 	starting *ui.Set[string]
@@ -88,6 +91,22 @@ type Root struct {
 	// quiet says that the strip says nothing yet of a connection that broke while the
 	// phone was paired; see sessionStrip.
 	quiet *ui.Signal[bool]
+	// planPicked are the plugins that the registry picked for the plan, which are of the place that sync last saw, planPlace, as
+	// another environment has another registry; planRuns the plans that the phone applied and whose tasks have not all ended,
+	// which sync says the end of (announcePlans), also where the phone shows another environment of the computer by then
+	// (followPlanPlace).
+	planPicked *ui.Signal[string]
+	planRuns   []planRun
+	planPlace  app.Place
+	// computer is the computer that the snack bars offer something of, such as to undo what was done there (followComputer), which
+	// the phone paired under the name paired; left are those that the phone had before, by their count (app.Place), under whose
+	// names what comes of them later is said.
+	computer int
+	paired   string
+	left     map[int]leftComputer
+	// known are the environments of that computer as they were last listed, by ID, which name one that is listed no longer (see
+	// rememberEnvironments).
+	known map[string]remote.Environment
 	// quietEnds takes away the timer that ends the quiet of the break before.
 	quietEnds func()
 	// overview are the choices of how the overview shows.
@@ -116,7 +135,7 @@ type Root struct {
 	// makes to the app tell it of them (see sync).
 	syncing, again bool
 
-	// mu guards post, queued, pending, done, said, refused, unconnected and the
+	// mu guards post, queued, pending, said, refused, unconnected and the
 	// outcomes of the calls, which the goroutines of the calls reach (see later and Do).
 	mu sync.Mutex
 	// post runs a function on the main thread of the window, nil while no window shows
@@ -125,17 +144,15 @@ type Root struct {
 	queued []func()
 	// pending says that a sync is posted and has not run yet.
 	pending bool
-	// done holds the messages of the calls that succeeded, which sync shows once.
-	done []string
-	// said holds the texts that calls say, such as why the computer refused one, which
-	// sync shows once (see say).
-	said []string
+	// said holds the texts that calls say, such as that one did what it was asked or why the
+	// computer refused it, which sync shows once (see say).
+	said []saying
 	// refused holds the links that the computer refused, which sync asks about one at
 	// a time (see askRefused).
 	refused []linkRefusal
-	// unconnected holds the SSH hosts that the computer could not connect to when
+	// unconnected holds the SSH hosts that a computer could not connect to when
 	// the phone asked it to, which sync tells where no page does.
-	unconnected []remote.Environment
+	unconnected []unconnectedHost
 
 	// ssh is what the page of an SSH host keeps between its views.
 	ssh sshPage
@@ -159,7 +176,7 @@ type Root struct {
 
 	// openCamera makes the camera of the pairing page. It is a field so that the tests, which
 	// have no camera, count what the screens do with one; see openSystemCamera.
-	openCamera func() (pairCamera, error)
+	openCamera func(onCode func(string)) (pairCamera, error)
 	// camera is the pairing page whose camera is open, nil without one (see
 	// releaseHiddenCamera). Only the main thread uses it.
 	camera *pairReading
@@ -214,9 +231,15 @@ func New() (*Root, error) {
 	root.screenLanguage = ui.NewSignal(loadUILanguage())
 	root.linkText = ui.NewSignal("")
 	root.pairAsked = ui.NewSignal(0)
+	root.resumed = ui.NewSignal(service.Resumes())
 	root.starting = ui.NewSet[string]()
 	root.portRefused = ui.NewSignal("")
 	root.quiet = ui.NewSignal(false)
+	root.planPicked = ui.NewSignal("")
+	root.planPlace = service.Place()
+	root.computer, root.paired = root.planPlace.Computer, service.Status().Server.Name
+	root.known = map[string]remote.Environment{}
+	root.left = map[int]leftComputer{}
 	root.allNotices = ui.NewSignal(false)
 	root.markButtons = map[markKey]*focusHandle{}
 	root.backs = map[string]*focusHandle{}
@@ -327,32 +350,20 @@ func (r *Root) attach(c *ui.Context) {
 // when it fails, the error is shown as a notice of the service. Call Do from the
 // main thread, in a click or a key handler; it returns at once.
 func (r *Root) Do(fn func(ctx context.Context) error, done string) {
+	asked := r.computerItself()
 	r.service.Do(func(ctx context.Context) error {
 		if err := fn(ctx); err != nil {
 			return err
 		}
 		if done != "" {
-			r.mu.Lock()
-			r.done = append(r.done, done)
-			r.mu.Unlock()
-			r.notify()
+			r.confirm(asked, once(done))
 		}
 		return nil
 	})
 }
 
-// takeDone returns the messages of the calls that succeeded, oldest first, and
-// forgets them.
-func (r *Root) takeDone() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	done := r.done
-	r.done = nil
-	return done
-}
-
 // takeSaid returns the texts that calls say, oldest first, and forgets them.
-func (r *Root) takeSaid() []string {
+func (r *Root) takeSaid() []saying {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	said := r.said
@@ -393,6 +404,8 @@ func (r *Root) window(content func(k kit.Ctx)) {
 	// than the overview tab, with no page above the tabs (see app.App.TakesBack). Pages
 	// take it through the router, and on the overview tab it is left to the system. A
 	// dialog takes it itself.
+	// Ctrl+K opens the command palette on a phone with a keyboard attached, as it does on the desktop.
+	ui.Shortcut(paletteMods, paletteKeyCode, r.OpenPalette)
 	ui.Show(r.takesBack, func() {
 		ui.Shortcut(0, ui.KeyBack, func() { r.app.Back() })
 	})
@@ -455,11 +468,15 @@ func (r *Root) syncOnce() {
 	}
 	r.status.Set(status)
 	r.place.Set(r.service.Place())
+	r.resumed.Set(r.service.Resumes())
 	r.screen.Set(r.app.Screen())
 	r.tab.Set(r.app.Tab())
 	page, ok := r.app.Top()
 	r.top.Set(shownPage{page: page, ok: ok})
 	r.leaveAGoneEnvironment()
+	r.followPlanPlace(r.place.Peek())
+	r.followComputer(r.place.Peek())
+	r.rememberEnvironments()
 	// The shells that the person asked to see are those of the overview of the
 	// computer.
 	if r.app.Tab() != app.TabOverview || r.service.Selected() != remote.LocalEnvironment {
@@ -472,14 +489,19 @@ func (r *Root) syncOnce() {
 	r.src.sync()
 	for _, notice := range r.service.TakeNotices() {
 		if text := failureText(notice); text != "" {
-			r.env.ShowSnackbar(kit.Snack{Text: text})
+			// A change that could not be saved is to be seen: what comes after it, as the offer to undo it, does not push it out.
+			r.env.ShowSnackbar(kit.Snack{Text: text, Keep: app.Unsaved(notice.Err), Where: r.failedIn(notice.Err)})
 		}
 	}
-	for _, key := range r.takeDone() {
-		r.env.ShowSnackbar(kit.Snack{Text: once(key)})
-	}
-	for _, text := range r.takeSaid() {
-		r.env.ShowSnackbar(kit.Snack{Text: text})
+	for _, said := range r.takeSaid() {
+		snack := kit.Snack{Text: said.text, Keep: said.keep}
+		switch {
+		case said.confirms:
+			snack.Where = r.onceLeft(said.at)
+		case said.at != (app.Place{}):
+			snack.Where = r.elsewhereAt(said.at)
+		}
+		r.env.ShowSnackbar(snack)
 	}
 	r.askRefused(r.env)
 	r.tellUnconnected()
@@ -556,6 +578,13 @@ func (r *Root) shows(scope any) bool {
 	return !ok || page == nil || ui.Untrack(r.router.Path) == page.path
 }
 
+// showing is shows for a binding, which follows the router by it and so runs again as
+// another page comes to show in place of that of scope, or goes.
+func (r *Root) showing(scope any) bool {
+	page, ok := scope.(*pageScope)
+	return !ok || page == nil || r.router.Path() == page.path
+}
+
 // route makes the page of one route of the router, once, as the router first shows
 // it: the tabs at the root, and the page of its path above them. Its components are in
 // the scope of its page.
@@ -571,11 +600,34 @@ func (r *Root) route(k kit.Ctx, route *ui.Route) {
 	r.pageScreen(k, page)
 }
 
-// tabView is what the tabs show: a tab, of an environment. Switching either shows it
-// with a transition, and with the state of a new view.
-type tabView struct {
-	tab         app.Tab
-	environment string
+// tabSide tells where the tab that is shown now lies along the bar, from the one shown before it: -1 on the side of the start
+// of the bar, 1 on the side of its end, 0 where it is the same tab (the first one that is shown). The view of a tab slides in from
+// that side (kit.SharedAxisX), as the bar moves from one destination to the next; first is the tab shown as the view is made,
+// and now gives the tab shown, which tabSide reads as a view is made for it, once.
+func tabSide(first app.Tab, now func() app.Tab) func() float32 {
+	last := first
+	return func() float32 {
+		tab := now()
+		side := float32(0)
+		switch {
+		case tabIndex(tab) > tabIndex(last):
+			side = 1
+		case tabIndex(tab) < tabIndex(last):
+			side = -1
+		}
+		last = tab
+		return side
+	}
+}
+
+// tabIndex is where a tab is in the bar, from its start.
+func tabIndex(tab app.Tab) int {
+	for i, t := range app.Tabs() {
+		if t == tab {
+			return i
+		}
+	}
+	return -1
 }
 
 // tabShell is the root of the router: the page of the tab shown, above the dock of
@@ -594,15 +646,19 @@ func (r *Root) tabShell(k kit.Ctx) {
 			snapshot, _ := notices.Get().Value()
 			return pages.BadgeCount(snapshot)
 		}
-		shown := func() tabView { return tabView{tab: r.tab.Get(), environment: view().chosen.ID} }
-		kit.SwitchView(k, kit.FadeThrough, nil, shown, func(shown tabView) {
-			// The overview says so itself, beside the tasks of every environment, and the
-			// settings stay, where another executable of vfox can be named.
-			if shown.tab == app.TabOverview || shown.tab == app.TabSettings {
-				r.tabPage(k, shown.tab)
-				return
-			}
-			r.unlessUnavailable(k, func() string { return tabTitle(shown.tab) }, view, func() { r.tabPage(k, shown.tab) })
+		environment := func() string { return view().chosen.ID }
+		// Another environment is another set of tabs, which rise into their place; another tab of the same environment is a step
+		// along the bar, which slides in from the side that it is on (tabSide).
+		kit.SwitchView(k, kit.FadeThrough, nil, environment, func(string) {
+			kit.SwitchView(k, kit.SharedAxisX, tabSide(r.tab.Peek(), r.tab.Get), r.tab.Get, func(tab app.Tab) {
+				// The overview says so itself, beside the tasks of every environment, and the
+				// settings stay, where another executable of vfox can be named.
+				if tab == app.TabOverview || tab == app.TabSettings {
+					r.tabPage(k, tab)
+					return
+				}
+				r.unlessUnavailable(k, func() string { return tabTitle(tab) }, view, func() { r.tabPage(k, tab) })
+			}).Style(s.Grow(1), s.Shrink(1))
 		}).Style(s.Grow(1), s.Shrink(1))
 		r.taskDock(k, func() bool { return tabHasDock(r.tab.Get()) }, 8)
 		kit.NavBar(k, func() kit.NavBarSpec {

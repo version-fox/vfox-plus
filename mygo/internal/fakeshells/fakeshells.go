@@ -144,12 +144,6 @@ func Of(goos string) []shells.Shell {
 		}
 		ubuntu := shells.Shell{ID: "wsl:Ubuntu", Family: shells.FamilyWSL, Name: "Ubuntu", State: shells.StateUnknown, Environment: "wsl:Ubuntu"}
 		return []shells.Shell{pwsh, windows, cmd, gitBash, ubuntu}
-	case "darwin":
-		zsh := shell(shells.FamilyZsh, "zsh", "Zsh", "/bin/zsh", shells.StateActive)
-		zsh.Default, zsh.Version, zsh.File, zsh.ActivatedIn = true, "5.9", "/Users/u/.zshrc", "/Users/u/.zshrc"
-		bash := shell(shells.FamilyBash, "bash", "Bash", "/bin/bash", shells.StateInactive)
-		bash.Version, bash.File = "3.2.57", "/Users/u/.bash_profile"
-		return []shells.Shell{zsh, bash}
 	}
 	bash := shell(shells.FamilyBash, "bash", "Bash", "/usr/bin/bash", shells.StateInactive)
 	bash.Default, bash.Version, bash.File = true, "5.2.37", "/home/u/.bashrc"

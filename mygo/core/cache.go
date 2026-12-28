@@ -22,8 +22,7 @@ import (
 // UserCacheSubdir returns a directory under the operating system's user
 // cache, creating it with mode 0700. Ephemeral files that must not roam with
 // backups — spilled task logs, for example — live here:
-// $XDG_CACHE_HOME on Linux, ~/Library/Caches on macOS, %LOCALAPPDATA% on
-// Windows.
+// $XDG_CACHE_HOME on Linux and %LOCALAPPDATA% on Windows.
 func UserCacheSubdir(elem ...string) (string, error) {
 	base, err := os.UserCacheDir()
 	if err != nil {

@@ -138,8 +138,9 @@ type taskView struct {
 	Progress    float64
 	HasProgress bool
 	Stage       vfox.InstallStage
-	// Error is what vfox said of its failure.
-	Error string
+	// Error is what vfox said of its failure, and ErrorCode the code of its reason, where there is one (see state.VfoxTask.ErrorCode).
+	Error     string
+	ErrorCode string
 	// Log is the output that it keeps, after Dropped lines that it dropped; LogFile is where it is whole.
 	Log     []string
 	Dropped int
@@ -154,6 +155,7 @@ func taskViewOf(task *state.VfoxTask) taskView {
 	_, view.Ended = task.FinishedAt()
 	view.Progress, view.HasProgress = task.Progress()
 	view.Error, _ = task.ErrorMessage()
+	view.ErrorCode = task.ErrorCode()
 	// The lines and the count of those dropped before them are read apart. One that was dropped between the two reads moves the
 	// numbers of all the lines by one, so the pair is read again.
 	for {
@@ -222,6 +224,8 @@ type projectsView struct {
 	Projects []projectEntry
 	// Suggestions are folders that look like projects.
 	Suggestions []string
+	// Groups are the groups of the projects.
+	Groups []settings.ProjectGroup
 }
 
 // projectEntry is a project and what vfox says of it.
@@ -413,6 +417,7 @@ func (e *envMirror) read() {
 	e.projects.Update(func(v *projectsView) {
 		mui.Reconcile(&v.Projects, fresh.Projects, projectPath)
 		v.Suggestions = fresh.Suggestions
+		v.Groups = fresh.Groups
 	})
 	e.keepNotices()
 }
@@ -560,5 +565,6 @@ func projectsViewOf(projects *state.ProjectsController) projectsView {
 		view.Projects = append(view.Projects, projectEntry{Ref: ref, Status: resourceOf(projects.Status(ref.Path))})
 	}
 	view.Suggestions = projects.Suggestions()
+	view.Groups = projects.Groups()
 	return view
 }

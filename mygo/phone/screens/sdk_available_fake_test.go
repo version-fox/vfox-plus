@@ -64,10 +64,70 @@ type availComputer struct {
 	// keeps, when set, makes the computer take the search choice that it is asked for and have what it had still, as one that
 	// is changed back before the phone reads it.
 	keeps bool
+	// plan is what the computer says applying a plan would do, and run the run that applying it queues; tasks are the tasks that
+	// it lists.
+	plan  remote.Plan
+	run   remote.PlanRun
+	tasks []remote.Task
+	// undo, when not nil, is what the computer answers to the undo of a plan with: the tasks that take it back, the tasks of the run that
+	// it dealt with, and those that it leaves as they are.
+	undo *remote.PlanTasks
+	// environments are those of GET /api/environments, none for an older computer.
+	environments []remote.Environment
+	// refusals are the changes that the computer refuses, by method and path, as one whose vfox does not answer, or that took the plan
+	// back already, does: the status and the body that it writes (see refuse).
+	refusals map[string]availRefusal
 	// hold, when not nil, keeps every read waiting until it is closed, so that a test
 	// can show the loading (see holdReads).
-	hold  chan struct{}
-	calls []availCall
+	hold chan struct{}
+	// undoGate, when not nil, keeps the answer to the undo of a plan waiting until it is closed (see holdUndo).
+	undoGate chan struct{}
+	calls    []availCall
+}
+
+// holdUndo makes the computer keep its answer to the undo of a plan, which it has recorded, until the returned function is
+// called, or the test ends.
+func (f *availComputer) holdUndo(t *testing.T) func() {
+	t.Helper()
+	gate := make(chan struct{})
+	f.mu.Lock()
+	f.undoGate = gate
+	f.mu.Unlock()
+	var once sync.Once
+	release := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	return release
+}
+
+// availRefusal is how the computer answers a request that it refuses: its status, and the body that it writes, which is JSON with the
+// error in English and, for the refusals that the apps say in their own words, the code (mygo/pair/refusal.go).
+type availRefusal struct {
+	status int
+	body   string
+}
+
+// refuse makes the computer answer the requests of method and path with status and body, until accept.
+func (f *availComputer) refuse(method, path string, status int, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refusals == nil {
+		f.refusals = map[string]availRefusal{}
+	}
+	f.refusals[method+" "+path] = availRefusal{status: status, body: body}
+}
+
+// accept makes the computer answer the requests of method and path as it does, once more.
+func (f *availComputer) accept(method, path string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	delete(f.refusals, method+" "+path)
+}
+
+// undoes sets what the computer answers to the undo of a plan with.
+func (f *availComputer) undoes(answer remote.PlanTasks) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.undo = &answer
 }
 
 // holdReads makes the reads of the computer wait until the returned function is
@@ -114,9 +174,38 @@ func (f *availComputer) serve(w http.ResponseWriter, req *http.Request) {
 	if req.Method != http.MethodGet {
 		f.calls = append(f.calls, availCall{Method: req.Method, Path: req.URL.RequestURI(), Body: string(body)})
 	}
+	if gate := f.undoGate; gate != nil && path == "/api/plan/undo" {
+		f.mu.Unlock()
+		<-gate
+		f.mu.Lock()
+	}
+	if refusal, refused := f.refusals[req.Method+" "+path]; refused {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(refusal.status)
+		_, _ = io.WriteString(w, refusal.body)
+		return
+	}
 	switch {
 	case req.Method == http.MethodGet && path == "/api/inventory":
 		availWriteJSON(w, f.inventory)
+	case req.Method == http.MethodGet && path == "/api/environments" && f.environments != nil:
+		availWriteJSON(w, remote.Environments{Environments: f.environments})
+	case req.Method == http.MethodPost && path == "/api/plan":
+		availWriteJSON(w, f.plan)
+	case req.Method == http.MethodPost && path == "/api/plan/apply":
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(f.run)
+	case req.Method == http.MethodPost && (path == "/api/plan/cancel" || path == "/api/plan/undo"):
+		answer := remote.PlanTasks{Tasks: []remote.Task{{ID: 9, Operation: remote.OperationUse, Status: remote.TaskQueued}}}
+		if f.undo != nil && path == "/api/plan/undo" {
+			answer = *f.undo
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(answer)
+	case req.Method == http.MethodGet && path == "/api/tasks":
+		availWriteJSON(w, f.tasks)
 	case req.Method == http.MethodGet && strings.HasSuffix(path, "/profile"):
 		name := availSDKName(path)
 		profile, ok := f.profiles[name]

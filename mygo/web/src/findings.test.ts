@@ -15,7 +15,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, snack, type Finding } from "./api";
+import { api, ApiError, showError, snack, type Finding } from "./api";
 import { changesOf, findingAction, findingRequest, findingSubject, findingTitle, fixing, ignoreFinding, openFinding, severityText, stopIgnoring, versionFindings } from "./findings";
 import { drawn } from "./fake-page";
 import { openSheet, type Sheet } from "./overlay";
@@ -159,5 +159,53 @@ describe("ignoring a finding", () => {
     await stopIgnoring(state.doctor.report.findings[0]);
     expect(api).toHaveBeenCalledWith("/api/doctor/ignore?rule=" + encodeURIComponent(rule), { method: "DELETE" });
     expect(state.doctor.report!.findings[0].ignored).toBeFalsy();
+  });
+
+  // The computer keeps the rule in force until vfox+ ends, and says that it could not save it (500 settingsNotSaved, pair/system.go serveIgnore).
+  // The page showed the finding again, as if it had not been hidden, while the computer went on hiding it.
+  const unsavedWords = "vfox+ made the change and could not save the settings.";
+  const refuseUnsaved = () => {
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError(unsavedWords, 500, "settingsNotSaved"));
+    vi.mocked(snack).mockReset();
+    vi.mocked(showError).mockReset();
+  };
+
+  it.each([
+    ["a version of a plugin", finding({}), rule],
+    ["a plugin", finding({ id: "plugin.broken", version: "" }), "plugin.broken:flutter"],
+    ["no plugin", finding({ id: "path.unusable", sdk: "", version: "" }), "path.unusable"],
+  ])("keeps a finding of %s hidden where the computer could not save the rule, says so, and offers the Undo of the rule that the computer makes", async (_, one, made) => {
+    refuseUnsaved();
+    state.doctor.report = { ok: false, findings: [one] };
+    await ignoreFinding(one);
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.doctor.report!.findings.map((each) => [each.ignored, each.rule])).toEqual([[true, made]]);
+    const [, action, undo] = vi.mocked(snack).mock.lastCall!;
+    expect(action).toBe("Undo");
+    // The computer takes it back and cannot save that either: it is taken back all the same.
+    await undo!();
+    await vi.waitFor(() => expect(state.doctor.report!.findings[0].ignored).toBeFalsy());
+    expect(api).toHaveBeenLastCalledWith("/api/doctor/ignore?rule=" + encodeURIComponent(made), { method: "DELETE" });
+    expect(showError).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows a finding again where the computer could not save that it is, and says so", async () => {
+    refuseUnsaved();
+    state.doctor.report = { ok: true, findings: [finding({ ignored: true, rule })] };
+    await stopIgnoring(state.doctor.report.findings[0]);
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.doctor.report!.findings[0].ignored).toBeFalsy();
+  });
+
+  it("is taken back where the computer refuses it, and stays hidden where the computer refuses to take it back", async () => {
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError("refused", 500, "serverFailed"));
+    vi.mocked(snack).mockReset();
+    state.doctor.report = report();
+    await ignoreFinding(finding({}));
+    expect(state.doctor.report!.findings[0].ignored).toBeFalsy();
+    expect(snack).not.toHaveBeenCalled();
+    state.doctor.report = { ok: true, findings: [finding({ ignored: true, rule })] };
+    await stopIgnoring(state.doctor.report.findings[0]);
+    expect(state.doctor.report!.findings[0].ignored).toBe(true);
   });
 });

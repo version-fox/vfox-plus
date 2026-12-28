@@ -251,7 +251,8 @@ A `settings.json` that is a link, such as one to a file that a dotfile manager k
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
 The settings, the notices, the cache of the online directory of the profiles, what the gateway remembers, the records of the
-phone app, `cloudflared`, the vfox that the application installs and the files of an update are written the same
+phone app, `cloudflared`, the vfox that the application installs, the files of an update and the file that an export of
+the settings is written to (which keeps the mode of the file that it replaces, or is 0600 where it is new) are written the same
 way, by [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go): into a new file in the folder of
 the file, which is synced to the disk and then renamed over it, so that a crash leaves the old content or the new
 one and never a part of it. The links are followed, except to a vfox that the application installs, which replaces a
@@ -268,7 +269,8 @@ cannot be written in or on a full disk, is used all the same until the applicati
 says that the settings could not be saved, and why (`settingsNotSaved`), instead of that they were,
 for every change that it makes, such as the labels of the rail, a project or the vfox that it is to run;
 another device that made the change is answered the refusal `settingsNotSaved`, with the reason
-([Errors](remote-protocol.md#errors)); and the next save that works, of a change that changes nothing too, writes it with what changed since
+([Errors](remote-protocol.md#errors)), which the web interface and the phone take as a change that was made: they
+read what it changes again, keep what was chosen and offer its Undo, and say the reason; and the next save that works, of a change that changes nothing too, writes it with what changed since
 (`SettingsController.SaveError`). An installation of vfox whose choice of the program cannot be saved
 ends as failed, with that reason (`SettingsNotSavedError`): vfox is installed and runs, and trying
 again saves it.
@@ -288,8 +290,10 @@ again saves it.
 | `sshHosts`         | array           | absent       | The [SSH hosts](environments.md#ssh-hosts) that the person added, in that order: `[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`, where `port` and `identityFile` may be absent. An entry that is not valid is left out. |
 | `railExpanded`     | boolean         | `false`      | Whether the navigation rail shows its labels.              |
 | `overviewList`     | boolean         | `false`      | Whether the overview lists what is in use rather than drawing its [map](ui-spec.md#overview). |
-| `activityView`     | string          | absent       | How the overview pictures the installations on their way ([the activity](design-system.md#pictures)): `conveyor`, `orbit`, `loom`, `locks` or `rhythm`. Absent, or a mode that this version does not know, means `conveyor`. |
-| `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, while other devices may connect. |
+| `activityView`     | string          | absent       | Retired: the picture of the overview is that of the kind of task that it shows, and nobody chooses it ([the pictures of the functions](design-system.md#the-pictures-of-the-functions)). Read only, so that it is dropped from the file and from an import, and never written. |
+| `groups`           | list            | `[]`         | Groups of projects, each a name, its project folders and the versions set on it. |
+| `editor`           | string          | `""`         | The command that opens a project folder (the desktop only). |
+| `lightweight`      | boolean         | `false`      | Closing the window leaves the application running without it, in the tray, whether or not other devices may connect. |
 | `webRemote`        | boolean         | `false`      | Let other devices on the network connect, over HTTPS: the Docker gateway, phones and other computers. |
 | `webInterface`, `remoteAccess` | boolean | absent | Retired: the application serves no web interface on its computer. Read only, so that they are dropped from the file, and never written. |
 | `webPort`          | integer         | absent       | The port that other devices connect to, from 1024 to 65535; absent means 8369. |
@@ -311,8 +315,6 @@ locations that a desktop launcher's `PATH` often lacks:
 - on Linux: `/usr/local/bin`, `/usr/bin`, `~/.local/bin`, `~/bin`,
   `~/.linuxbrew/bin`, `/home/linuxbrew/.linuxbrew/bin` and `/snap/bin`, looking
   for `vfox`;
-- on macOS, such as an [SSH host](environments.md#ssh-hosts): those of Linux and
-  `/opt/homebrew/bin`;
 - on Windows: `%ProgramFiles%/vfox`, `%LOCALAPPDATA%/Programs/vfox`,
   `%LOCALAPPDATA%/Microsoft/WindowsApps`, `~/scoop/shims` and `~/.vfox/bin`,
   looking for `vfox.exe` (`PATH` is split at `;`, and its entries may be quoted).
@@ -602,7 +604,7 @@ flowchart TB
   thread of Go ends only when a goroutine that locked it does), and on Windows it runs in a job that
   ends its processes with the last handle to it (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, in the code
   of `mygo/core/process_windows.go` that holds the processes of the tasks), which the system closes
-  when the application ends. macOS has neither, so there the program ends when the application stops
+  when the application ends. Either way the program ends when the application stops
   it: `App.shutDown` closes the host, and the tunnel with it, on every way to quit that runs it (the
   quit of the window, SIGINT and SIGTERM, which mygo turns into a quit, the end of a session, and
   `os.Exit` after a failure of the window), and not when the application is killed or crashes, or
@@ -653,11 +655,11 @@ config:
 ---
 stateDiagram-v2
     accTitle: The window and the lightweight mode
-    accDescr: The application starts with its window. When the window is closed it quits, unless the lightweight mode is on and other devices may connect, in which case it keeps running without a window, releasing what the window held and putting an icon in the tray. Choosing Open in the menu of the icon, or starting the application again, opens the window again; quitting from the menu of the icon, from the settings, from a paired page or by a signal ends it.
+    accDescr: The application starts with its window. When the window is closed it quits, unless the lightweight mode is on, in which case it keeps running without a window, releasing what the window held and putting an icon in the tray. Choosing Open in the menu of the icon, or starting the application again, opens the window again; quitting from the menu of the icon, from the settings, from a paired page or by a signal ends it.
     direction LR
     [*] --> window: start
-    window --> quit: window closed,<br/>lightweight off<br/>or no other devices
-    window --> background: window closed,<br/>lightweight on and<br/>other devices allowed
+    window --> quit: window closed,<br/>lightweight off
+    window --> background: window closed,<br/>lightweight on
     background --> window: tray icon ·<br/>started again
     background --> quit: Quit · signal
     window --> quit: Quit
@@ -671,7 +673,7 @@ stateDiagram-v2
 ```
 
 Closing the last window (`OnWindowAllClosed`) quits the application, unless
-`Settings.Lightweight` is on and `Host.Status().Remote`. Then `App.releaseWindow` lets go of
+`Settings.Lightweight` is on (it needs no other devices: it is the option to minimize to the tray). Then `App.releaseWindow` lets go of
 everything that the window held (the widgets, the page, the lists, the listeners on the tasks,
 the work that was meant for the window), puts the icon in the tray (see [The tray](#the-tray)), and
 returns the memory of Go to the system, and two seconds later, if the window is still closed, tells the
@@ -707,7 +709,7 @@ wrapper that runs vfox takes with `flock` where the environment has it
 ([Running commands](environments.md#running-commands)).
 
 The lock of a data directory (`core.NewDataDirectoryLock`) is on the directory itself, which Linux
-and macOS lock with flock(2), and on a lock file. Windows locks no folder: there a file of the
+locks with flock(2), and on a lock file. Windows locks no folder: there a file of the
 computer stands for the directory, `%ProgramData%\vfox-plus\locks\<volume>-<index>.lock`, named
 after the serial number of its volume and the index of its file, so that every task of the computer
 takes the same one by every path to the directory, whatever its user may write in or beside it. The
@@ -763,7 +765,7 @@ and GNOME, where the AppIndicator extension of the shell shows it in the panel (
 extension). Others are not supported: KDE Plasma and the desktops whose tray is of the old kind (XEmbed)
 are for the user to leave for GNOME, or to do without the icon, as the application then runs without
 it. The code does not refuse them (on Linux the icon is made wherever a StatusNotifierWatcher is on the
-session bus, and on macOS it is in the menu bar), and nothing of it is tested or promised.
+session bus), and nothing of it is tested or promised.
 Its menu has *Open vfox+* and *Quit vfox+*. It is the way back to the window, and the way to end the
 application, that a process without a window would otherwise lack. The code is `mygo/ui/tray.go`, with
 the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tray_other.go`.
@@ -776,8 +778,7 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   has the ID of the application, by which a desktop keeps the settings it has for the icon. Each
   appearance is a new item under a name of its own on the bus, `org.freedesktop.StatusNotifierItem-PID-N`,
   with a counter. Opening the window gives the name up, so the desktop takes the icon out of its panel and
-  forgets the item; closing the window again makes the next item, under the next name. On Windows and on
-  macOS the ID keeps the place that the user gave the icon, which mygo 0.9.1 honours.
+  forgets the item; closing the window again makes the next item, under the next name. On Windows the ID keeps the place that the user gave the icon, which mygo 0.9.1 honours.
   This is the protocol's way, and it is the one that GNOME Shell handles. The library that the application
   loaded before (libayatana-appindicator3) kept one item for the life of the application. GNOME Shell kept
   the indicator it had for an item that registered again under the same ID, hidden, so the icon stayed out
@@ -785,8 +786,7 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   of the shell's memory each time). `vfxtool e2e-run tray-gnome` checks both.
 - **A seam, like the window.** `desktop.newTray` takes `trayOptions` (the PNG, the tool tip, the
   entries as label and click, and what activation does) and returns a `trayIcon` (`Update`,
-  `Destroy`). `newNativeTray` puts the item on the bus on Linux, and calls `mygo.NewTray` on Windows and
-  macOS. The tests replace it with a recorder (`fakeTray`) that clicks the entries.
+  `Destroy`). `newNativeTray` puts the item on the bus on Linux, and calls `mygo.NewTray` on Windows. The tests replace it with a recorder (`fakeTray`) that clicks the entries.
 - **The menu is the way back.** On Linux the item is a menu (`ItemIsMenu`), so a click on the icon shows
   it, and the panel needs no activation for that. The item also takes `Activate`, which brings the window
   back, for a desktop that calls it on a click instead of showing the menu.
@@ -832,7 +832,9 @@ What the icon costs in memory is in [Memory](memory.md#the-tray-icon). It is tes
   handler of the links, records none), and quits from the menu (the application ends with
   the code 0, and its item leaves the bus). The host also leaves the bus and comes up again, as a shell does when it restarts: the icon takes
   its place with the new host. Then the application runs where no host has come up yet, and a host that comes up
-  after the window has closed takes the icon (`tray-late`).
+  after the window has closed takes the icon (`tray-late`). Last, the mode that keeps the application in the tray is tried on its own, with other
+  devices not allowed (`lightweight`): the person turns it on in the settings, closing the window leaves the application running with its icon,
+  the icon brings the window back, and with the mode off again closing the window ends the application.
 - **The shell** by a real GNOME Shell. `vfxtool gnome-session` runs a command inside Ubuntu's GNOME Shell 50
   without a screen (mutter serves Wayland without a GPU) with the AppIndicator extension enabled, in the container
   of `shared/sandbox/gnome.Dockerfile`, and `vfxtool e2e-run tray-gnome`, which the `tray-gnome` job runs, is the
@@ -854,7 +856,8 @@ What the icon costs in memory is in [Memory](memory.md#the-tray-icon). It is tes
   icon is judged against it. On the runner for Windows 11 on ARM the shell takes no icon of any program (the
   call refuses even the plain one, with `explorer.exe` and its taskbar on the same desktop, session and user as
   the test), so there the place of the icon is not checked: the scenario says so in a note and checks what it
-  can, the window and the application. The first line of the scenario says which Windows it runs on.
+  can, the window and the application. The first line of the scenario says which Windows it runs on. The scenario `lightweight` follows it on
+  the same desktop (the lightweight mode on its own, as above), and its icon is judged in the same way.
 
 The control file is `VFOX_PLUS_E2E_CONTROL` of the end-to-end build: the tool writes `close`, `show` or `quit`
 into it, and the application does what the user does with the close button and with the two entries of the
@@ -952,6 +955,9 @@ has shown, so that an action goes to its environment after the person switched t
 environment whose vfox is only read refuses it. The phone implements it over its service
 (`phone/screens/backend.go`), whose calls `Service.StartTaskAt` and `Service.InstallProjectAt` go to
 their place or, once the phone shows another environment or computer, nowhere (`ErrPlaceChanged`).
+What an Undo reads and writes (`Service.UndoTaskAt`, `Service.PutConfigAt`, `Service.AddProjectAt` and the
+reads that it checks, among others) goes to the environment where the action was done, whichever the phone
+shows by then, and nowhere once it shows another computer.
 
 ### The notices
 

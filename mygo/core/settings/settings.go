@@ -107,6 +107,8 @@ type AppSettings struct {
 	// The findings of `vfox doctor` that the user ignores on the machine of the
 	// application, as `<id>[:<sdk>[@<version>]]`, the form of `--ignore`.
 	IgnoredFindings []string
+	// The groups of the projects of the machine of the application (see ProjectGroup).
+	Groups []ProjectGroup
 	// What the user set for the other environments, such as a distribution of
 	// WSL or a development container, by their ID (see core/env). Environments
 	// with nothing set have no entry.
@@ -117,9 +119,6 @@ type AppSettings struct {
 	RailExpanded bool
 	// Whether the overview lists what is in use rather than drawing its map.
 	OverviewList bool
-	// How the overview pictures the installations on their way, a mode of the
-	// picture (ui/picture), or empty for the conveyor.
-	ActivityView string
 	// Whether closing the window keeps the application running without it, with
 	// the other devices still connected, instead of quitting. It only means
 	// something while other devices may connect.
@@ -144,6 +143,10 @@ type AppSettings struct {
 	// argument, such as the distribution of Java: the plugin name, then the
 	// value of the choice (`tem`). A plugin that lists its default has no entry.
 	Searches map[string]string
+	// The command that opens a folder in the editor of the user, such as `code` or
+	// `code --new-window`, with the folder added as its last argument; empty for none.
+	// It runs on the machine of the application only.
+	Editor string
 	// Mirror prefix for GitHub downloads, for example https://gh-proxy.org/.
 	// Empty means direct github.com. It prefixes the download URL of
 	// releases of vfox-plus itself and the profile files of plugins.
@@ -169,11 +172,14 @@ type EnvironmentSettings struct {
 	// The findings of `vfox doctor` that the user ignores in the environment (see
 	// AppSettings.IgnoredFindings).
 	IgnoredFindings []string `json:"ignoredFindings,omitempty"`
+	// The groups of the projects of the environment (see ProjectGroup).
+	Groups []ProjectGroup `json:"groups,omitempty"`
 }
 
 // Equal reports whether two settings of an environment are equal.
 func (e EnvironmentSettings) Equal(other EnvironmentSettings) bool {
-	return e.SameLaunch(other) && slices.Equal(e.Projects, other.Projects) && slices.Equal(e.IgnoredFindings, other.IgnoredFindings)
+	return e.SameLaunch(other) && slices.Equal(e.Projects, other.Projects) && slices.Equal(e.IgnoredFindings, other.IgnoredFindings) &&
+		EqualGroups(e.Groups, other.Groups)
 }
 
 // SameLaunch reports whether two settings of an environment run vfox the same
@@ -184,7 +190,7 @@ func (e EnvironmentSettings) SameLaunch(other EnvironmentSettings) bool {
 
 // IsEmpty reports whether nothing is set.
 func (e EnvironmentSettings) IsEmpty() bool {
-	return e.VfoxExecutable == "" && len(e.ExtraEnvironment) == 0 && len(e.Projects) == 0 && len(e.IgnoredFindings) == 0
+	return e.VfoxExecutable == "" && len(e.ExtraEnvironment) == 0 && len(e.Projects) == 0 && len(e.IgnoredFindings) == 0 && len(e.Groups) == 0
 }
 
 // Environment returns the settings of the environment of id: those of the top
@@ -193,7 +199,7 @@ func (s AppSettings) Environment(id string) EnvironmentSettings {
 	if id == LocalEnvironment {
 		return EnvironmentSettings{
 			VfoxExecutable: s.VfoxExecutable, ExtraEnvironment: s.ExtraEnvironment, Projects: s.Projects,
-			IgnoredFindings: s.IgnoredFindings,
+			IgnoredFindings: s.IgnoredFindings, Groups: s.Groups,
 		}
 	}
 	return s.Environments[id]
@@ -204,7 +210,7 @@ func (s AppSettings) Environment(id string) EnvironmentSettings {
 func (s *AppSettings) SetEnvironment(id string, e EnvironmentSettings) {
 	if id == LocalEnvironment {
 		s.VfoxExecutable, s.ExtraEnvironment, s.Projects = e.VfoxExecutable, e.ExtraEnvironment, e.Projects
-		s.IgnoredFindings = e.IgnoredFindings
+		s.IgnoredFindings, s.Groups = e.IgnoredFindings, e.Groups
 		if s.ExtraEnvironment == nil {
 			s.ExtraEnvironment = map[string]string{}
 		}
@@ -290,15 +296,17 @@ func DefaultSettings() AppSettings {
 }
 
 // knownKeys are the keys that this version reads. webInterface and remoteAccess are
-// retired: the application shows no web interface on this computer any more. They
-// are read only so that they are not kept as unknown keys, and they are never written.
+// retired: the application shows no web interface on this computer any more. So is
+// activityView, the choice of how the overview pictures the installations: the picture of
+// the overview is chosen by the kind of task that it shows now, and no person chooses it.
+// They are read only so that they are not kept as unknown keys, and they are never written.
 var knownKeys = map[string]bool{
 	"theme": true, "useSystemColor": true, "seedColor": true, "motion": true, "language": true,
 	"vfoxExecutable": true, "extraEnvironment": true, "railExpanded": true, "overviewList": true, "activityView": true,
 	"webInterface": true, "lightweight": true, "webRemote": true, "webPort": true,
 	"webCertificate": true, "webKey": true, "webPublicAddress": true,
 	"remoteAccess": true, "searches": true, "updateMirror": true, "environments": true,
-	"projects": true, "sshHosts": true, "ignoredFindings": true,
+	"projects": true, "sshHosts": true, "ignoredFindings": true, "groups": true, "editor": true,
 }
 
 // Clone returns a copy that shares no map with s, so that it can be modified.
@@ -306,12 +314,14 @@ func (s AppSettings) Clone() AppSettings {
 	s.ExtraEnvironment = maps.Clone(s.ExtraEnvironment)
 	s.Projects = slices.Clone(s.Projects)
 	s.IgnoredFindings = slices.Clone(s.IgnoredFindings)
+	s.Groups = CloneGroups(s.Groups)
 	if s.Environments != nil {
 		environments := make(map[string]EnvironmentSettings, len(s.Environments))
 		for id, e := range s.Environments {
 			e.ExtraEnvironment = maps.Clone(e.ExtraEnvironment)
 			e.Projects = slices.Clone(e.Projects)
 			e.IgnoredFindings = slices.Clone(e.IgnoredFindings)
+			e.Groups = CloneGroups(e.Groups)
 			environments[id] = e
 		}
 		s.Environments = environments
@@ -368,6 +378,7 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	}
 	settings.Projects = readProjects(object["projects"])
 	settings.IgnoredFindings = readProjects(object["ignoredFindings"])
+	settings.Groups = readGroups(object["groups"])
 	if environments, ok := object["environments"].(map[string]interface{}); ok {
 		for id, value := range environments {
 			one, ok := value.(map[string]interface{})
@@ -383,6 +394,7 @@ func SettingsFromJSON(data interface{}) AppSettings {
 			}
 			e.Projects = readProjects(one["projects"])
 			e.IgnoredFindings = readProjects(one["ignoredFindings"])
+			e.Groups = readGroups(one["groups"])
 			if !e.IsEmpty() {
 				settings.Environments[id] = e
 			}
@@ -400,14 +412,14 @@ func SettingsFromJSON(data interface{}) AppSettings {
 	if mirror, ok := object["updateMirror"].(string); ok && update.ValidMirror(mirror) {
 		settings.UpdateMirror = mirror
 	}
+	if editor, ok := object["editor"].(string); ok {
+		settings.Editor = strings.TrimSpace(editor)
+	}
 	if expanded, ok := object["railExpanded"].(bool); ok && expanded {
 		settings.RailExpanded = true
 	}
 	if list, ok := object["overviewList"].(bool); ok {
 		settings.OverviewList = list
-	}
-	if view, ok := object["activityView"].(string); ok {
-		settings.ActivityView = view
 	}
 	if lightweight, ok := object["lightweight"].(bool); ok {
 		settings.Lightweight = lightweight
@@ -441,9 +453,14 @@ func SettingsFromJSON(data interface{}) AppSettings {
 func readProjects(value interface{}) []string {
 	list, _ := value.([]interface{})
 	var projects []string
+	// A set tells whether one was read, as a search of the list would take the square of its length.
+	read := make(map[string]struct{}, len(list))
 	for _, item := range list {
-		if path, ok := item.(string); ok && path != "" && !slices.Contains(projects, path) {
-			projects = append(projects, path)
+		if path, ok := item.(string); ok && path != "" {
+			if _, again := read[path]; !again {
+				read[path] = struct{}{}
+				projects = append(projects, path)
+			}
 		}
 	}
 	return projects
@@ -496,6 +513,11 @@ func settingsJSON(settings AppSettings) string {
 			fmt.Fprintf(&out, ",%q:%s", "ignoredFindings", ignored)
 		}
 	}
+	if len(settings.Groups) > 0 {
+		if groups, err := json.Marshal(settings.Groups); err == nil {
+			fmt.Fprintf(&out, ",%q:%s", "groups", groups)
+		}
+	}
 	if len(settings.Environments) > 0 {
 		if environments, err := json.Marshal(settings.Environments); err == nil {
 			fmt.Fprintf(&out, ",%q:%s", "environments", environments)
@@ -508,10 +530,6 @@ func settingsJSON(settings AppSettings) string {
 	}
 	fmt.Fprintf(&out, ",%q:%v", "railExpanded", settings.RailExpanded)
 	fmt.Fprintf(&out, ",%q:%v", "overviewList", settings.OverviewList)
-	if settings.ActivityView != "" {
-		quoted, _ := json.Marshal(settings.ActivityView)
-		fmt.Fprintf(&out, ",%q:%s", "activityView", quoted)
-	}
 	fmt.Fprintf(&out, ",%q:%v", "lightweight", settings.Lightweight)
 	fmt.Fprintf(&out, ",%q:%v", "webRemote", settings.WebRemote)
 	if ValidWebPort(settings.WebPort) {
@@ -532,6 +550,10 @@ func settingsJSON(settings AppSettings) string {
 		searches = []byte("{}")
 	}
 	fmt.Fprintf(&out, ",%q:%s", "searches", searches)
+	if settings.Editor != "" {
+		quoted, _ := json.Marshal(settings.Editor)
+		fmt.Fprintf(&out, ",%q:%s", "editor", quoted)
+	}
 	if settings.UpdateMirror != "" {
 		quoted, _ := json.Marshal(settings.UpdateMirror)
 		fmt.Fprintf(&out, ",%q:%s", "updateMirror", quoted)
@@ -570,11 +592,11 @@ func (s AppSettings) Equal(other AppSettings) bool {
 	if s.Theme != other.Theme || s.UseSystemColor != other.UseSystemColor ||
 		s.SeedColor != other.SeedColor || s.Motion != other.Motion || s.Language != other.Language ||
 		s.VfoxExecutable != other.VfoxExecutable || s.RailExpanded != other.RailExpanded || s.OverviewList != other.OverviewList ||
-		s.ActivityView != other.ActivityView || s.Lightweight != other.Lightweight ||
+		s.Lightweight != other.Lightweight ||
 		s.WebRemote != other.WebRemote || s.EffectiveWebPort() != other.EffectiveWebPort() ||
 		s.WebCertificate != other.WebCertificate || s.WebKey != other.WebKey ||
 		s.EffectiveWebAddress() != other.EffectiveWebAddress() ||
-		s.UpdateMirror != other.UpdateMirror ||
+		s.UpdateMirror != other.UpdateMirror || s.Editor != other.Editor ||
 		len(s.ExtraEnvironment) != len(other.ExtraEnvironment) || len(s.Searches) != len(other.Searches) {
 		return false
 	}
@@ -583,7 +605,7 @@ func (s AppSettings) Equal(other AppSettings) bool {
 			return false
 		}
 	}
-	if !slices.Equal(s.Projects, other.Projects) || !slices.Equal(s.IgnoredFindings, other.IgnoredFindings) || !maps.EqualFunc(s.Environments, other.Environments, EnvironmentSettings.Equal) ||
+	if !slices.Equal(s.Projects, other.Projects) || !slices.Equal(s.IgnoredFindings, other.IgnoredFindings) || !EqualGroups(s.Groups, other.Groups) || !maps.EqualFunc(s.Environments, other.Environments, EnvironmentSettings.Equal) ||
 		!slices.Equal(s.SSHHosts, other.SSHHosts) {
 		return false
 	}

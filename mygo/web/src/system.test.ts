@@ -14,14 +14,17 @@
  * limitations under the License.
  */
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type RunRequest, type SystemSDKs } from "./api";
-import { bound, drawn } from "./fake-page";
+import { render } from "lit-html";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, confirmDlg, showError, snack, type OutsideInstall, type OutsideSDK, type RunRequest, type SystemSDKs } from "./api";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, settle, spokenOf } from "./count-fake";
+import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
+import { FakeDocument, node } from "./motion-fake";
 import { navigate } from "./router";
 import { openLinkManual } from "./sdk-dialogs";
 import { emptyRead, state } from "./state";
-import { addAndLink, installWithVfox, linkInstall, linkSeveral, systemPage } from "./system";
+import { addAndLink, installWithVfox, linkInstall, linkSeveral, renderSelectionBar, systemPage } from "./system";
 
 vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
@@ -31,6 +34,7 @@ vi.mock("./api", async (original) => ({
   snack: vi.fn(),
 }));
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => {}) }));
+vi.mock("lit-html", async (original) => ({ ...(await original<typeof import("lit-html")>()), render: vi.fn() }));
 vi.mock("./router", () => ({ navigate: vi.fn(), goUp: vi.fn() }));
 vi.mock("./sdk-dialogs", () => ({ openLinkManual: vi.fn() }));
 
@@ -224,7 +228,7 @@ describe("the buttons of the rows of the SDKs of the system", () => {
       value: { vfox: { version: "1.1.1", availability: "ready" }, scanning: false, plugins: [], suggestions: [], outside: [{ plugin: "nodejs", added: true, installs: [nvm], commands: [] }] },
     };
     try {
-      expect(drawn(systemPage())).toMatch(/aria-label=Link: nodejs /);
+      expect(drawn(systemPage())).toMatch(/aria-label=Link nodejs /);
     } finally {
       state.system = emptyRead();
     }
@@ -283,5 +287,250 @@ describe("installing a version with vfox", () => {
   it("lists them all for an install of no known version", () => {
     installWithVfox("nodejs");
     expect(state.detail?.query).toBe("");
+  });
+});
+
+// The numbers of the page that change as the person works: the button that links what is selected ("Link 3 selected"), the chips of the sources with
+// how many installs each has, and the button that shows the sources that are folded away ("5 more"). Each says its words whole for assistive
+// technology and rolls its number among them as it changes (count-text.ts), in the language of the page, and nothing runs at rest. The page has no
+// DOM here: the template is read, and the counters are those of motion.ts on fake elements that the test keeps, as lit-html keeps the nodes.
+describe("the numbers of the page of the SDKs of the system", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const install = (version: string, ...sources: string[]): OutsideInstall => ({ version, name: version, path: "/opt/" + version, sources: sources.map((id) => ({ id, name: id })) });
+  const sdk = (plugin: string, ...installs: OutsideInstall[]): OutsideSDK => ({ plugin, added: true, installs, commands: [] });
+  /** The last of the counters of the page, which the button that is drawn last has. */
+  const last = <T>(items: T[]): T => items[items.length - 1];
+  const outside = (...sdks: OutsideSDK[]) => {
+    state.system = { ...emptyRead<SystemSDKs>(), value: { vfox: { version: "1.1.1", availability: "ready" }, scanning: false, plugins: [], suggestions: [], outside: sdks } };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+  });
+
+  afterEach(() => {
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    state.system = emptyRead();
+    state.route = { page: "overview" } as typeof state.route;
+  });
+
+  describe("the button that links what is selected", () => {
+    const rows = [install("18.20.4", "nvm"), install("20.1.0", "nvm"), install("22.0.0", "nvm"), install("1.23.4", "go.dev")];
+    let toolbar: unknown;
+    /** The bar of the page, as the page draws it into its two elements. */
+    const bar = () => {
+      const page = new FakeDocument();
+      for (const id of ["selectionBar", "selectionContent"]) node(page, "div", "", {}, page.body).setAttribute("id", id);
+      vi.stubGlobal("document", page);
+    };
+    /** Presses the row of the install that is `at` in the list, which selects it or lets it go. */
+    const press = (at: number) => (allBound(systemPage(), 'class="rowopen"', "@click=")[at] as () => void)();
+    /** Draws the bar of what is selected and gives its template. */
+    const drawBar = () => {
+      renderSelectionBar();
+      toolbar = vi.mocked(render).mock.lastCall![0];
+      return toolbar;
+    };
+    /** What the button of the bar says: its icon and its label. */
+    const button = () => /id="linkSelected" @click=>([\s\S]*?)<\/button>/.exec(drawn(drawBar()))?.[1];
+
+    beforeEach(() => {
+      bar();
+      vi.mocked(render).mockClear();
+      outside(sdk("nodejs", rows[0], rows[1], rows[2]), sdk("golang", rows[3]));
+      state.route = { page: "system" } as typeof state.route;
+    });
+
+    afterEach(() => {
+      // What is selected is the page's, and goes with the press of the button that selects nothing.
+      (bound(drawBar(), 'id="systemClear"', "@click=") as () => void)();
+    });
+
+    it("is named by the whole label, as when it was a string, with the number rolled among the words that are seen", () => {
+      press(0);
+      press(1);
+      expect(button()).toContain('<span class="countspoken">Link 2 selected</span><span aria-hidden="true">Link <span class="countnum" 2></span> selected</span>');
+      expect(drawn(toolbar)).toContain('id="linkSelected"');
+      expect(numbersIn(toolbar)).toEqual(["2"]);
+    });
+
+    it("says its words in the language of the page, with the number where the language has it", () => {
+      setLang("zh");
+      press(0);
+      expect(button()).toContain('<span class="countspoken">链接所选（1）</span><span aria-hidden="true">链接所选（<span class="countnum" 1></span>）</span>');
+    });
+
+    it("rolls the number as installs are selected and let go, in the one element that the page keeps", () => {
+      press(0);
+      press(1);
+      const [host] = counters.draw(drawBar());
+      expect(spokenOf(host)).toBe("2");
+      expect(rolls(host)).toBe(false);
+      press(2);
+      expect(counters.draw(drawBar())[0]).toBe(host);
+      expect(spokenOf(host)).toBe("3");
+      expect(placesOf(host)).toEqual([{ digit: "3", rolling: true, going: "2" }]);
+      settle(host);
+      press(2);
+      counters.draw(drawBar());
+      expect(spokenOf(host)).toBe("2");
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: true, going: "3" }]);
+    });
+
+    // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes
+    // out and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no clip.
+    it.each<[from: number, to: number]>([
+      [2, 3],
+      [9, 10],
+      [10, 9],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      outside(sdk("nodejs", ...Array.from({ length: 12 }, (_, at) => install("1." + at + ".0", "nvm"))));
+      for (let at = 0; at < from; at++) press(at);
+      const [host] = counters.draw(drawBar());
+      // Installs are selected or let go until the number is the one that is asked for.
+      for (let at = Math.min(from, to); at < Math.max(from, to); at++) press(at);
+      expect(counters.draw(drawBar())[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(button()).toContain(`<span class="countspoken">Link ${to} selected</span>`);
+    });
+
+    it("plays nothing where the bar is drawn again with the same installs", () => {
+      press(0);
+      press(3);
+      const [host] = counters.draw(drawBar());
+      counters.draw(drawBar());
+      counters.draw(drawBar());
+      expect(rolls(host)).toBe(false);
+      expect(host.animations).toHaveLength(0);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      press(0);
+      const [host] = counters.draw(drawBar());
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      press(1);
+      counters.draw(drawBar());
+      expect(spokenOf(host)).toBe("2");
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "2");
+    });
+  });
+
+  describe("the chips of the sources", () => {
+    // Two sources, nvm with two installs and go.dev with one.
+    const sources = () =>
+      outside(sdk("nodejs", install("18.20.4", "nvm"), install("20.1.0", "nvm")), sdk("golang", install("1.23.4", "go.dev")));
+    /** What the chip of a source says: the label and its count. */
+    const chipOf = (id: string) => new RegExp(`data-v=${id} [^>]*>([\\s\\S]*?)</button>`).exec(drawn(systemPage()))?.[1];
+
+    it("say the count of installs of each source in a text that is not seen, and have the number rolled among the words that are", () => {
+      sources();
+      expect(chipOf("nvm")).toContain('<span class="chipcount"><span class="countspoken">2</span><span aria-hidden="true"><span class="countnum" 2></span></span></span>');
+      expect(chipOf("go.dev")).toContain('<span class="countspoken">1</span>');
+      expect(numbersIn(systemPage())).toEqual(expect.arrayContaining(["2", "1"]));
+    });
+
+    it("roll the count of the source that comes to have more installs, and leave the other where it is", () => {
+      sources();
+      const [nvm, go] = counters.draw(systemPage());
+      expect([spokenOf(nvm), spokenOf(go)]).toEqual(["2", "1"]);
+      outside(sdk("nodejs", install("18.20.4", "nvm"), install("20.1.0", "nvm"), install("22.0.0", "nvm")), sdk("golang", install("1.23.4", "go.dev")));
+      const next = counters.draw(systemPage());
+      expect([next[0], next[1]]).toEqual([nvm, go]);
+      expect(placesOf(nvm)).toEqual([{ digit: "3", rolling: true, going: "2" }]);
+      expect(rolls(go)).toBe(false);
+      expect(go.animations).toHaveLength(0);
+    });
+
+    it.each<[from: number, to: number]>([
+      [2, 3],
+      [9, 10],
+      [10, 9],
+    ])("roll the count of a source from %i to %i frame after frame, and rest with the new count and nothing that plays", (from, to) => {
+      const installs = (count: number) => Array.from({ length: count }, (_, at) => install("1." + at + ".0", "nvm"));
+      const found = (count: number) => outside(sdk("nodejs", ...installs(count)), sdk("golang", install("1.23.4", "go.dev")));
+      found(from);
+      const [nvm, go] = counters.draw(systemPage());
+      found(to);
+      const next = counters.draw(systemPage());
+      expect([next[0], next[1]]).toEqual([nvm, go]);
+      expectRollFrameByFrame(nvm, String(from), String(to));
+      // The source that did not change has nothing to play, and says what it said.
+      expect(spokenOf(go)).toBe("1");
+      expect(go.animations).toHaveLength(0);
+      expect(chipOf("nvm")).toContain(`<span class="countspoken">${to}</span>`);
+    });
+
+    it("show the count at once for a person who asks for less motion", () => {
+      sources();
+      const [nvm] = counters.draw(systemPage());
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      outside(sdk("nodejs", install("18.20.4", "nvm")), sdk("golang", install("1.23.4", "go.dev")));
+      counters.draw(systemPage());
+      expect(spokenOf(nvm)).toBe("1");
+      expect(placesOf(nvm)).toEqual([{ digit: "1", rolling: false, going: "" }]);
+      expect(nvm.animations).toHaveLength(0);
+      expectInPlaceAtOnce(nvm, "1");
+    });
+  });
+
+  describe("the button that shows the sources that are folded away", () => {
+    // Eight sources of one install each: five chips are shown and three are folded away.
+    const many = (count: number) => outside(sdk("nodejs", ...Array.from({ length: count }, (_, at) => install("1." + at, "source" + at))));
+    /** What the button says: its label. */
+    const more = () => /id="sourceMore" [^>]*>([\s\S]*?)<\/button>/.exec(drawn(systemPage()))?.[1];
+
+    it("is named by the whole label, with the number rolled among the words that are seen, in either language", () => {
+      many(8);
+      expect(more()).toContain('<span class="countspoken">3 more</span><span aria-hidden="true"><span class="countnum" 3></span> more</span>');
+      setLang("zh");
+      expect(more()).toContain('<span class="countspoken">更多 3 个</span><span aria-hidden="true">更多 <span class="countnum" 3></span> 个</span>');
+    });
+
+    it("rolls the number as the page finds more sources, and has no counter where the sources are all shown", () => {
+      many(8);
+      const host = last(counters.draw(systemPage()));
+      expect(spokenOf(host)).toBe("3");
+      many(9);
+      expect(last(counters.draw(systemPage()))).toBe(host);
+      expect(placesOf(host)).toEqual([{ digit: "4", rolling: true, going: "3" }]);
+      many(5);
+      expect(drawn(systemPage())).not.toContain('id="sourceMore"');
+    });
+
+    it.each<[from: number, to: number]>([
+      [3, 4],
+      [9, 10],
+      [10, 9],
+    ])("rolls the number of the sources that are folded away from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      // Five chips are shown, and the others are folded away behind the button.
+      many(from + 5);
+      const host = last(counters.draw(systemPage()));
+      many(to + 5);
+      expect(last(counters.draw(systemPage()))).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(more()).toContain(`<span class="countspoken">${to} more</span>`);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      many(8);
+      const host = last(counters.draw(systemPage()));
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      many(9);
+      counters.draw(systemPage());
+      expect(placesOf(host)).toEqual([{ digit: "4", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "4");
+    });
   });
 });

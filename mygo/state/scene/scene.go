@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // Package scene lays out what the pictures of the overview show (see core/scene)
-// from the state of the application: the conveyor of the installations from its
-// tasks, and the map of an environment from what vfox said of it
-// (docs/en/dev/ui-spec.md#overview).
+// from the state of the application: the conveyor of the installations and the
+// other tasks that have a picture from the tasks, and the map of an environment from
+// what vfox said of it (docs/en/dev/ui-spec.md#overview).
 package scene
 
 import (
@@ -26,32 +26,70 @@ import (
 
 	core "github.com/version-fox/vfox-plus/mygo/core"
 	pictures "github.com/version-fox/vfox-plus/mygo/core/scene"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
-// endedShown is how many installations that ended the conveyor keeps.
+// endedShown is how many tasks of a family that ended the picture of the family keeps.
 const endedShown = 3
 
-// NewPipeline is the conveyor of tasks, which are listed the newest first.
+// NewPipeline is the conveyor of the installations among tasks, which are listed the newest first.
 func NewPipeline(tasks []*state.VfoxTask) pictures.Pipeline {
+	return pipelineOf(tasks, func(family pictures.Family) bool { return family == pictures.FamilyInstall })
+}
+
+// NewDoing is the pipeline of the tasks among tasks that are no installation and have a picture of their own (see
+// core/scene.Family), which are listed the newest first: the one of them that runs and was started last, the others that run or
+// wait, and of every family the three latest that ended.
+func NewDoing(tasks []*state.VfoxTask) pictures.Pipeline {
+	return pipelineOf(tasks, func(family pictures.Family) bool {
+		return family != pictures.FamilyInstall && family != pictures.FamilyNone
+	})
+}
+
+// NewPipelines are the conveyor of the installations among tasks, which are listed the newest first, and the pipeline of the
+// other tasks that have a picture.
+func NewPipelines(tasks []*state.VfoxTask) (installs, doing pictures.Pipeline) {
+	return NewPipeline(tasks), NewDoing(tasks)
+}
+
+// familyOf is the family of the operation of a task.
+func familyOf(task *state.VfoxTask) pictures.Family {
+	switch {
+	case task.Command.IsInstall():
+		return pictures.FamilyInstall
+	case task.Command.Operation == "":
+		// FamilyOf takes the missing name for that of an installation, which a command that is none is not.
+		return pictures.FamilyNone
+	}
+	return pictures.FamilyOf(string(task.Command.Operation))
+}
+
+// pipelineOf is the pipeline of the tasks of the families that wanted says yes to, which are listed the newest first.
+func pipelineOf(tasks []*state.VfoxTask, wanted func(pictures.Family) bool) pictures.Pipeline {
 	pipeline := pictures.Pipeline{Queue: []pictures.Parcel{}, Ended: []pictures.Parcel{}}
 	type end struct {
 		parcel pictures.Parcel
+		family pictures.Family
 		at     time.Time
 		// ending is whether the task was cancelled and its process has not exited
 		// yet, which ends later than those that have.
 		ending bool
 	}
 	var ends []end
+	// One reading of the clock for every task that is ending, so that they keep the order that they are listed in.
+	now := time.Now()
 	for _, task := range tasks {
-		if !task.Command.IsInstall() {
+		family := familyOf(task)
+		if !wanted(family) {
 			continue
 		}
 		parcel := parcelOf(task)
 		switch task.Status() {
 		case state.TaskRunning:
-			// The conveyor carries one installation; those that run in other
-			// environments beside it wait at its start, as they are.
+			// The conveyor carries one installation, and the pipeline of the others one task, the one that was started
+			// last (core/scene.Pipeline.Of cuts it into one for each family); those that run in other environments beside
+			// it wait at its start, as they are.
 			if pipeline.Current == nil {
 				pipeline.Current = &parcel
 				continue
@@ -61,7 +99,14 @@ func NewPipeline(tasks []*state.VfoxTask) pictures.Pipeline {
 			pipeline.Queue = append(pipeline.Queue, parcel)
 		default:
 			at, finished := task.FinishedAt()
-			ends = append(ends, end{parcel: parcel, at: at, ending: !finished})
+			switch {
+			case !finished:
+				// Cancelled while it ran, and its process has not exited: it ends now, as far as the picture can say.
+				parcel.Ended = now.UnixMilli()
+			case !at.IsZero():
+				parcel.Ended = at.UnixMilli()
+			}
+			ends = append(ends, end{parcel: parcel, family: family, at: at, ending: !finished})
 		}
 	}
 	// Tasks end in another order than they were queued in: those of other
@@ -78,20 +123,37 @@ func NewPipeline(tasks []*state.VfoxTask) pictures.Pipeline {
 			return y.at.Compare(x.at)
 		}
 	})
-	for _, e := range ends[:min(len(ends), endedShown)] {
-		pipeline.Ended = append(pipeline.Ended, e.parcel)
+	// Of every family the latest that ended: each picture shows its own, whatever the others did since.
+	kept := map[pictures.Family]int{}
+	for _, e := range ends {
+		if kept[e.family] < endedShown {
+			kept[e.family]++
+			pipeline.Ended = append(pipeline.Ended, e.parcel)
+		}
 	}
 	slices.Reverse(pipeline.Queue)
 	return pipeline
 }
 
+// parcelOf is the parcel of a task. An installation has its stage and how far its download has come, as vfox says them;
+// the other tasks say a line or two at their end, and have what they act on, and no stage.
 func parcelOf(task *state.VfoxTask) pictures.Parcel {
 	parcel := pictures.Parcel{
 		Task: task.ID, Environment: task.Environment, Sdk: task.Command.Sdk, Version: task.Command.Version,
-		Status: string(task.Status()), Stage: string(task.Stage()),
+		Status: string(task.Status()),
 	}
-	if progress, ok := task.Progress(); ok {
-		parcel.Progress = &progress
+	if task.Command.IsInstall() {
+		parcel.Stage = string(task.Stage())
+		if progress, ok := task.Progress(); ok {
+			parcel.Progress = &progress
+		}
+	} else {
+		parcel.Operation = string(task.Command.Operation)
+		// `vfox migrate <path>` ends with the folder.
+		if task.Command.Operation == vfox.OperationMigrate && len(task.Command.Arguments) > 0 {
+			parcel.Target = task.Command.Arguments[len(task.Command.Arguments)-1]
+		}
+		parcel.Scope = scopeOf(task.Command)
 	}
 	if line, ok := task.LastLine(); ok {
 		parcel.Line = line
@@ -100,6 +162,23 @@ func parcelOf(task *state.VfoxTask) pictures.Parcel {
 		parcel.Error = message
 	}
 	return parcel
+}
+
+// scopeOf is where a use or an unuse acts, as the flag that follows its name on the command line says
+// (`vfox use --global|--project <name>@<version>`, `vfox unuse --global|--project <name>`): the scope of the version in use,
+// which the picture of the use reads in the sky. It is empty for every other command, and for a command whose flag is none of
+// the two, so that nothing is said that the command line did not say.
+func scopeOf(command vfox.VfoxCommand) string {
+	if (command.Operation != vfox.OperationUse && command.Operation != vfox.OperationUnuse) || len(command.Arguments) < 2 {
+		return ""
+	}
+	switch command.Arguments[1] {
+	case "--global":
+		return pictures.ScopeGlobal
+	case "--project":
+		return pictures.ScopeProject
+	}
+	return ""
 }
 
 // Project is what the map shows of a project.
@@ -300,10 +379,12 @@ func place(nodes []*pictures.Node) {
 }
 
 // Of is the scene of model, from what is known now: the conveyor of the
-// installations of every environment, and the map of model. What the map shows of
-// the projects is what vfox said of them; asking again is for the caller.
+// installations of every environment, the other tasks that have a picture, and the map
+// of model. What the map shows of the projects is what vfox said of them; asking again
+// is for the caller. The map reads the installations only.
 func Of(model *state.EnvModel, tasks []*state.VfoxTask) pictures.Scene {
-	scene := pictures.Scene{Pipeline: NewPipeline(tasks)}
+	pipeline, doing := NewPipelines(tasks)
+	scene := pictures.Scene{Pipeline: pipeline, Doing: doing}
 	installed, _ := model.Installed.Value()
 	var projects []Project
 	for _, ref := range model.Projects.List() {

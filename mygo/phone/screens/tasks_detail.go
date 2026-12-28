@@ -17,6 +17,7 @@ package screens
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -104,13 +105,13 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 		})
 	}
 	kit.Label(k, func() string { return task().CommandLine }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable(), kit.Selectable())
-	ui.Show(func() bool { return task().DroppedLines > 0 }, func() {
+	kit.Collapsible(k, "droppedLines", func() bool { return task().DroppedLines > 0 }, func() {
 		kit.Label(k, func() string { return droppedLines(task().DroppedLines) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 	})
 	ui.Show(func() bool { return output.Get().output == "" }, func() {
-		kit.Label(k, msg("taskNoOutput"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+		kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("taskNoOutput")} })
 	}, func() {
-		ui.Show(func() bool { o := output.Get(); return o.shown < o.total }, func() {
+		kit.Collapsible(k, "outputTail", func() bool { o := output.Get(); return o.shown < o.total }, func() {
 			note := func() string {
 				o := output.Get()
 				return tr("phoneTaskLogTail", "shown", o.shown, "total", o.total)
@@ -126,7 +127,7 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 	// which is said where the button would be.
 	view := r.environments(k)
 	readOnly := func() bool { return view().outdated() && taskEnvironment(task()) == r.place.Get().Environment }
-	ui.Show(func() bool { return taskRetryable(task().Status) && readOnly() }, func() {
+	kit.Collapsible(k, "retryReadOnly", func() bool { return taskRetryable(task().Status) && readOnly() }, func() {
 		kit.Label(k, msg("phoneErrReadOnly"), kit.Type(kit.BodySmall), cs.OnSurfaceVariant, kit.Breakable())
 	})
 	ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
@@ -175,16 +176,24 @@ func (r *Root) taskShown(k kit.Ctx, id int, task func() remote.Task, lines int, 
 }
 
 // taskCancel cancels a task, which the computer runs or waits to run.
-func (r *Root) taskCancel(id int) {
-	r.Do(func(ctx context.Context) error {
-		return r.service.CancelTask(ctx, id)
-	}, "")
-}
+func (r *Root) taskCancel(id int) { r.doTask(id, r.service.CancelTask) }
 
 // taskRetry runs a task that failed or was cancelled again.
-func (r *Root) taskRetry(id int) {
+func (r *Root) taskRetry(id int) { r.doTask(id, r.service.RetryTask) }
+
+// doTask asks the computer for do on the task with id, in the background. The routes of the tasks are of the computer, so that the
+// task says which environment a failure was about, which the snack bar names while the phone shows another one.
+func (r *Root) doTask(id int, do func(ctx context.Context, id int) error) {
+	computer, environment := r.service.Place().Computer, ""
+	if at := slices.IndexFunc(r.tasks.Peek().Tasks, func(task remote.Task) bool { return task.ID == id }); at >= 0 {
+		environment = taskEnvironment(r.tasks.Peek().Tasks[at])
+	}
 	r.Do(func(ctx context.Context) error {
-		return r.service.RetryTask(ctx, id)
+		err := do(ctx, id)
+		if err != nil && environment != "" {
+			return &remote.EnvironmentError{Environment: environment, Computer: computer, Err: err}
+		}
+		return err
 	}, "")
 }
 
@@ -194,6 +203,8 @@ func (r *Root) taskClearFinished() {
 	// A computer with an older vfox+ cannot take the clearing back, and numbers none.
 	inventory, _ := r.service.Inventory().Value()
 	restorable := inventory.Supports(remote.FeatureRestoreClearedTasks)
+	// The computer whose tasks are cleared, which is where the Undo puts them back.
+	place := r.service.Place()
 	r.Do(func(ctx context.Context) error {
 		clearing, err := r.service.ClearFinished(ctx)
 		if err != nil {
@@ -206,17 +217,21 @@ func (r *Root) taskClearFinished() {
 		}
 		// The clearing is taken back until the next one: the offer of an earlier one gives way to it.
 		r.later(func() {
-			snack := kit.Snack{Text: once("tasksCleared", "count", count), Group: "tasks-cleared"}
+			// The clearing is of every environment of the computer, and goes with it.
+			if r.service.Place().Computer != place.Computer {
+				return
+			}
+			snack := kit.Snack{Text: once("tasksCleared", "count", count), Group: "tasks-cleared", Kind: computerKind(place.Computer)}
 			if restorable {
 				snack.Action = once("actionUndo")
 				snack.OnAction = func() {
-					r.Do(func(ctx context.Context) error {
-						restored, err := r.service.RestoreCleared(ctx, clearing)
+					r.service.DoUndo(func(ctx context.Context) error {
+						restored, err := r.service.RestoreClearedAt(ctx, place, clearing)
 						if err == nil && restored == 0 {
-							r.sayNotUndone("tasksNotRestored")
+							r.sayNotUndone(place, "tasksNotRestored")
 						}
 						return err
-					}, "")
+					})
 				}
 			}
 			r.env.ShowSnackbar(snack)

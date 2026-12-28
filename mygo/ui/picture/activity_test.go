@@ -60,8 +60,7 @@ func TestEveryModeShowsEachStage(t *testing.T) {
 				width int
 				dark  bool
 			}{{"wide", 900, false}, {"narrow", 380, true}} {
-				spec := conveyorSpec(stage.pipeline)
-				spec.Mode = mode
+				spec := modeSpec(mode, stage.pipeline)
 				d := draw(t, float32(window.width), 300, window.dark, false, func(k kit.Ctx) { picture.Activity(k, spec) })
 				d.advance(2 * time.Second)
 				d.picture(string(mode) + "-" + stage.name + "-" + window.name)
@@ -76,14 +75,13 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 	for _, mode := range picture.Modes {
 		t.Run(string(mode), func(t *testing.T) {
 			pipeline := mui.NewSignalFunc(history(), nil)
-			spec := conveyorSpec(history())
-			spec.Mode = mode
+			spec := modeSpec(mode, history())
 			clicked := 0
 			spec.OnClick = func() { clicked++ }
 			d := draw(t, 900, 300, false, false, func(k kit.Ctx) {
 				picture.Activity(k, func() picture.ActivitySpec {
 					shown := spec
-					shown.Pipeline = pipeline.Get()
+					shown.Pipeline = inFamily(mode, pipeline.Get())
 					return shown
 				})
 			})
@@ -98,6 +96,8 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 			if clicked != 1 {
 				t.Errorf("clicked %d times", clicked)
 			}
+			// The pointer leaves: a picture that the pointer is over is awake, which is what the next test is about.
+			d.tester.MoveTo(mui.Point{X: -10, Y: -10})
 			done := parcel("succeeded", vfox.StageInstalled, 1)
 			done.Task = 9
 			pipeline.Set(scene.Pipeline{Ended: append([]scene.Parcel{done}, pipeline.Peek().Ended...)})
@@ -110,8 +110,7 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 			if n := differs(rest, d.picture(string(mode)+"-still")); n != 0 {
 				t.Errorf("%d pixels change after the installation ended", n)
 			}
-			reduced := conveyorSpec(history())
-			reduced.Mode = mode
+			reduced := modeSpec(mode, history())
 			d = draw(t, 900, 300, false, true, func(k kit.Ctx) { picture.Activity(k, reduced) })
 			d.advance(100 * time.Millisecond)
 			first = d.picture(string(mode) + "-reduced")
@@ -127,12 +126,11 @@ func TestEveryModeMovesWhileSomethingRunsAndRests(t *testing.T) {
 // line, and then the picture rests.
 func TestTheNotesOfTheRhythmFallOnAfterACancel(t *testing.T) {
 	pipeline := mui.NewSignalFunc(history(), nil)
-	spec := conveyorSpec(history())
-	spec.Mode = picture.ModeRhythm
+	spec := modeSpec(picture.ModeRhythm, history())
 	d := draw(t, 900, 300, false, false, func(k kit.Ctx) {
 		picture.Activity(k, func() picture.ActivitySpec {
 			shown := spec
-			shown.Pipeline = pipeline.Get()
+			shown.Pipeline = inFamily(picture.ModeRhythm, pipeline.Get())
 			return shown
 		})
 	})

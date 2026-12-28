@@ -72,8 +72,7 @@ func TestTheLineCallsVfoxByItsPathWhereNewShellsDoNotFindItByName(t *testing.T) 
 		{"written another way", unixVfox, system + ":/home/me/.local//bin/", bare},
 		{"a folder of the system", "/usr/local/bin/vfox", system, bare},
 		// The terminals of a person have the folders of the package managers on their PATH, which an
-		// application that a Mac's Finder started does not.
-		{"Homebrew, for an application of the desktop", "/opt/homebrew/bin/vfox", "/usr/bin:/bin:/usr/sbin:/sbin", bare},
+		// application that a desktop launcher started does not.
 		{"Linuxbrew", "/home/linuxbrew/.linuxbrew/bin/vfox", "/usr/bin:/bin", bare},
 		{"a package of the system", "/usr/bin/vfox", "/home/me/bin", bare},
 		{"a folder of the user that PATH lacks", "/home/me/bin/vfox", system, map[string]string{
@@ -388,7 +387,7 @@ func TestTheFoldersOfTheInstallersOfWindowsAreFoundByName(t *testing.T) {
 // A line that calls vfox by its name stays active for a vfox that a package manager installed, whatever the PATH of an
 // application of the desktop is.
 func TestAPackageManagersVfoxKeepsItsLineActive(t *testing.T) {
-	u := unixWith("/opt/homebrew/bin/vfox", "/usr/bin:/bin:/usr/sbin:/sbin")
+	u := unixWith("/home/linuxbrew/.linuxbrew/bin/vfox", "/usr/bin:/bin:/usr/sbin:/sbin")
 	u.disk.set("/home/me/.zshrc", zshLine+"\n")
 	if shell := shellOf(t, detect(t, u.machine), "zsh:/bin/zsh"); shell.State != shells.StateActive || len(shell.Notes) != 0 || shell.Command != zshLine {
 		t.Errorf("got %+v", shell)

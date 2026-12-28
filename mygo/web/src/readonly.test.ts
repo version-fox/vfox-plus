@@ -121,7 +121,7 @@ describe("a vfox that is only read", () => {
     vi.mocked(openMenu).mockReset();
     state.route = { page: "toolchain", sdk: "nodejs", download: false };
     (allBound(detailView(nodejs()), "data-more-version=", "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });
-    expect((vi.mocked(openMenu).mock.lastCall![1] as MenuItem[]).map((item) => item.label)).toEqual(["Copy installation path"]);
+    expect((vi.mocked(openMenu).mock.lastCall![1] as MenuItem[]).map((item) => item.label)).toEqual(["Copy installation path", "Copy vfox exec command"]);
     // The menu of the plugin has its homepage and nothing that removes it; without one it is not there at all.
     const home = { ...nodejs(), info: { Homepage: "https://nodejs.org", Description: "", InstallPath: "" } };
     (allBound(detailView(home), 'id="detailMenu"', "@click=")[0] as (event: unknown) => void)({ currentTarget: {} });

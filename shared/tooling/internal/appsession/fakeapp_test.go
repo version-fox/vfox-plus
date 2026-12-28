@@ -35,6 +35,9 @@ type act struct {
 	Text   string
 }
 
+// hangUp is what onAct returns for an application that ends as it takes the action: the connection closes with no answer.
+var hangUp = &automation.Error{Code: "hang_up", Message: "the application ended"}
+
 // fakeApp is an application that speaks the protocol of the automation plugin, with
 // a tree that the test sets and an action that may change it: what the window shows
 // after a press, as the application would.
@@ -88,7 +91,11 @@ func (f *fakeApp) handle(method string, params map[string]any) (any, *automation
 		if f.windowless {
 			return nil, &automation.Error{Code: "no_window", Message: "the application has no window"}
 		}
-		return map[string]any{"windows": []map[string]any{{"id": 1, "title": "vfox+", "kind": "content"}}}, nil
+		window := map[string]any{
+			"id": 1, "title": "vfox+", "kind": "content", "focused": true, "visible": true,
+			"contentBounds": map[string]any{"x": 0, "y": 0, "width": 800, "height": 600},
+		}
+		return map[string]any{"windows": []map[string]any{window}}, nil
 	case "tree":
 		if f.treeFailure != nil {
 			return nil, f.treeFailure
@@ -147,6 +154,9 @@ func (f *fakeApp) serve(listener net.Listener) {
 					return
 				}
 				result, failure := f.handle(request.Method, request.Params)
+				if failure == hangUp {
+					return
+				}
 				response := map[string]any{"id": request.ID}
 				if failure != nil {
 					response["error"] = failure

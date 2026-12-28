@@ -47,6 +47,16 @@ export interface ProjectState {
   text: string;
   /** Whether it is something to put right, which the error colour marks. */
   error: boolean;
+  /**
+   * The number that the text counts where it counts what is missing or the tools, which rolls as the project comes to miss more or less, or as
+   * a tool is added to it or taken out (count-text.ts).
+   */
+  count?: number;
+  /**
+   * What the count counts, so that a number rolls only into another number of the same thing: a project that comes to miss nothing says how
+   * many tools it has, which is no number that the missing ones came to.
+   */
+  counts?: "missing" | "tools";
 }
 
 export function projectState(project: Project): ProjectState {
@@ -54,8 +64,8 @@ export function projectState(project: Project): ProjectState {
   if (project.loading && !project.tools.length) return { text: t("loading"), error: false };
   if (!project.file && !project.tools.length) return { text: t("noProjectFile"), error: false };
   const missing = missingTools(project).length;
-  if (missing) return { text: tf("nMissing", { n: missing }), error: true };
-  return { text: tn("oneTool", "nTools", project.tools.length), error: false };
+  if (missing) return { text: tf("nMissing", { n: missing }), error: true, count: missing, counts: "missing" };
+  return { text: tn("oneTool", "nTools", project.tools.length), error: false, count: project.tools.length, counts: "tools" };
 }
 
 /** How many tools of a project a row names before it counts the rest. */
@@ -140,6 +150,39 @@ export function neededBy(projects: Projects | null, sdk: string, version: string
 /** The project of a folder. */
 export function findProject(projects: Projects | null, path: string | null): Project | undefined {
   return path === null ? undefined : projects?.projects.find((p) => p.path === path);
+}
+
+// The folders that hold the project in a folder, from the root: "/work/a/app" is held by "work" and "a".
+const holders = (path: string): string[] =>
+  path
+    .replace(/[/\\]+$/, "")
+    .split(/[/\\]+/)
+    .slice(0, -1)
+    .filter(Boolean);
+
+/**
+ * The names that tell the projects of a list apart, in the order of the projects: the name of each, and for projects of one name
+ * (`~/a/app` and `~/b/app`) the folders that hold it after the name, as few as make them differ and the whole of them where no fewer do.
+ * A list that shows the bare names of two such projects shows one twice.
+ */
+export function namesApart(projects: Pick<Project, "path" | "name">[]): string[] {
+  const named = new Map<string, number[]>();
+  projects.forEach((project, at) => named.set(project.name, [...(named.get(project.name) ?? []), at]));
+  const names = projects.map((project) => project.name);
+  for (const same of named.values()) {
+    if (same.length < 2) continue;
+    const folders = same.map((at) => holders(projects[at].path));
+    const deepest = Math.max(...folders.map((held) => held.length));
+    for (let depth = 1; depth <= deepest; depth++) {
+      const tails = folders.map((held) => held.slice(-depth).join("/"));
+      if (depth < deepest && new Set(tails).size < tails.length) continue;
+      same.forEach((at, one) => {
+        if (tails[one]) names[at] += " · " + tails[one];
+      });
+      break;
+    }
+  }
+  return names;
 }
 
 /** The project that the details show beside the list when none was chosen: the first that misses a version, else the first. */

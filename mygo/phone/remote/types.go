@@ -500,6 +500,9 @@ type Task struct {
 	FinishedAt   string   `json:"finishedAt,omitempty"`
 	ExitCode     *int     `json:"exitCode,omitempty"`
 	ErrorMessage string   `json:"errorMessage,omitempty"`
+	// ErrorCode names the reason of a failure that has one, such as planUndoRunInUse, as the computer gives it (see
+	// mygo/pair/webapi.go): the words of the code are said in the language of the app, and ErrorMessage otherwise.
+	ErrorCode    string   `json:"errorCode,omitempty"`
 	LastLine     string   `json:"lastLine,omitempty"`
 	Log          []string `json:"log"`
 	DroppedLines int      `json:"droppedLines"`
@@ -626,6 +629,26 @@ type WebPatch struct {
 	Remote      *bool `json:"remote,omitempty"`
 	Port        *int  `json:"port,omitempty"`
 	Lightweight *bool `json:"lightweight,omitempty"`
+}
+
+// Device is a device that is paired with the computer (GET /api/devices): a browser, the
+// gateway or a phone. Current is the one that asks.
+type Device struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Name       string `json:"name,omitempty"`
+	Address    string `json:"address,omitempty"`
+	PairedAt   string `json:"pairedAt"`
+	LastSeenAt string `json:"lastSeenAt"`
+	ExpiresAt  string `json:"expiresAt,omitempty"`
+	InvitedBy  string `json:"invitedBy,omitempty"`
+	Current    bool   `json:"current"`
+}
+
+// Revocation is what the computer answers when a device is revoked (DELETE /api/devices/<id>):
+// the IDs of the devices whose sessions ended, which are those that the device invited too.
+type Revocation struct {
+	Revoked []string `json:"revoked"`
 }
 
 // PairingCode is a pairing link for another device, and the QR code of it as an

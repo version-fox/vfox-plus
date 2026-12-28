@@ -193,14 +193,9 @@ func TestTheSpringsOfThePicturesAreTheExpressiveSprings(t *testing.T) {
 	}
 }
 
-// orbitShapes are the shapes that the middle of the orbit of the installations morphs through while one runs, as
-// mygo/ui/picture/orbit.go has them.
-var orbitShapes = []*shapes.Polygon{shapes.ShapeCookie9, shapes.ShapeSunny, shapes.ShapeClover4, shapes.ShapePentagon}
-
 // morphsModule is the module of the page with the shapes that morph in the pictures: the signs of the stations of the
-// conveyor, a circle that morphs into the shape of a stage that runs, that is over or that failed, and the shapes of the
-// orbit, each morphing into the next. Each morph is the curves of its start and of its end, which the page interpolates
-// between as shapes.Morph.AsCubics does.
+// conveyor, a circle that morphs into the shape of a stage that runs, that is over or that failed. Each morph is the curves of
+// its start and of its end, which the page interpolates between as shapes.Morph.AsCubics does.
 func morphsModule() string {
 	var module strings.Builder
 	module.WriteString(`/*
@@ -220,8 +215,8 @@ func morphsModule() string {
  */
 
 // The shapes that morph in the pictures: the signs of the stations of the conveyor, a circle that morphs into the shape of
-// a stage that runs, that is over or that failed, and the shapes of the middle of the orbit, each morphing into the next.
-// Each morph is a list of curves of the unit square at its start and at its end, which shapes.ts interpolates between.
+// a stage that runs, that is over or that failed. Each morph is a list of curves of the unit square at its start and at its
+// end, which shapes.ts interpolates between.
 // Generated from mygo/ui/shapes; webapp_design_test.go says when it differs:
 // VFOX_PLUS_WRITE_MORPHS=1 go test ./gateway/ -run Morph writes it again.
 
@@ -256,14 +251,6 @@ export interface MorphData {
 		write(shapes.NewMorph(shapes.ShapeCircle, morph.shape), "  ")
 		module.WriteString("};\n")
 	}
-	module.WriteString("\n/** The shapes in the middle of the orbit: each morphs into the next, and the last into the first. */\n")
-	module.WriteString("export const orbit: readonly MorphData[] = [\n")
-	for i, shape := range orbitShapes {
-		module.WriteString("  {\n")
-		write(shapes.NewMorph(shape.FitToCircle(), orbitShapes[(i+1)%len(orbitShapes)].FitToCircle()), "    ")
-		module.WriteString("  },\n")
-	}
-	module.WriteString("];\n")
 	return module.String()
 }
 

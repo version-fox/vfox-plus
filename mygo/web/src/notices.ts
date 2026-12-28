@@ -22,12 +22,13 @@ import { html, nothing } from "lit-html";
 import { ifDefined } from "lit-html/directives/if-defined.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { Notice } from "./api";
+import { countedText } from "./count-text";
 import { adjacent } from "./dom";
 import { loadNotices } from "./data";
 import { fixing, fixFinding, findingAction, foldIgnored, ignoreFinding, ignoredSection, openFinding, reconcileDoctor } from "./findings";
 import { t } from "./i18n";
 import { markAllRead, markNotices, onUndone } from "./notices-actions";
-import { groupsOf, markName, noticeDetail, noticesOf, noticeTitle, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
+import { groupsOf, markName, missingNames, noticeDetail, noticesOf, noticeTitle, noticeTitleCount, opensNotice, unreadOf, untilChange, when, type NoticeGroup } from "./notices-model";
 import { installing, installMissing, openProject } from "./project-actions";
 import { findProject, installableTools } from "./project-model";
 import { renderNow, update } from "./render";
@@ -38,6 +39,7 @@ import { readOnly, serverHas, state } from "./state";
 import { reconcileSystem } from "./system";
 import { installingAll, installVersions } from "./tasks";
 import { growFrom } from "./transition";
+import { afterNotices, beginNoticesVisit, emptyNotices } from "./overview-motion";
 import { avatar, groupHeader, icon, named, pageHeader, projectTile, spinner, stateBlock } from "./ui";
 
 export { folding, rowClock };
@@ -255,6 +257,16 @@ function trailing(notice: Notice, place: Place, filled: boolean) {
 }
 
 /**
+ * The title of a row as it is drawn. The global versions that are not installed and the SDKs of the system that vfox could manage are counted
+ * in theirs, and the count rolls as they are installed or linked while the row is looked at (count-text.ts); the other titles are sentences of
+ * what is missing or wrong, or have a name among their words, which are shown as they stand.
+ */
+const countedTitle = (notice: Notice, title: string) => {
+  const n = noticeTitleCount(notice);
+  return n === undefined ? title : countedText(title, n);
+};
+
+/**
  * The row of a notice, as the overview and the page draw it: what it is about, its title and under it what it says (on the page, how
  * long ago it appeared, was read or was resolved), and at its end what can be done. A press opens what it is about, where that is
  * still there. A new notice of an error is in the colours of errors, and one that was read or is resolved is quieter than one that
@@ -271,6 +283,9 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
   const advice = notice.kind === "finding" ? (notice.finding?.hints?.[0] ?? "") : "";
   const line = [advice ? "" : detail, meaning, place === "page" ? when(now, notice) : ""].filter(Boolean);
   const open = opener(notice);
+  // The name that assistive technology reads of the row says every version that is missing, where the line above shortens them, and
+  // a finding says how bad it is with its words, as the desktop does.
+  const spoken = notice.kind === "project" || notice.kind === "missing" ? missingNames(notice.missing ?? []) : detail;
   // The title of a row is emphasized while it is new, as on the desktop (noticeLookOf), but not where it says no fault: a finding
   // that is a notice, and the SDKs of the system.
   const strong = notice.state === "new" && notice.severity !== "info" && notice.kind !== "system";
@@ -280,10 +295,10 @@ export function noticeRow(notice: Notice, place: Place, now: number, filled = fa
     data-finding=${ifDefined(notice.kind === "finding" ? notice.finding?.id : undefined)} ?data-system=${notice.kind === "system"}
     ?data-container=${notice.kind === "project"} ?data-strong=${strong} ?data-wrong=${wrong}>
     ${open
-      ? html`<button type="button" class="rowopen" aria-label=${[title, detail, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
+      ? html`<button type="button" class="rowopen" aria-label=${[title, spoken, meaning].filter(Boolean).join(", ")} @click=${(event: Event) => open(event.currentTarget)}></button>`
       : nothing}
     ${leading(notice)}
-    <span class="grow"><b>${title}</b>${advice ? html`<span class="muted t-body excerpt" data-vfox>${advice}</span>` : nothing}${line.length
+    <span class="grow"><b>${countedTitle(notice, title)}</b>${advice ? html`<span class="muted t-body excerpt" data-vfox>${advice}</span>` : nothing}${line.length
       ? html`<span class="muted t-body">${line.map((part, at) => html`${at ? " · " : nothing}<span>${part}</span>`)}</span>`
       : nothing}</span>
     ${trailing(notice, place, filled)}
@@ -315,14 +330,16 @@ function toggleResolved(): void {
   update();
 }
 
-// The title of a group, and for the resolved ones that are folded, the button that opens them.
+// The title of a group, and for the resolved ones that are folded, the button that opens them. It says how many notices the group holds,
+// a number that rolls as they come into the group and leave it (count-text.ts), and the heading and the button are named by it whole.
 function groupTitle(group: NoticeGroup, foldable: boolean, folded: boolean) {
   const id = "h-notices-" + group.state;
-  if (!foldable) return groupHeader(group.title, undefined, id);
+  const title = countedText(group.title, group.notices.length);
+  if (!foldable) return groupHeader(title, undefined, id);
   return html`<div class="grouphead">
     <h2 class="sectionlabel" id=${id}>
       <button type="button" class="btn text foldbtn" id="noticesResolvedToggle" aria-expanded=${!folded} aria-controls="noticesResolvedList" @click=${toggleResolved}>
-        <span>${group.title}</span>${icon(folded ? "keyboard-arrow-down" : "keyboard-arrow-up", "sm")}
+        <span>${title}</span>${icon(folded ? "keyboard-arrow-down" : "keyboard-arrow-up", "sm")}
       </button>
     </h2>
   </div>`;
@@ -379,13 +396,17 @@ function pageBody() {
       actions: html`<button type="button" class="btn" id="noticesRetry" ?disabled=${store.loading} @click=${() => void loadNotices()}>${t("retry")}</button>`,
     });
   }
-  if (!notices.length) return stateBlock({ icon: "notifications", title: t("noticesEmptyTitle"), body: t("noticesEmptyBody") });
+  // The badge of a page with none is a sun that breathes while it is touched (calm.ts), and rests exactly as it is drawn.
+  if (!notices.length) return emptyNotices(t("noticesEmptyTitle"));
   return groupList(notices);
 }
 
 /** The page of all the notices: what needed attention and what became of it, in groups, which a back button leaves to where it was opened from. */
 export function noticesPage() {
   const unread = unreadOf(noticesOf(state.notices));
+  // Once the page is drawn, the badge of a page with no notices follows what touches it (overview-motion.ts).
+  const first = beginNoticesVisit();
+  queueMicrotask(() => afterNotices(undefined, first));
   return html`${pageHeader({
     title: t("noticesTitle"),
     subtitle: t("noticesSubtitle"),

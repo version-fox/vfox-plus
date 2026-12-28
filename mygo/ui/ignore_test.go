@@ -36,13 +36,13 @@ func TestAFindingIsIgnoredFromItsRowAndTakenBack(t *testing.T) {
 		t.Errorf("the finding stays once ignored: %q", ta.texts())
 	}
 	ta.mustText("Ignored: java@11-system lost its folder")
-	ta.mustText("1 ignored finding")
+	ta.mustSay("1 ignored finding")
 	if rules := ta.app.model().IgnoreRules(); len(rules) != 1 {
 		t.Errorf("the rules are %v", rules)
 	}
 	ta.button("Undo")
 	ta.until("the finding to be back", func() bool { return ta.text("java@11-system lost its folder") })
-	if ta.text("1 ignored finding") {
+	if ta.said("1 ignored finding") {
 		t.Errorf("nothing is ignored once it was taken back: %q", ta.texts())
 	}
 
@@ -69,7 +69,7 @@ func TestAFindingIsIgnoredFromItsRowAndTakenBack(t *testing.T) {
 			t.Errorf("the ignored finding is listed as resolved: %+v", n)
 		}
 	}
-	ta.mustText("1 ignored finding")
+	ta.mustSay("1 ignored finding")
 }
 
 // The details of a finding ignore it too.
@@ -95,7 +95,7 @@ func TestWhatVfoxIgnoresIsNotTakenBackHere(t *testing.T) {
 	runner := testsupport.FixtureRunner().On("doctor --json", core.ProcessOutput{Stdout: report})
 	ta := newTestApp(t, runner, windowWidth, windowHeight, settings.NewMemorySettingsStore(settings.DefaultSettings()))
 	ta.start()
-	ta.until("what is ignored", func() bool { return ta.text("1 ignored finding") })
+	ta.until("what is ignored", func() bool { return ta.said("1 ignored finding") })
 	ta.button("1 ignored finding")
 	ta.mustContain("Set in config.yaml.")
 	if _, ok := ta.find(kit.RoleButton, "Stop ignoring: flutter@3.47.7-x64 changed"); ok {

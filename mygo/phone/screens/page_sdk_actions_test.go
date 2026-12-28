@@ -34,7 +34,20 @@ func sdkActionsPage(t *testing.T, fake *sdkFake) (*Root, *ui.Tester) {
 	root.App().Push(app.Page{Kind: app.PageSDK, Name: "go"})
 	sdkSettle(tt)
 	sdkWaitText(t, tt, "1.21.0")
+	sdkWaitPageOfGoRead(t, root, tt)
+	sdkSettle(tt)
 	return root, tt
+}
+
+// sdkWaitPageOfGoRead waits until the computer has answered all that the page of go reads. The versions come apart from its profile,
+// aliases and information, and a later answer makes the rows anew: a button that a test had found would be gone as it is clicked, and
+// a count of allocations would take in the making of the list.
+func sdkWaitPageOfGoRead(t *testing.T, root *Root, tt *ui.Tester) {
+	t.Helper()
+	service := root.Service()
+	sdkWait(t, tt, "the computer is still asked for what the page of go reads", func() bool {
+		return !service.Profile("go").Loading() && !service.Aliases("go").Loading() && !service.Info("go").Loading()
+	})
 }
 
 // versionMenu opens the menu of the installed version of the page.

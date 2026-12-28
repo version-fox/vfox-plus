@@ -148,6 +148,24 @@ const (
 	CodeNoSuchProject = "noSuchProject"
 	// CodeNoDirectory: the folder is not there: {path}.
 	CodeNoDirectory = "noDirectory"
+	// CodeGroupNameEmpty: a group needs a name.
+	CodeGroupNameEmpty = "groupNameEmpty"
+	// CodeGroupNameLong: the name of the group is too long.
+	CodeGroupNameLong = "groupNameLong"
+	// CodeGroupNameTaken: another group has the name.
+	CodeGroupNameTaken = "groupNameTaken"
+	// CodeNoSuchGroup: there is no such group.
+	CodeNoSuchGroup = "noSuchGroup"
+	// CodePlanEmpty: the plan has nothing to do.
+	CodePlanEmpty = "planEmpty"
+	// CodeNoSuchPlanRun: there is no such applied plan, which the computer forgets once it has others after it.
+	CodeNoSuchPlanRun = "noSuchPlanRun"
+	// CodePlanUndone: the plan was taken back already.
+	CodePlanUndone = "planUndone"
+	// CodeNoSuchGroupUse: there is no such change of a version of a group, which the computer forgets once it has others after it.
+	CodeNoSuchGroupUse = "noSuchGroupUse"
+	// CodeGroupUseUndone: the change of a version of a group was taken back already.
+	CodeGroupUseUndone = "groupUseUndone"
 
 	// CodeInstallRunning: vfox is being installed already.
 	CodeInstallRunning = "installRunning"

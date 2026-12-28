@@ -270,9 +270,9 @@ func (a *atlas) tool(p *ui.Painter, cs *kit.Palette, n scene.Node, at point, run
 	}
 	// No shape or pill of a crowded map has a shadow, which would be a mask of its
 	// own (see onGrid).
-	scaled(p, at, g.k, func() { shapeAt(p, kit.DecorativeShape(n.Sdk).Cubics, at.x, at.y, size, 0, g.tint(background)) })
+	a.island(p, kit.DecorativeShape(n.Sdk).Cubics, at, size, g.tint(background), g)
 	if g.words != nil {
-		initial(p, n.Sdk, at, size, g.words(foreground))
+		initial(p, n.Sdk, g.o.moved(at), size, g.words(foreground))
 	}
 	if a.ring == n.ID {
 		scaled(p, at, g.k, func() { p.Border(square(at, size*1.5), cs.Secondary, 3, size*0.5) })

@@ -50,6 +50,11 @@ type noticeMark struct {
 	at time.Time
 	// done is told what the computer changed, on the goroutine that sent the mark; it is nil when nobody asks.
 	done func(changed []string)
+	// undo says that the mark takes another back, so that it is sent while the app is in the background too (see DoUndo).
+	undo bool
+	// calls is the context of the calls of the service when the phone made the mark, which the app's going to the background
+	// cancels. The mark waits behind those before it, and an Undo among them may keep the sender going until the app is back.
+	calls context.Context
 }
 
 // noticeBook is what the service keeps of the marks of the notices of one environment. The service guards it with its mutex.
@@ -89,28 +94,58 @@ func (s *Service) Notices() Resource[notice.Snapshot] {
 // that the computer changed, which the opposite mark takes to put them back; it is not told of a mark that failed, which is
 // reported as the calls that Do runs are (TakeNotices).
 func (s *Service) MarkNotices(read bool, ids []string, all bool, done func(changed []string)) {
-	s.markNotices(nil, read, ids, all, done)
+	s.markNotices(nil, &noticeMark{read: read, ids: ids, all: all, done: done})
 }
 
 // MarkNoticesAt is MarkNotices for a mark that was offered at place, the computer and the environment that the phone showed
-// then, such as the undo of a mark, which the person may press once the phone shows another: it makes none, and reports
-// ErrPlaceChanged, when it does.
+// then, which the person may make once the phone shows another: it is made in the environment of place all the same (see
+// callThere), and shown as that environment's notices are read. Where the phone shows another computer by then, it makes none,
+// and reports ErrPlaceChanged, or, with no computer, why it has none (unsentLocked).
 func (s *Service) MarkNoticesAt(place Place, read bool, ids []string, all bool, done func(changed []string)) {
-	s.markNotices(&place, read, ids, all, done)
+	s.markNotices(&place, &noticeMark{read: read, ids: ids, all: all, done: done})
 }
 
-// markNotices is MarkNotices and MarkNoticesAt.
-func (s *Service) markNotices(place *Place, read bool, ids []string, all bool, done func(changed []string)) {
+// UndoMarkNoticesAt is MarkNoticesAt for the undo of a mark, which puts back the notices of ids and is made while the app is in
+// the background too (see DoUndo).
+func (s *Service) UndoMarkNoticesAt(place Place, read bool, ids []string, done func(changed []string)) {
+	s.markNotices(&place, &noticeMark{read: read, ids: ids, done: done, undo: true})
+}
+
+// sendContext is the context that mark is sent with.
+func (mark *noticeMark) sendContext() (context.Context, context.CancelFunc) {
+	if mark.undo {
+		return undoContext(mark.calls)
+	}
+	return context.WithCancel(mark.calls)
+}
+
+// markNotices is MarkNotices, MarkNoticesAt and UndoMarkNoticesAt.
+func (s *Service) markNotices(place *Place, mark *noticeMark) {
+	mark.ids = slices.Clone(mark.ids)
 	s.mu.Lock()
 	client := s.client
+	mark.calls = s.reqCtx
 	switch {
-	case client == nil:
+	case client == nil || place != nil && place.Computer != s.computer:
+		err := ErrPlaceChanged
+		if client == nil {
+			err = s.unsentLocked(place)
+		}
+		if place != nil && place.Computer != s.computer {
+			err = leftBehind(*place, err)
+		}
 		s.mu.Unlock()
-		s.report(remote.ErrUnpaired)
+		s.report(err)
 		return
-	case s.movedLocked(place):
+	case place != nil && place.Environment != s.selectedLocked():
+		// The notices that the phone shows are those of another environment, so that nothing shows the mark before it is made.
+		there := *place
 		s.mu.Unlock()
-		s.report(ErrPlaceChanged)
+		go func() {
+			ctx, cancel := mark.sendContext()
+			defer cancel()
+			s.markThere(ctx, there, mark.read, mark.ids, mark.all, mark.done)
+		}()
 		return
 	}
 	book, shown := s.book, s.journal
@@ -118,15 +153,16 @@ func (s *Service) markNotices(place *Place, read bool, ids []string, all bool, d
 		// Nothing waits: what the phone shows is what the computer last said.
 		book.confirmed, book.known = shown.res.Value()
 	}
-	book.marks = append(book.marks, &noticeMark{read: read, ids: slices.Clone(ids), all: all, at: time.Now(), done: done})
+	mark.at = time.Now()
+	book.marks = append(book.marks, mark)
 	s.showNoticesLocked(shown, book)
 	start := !book.sending
 	book.sending = true
-	scoped, ctx := s.scopedLocked(), s.reqCtx
+	computer, scoped := s.computer, s.scopedLocked()
 	s.mu.Unlock()
 	s.notify()
 	if start {
-		go s.sendMarks(ctx, client, scoped, shown, book)
+		go s.sendMarks(computer, client, scoped, shown, book)
 	}
 }
 
@@ -146,8 +182,8 @@ func (s *Service) showNoticesLocked(e *entry[notice.Snapshot], book *noticeBook)
 }
 
 // sendMarks has the computer make the marks of book, one at a time and in the order in which they were made, until none waits.
-// client is the connection of the service that made them, and scoped the one of their environment.
-func (s *Service) sendMarks(ctx context.Context, client, scoped *remote.Client, e *entry[notice.Snapshot], book *noticeBook) {
+// client is the connection to computer that made them, and scoped the one of their environment.
+func (s *Service) sendMarks(computer int, client, scoped *remote.Client, e *entry[notice.Snapshot], book *noticeBook) {
 	for {
 		s.mu.Lock()
 		if len(book.marks) == 0 {
@@ -162,7 +198,9 @@ func (s *Service) sendMarks(ctx context.Context, client, scoped *remote.Client, 
 		if mark.read {
 			action = remote.MarkRead
 		}
+		ctx, cancel := mark.sendContext()
 		answer, err := scoped.MarkNotices(ctx, action, mark.ids, mark.all)
+		cancel()
 
 		s.mu.Lock()
 		book.marks[0], book.marks = nil, book.marks[1:]
@@ -173,6 +211,7 @@ func (s *Service) sendMarks(ctx context.Context, client, scoped *remote.Client, 
 			// The mark is no longer shown, and the notices are asked for again: what the computer did with it is not known.
 			e.dirty = true
 			s.observeLocked(client, err)
+			err = s.tagLocked(computer, err)
 		}
 		s.showNoticesLocked(e, book)
 		s.mu.Unlock()
@@ -183,6 +222,32 @@ func (s *Service) sendMarks(ctx context.Context, client, scoped *remote.Client, 
 		case mark.done != nil:
 			mark.done(slices.Clone(answer.Changed))
 		}
+	}
+}
+
+// markThere has the computer make a mark in the environment of place, which the phone does not show, and tells done, when it is not
+// nil, what it changed, or reports why it could not. Where the phone shows that environment by the time that the computer answers,
+// its notices are read again.
+func (s *Service) markThere(ctx context.Context, place Place, read bool, ids []string, all bool, done func(changed []string)) {
+	action := remote.MarkUnread
+	if read {
+		action = remote.MarkRead
+	}
+	var answer remote.Notices
+	err := s.callThere(place, func(c *remote.Client) (err error) {
+		answer, err = c.MarkNotices(ctx, action, ids, all)
+		return err
+	})
+	s.touch(func() {
+		if place == s.placeLocked() {
+			s.journal.dirty = true
+		}
+	})
+	switch {
+	case err != nil:
+		s.report(err)
+	case done != nil:
+		done(answer.Changed)
 	}
 }
 

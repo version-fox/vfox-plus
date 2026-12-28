@@ -96,6 +96,74 @@ func TestTheTitleOfATaskIsAMessageOfItsOwn(t *testing.T) {
 	}
 }
 
+// useTitles are the uses of go@1.24 that the lists, the dock and the page of a task name, with the title that each has in English and in Chinese.
+// "Use globally" says where the use acts, which only a use that acts for the user may say: a use in a project, and a use that says it acts
+// elsewhere, are named as the desktop names every use, which says no more than is known. The computer says the scope of a use as the flag of
+// its command line (`vfox use --global|--project`), and the folder of a project use as Path, which a computer with an older vfox+ leaves out.
+func useTitles() []struct {
+	name    string
+	task    remote.Task
+	english string
+	chinese string
+} {
+	use := func(path, commandLine string, unlink bool) remote.Task {
+		return remote.Task{Operation: remote.OperationUse, Sdk: "go", Version: "1.24", Path: path, CommandLine: commandLine, Unlink: unlink}
+	}
+	unuse := remote.Task{Operation: remote.OperationUnuse, Sdk: "go", Path: "/work/app", CommandLine: "vfox unuse --project go"}
+	const (
+		globally, globallyZh = "Use globally go@1.24", "设为全局 go@1.24"
+		plainly, plainlyZh   = "Use go@1.24", "使用 go@1.24"
+	)
+	return []struct {
+		name    string
+		task    remote.Task
+		english string
+		chinese string
+	}{
+		{"global", use("", "vfox use --global go@1.24", false), globally, globallyZh},
+		// A task that says no command line, as the fakes of the tests make them, has nothing that says another scope.
+		{"no scope said", use("", "", false), globally, globallyZh},
+		{"project", use("/work/app", "vfox use --project go@1.24", false), plainly, plainlyZh},
+		{"project without a link", use("/work/app", "vfox use --project --unlink go@1.24", true), plainly, plainlyZh},
+		// A computer with an older vfox+ names no folder, and its command line says the scope all the same.
+		{"project of a computer that names no folder", use("", "vfox use --project go@1.24", false), plainly, plainlyZh},
+		{"session", use("", "vfox use --session go@1.24", false), plainly, plainlyZh},
+		{"a folder that the command line does not name", use("/work/app", "", false), plainly, plainlyZh},
+		// An unuse has its own words, which say no scope, in whichever scope it acts.
+		{"unuse", unuse, "Unuse go", "取消使用 go"},
+	}
+}
+
+func TestTheTitleOfAUseSaysGloballyOnlyOfOneThatActsForTheUser(t *testing.T) {
+	tasksInEnglish(t)
+	for _, tc := range useTitles() {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := taskTitle(tc.task); got != tc.english {
+				t.Errorf("the title is %q, want %q", got, tc.english)
+			}
+			// The dock and the snack bars say the title as the lists do.
+			if got := taskInfo(tc.task).Title; got != tc.english {
+				t.Errorf("the dock names it %q, want %q", got, tc.english)
+			}
+		})
+	}
+}
+
+func TestTheTitleOfAUseSaysGloballyOnlyOfOneThatActsForTheUserInChinese(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	i18n.SetLanguage(i18n.Chinese)
+	for _, tc := range useTitles() {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := taskTitle(tc.task); got != tc.chinese {
+				t.Errorf("the title is %q, want %q", got, tc.chinese)
+			}
+			if got := taskInfo(tc.task).Title; got != tc.chinese {
+				t.Errorf("the dock names it %q, want %q", got, tc.chinese)
+			}
+		})
+	}
+}
+
 // The line under the title of a task in the lists is the one that the desktop and the web interface say: where it runs, how it stands,
 // how far it has come while it runs, and why a failure failed (pages.TaskInfo.StatusLine).
 func TestTheLineOfATaskSaysWhereHowAndHowFar(t *testing.T) {

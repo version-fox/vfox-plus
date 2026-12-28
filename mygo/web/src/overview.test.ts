@@ -16,16 +16,20 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Notice } from "./api";
+import { Counters, expectInPlaceAtOnce, expectRollFrameByFrame, numbersIn, placesOf, rolls, spokenOf } from "./count-fake";
 import { loadDoctor, loadNotices } from "./data";
 import { bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
 import { answerOf, asRead, asResolved, found, NOW, project, system } from "./notice-fixtures";
 import { foldNew, overviewPage, reconcileOverview } from "./overview";
+import { afterOverview } from "./overview-motion";
 import { forgetRows } from "./row-memory";
 import { emptyDoctor, emptyNotices, forgetEnvironmentData, state } from "./state";
 
 // The pictures of the overview are elements of the page, which a test has none of.
 vi.mock("./pictures", () => ({ chosenView: () => "list" }));
+// What brings the page alive once it is drawn needs the page: the test sees that it was asked, and for what.
+vi.mock("./overview-motion", async (original) => ({ ...(await original<typeof import("./overview-motion")>()), afterOverview: vi.fn() }));
 vi.mock("./data", async (original) => ({
   ...(await original<typeof import("./data")>()),
   loadDoctor: vi.fn(),
@@ -127,7 +131,7 @@ describe("the section of what needs attention", () => {
     expect(markup).not.toContain("old: 1 version is missing");
     expect((markup.match(/data-mark=/g) ?? []).length).toBe(3);
     // The hooks that the flows of the end-to-end build and the census press.
-    expect(markup).toContain("id=h-attention");
+    expect(markup).toContain('id="h-attention"');
     expect(markup).toContain('id="attentionList"');
     expect(markup).toContain("data-finding=sdk.drift");
     expect(markup).toContain('class="rowopen"');
@@ -212,8 +216,44 @@ describe("the section of what needs attention", () => {
     expect(markup).toContain("Nothing needs attention.");
     expect(markup).toContain('id="doctorCheck"');
     expect(rows(markup)).toBe(0);
+    // The title has the calm mark beside it, as the check of the desktop has: a small sun that breathes while it is touched, hidden from
+    // assistive technology and with no word of its own (its tooltip says what the row says). The row under it is as it was.
+    expect(markup).toContain('<span class="titlemark"><h2 class="sectiontitle" id="h-attention">Needs attention</h2><span class="calm" data-calm=attention-calm data-state=Nothing needs attention. title=Nothing needs attention. aria-hidden="true">');
+    expect(markup).toContain("#i-check-circle");
+    expect(markup).toContain('data-notices="empty"');
+    expect(markup).toContain("#i-verified");
     setLang("zh");
     expect(section()).toContain("没有需要处理的事项。");
+    expect(section()).toContain("data-state=没有需要处理的事项。 title=没有需要处理的事项。");
+  });
+
+  it("has the calm mark beside the title only where nothing is new, nothing that was read still needs attention, and the health is not being asked for", () => {
+    const mark = "class=\"calm\"";
+    withNotices();
+    expect(section()).toContain(mark);
+    // A notice that is new, one that was read and still needs attention, and the health that is being asked for again: none is calm.
+    withNotices(project("a"));
+    expect(section()).not.toContain(mark);
+    withNotices(asRead(project("a")));
+    expect(section()).not.toContain(mark);
+    expect(section()).toContain("Nothing new. 1 notice that you marked as read still needs attention.");
+    withNotices();
+    state.doctor = { ...state.doctor, loading: true };
+    expect(section()).not.toContain(mark);
+    state.doctor = { ...state.doctor, loading: false };
+    expect(section()).toContain(mark);
+    // Before the computer has said the notices, and where it could not, the section does not say that nothing needs attention.
+    state.notices = { ...emptyNotices(), loading: true };
+    expect(section()).not.toContain(mark);
+    state.notices = { ...emptyNotices(), error: "The notices are broken." };
+    expect(section()).not.toContain(mark);
+    // The title is the same node with and without the mark: only what is beside it changes, so that nothing that has the focus is made again.
+    withNotices();
+    const calm = section();
+    withNotices(project("a"));
+    const busy = section();
+    const head = (markup: string) => markup.slice(markup.indexOf('<div class="grouphead">'), markup.indexOf("</h2>") + 5);
+    expect(head(calm)).toBe(head(busy));
   });
 
   it("tells nothing new from what was read and still needs attention", () => {
@@ -320,5 +360,276 @@ describe("the section of what needs attention", () => {
     expect(markup).not.toContain("noticesAll");
     expect(markup).not.toContain("flutter");
     expect(markup).not.toContain("shop: 1 version is missing");
+  });
+});
+
+// The two buttons of the section of what needs attention that say a number: "Show all 7 new", whose number falls as the notices are marked as read,
+// and "2 ignored findings", which changes as the person ignores a finding and takes it back. Each is named by its whole label, as when it was a string,
+// and its number rolls among the words in the language of the page (count-text.ts); nothing runs at rest. The page has no DOM here: the template is
+// read, and the counters are those of motion.ts on fake elements that the test keeps, as lit-html keeps the nodes of a template that it renders again.
+describe("the numbers of the section of what needs attention", () => {
+  let frames: ReturnType<typeof vi.fn>;
+  let counters: Counters;
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+  const withNotices = (...notices: Notice[]) => {
+    state.notices.confirmed = answerOf(notices);
+  };
+  const newOnes = (n: number) => Array.from({ length: n }, (_, i) => project("p" + i, [["nodejs", String(i + 1)]]));
+  /** The findings that the person ignores, each under a rule of its own. */
+  const ignoring = (n: number) => {
+    state.doctor.report = { ok: true, findings: Array.from({ length: n }, (_, i) => ({ ...found().finding!, ignored: true, rule: "sdk.drift:flutter@3." + i, version: "3." + i })) };
+  };
+  /** What the page draws inside the button of an id: its icon and its label. */
+  const button = (id: string) => new RegExp(`id="${id}"[^>]*>(.*?)</button>`).exec(flat(overviewPage()))?.[1];
+  const draw = () => counters.draw(overviewPage());
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frames);
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    counters = new Counters();
+    forgetEnvironmentData();
+    forgetRows();
+    // The page remembers that the person listed all of the notices that are new: each test starts with the first five.
+    foldNew();
+    inventoryOf("ready");
+    state.doctor = { ...emptyDoctor(), report: { ok: true, findings: [] }, stale: false };
+    state.projects = { projects: [], suggestions: [] };
+    state.tasks = [];
+  });
+
+  afterEach(() => {
+    // The rows that go are kept for the fold that takes them away, which has a timer of its own (row-memory.ts): that is no count.
+    forgetRows();
+    vi.runOnlyPendingTimers();
+    // Nothing runs at rest, whatever rolled.
+    expect(frames, "frames asked for").not.toHaveBeenCalled();
+    expect(vi.getTimerCount(), "timers left running").toBe(0);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    setLang("en");
+    state.inventory = null;
+    state.doctor = emptyDoctor();
+    state.projects = null;
+    state.notices = emptyNotices();
+  });
+
+  describe("the button that lists all of the notices that are new", () => {
+    it("is named by the whole label, with the number rolled among the words that are seen, in either language", () => {
+      withNotices(...newOnes(7));
+      expect(button("findingsAll")).toContain('<span class="countspoken">Show all 7 new</span><span aria-hidden="true">Show all <span class="countnum" 7></span> new</span>');
+      setLang("zh");
+      expect(button("findingsAll")).toContain('<span class="countspoken">显示全部 7 项未读</span><span aria-hidden="true">显示全部 <span class="countnum" 7></span> 项未读</span>');
+    });
+
+    it("rolls the number as the notices are marked as read, in the one element that the page keeps", () => {
+      withNotices(...newOnes(7));
+      const [host] = draw();
+      expect(numbersIn(overviewPage())).toEqual(["7"]);
+      expect(spokenOf(host)).toBe("7");
+      expect(rolls(host)).toBe(false);
+      withNotices(...newOnes(6));
+      expect(draw()[0]).toBe(host);
+      expect(spokenOf(host)).toBe("6");
+      expect(placesOf(host)).toEqual([{ digit: "6", rolling: true, going: "7" }]);
+    });
+
+    // The roll is held to its frames, a screen of 60 Hz at a time (count-fake.ts): the places that change set off from the right, the old digit goes
+    // out and fades as the new one comes in, and once it has been the new number is what shows and is said, with nothing that plays and no clip.
+    it.each<[from: number, to: number]>([
+      [7, 6],
+      [9, 10],
+      [10, 9],
+      [99, 100],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      withNotices(...newOnes(from));
+      const [host] = draw();
+      withNotices(...newOnes(to));
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(button("findingsAll")).toContain(`<span class="countspoken">Show all ${to} new</span>`);
+    });
+
+    it("has no number where the five that are shown are all that is new, nor where all of them are listed, which says it in words", () => {
+      withNotices(...newOnes(5));
+      expect(drawn(overviewPage())).not.toContain('id="findingsAll"');
+      expect(numbersIn(overviewPage())).toEqual([]);
+      withNotices(...newOnes(7));
+      (bound(overviewPage(), 'id="findingsAll"', "@click=") as () => void)();
+      expect(button("findingsAll")).toContain("Show fewer");
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+
+    it("plays nothing where the page is drawn again with the same notices", () => {
+      withNotices(...newOnes(7));
+      const [host] = draw();
+      draw();
+      draw();
+      expect(rolls(host)).toBe(false);
+      expect(host.animations).toHaveLength(0);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      withNotices(...newOnes(8));
+      const [host] = draw();
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      withNotices(...newOnes(7));
+      draw();
+      expect(spokenOf(host)).toBe("7");
+      expect(placesOf(host)).toEqual([{ digit: "7", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "7");
+    });
+  });
+
+  describe("the line that says what was read and still needs attention", () => {
+    const readOnes = (n: number) => newOnes(n).map((notice) => asRead(notice));
+    /** The line, as the page draws it: the words whole, then those with the number in a counter. */
+    const drawnLine = (before: string, n: number, after: string) =>
+      `<span class="countspoken">${before}${n}${after}</span><span aria-hidden="true">${before}<span class="countnum" ${n}></span>${after}</span>`;
+
+    it("is named by the whole line, with the number rolled among the words, in either language, for one and for many", () => {
+      withNotices(...readOnes(1));
+      expect(flat(overviewPage())).toContain(drawnLine("Nothing new. ", 1, " notice that you marked as read still needs attention."));
+      withNotices(...readOnes(2));
+      expect(flat(overviewPage())).toContain(drawnLine("Nothing new. ", 2, " notices that you marked as read still need attention."));
+      setLang("zh");
+      expect(flat(overviewPage())).toContain(drawnLine("没有新事项。你标为已读的 ", 2, " 项仍需处理。"));
+    });
+
+    it.each<[from: number, to: number]>([
+      [1, 2],
+      [2, 1],
+      [9, 10],
+      [10, 9],
+    ])("rolls the number from %i to %i frame after frame, in the one element that the page keeps", (from, to) => {
+      withNotices(...readOnes(from));
+      const [host] = draw();
+      expect(spokenOf(host)).toBe(String(from));
+      expect(rolls(host)).toBe(false);
+      withNotices(...readOnes(to));
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+    });
+
+    it("says that nothing needs attention, with no number, where nothing was read", () => {
+      withNotices();
+      expect(flat(overviewPage())).toContain("Nothing needs attention.");
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+  });
+
+  describe("the button that folds the ignored findings", () => {
+    it("is named by the whole label, with the number rolled among the words that are seen, in either language, for one and for many", () => {
+      ignoring(1);
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">1 ignored finding</span><span aria-hidden="true"><span class="countnum" 1></span> ignored finding</span>');
+      ignoring(2);
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">2 ignored findings</span><span aria-hidden="true"><span class="countnum" 2></span> ignored findings</span>');
+      setLang("zh");
+      expect(button("ignoredToggle")).toContain('<span class="countspoken">已忽略 2 项</span><span aria-hidden="true">已忽略 <span class="countnum" 2></span> 项</span>');
+    });
+
+    it("rolls the number as a finding is ignored and taken back, in the one element that the page keeps", () => {
+      ignoring(1);
+      const [host] = draw();
+      expect(spokenOf(host)).toBe("1");
+      ignoring(2);
+      expect(draw()[0]).toBe(host);
+      expect(spokenOf(host)).toBe("2");
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: true, going: "1" }]);
+    });
+
+    it.each<[from: number, to: number]>([
+      [1, 2],
+      [9, 10],
+      [10, 9],
+      [2, 1],
+    ])("rolls the number from %i to %i frame after frame, and rests with the new number and nothing that plays", (from, to) => {
+      ignoring(from);
+      const [host] = draw();
+      ignoring(to);
+      expect(draw()[0]).toBe(host);
+      expectRollFrameByFrame(host, String(from), String(to));
+      expect(button("ignoredToggle")).toContain(`<span class="countspoken">${to} ignored ${to === 1 ? "finding" : "findings"}</span>`);
+    });
+
+    it("is no button, and has no number, where nothing is ignored", () => {
+      expect(drawn(overviewPage())).not.toContain('id="ignoredToggle"');
+      expect(numbersIn(overviewPage())).toEqual([]);
+    });
+
+    it("is the new number at once for a person who asks for less motion", () => {
+      ignoring(1);
+      const [host] = draw();
+      vi.stubGlobal("matchMedia", () => ({ matches: true }));
+      ignoring(2);
+      draw();
+      expect(placesOf(host)).toEqual([{ digit: "2", rolling: false, going: "" }]);
+      expect(host.animations).toHaveLength(0);
+      expectInPlaceAtOnce(host, "2");
+    });
+  });
+
+  it("rolls each of the two numbers by itself where both are on the page", () => {
+    withNotices(...newOnes(7));
+    ignoring(2);
+    const [all, ignored] = draw();
+    expect([spokenOf(all), spokenOf(ignored)]).toEqual(["7", "2"]);
+    ignoring(3);
+    draw();
+    expect(rolls(ignored)).toBe(true);
+    expect(rolls(all)).toBe(false);
+    expect(all.animations).toHaveLength(0);
+  });
+});
+
+// What the overview does once it is drawn is the page's own (overview-motion.ts); here is only what the template gives it to work on.
+describe("the overview that comes alive once it is drawn", () => {
+  const flat = (part: unknown) => drawn(part).replace(/\s+/g, " ");
+
+  beforeEach(() => {
+    vi.mocked(afterOverview).mockClear();
+    vi.stubGlobal("window", { setTimeout: vi.fn() });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    inventoryOf("ready");
+    forgetRows();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("draws the refresh icon with no class that turns it, as the work runs and as it does not: the icon turns by an animation that the page plays", () => {
+    const icon = /id="overviewRefresh"[^>]*> <svg class=ic aria-hidden="true">/;
+    expect(flat(overviewPage())).toMatch(icon);
+    refreshButton(overviewPage())!();
+    const working = flat(overviewPage());
+    expect(working).toMatch(icon);
+    expect(working).not.toContain("spin");
+  });
+
+  it("asks the page to come alive once for each drawing, the first after the page is shown being the one that brings its parts in, and with whether the work runs", async () => {
+    overviewPage();
+    overviewPage();
+    await Promise.resolve();
+    expect(vi.mocked(afterOverview).mock.calls.map(([drawn]) => drawn)).toEqual([
+      { first: true, spinning: false },
+      { first: false, spinning: false },
+    ]);
+    // The page is left and shown again: the first drawing is a first one again. A press of refresh starts the work, which the next drawing says.
+    forgetRows();
+    vi.mocked(afterOverview).mockClear();
+    refreshButton(overviewPage())!();
+    overviewPage();
+    await Promise.resolve();
+    expect(vi.mocked(afterOverview).mock.calls.map(([drawn]) => drawn)).toEqual([
+      { first: true, spinning: false },
+      { first: false, spinning: true },
+    ]);
+  });
+
+  it("holds what is in use in the place of its view, as a list where there is no map, with the list that it was", () => {
+    const markup = flat(overviewPage());
+    expect(markup).toMatch(/<div class="views"><div class=viewslot data-slot=list \?inert=false aria-hidden=>[\s\S]*id="inUseList"/);
+    expect(markup).not.toContain("data-slot=map");
+    expect(markup).not.toContain("leaving");
   });
 });

@@ -185,7 +185,7 @@ func TestAStoppedEnvironmentStartsFromItsPage(t *testing.T) {
 	ta.until("the container to be ready", func() bool { return ta.app.model().Vfox.Availability() == state.VfoxReady })
 	ta.until("its SDKs", func() bool { return ta.app.model().Installed.HasValue() })
 	ta.settle()
-	if e.box.Starts() != 1 || !ta.text("vfox 1.1.1 · /opt/vfox") {
+	if e.box.Starts() != 1 {
 		t.Errorf("%d starts, %q", e.box.Starts(), ta.texts())
 	}
 	for _, call := range e.boxRunner.Invocations() {

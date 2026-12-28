@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -55,9 +56,26 @@ func (fd *pairDesktop) serveEnvironment(w http.ResponseWriter, r *http.Request) 
 	}
 	if fd.holdStart != nil && strings.HasSuffix(r.URL.Path, "/start") {
 		select {
+		case fd.startHeld <- struct{}{}:
+		default:
+		}
+		select {
 		case <-fd.holdStart:
 		case <-r.Context().Done():
 			return
+		}
+	}
+	if strings.HasSuffix(r.URL.Path, "/inventory") {
+		id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/environments/"), "/")
+		fd.mu.Lock()
+		gate := fd.holdInventories[id]
+		fd.mu.Unlock()
+		if gate != nil {
+			select {
+			case <-gate:
+			case <-r.Context().Done():
+				return
+			}
 		}
 	}
 	fd.mu.Lock()
@@ -105,6 +123,24 @@ func (fd *pairDesktop) serveEnvironment(w http.ResponseWriter, r *http.Request) 
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// holdsInventoryOf keeps the computer from answering the inventory of an environment until the function that it returns is called, or
+// the test ends: what the tabs of the environment show until then is what they show as it is read, whatever the time that the machine
+// of the test takes to answer, which a test that looks at the place of a page needs, since what the inventory says moves it.
+func (fd *pairDesktop) holdsInventoryOf(t *testing.T, environment string) (release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	fd.mu.Lock()
+	if fd.holdInventories == nil {
+		fd.holdInventories = map[string]chan struct{}{}
+	}
+	fd.holdInventories[environment] = gate
+	fd.mu.Unlock()
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	return release
 }
 
 func pairWriteEnvironments(w http.ResponseWriter, environments []remote.Environment) {

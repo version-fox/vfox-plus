@@ -59,6 +59,11 @@ type atlasHarness struct {
 	opened []string
 	// paintings counts how many times the map was painted: once for each frame that draws it.
 	paintings *atomic.Int64
+	// finder names the node that a point of the map is on, as the map is first shown in an element of the size finderFor, which
+	// holds as many nodes as finderNodes: a crowded map is arranged once for each size, not for each point that is asked about.
+	finder      func(x, y float32) string
+	finderFor   mui.Rect
+	finderNodes int
 }
 
 func drawAtlas(t *testing.T, width, height int, dark, reduced bool, m scene.Map) *atlasHarness {
@@ -95,6 +100,16 @@ func (h *atlasHarness) box() mui.Rect {
 	return mui.Rect{}
 }
 
+// nodeAt names the node of the map that a point of it (x and y from the corner of the map) is on, for the map in a box. The
+// first question about a size of box arranges a crowded map, which takes seconds, so the answer for the next points is the
+// finder's.
+func (h *atlasHarness) nodeAt(box mui.Rect, x, y float32) string {
+	if h.finder == nil || h.finderFor.W != box.W || h.finderFor.H != box.H || h.finderNodes != len(h.spec.Map.Nodes) {
+		h.finder, h.finderFor, h.finderNodes = picture.NodeFinder(h.spec, box.W, box.H), box, len(h.spec.Map.Nodes)
+	}
+	return h.finder(x, y)
+}
+
 // find is a point of the map that is on the node with id, found by moving the
 // pointer over the picture.
 func (h *atlasHarness) find(id string) (x, y float32) {
@@ -102,7 +117,7 @@ func (h *atlasHarness) find(id string) (x, y float32) {
 	box := h.box()
 	for y = box.Y + 6; y < box.Y+box.H; y += 6 {
 		for x = box.X + 6; x < box.X+box.W; x += 6 {
-			if picture.NodeAt(h.spec, x-box.X, y-box.Y, box.W, box.H) == id {
+			if h.nodeAt(box, x-box.X, y-box.Y) == id {
 				return x, y
 			}
 		}
@@ -241,10 +256,15 @@ func TestTheAtlasRestsUnlessAVersionInstalls(t *testing.T) {
 	if h.still() {
 		t.Error("the water rests under the pointer")
 	}
+	// The water does not stop as the pointer leaves: it slows to a stop in the tail of the clock of the map (kit.DesktopTail).
 	h.tester.MoveTo(mui.Point{X: -10, Y: -10})
-	h.advance(2 * time.Second)
+	h.advance(time.Second)
+	if h.still() {
+		t.Error("the water stops as the pointer leaves, without a tail")
+	}
+	h.advance(kit.DesktopTail)
 	if !h.still() {
-		t.Error("the water flows on after the pointer left")
+		t.Error("the water flows on after the tail of the pointer")
 	}
 }
 

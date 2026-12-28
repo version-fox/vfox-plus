@@ -45,7 +45,6 @@ func TestSettingsRoundTrip(t *testing.T) {
 		ExtraEnvironment: map[string]string{"A": "1"},
 		RailExpanded:     true,
 		OverviewList:     true,
-		ActivityView:     "loom",
 		Lightweight:      true,
 		WebRemote:        true,
 		WebPort:          9000,
@@ -92,13 +91,13 @@ func TestSettingsIgnoreMalformedValuesAndKeepUnknownKeys(t *testing.T) {
 	parsed := settings.SettingsFromJSON(decode(t, `{"theme":"purple","useSystemColor":"yes",`+
 		`"seedColor":"#fff","motion":"wild","language":42,"vfoxExecutable":"",`+
 		`"extraEnvironment":{"A":"1","B":2},"railExpanded":1,"overviewList":1,"webInterface":"yes","lightweight":1,`+
-		`"webRemote":"on","webPort":"8080","webCertificate":7,"remoteAccess":"yes","activityView":2,"future":true}`))
+		`"webRemote":"on","webPort":"8080","webCertificate":7,"remoteAccess":"yes","future":true}`))
 	if parsed.Theme != settings.ThemeSystem || !parsed.UseSystemColor ||
 		parsed.SeedColor != settings.DefaultSeedColor || parsed.Motion != settings.MotionSystem ||
 		parsed.Language != settings.LanguageSystem ||
 		parsed.VfoxExecutable != "" || !reflect.DeepEqual(parsed.ExtraEnvironment, map[string]string{"A": "1"}) ||
 		parsed.RailExpanded || parsed.OverviewList || parsed.Lightweight || parsed.WebRemote ||
-		parsed.WebPort != 0 || parsed.WebCertificate != "" || parsed.ActivityView != "" {
+		parsed.WebPort != 0 || parsed.WebCertificate != "" {
 		t.Errorf("got %#v", parsed)
 	}
 	raw, err := json.Marshal(parsed)
@@ -188,7 +187,6 @@ func TestSettingsCompareByValue(t *testing.T) {
 	for name, change := range map[string]func(*settings.AppSettings){
 		"the lightweight mode":        func(s *settings.AppSettings) { s.Lightweight = true },
 		"the list of the overview":    func(s *settings.AppSettings) { s.OverviewList = true },
-		"the picture of the tasks":    func(s *settings.AppSettings) { s.ActivityView = "orbit" },
 		"the access of other devices": func(s *settings.AppSettings) { s.WebRemote = true },
 		"the port":                    func(s *settings.AppSettings) { s.WebPort = 9000 },
 		"the certificate":             func(s *settings.AppSettings) { s.WebCertificate = "cert.pem" },
@@ -227,6 +225,38 @@ func TestTheRetiredWebInterfaceSwitchIsReadAndNeverWritten(t *testing.T) {
 		if _, kept := parsed.Unknown[strings.Trim(strings.Split(text, ":")[0], `{"`)]; kept {
 			t.Errorf("%s is kept as an unknown key", text)
 		}
+	}
+}
+
+func TestTheRetiredChoiceOfThePictureIsReadAndNeverWritten(t *testing.T) {
+	// activityView chose how the overview pictures the installations (a conveyor, an orbit, a loom, locks or a rhythm). Nobody
+	// chooses now: the family of the task that the overview shows does. A file that still has the key loads, whatever its value
+	// is, and is not kept as an unknown key, so that what was written before is not written again.
+	for _, text := range []string{
+		`{"activityView":"loom"}`, `{"activityView":""}`, `{"activityView":"list"}`, `{"activityView":2}`, `{"activityView":null}`,
+		`{"theme":"dark","activityView":"rhythm","overviewList":true}`,
+	} {
+		parsed := settings.SettingsFromJSON(decode(t, text))
+		if _, kept := parsed.Unknown["activityView"]; kept {
+			t.Errorf("%s: the key is kept as an unknown key", text)
+		}
+		raw, err := json.Marshal(parsed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), "activityView") {
+			t.Errorf("%s: written again: %s", text, raw)
+		}
+		// A person who chose a picture with an older version keeps every other choice.
+		if strings.Contains(text, `"theme":"dark"`) && (parsed.Theme != settings.ThemeDark || !parsed.OverviewList) {
+			t.Errorf("%s: the other choices are kept, got %#v", text, parsed)
+		}
+	}
+	// Two files that differ only in that choice are the same settings: nothing is written when one is read for the other.
+	chosen := settings.SettingsFromJSON(decode(t, `{"theme":"dark","activityView":"locks"}`))
+	plain := settings.SettingsFromJSON(decode(t, `{"theme":"dark"}`))
+	if !chosen.Equal(plain) {
+		t.Errorf("the retired choice makes a difference: %#v and %#v", chosen, plain)
 	}
 }
 
@@ -464,5 +494,70 @@ func TestTheProjectsOfEnvironments(t *testing.T) {
 func TestAZeroSeedColorKeepsTheDefault(t *testing.T) {
 	if got := settings.SettingsFromJSON(decode(t, `{"seedColor":0}`)); got.SeedColor != settings.DefaultSeedColor {
 		t.Errorf("seed %#x, want the default", got.SeedColor)
+	}
+}
+
+// The groups of projects survive a round trip, a project is in one group, and a name is used once.
+func TestTheGroupsOfProjectsAreReadAndWritten(t *testing.T) {
+	text := `{"groups":[{"name":"web","projects":["/a","/b"],"versions":{"nodejs":"22"}},{"name":"Web","projects":["/c"]},{"name":"api","projects":["/b","/d"]},{"name":" "}],
+	"environments":{"wsl:x":{"groups":[{"name":"g","projects":["/p"]}]}}}`
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(text), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	parsed := settings.SettingsFromJSON(decoded)
+	want := []settings.ProjectGroup{
+		{Name: "web", Projects: []string{"/a", "/b"}, Versions: map[string]string{"nodejs": "22"}},
+		{Name: "api", Projects: []string{"/d"}},
+	}
+	if !settings.EqualGroups(parsed.Groups, want) {
+		t.Fatalf("%+v", parsed.Groups)
+	}
+	if _, unknown := parsed.Unknown["groups"]; unknown {
+		t.Error("groups is a key that is known")
+	}
+	if got := parsed.Environment("wsl:x").Groups; len(got) != 1 || got[0].Name != "g" {
+		t.Errorf("the groups of another environment: %+v", got)
+	}
+	written, err := json.Marshal(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var again interface{}
+	_ = json.Unmarshal(written, &again)
+	back := settings.SettingsFromJSON(again)
+	if !back.Equal(parsed) {
+		t.Errorf("%s", written)
+	}
+	// What is changed in a copy does not reach the settings.
+	copied := parsed.Clone()
+	copied.Groups[0].Projects[0] = "/z"
+	if parsed.Groups[0].Projects[0] != "/a" || copied.Equal(parsed) {
+		t.Error("the copy shares the groups")
+	}
+}
+
+// The command of the editor is kept, and a settings file without it has none.
+func TestTheEditorCommandIsReadAndWritten(t *testing.T) {
+	var decoded interface{}
+	if err := json.Unmarshal([]byte(`{"editor":"  code --new-window "}`), &decoded); err != nil {
+		t.Fatal(err)
+	}
+	parsed := settings.SettingsFromJSON(decoded)
+	if parsed.Editor != "code --new-window" {
+		t.Fatalf("%q", parsed.Editor)
+	}
+	if _, unknown := parsed.Unknown["editor"]; unknown {
+		t.Error("editor is a key that is known")
+	}
+	written, _ := json.Marshal(parsed)
+	if !strings.Contains(string(written), `"editor":"code --new-window"`) {
+		t.Errorf("%s", written)
+	}
+	if parsed.Equal(settings.DefaultSettings()) {
+		t.Error("the editor is a setting")
+	}
+	if written, _ := json.Marshal(settings.DefaultSettings()); strings.Contains(string(written), "editor") {
+		t.Errorf("no editor, no key: %s", written)
 	}
 }

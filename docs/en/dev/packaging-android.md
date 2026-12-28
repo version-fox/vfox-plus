@@ -20,8 +20,8 @@ from `mygo/phone`, runs Gradle on it, and writes the APK and the AAB to
 | --- | --- |
 | `main.go` | The entry point. On Linux, `go run ./phone` (from `mygo/`) opens the app in a window of a phone's size, for development. |
 | `app/` | The model of the app: the pages, the tabs and the backend that the screens show. |
-| `screens/` | The screens, drawn by mygo: the pairing screen and the four tabs, Overview, Projects, Toolchain and Settings, with the pages above them. |
-| `pairing/` | The pairing link, the fingerprint of the certificate of the computer, and the reading of a QR code that carries a link, from a photo. |
+| `screens/` | The screens, drawn by mygo: the pairing screen and the four tabs, Overview, Projects, Toolchain and Settings, with the pages above them, and the command palette (`palette.go`, the matching of [`ui/palette`](../../../mygo/ui/palette) and the dialog of the kit). |
+| `pairing/` | The pairing link, the fingerprint of the certificate of the computer, and the reading of a QR code that carries a link, from a photo or a picture. The live reading of the camera is mygo's camera plugin (CameraX and ZXing, Apache-2.0), which the app has built in already: it tells each code that comes into view, and `screens/pairing_camera.go` takes it. |
 | `remote/` | The client of [the remote protocol](remote-protocol.md). |
 | `store/` | What the app keeps between launches. |
 | `i18n/` | The language of the screens, which say the messages of the catalogues of `shared/i18n` in English and Simplified Chinese ([Internationalisation](i18n.md)). |
@@ -303,6 +303,117 @@ workflow itself:
   of the cold starts, with the whole `dumpsys meminfo` report of each, are the artifact
   `phone-e2e-android`, and the pictures are the artifact `phone-pictures`, which only a run started by hand
   makes: it is where the guide takes them from.
+- The flows that need a camera or a keyboard run after the memory run, in two sessions, each on an emulator of its own
+  and against a computer of its own, as
+  [`shared/scripts/phone-flows.sh`](../../../shared/scripts/phone-flows.sh) runs them, so that the memory run keeps
+  its emulator and its options (`-camera-back none`; it draws with lavapipe, as [the renderer of the
+  emulator](memory.md#the-renderer-of-the-emulator) says) and with them the memory that the report compares. The camera
+  session (`phone-flows.sh scan`, the computer `flows-scan`) runs `--check-live-scan FILE`. Its emulator is started
+  with `-gpu swiftshader_indirect` (the memory run's was too, and it is the one with which the camera was read), and with `-camera-back imagefile:FILE`, which shows the
+  picture in `FILE` as its back camera, and reads the file again each time that a camera opens. The step before it
+  writes a white picture of 1280 by 960 pixels there (the emulator reads the file when it starts) and asks the
+  emulator whether `-help-camera-back` lists `imagefile`: the emulator 37.3 does and 36.5 did not, and one that does
+  not know it would not start. It keeps the answer, and the version of the emulator, which it reads from the package
+  of the emulator (`emulator -version` starts QEMU, which needs `libpulse`, and the runner has none). The plan session
+  (`phone-flows.sh plan`, the computer `flows-plan`) runs `--check-plan` and `--check-palette`, with the phone paired
+  by the deep link as the memory run pairs it: the camera is not what they are for. Its computer is started with
+  `phone-desktop.sh --remember`, so that the fake vfox remembers the plugin that the plan adds (`VFOX_PLUS_FAKE_STATE`): the undo
+  of a plan takes away only what it sees the plan add in the lists that it reads before and after, and a fake vfox that
+  keeps no state would show it none. Its emulator has the options of
+  the one of the pictures, `-gpu lavapipe` and `-camera-back none` on the same system image, and waits for what the
+  boot has queued, as that step does. Before, the emulator of the memory run and the one that drove the plan,
+  both drawn by SwiftShader, ended with SIGSEGV of QEMU in their RenderThread, 63 seconds into the plan for the
+  second; the plan session has run on lavapipe in three runs since without a crash, and the memory run draws with it
+  too (see [the renderer of the emulator](memory.md#the-renderer-of-the-emulator)). `vfxtool measure-apk` runs in each session with the flags of its checks, which come after everything
+  else that it measures and checks. Each check says `START` at the start of a line of its log (`live scan:`, `plan:`,
+  `palette:`), and then `PASS`, or `FAIL:` and why. The checks are each their own: where the camera pairs nothing,
+  the phone is paired with the link instead, so that the checks after it run, and the tool ends with all of what
+  failed. The script prints the lines of the checks again, makes a `warning:` line an annotation of the run, writes how
+  each check ended to `results.tsv`, and fails its step where one of them never said `PASS`. One more step, which runs
+  whatever the sessions did, lists the three checks in the summary of the run, in one table with the session and the
+  attempt that each ended in, the reason of each that did not pass and what the calibration of the camera measured,
+  and fails where a check did not pass or did not run: a session that its timeout stopped, or that never started,
+  leaves no result, which only that step says.
+- Where the emulator of a session breaks under it, as an emulator of CI sometimes does, the session runs once more on a
+  new one, and the files of the two attempts stay apart. The tool finds out within seconds. A command of adb that fails
+  as one on a missing device does (`device 'emulator-5554' not found`, `device offline`, `error: closed`, or one that
+  did not end in time) is followed by two looks at the device, two seconds apart (`adb get-state` and a command run on
+  it), and where it is gone both times, the run ends with `the emulator no longer answers`: the commands after it fail
+  at once without being run, the next wait for a screen leaves the run, nothing is put back on a device that is not
+  there, the checks after the one that it was in are not run (the phone is not paired with the link instead, either),
+  and the log of the device is read in at most 20 seconds. A connection that drops for a moment and is back by the
+  second look is no loss. Before, in the last run, the plan check waited for a screen that was not coming until its
+  ninety seconds were out, the palette ninety more, and the reads of the log of the device four minutes more: the tool
+  ended six minutes after the crash. The script
+  (`--report-broken`) then asks [`phone-broken.sh`](../../../shared/scripts/phone-broken.sh), given the time at which
+  the script began, whether the emulator broke: the process of QEMU ended with a signal since then (`coredumpctl`, whose
+  records of the emulators of the steps before it are older), `adb get-state` does not say `device`, the emulator
+  runs no command, or one of the older rules holds (Android restarted, System UI or the launcher stopped answering,
+  no network); what the tool says of its device is enough too. The step then ends well with an annotation that says so,
+  writes `measure-again=true` to its outputs and `broke.txt` beside the files of the attempt, and the next step runs
+  the session again on a new emulator (`--again`), once: where the second attempt fails, whatever the reason, its step
+  fails. The first attempt keeps its files (`flows-scan`, `flows-plan`) and the second one's go to `flows-scan-again`
+  and `flows-plan-again`, so that the evidence of the break stays beside what the new emulator did, and the summary says
+  for each check which session and which attempt it passed in.
+- The camera session takes about three minutes where nothing breaks (in the last run, about a minute for the emulator
+  to start, 30 seconds for the camera to read the code, and 40 more for the memory of the paired app), and its step is
+  held to 12 minutes: three tries of a camera that reads nothing take up to seven more. The plan session is held to 18,
+  which is a guess: no run has seen it end, and the summary of the run says how long the script of each session took.
+  The job is held to 100 minutes, which is the sum of what its steps are allowed where every emulator that can break
+  breaks once and runs again: 4 for the steps before the first emulator (2 in the last run), 13 for each of the two
+  memory runs (7m43s and 6m48s, in steps that have no timeout of their own), 12 for each of the two camera sessions,
+  18 for each of the two plan sessions, and 4 for the steps after them, which makes 94 (`TestThePhoneJobHoldsItsWorstCase`
+  adds the timeouts of `phone.yml` up and holds the comment above the job to the sum). A run in which nothing breaks takes a
+  second emulator more than before, which starts in about a minute and pairs in about one more.
+- Where a session fails, the screens, the dumps, the log of the app and the report on the camera of each attempt are in
+  `shots-of-the-flows-scan` and `shots-of-the-flows-plan`, and for the second attempts in `shots-of-the-flows-scan-again`
+  and `shots-of-the-flows-plan-again`, of the artifact `phone-e2e-android`. Beside them are the log of the tool
+  (`flows-scan-measure-apk.log` and the like), the log of the desktop application (`desktop-flows-scan.log`), how each
+  check ended (`flows-scan-results.tsv`), why the emulator broke (`flows-scan-broke.txt`), how long the script took
+  (`flows-scan-seconds.txt`), the table of the three checks (`flows-summary.md`), and what the emulator answered about
+  its back camera (`camera-help.txt`, `emulator-version.txt`). Where the check of the camera passes,
+  `live-scan-camera.txt` of `shots-of-the-flows-scan` says which part of the picture the calibration measured and where
+  in the picture the code was that the camera read. The screenshots of the camera show the code of a pairing link,
+  which works once and for five minutes, at an address that only that emulator reaches. The step that says how an
+  emulator ended runs where a step failed and where a session said that its emulator broke: it prints the last core
+  dumps of the runner, what `coredumpctl info` says of the latest one (80 lines), and the lines of the kernel log that
+  name QEMU or a segfault, and it keeps the crash database that the emulator writes (`emu-crash-*.db` under
+  `/tmp/android-*`) in the artifact as a `.tar.gz` where it is under 20 MB, and only lists it where it is larger.
+- What the three checks do. `--check-live-scan FILE` pairs the phone through its camera in the place of the deep
+  link, which fills the link in with no camera. The preview of the app shows only a zoomed part of the picture that
+  the camera is given (on the emulator of CI, 995 by 735 pixels of the screen show about 718 by 531 pixels of the
+  1280 by 960, from x 1 and y 214: the code in the middle of the picture, 540 pixels wide, was cut by it, and the
+  first run read nothing), and which part depends on the emulator. So a try that draws the code in a window of the
+  picture has the camera show a gradient first (red is the x of a pixel over five, green its y over four, blue is 128),
+  photographs the preview, fits the map from the screen to the picture to its colours (a scale and a shift, with the
+  axes straight, swapped or mirrored), and takes the part that the preview shows as the window: the line
+  `calibration:` of the log says where it is, and `live-scan-N-calibration.png` is the screenshot (with the dump,
+  `.xml`, where the measure failed). It then asks the computer for a pairing link and for the code of it that the web interface draws (an SVG),
+  draws the code whole in the middle of the window (a whole number of pixels to a module, with a quiet zone; at most
+  60% of the shorter side of the window in the first try, 80% in the third), writes the picture over `FILE` (a new
+  file renamed, so that the emulator never reads half of one; it is kept as `live-scan-N-picture.png`), grants the
+  camera to the app (`pm grant`; the dialog of the system is answered where that fails), taps *Photo*, and waits for
+  the app to read the code as it comes into view, fill in the link and ask whether to trust the computer. Once the
+  preview shows the picture (it is black until the camera gives a frame), a screenshot of it is kept
+  (`live-scan-N-viewfinder.png`), and the log says where the black of the code is on the screen and where the
+  calibration says that it should be, with a warning where the code touches the edge of the preview or is not where it
+  should be. The second try needs no window: its picture has the code as many times as fit (tiles of 225 pixels, five
+  pixels to a module), so that whole codes are in the preview wherever it is; so has the picture of a try whose window
+  could not be measured (the preview stayed black, or the camera changed the colours), with a warning. The dialog must
+  name the address of the link, and the fingerprint that it shows must be the one that the app logs when it has
+  paired. Where no dialog comes within 45 s, the tool tries again with a new code, three tries in all, and keeps what
+  the emulator says of its cameras, under the notes of the tries (`live-scan-camera.txt`, which a scan that passes leaves too, with
+  the notes of its tries alone). `--check-plan` picks `deno` in the plugin registry of the toolchain, opens the plan,
+  previews it (it must say that it adds `deno` and show the command that does), applies it, waits until its task is
+  done, and taps *Undo* in the message that offers it, which stays for eight seconds: the list of tasks must then show
+  the task that removes `deno`. `--check-palette` presses Ctrl+K on the overview
+  (`adb shell input keycombination KEYCODE_CTRL_LEFT KEYCODE_K`; where that opens nothing within 10 s, the tool opens the
+  palette with the button of the header and says so in a warning, which does not prove the shortcut), types
+  `install java 21`, which must offer *Install java@21 by name*, then switches the language of the screens of the app
+  to Chinese in its settings (the *Interface language* group, not the application language, which the computer keeps),
+  opens the palette and types `plan`, which must offer *预演安装计划* and not *Preview a plan*, and switches the
+  language back, also where the check fails. `adb shell input text` types ASCII only, which is why the Chinese
+  half types the word that the entry holds in English and not its Chinese title.
 - The `signing` job rehearses the signing of the release on a Windows runner, with the script
   of the release and a key that it makes ([Signing status](#signing-status)). It runs when
   `shared/scripts/sign-apk.ps1` changes too.
@@ -328,7 +439,14 @@ reports the memory of a pull request when `mygo` or `phone` ends
   toolchain, of the registry and of the dialog that adds a plugin (*Add plugin*, *Add from source* and
   *Cancel*), for the button of the overview that installs what a project misses (*Install*) and the one
   that opens the list of tasks (*All tasks*), and for the names of the tasks that update the plugin and
-  install a version (`pictures.go`, beside it). Change them in the
+  install a version (`pictures.go`, beside it). The flows of `phone-flows.sh` look for more: the *Photo* button of the
+  pairing page, the hint, the note and the buttons of its viewfinder, the title, the *Address* and *Fingerprint* lines
+  and the buttons of the dialog of the trust, and the dialogs about the camera (`--check-live-scan`, `livescan.go`);
+  the buttons *Add to plan* and *Remove from plan* with the name of the plugin, *Plan (N)*, *Preview* and *Apply*, the texts
+  of the preview, the names of the tasks (*Add plugin deno*, and *Remove deno* for its undoing: the phone says what an operation does) and the message *1 command done.* with its
+  *Undo* (`--check-plan`, `plancheck.go`); and the title *Command palette*, the entries *Install java@21 by name* and
+  *预演安装计划* (found by the word `plan` that it holds in English), the *Search* button of the header and the *Interface
+  language* group of the settings with its *简体中文* button (`--check-palette`, `palettecheck.go`). Change them in the
   app and in those files in one commit, or the measurement fails.
 - `mygo/phone/versions.env` and `mygo/go.mod` pin the same mygo version. `JAVA_VERSION` follows
   the Gradle that mygo runs for the project: raise it only together with a mygo that runs a

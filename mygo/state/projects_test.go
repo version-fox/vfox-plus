@@ -520,9 +520,9 @@ func TestAProjectOfOtherFilesOfVersions(t *testing.T) {
 	}
 	asdf, folder := status(".tool-versions", "nodejs 22.21.0\nmaven 3.9.9 # not installed\ngolang 1.27.0\nnodejs lts/iron 22\n")
 	want := []state.ProjectTool{
-		{Sdk: "golang", Required: "1.27.0", Legacy: true},
-		{Sdk: "maven", Required: "3.9.9", Fallback: "3.9.16", Legacy: true, Plugin: true},
-		{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Legacy: true, Plugin: true},
+		{Sdk: "golang", Required: "1.27.0", Legacy: true, FromToolVersions: true},
+		{Sdk: "maven", Required: "3.9.9", Fallback: "3.9.16", Legacy: true, FromToolVersions: true, Plugin: true},
+		{Sdk: "nodejs", Required: "22.21.0", Current: "22.21.0", Legacy: true, FromToolVersions: true, Plugin: true},
 	}
 	if asdf.File || !reflect.DeepEqual(asdf.Tools, want) {
 		t.Errorf("%+v", asdf)

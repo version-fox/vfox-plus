@@ -28,26 +28,31 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // suggestions lists the folders that the computer suggests to add, which folders gives,
 // each with the button that adds it, after which added runs.
 func (r *Root) suggestions(k kit.Ctx, folders func() []string, added func()) {
-	kit.ListGroup(k, func() []kit.ListItemSpec {
+	rows := r.projectRows(k)
+	rows.List(func() []kit.ListItemSpec {
 		all := folders()
-		rows := make([]kit.ListItemSpec, 0, len(all))
+		items := make([]kit.ListItemSpec, 0, len(all))
 		for _, folder := range all {
-			rows = append(rows, kit.ListItemSpec{
+			items = append(items, kit.ListItemSpec{
 				ID:       folder,
 				Name:     folder,
-				Leading:  func(func() kit.Color) { projectBadge(k, folderName(folder), 40) },
+				Leading:  func(func() kit.Color) { rows.Tile(folder, pages.TileSpec{Name: folderName(folder), Size: 40}) },
 				Title:    folderName(folder),
 				Subtitle: folder,
 				Trailing: func() {
-					kit.Button(k, func() kit.ButtonSpec {
+					// The project that is added drops into the list from the button that added it, which goes with its row.
+					var add ui.Element
+					add = kit.Button(k, func() kit.ButtonSpec {
 						return kit.ButtonSpec{
 							ID: "add", Kind: kit.TonalButton, Label: tr("projectsAddSuggestion"),
 							OnClick: func() {
+								projectDrops.From(folder, add)
 								r.Do(func(ctx context.Context) error {
 									return r.sayRefusal(r.service.AddProject(ctx, folder))
 								}, "")
@@ -58,7 +63,7 @@ func (r *Root) suggestions(k kit.Ctx, folders func() []string, added func()) {
 				},
 			})
 		}
-		return rows
+		return items
 	})
 }
 
@@ -99,24 +104,31 @@ func (r *Root) openAddProject() {
 }
 
 // removeProject forgets a project that was added, whose files stay, and closes its page. It asks nothing: a snack bar says that the project was
-// removed, with the button that puts it back (the computer remembers the project for a while, and adds it again where the undo was
-// started: see Service.AddProjectAt).
+// removed, with the button that puts it back (the computer remembers the project for a while, and adds it again in the environment of the
+// removal, whichever the phone shows by then: see Service.AddProjectAt).
 func (r *Root) removeProject(path string) {
+	// The project comes back by an undo and rises from below: it leaves no button that added it before.
+	projectDrops.Forget(path)
 	place := r.service.Place()
 	name := folderName(path)
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.RemoveProject(ctx, path); err != nil {
+		err := r.service.RemoveProjectAt(ctx, place, path)
+		if err != nil && !app.Unsaved(err) {
 			return err
 		}
+		// The computer forgot the project also where it could not save that, which is said: it can be put back all the same.
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text: once("projectsRemoved", "name", name), Action: once("actionUndo"), Group: undoGroup(place, "project", path),
 				OnAction: func() {
-					r.Do(func(ctx context.Context) error { return r.service.AddProjectAt(ctx, place, path) }, "")
+					subject := r.subjectAt(place, name)
+					r.service.DoUndo(func(ctx context.Context) error {
+						return r.sayRefusalOf(subject, r.service.AddProjectAt(ctx, place, path))
+					})
 				},
 			})
 		})
-		return nil
+		return err
 	}, "")
 	if top, ok := r.app.Top(); ok && top.Kind == app.PageProject && top.Name == path {
 		r.app.Pop()

@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-// <vfox-atlas>: the map of an environment, a watershed whose water flows as the map appears, while it is watched and
-// during installations. It turns when it is dragged, lights what a node is linked to while the pointer or the keyboard is
+// <vfox-atlas>: the map of an environment, a watershed whose water flows as the map appears (its entrance, which has no tail), while
+// it is watched and during installations, and for a tail after what touches it (awake.ts,
+// docs/en/dev/design-system.md#awake-on-touch), and that asks for no frame at all at rest. It turns when it is dragged, lights what a node is linked to while the pointer or the keyboard is
 // on it, and opens what is pressed (it says what with the event vfox-open). The arrows move between the nodes, and Enter
 // or Space opens the one that the keyboard is on. A crowded map merges its versions into its plugins and grows as tall as
 // its rows need (atlas-crowd.ts).
@@ -37,6 +38,7 @@ import {
   type AtlasFrame,
   type Direction,
 } from "./atlas-model";
+import { browserHost, followWindow, type Touch } from "./awake";
 import type { Size } from "./camera";
 import { t, type Lang } from "./i18n";
 import type { Painter } from "./paint";
@@ -55,14 +57,20 @@ export class AtlasPicture extends Picture {
   /** What the picture drew last, which the pointer points at. */
   private drawnFrame: AtlasFrame | null = null;
   private spoken: Lang | null = null;
+  private readonly host = browserHost(() => this.still);
+  private unwatch: (() => void) | null = null;
   // What the keyboard moved to is said aloud.
   private readonly announcement = Object.assign(document.createElement("span"), { className: "sr-only" });
 
   constructor() {
     super({ yaw: YAW_RANGE, low: PITCH_LOW, high: PITCH_HIGH }, PITCH);
     this.announcement.setAttribute("aria-live", "polite");
-    this.addEventListener("focus", () => this.describe());
+    this.addEventListener("focus", () => {
+      this.describe();
+      this.touch("key");
+    });
     this.addEventListener("blur", () => this.describe());
+    this.addEventListener("wheel", () => this.touch("scroll"), { passive: true });
     // A press hands the choice of the lit node back to the pointer.
     this.addEventListener("pointerdown", () => (this.memory.byKeys = false));
   }
@@ -73,6 +81,16 @@ export class AtlasPicture extends Picture {
     this.shown = map;
     this.memory.selected = selection(map, this.memory.selected);
     this.describe();
+    this.touch("state");
+  }
+
+  /**
+   * Touches the water for a moment, as a key, the wheel or a change of the map does: it flows for the tail after it, and the
+   * picture is drawn again, which asks for the frames that follow. A crowded map is touched as any other: a frame of it costs the
+   * browser, which draws a canvas on the graphics card, as little as a frame of another.
+   */
+  private touch(kind: Touch): void {
+    this.memory.wake.poke(kind, performance.now());
     this.invalidate();
   }
 
@@ -91,6 +109,14 @@ export class AtlasPicture extends Picture {
     if (this.announcement.parentElement !== this) this.append(this.announcement);
     this.describe();
     super.connectedCallback();
+    // A page that is hidden or a window that lost the focus stops the water at once, and it goes on as they are back.
+    this.unwatch = followWindow(this.memory.wake, this.host, () => this.invalidate());
+  }
+
+  override disconnectedCallback(): void {
+    this.unwatch?.();
+    this.unwatch = null;
+    super.disconnectedCallback();
   }
 
   /** The water flows at its own rate. */
@@ -101,7 +127,10 @@ export class AtlasPicture extends Picture {
   protected override reset(): void {
     super.reset();
     this.laid = null;
-    this.memory = { ...newAtlasState(), selected: selection(this.shown, "") };
+    // The map starts anew, as one that was never drawn, on the clock that follows the window.
+    const wake = this.memory.wake;
+    wake.restart();
+    this.memory = { ...newAtlasState(), wake, selected: selection(this.shown, "") };
     this.drawnFrame = null;
     this.announcement.textContent = "";
   }
@@ -160,7 +189,7 @@ export class AtlasPicture extends Picture {
     const node = this.node(this.memory.selected);
     this.announcement.textContent = node ? nodeSays(node) : "";
     this.describe();
-    this.invalidate();
+    this.touch("key");
   }
 
   /** The map as the picture drew it last, merged where it was crowded, or as it is before. */

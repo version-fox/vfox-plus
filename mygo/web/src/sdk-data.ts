@@ -35,6 +35,7 @@ import { update } from "./render";
 import { LOCAL } from "./scope";
 import type { Kind } from "./search-model";
 import { state } from "./state";
+import { keepGlobals } from "./toolchain-motion";
 
 export type Tab = "versions" | "options";
 
@@ -59,8 +60,10 @@ export interface DetailState {
   detection: Detection;
   /** Whether the dialog that shows what detection found is open. */
   linking: boolean;
-  /** Whether the person changed the tab, which the new one then fades in for. */
+  /** Whether the person changed the tab, which the rows of the new one then come in for. */
   tabChanged: boolean;
+  /** Where the rows of the tab that was chosen come from: 1 for the end, -1 for the start (toolchain-motion.ts); the tabs are in the order of their buttons. */
+  tabSide?: number;
   /** The installed versions, as one string, that the profile took apart last. */
   installedKey: string | null;
   // The versions to download.
@@ -274,11 +277,25 @@ export async function readVersions(detail: DetailState): Promise<void> {
 }
 
 /**
+ * What the pages remember of the global version of a plugin is kept for the plugins that are installed: the list of them was read to its
+ * end, by a vfox that runs. A list that was not (it is read now, or failed, or the vfox does not run) says nothing of which are gone.
+ */
+function forgetGonePlugins(): void {
+  const availability = state.inventory?.vfox.availability;
+  const installed = state.inventory?.installed;
+  if ((availability === "ready" || availability === "outdated") && installed?.value && !installed.loading && !installed.error) {
+    keepGlobals(installed.value.map((sdk) => sdk.Name));
+  }
+}
+
+/**
  * Brings the details up to date with a new inventory: a profile that takes the
  * installed versions apart is read again when they change, and the aliases and
- * the installs that were detected too.
+ * the installs that were detected too. What the pages remember of a plugin that
+ * is not installed (any more) goes.
  */
 export function updateDetail(): void {
+  forgetGonePlugins();
   const detail = state.detail;
   // A vfox that cannot run is not asked: the computer looks for it again for each question about the aliases, and tells
   // of it, which would have the page read the inventory, and ask again, without end.

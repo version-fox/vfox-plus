@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-// What the pictures of the overview show (GET /api/scene, mygo/state/scene): the conveyor of the installations and the map
-// of an environment, and what the page says of them (docs/en/dev/remote-protocol.md#scene).
+// What the pictures of the overview show (GET /api/scene, mygo/state/scene): the conveyor of the installations, the tasks of the
+// other functions that have a picture (family.ts), and the map of an environment, and what the page says of them
+// (docs/en/dev/remote-protocol.md#scene).
 
 import type { TaskStatus } from "./api";
 import { t, tf, type Key } from "./i18n";
@@ -23,22 +24,38 @@ import { t, tf, type Key } from "./i18n";
 /** The stage that vfox said an installation reached. */
 export type Stage = "resolve" | "download" | "verify" | "unpack" | "done";
 
-/** An installation on the conveyor. */
+/** Where a use or an unuse acts (scene.ScopeGlobal, scene.ScopeProject). */
+export type Scope = "global" | "project";
+
+/** A task of the overview: an installation on the conveyor, or the task of another function that has a picture (family.ts). */
 export interface Parcel {
   task: number;
+  /** What the task does, by the name of the operation (family.ts says which picture it has); left out for an installation, as
+   * a computer that says only installations leaves it out. */
+  operation?: string;
   environment: string;
   sdk: string;
   version: string;
+  /** The folder that a migration moves the installed versions to; left out of the others. */
+  target?: string;
+  /** Where a use or an unuse acts, as the flag of its command line says: for the user (`global`) or for one folder (`project`); left
+   * out of every other task, and by a computer that is older (scene.Parcel.Scope). */
+  scope?: Scope;
   status: TaskStatus;
-  /** Left out before vfox said any. */
+  /** Left out before vfox said any, and by a task that is no installation: only an installation has stages. */
   stage?: Stage;
-  /** How far the download has come, from 0 to 1. */
+  /** How far the download has come, from 0 to 1; only an installation has one. */
   progress?: number;
   line?: string;
   error?: string;
+  /** When the task ended, in milliseconds since the epoch; left out of a task that has not ended, and by a computer that is older
+   * (scene.Parcel.Ended). Of the families the picture takes the one whose task ended last, by this and, where it is not said, by the
+   * task numbers. */
+  ended?: number;
 }
 
-/** The installation that runs, those that wait, the oldest first, and the latest that ended, the newest first. */
+/** The task that runs, those that wait, the oldest first, and the latest that ended, the newest first: of the installations in
+ * `Scene.pipeline`, of the other functions that have a picture in `Scene.doing`. */
 export interface Pipeline {
   current?: Parcel;
   queue: Parcel[];
@@ -88,7 +105,11 @@ export interface SceneMap {
 }
 
 export interface Scene {
+  /** The installations only: the conveyor, and the rivers of the map, read these. */
   pipeline: Pipeline;
+  /** The tasks of the other functions that have a picture, of every family together; left out by a computer that says only the
+   * installations, and while there are none. */
+  doing?: Pipeline;
   map: SceneMap;
 }
 

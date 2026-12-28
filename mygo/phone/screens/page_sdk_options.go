@@ -380,7 +380,8 @@ func (r *Root) sdkUnsetAlias(name string, alias remote.VersionAlias) {
 	r.queueUndoable(
 		remote.TaskRequest{Operation: remote.RequestAliasUnset, Sdk: name, Alias: alias.Alias},
 		remote.TaskRequest{Operation: remote.RequestAliasSet, Sdk: name, Alias: alias.Alias, Version: version},
-		r.noAlias(name, alias.Alias), once("aliasRemoved", "alias", alias.Alias), "alias", name, alias.Alias)
+		r.noAlias(name, alias.Alias), once("aliasRemoved", "alias", alias.Alias), once("undoItemAlias", "name", name, "alias", alias.Alias),
+		"alias", name, alias.Alias)
 }
 
 // sdkTips is the list of the notes that the plugin gives.

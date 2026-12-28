@@ -63,6 +63,20 @@ func (sp Spring) Anim() ui.Animation {
 	}}
 }
 
+// RisePrecision is how close to its place, in dp, a part that rises rests there: a tenth of a dp is a tenth of a pixel at the scale
+// of 1, which no eye sees, and where the toolkit's own precision (a thousandth) lets the spring go on for some 0.27 s more of frames
+// that move a part by less than that, each drawn whole, and that keep the window awake that long (docs/en/dev/memory.md#motion-and-memory).
+const RisePrecision = 0.1
+
+// RiseAnim is the spring as the animation of what rises into its place, a part of an entrance, a row or a view that is chosen, whose
+// value is a distance in dp: Anim, and at rest within RisePrecision of its place. Not for a value that is a scale or an opacity,
+// which a tenth would be most of.
+func (sp Spring) RiseAnim() ui.Animation {
+	a := sp.Anim()
+	a.Spring.Precision = RisePrecision
+	return a
+}
+
 // Tolerance of a spring at rest, as in Flutter's physics.
 const (
 	restDistance = 0.001

@@ -66,7 +66,7 @@ func TestAPluginThatDescribesItself(t *testing.T) {
 		t.Errorf("the plugin was asked to find installs: %v", calls)
 	}
 
-	ta.openTab("Options")
+	ta.openOptionsTab()
 	ta.mustText("VFOX_RUBY_QUIET")
 	ta.snapshot("options-plugin-profile")
 	// A value of the profile of the plugin is asked about before it is set.
@@ -109,7 +109,7 @@ func TestAPluginThatDescribesItself(t *testing.T) {
 	}
 
 	// A text that the user types is theirs: no question.
-	ta.button("Change")
+	ta.button("Change Build options")
 	field, ok := ta.find(kit.RoleTextField, "Value")
 	if !ok {
 		t.Fatalf("no field for the value: %q", ta.texts())

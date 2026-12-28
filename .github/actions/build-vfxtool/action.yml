@@ -15,7 +15,7 @@
 name: Build vfxtool
 description: >-
   Builds vfxtool, the tool of the repository (shared/tooling), into $RUNNER_TEMP/vfxtool,
-  with the Go that the job has set up, on a runner of Linux or macOS. The steps after it
+  with the Go that the job has set up, on a runner of Linux. The steps after it
   run it from there.
 
 runs:

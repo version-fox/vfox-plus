@@ -16,6 +16,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -25,6 +26,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/fakelaunch"
 )
 
 // runMainEnv makes the test program run main, with the arguments that it is given: the tests run vfxtool as a program,
@@ -204,5 +207,81 @@ func TestTheFakeVfoxIsTheProgramNamedVfox(t *testing.T) {
 		if got := isFakeVfox(program); got != want {
 			t.Errorf("isFakeVfox(%q) = %t, want %t", program, got, want)
 		}
+	}
+}
+
+// standIn makes a program named name in a new directory that is the running test program, which acts as vfxtool does under the
+// name that it was started with.
+func standIn(t *testing.T, name string) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), name)
+	if runtime.GOOS == "windows" {
+		dest += ".exe"
+	}
+	if os.Link(self, dest) != nil {
+		in, err := os.Open(self) //nolint:gosec // The program of this test.
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = in.Close() }()
+		out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY, 0o755) //nolint:gosec // It must run.
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			t.Fatal(err)
+		}
+		if err := out.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dest
+}
+
+// Started under the name of a terminal or of an editor, with the file to record in named, vfxtool does what the scenarios of the
+// end-to-end tests need of those programs: it notes how it was started, in which folder and with which arguments, makes no noise
+// and ends with 0. Started under its own name, or with no file to note in, it is the tool.
+func TestAProgramOfThePersonThatIsVfxtoolRecordsHowItWasStarted(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "launches.jsonl")
+	folder := t.TempDir()
+	for _, name := range []string{"fake-editor", "x-terminal-emulator"} {
+		command := exec.Command(standIn(t, name), "--reuse-window", folder)
+		command.Dir = folder
+		command.Env = append(os.Environ(), runMainEnv+"=1", fakelaunch.EnvLog+"="+log)
+		if out, err := command.CombinedOutput(); err != nil || len(out) != 0 {
+			t.Fatalf("%s ended with %v and printed %q, want the code 0 and no output", name, err, out)
+		}
+	}
+	launches, err := fakelaunch.Read(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(launches) != 2 || launches[0].Program != "fake-editor" || launches[1].Program != "x-terminal-emulator" {
+		t.Fatalf("the launches are %+v, want the editor and then the terminal", launches)
+	}
+	for _, launch := range launches {
+		if !slices.Equal(launch.Args, []string{"--reuse-window", folder}) {
+			t.Errorf("%s was recorded with the arguments %q", launch.Program, launch.Args)
+		}
+		if want, _ := filepath.EvalSymlinks(folder); true {
+			if got, _ := filepath.EvalSymlinks(launch.Dir); got != want {
+				t.Errorf("%s was recorded in %q, want %q", launch.Program, launch.Dir, want)
+			}
+		}
+	}
+
+	// With no file to record in it is the tool, which does not take the arguments of an editor for what it was asked.
+	command := exec.Command(standIn(t, "fake-editor"), "--reuse-window", folder)
+	command.Dir = folder
+	command.Env = append(os.Environ(), runMainEnv+"=1", fakelaunch.EnvLog+"=")
+	if err := command.Run(); err == nil {
+		t.Error("a program of the person with no file to record in did not fail as vfxtool does for what it is not asked")
+	}
+	if again, _ := fakelaunch.Read(log); len(again) != 2 {
+		t.Errorf("the record holds %d launches after a program that has no file to record in ran, want 2", len(again))
 	}
 }

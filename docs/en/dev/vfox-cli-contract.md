@@ -34,9 +34,11 @@ it has and changes nothing with it.
 - Validate user-provided values before passing them: the names of plugins, and
   the aliases that plugins are added as, match `^[a-z][a-z0-9_-]*$` and have 64
   bytes at most (`core.IsValidPluginName`, which the profiles, their schema and the
-  folders of the plugins that are read take too); versions must not start with `-`, must not
+  folders of the plugins that are read take too); versions (`core.IsValidVersion`, which the
+  versions that a group remembers are held to as well) must not start with `-`, must not
   contain white space of any script (the no-break space and the vertical tab
-  too), a control character (NUL, escape) or `@`, and must not be a path, that
+  too), a control or format character (NUL, escape, a zero-width space), `@` or a character that a shell reads as more than
+  a name (``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``), and must not be a path, that
   is, hold no `/` and no `\` and not be `.` or `..`; configuration keys are
   dot-separated identifiers.
   This prevents option injection such as a plugin called `--all`.
@@ -449,7 +451,7 @@ the process that asks, not the terminals of the person, to whom the overview
 shows the activation line. The application leaves it out and works `ok` out
 again from the findings that are left. Fixtures: `doctor` and `doctor-json` (in
 an activated shell), `doctor-json-not-activated` (as the application runs it).
-CI runs the check with the real vfox on Linux, macOS and Windows
+CI runs the check with the real vfox on Linux and Windows
 ([`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)).
 
 `vfox alias list [<sdk>]` prints `<sdk>@<alias> -> <sdk>@<version>` per line,
@@ -510,6 +512,23 @@ adds a missing plugin first. It never runs `vfox install --all`. A missing tool 
 version vfox may not be asked for ([Process](#process)) is not installed: the interfaces say why
 instead of offering to install it.
 
+A `vfox use --project` in a folder with only a `.tool-versions` writes that `.vfox.toml`. The
+`.tool-versions` stays, but vfox reads it no more, also once the `.vfox.toml` names no tool: a plugin that
+is taken out (`vfox unuse --project`) does not get back what the `.tool-versions` asked for. So the undo of
+a use, in a [group](ui-spec.md#confirmations-and-dialogs) or in a plan, puts that version back with `vfox use --project`,
+and only where that writes it as it was written, which is the name of an installed version: vfox writes
+what a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds) and
+refuses a name that no installed version stands for. Where it would not, the project is left as it is and
+the undo says so; it never takes the plugin out. The same holds for what a `.vfox.toml` or `vfox.toml` asks
+for and vfox does not have in effect there, such as a version that someone wrote in part by hand: a plan uses
+it, although its name matches, and the undo of that use writes no other version in its place. Where the use
+wrote the very name that was there, as that of a version that was not installed yet does, there is nothing to
+put back but the `--unlink` that the use left out. A version that no command carries (`22.*`) is named with
+why. The other version files, such as `.nvmrc`, lose nothing: vfox reads them again once the plugin is out
+of the `.vfox.toml`. For the same reason, the undo of a use in a group compares the project file with what
+vfox wrote there for the use, which the application reads right after the task succeeds, and not with the
+name that was asked for.
+
 ### SDKs on the machine
 
 What is already on the machine is listed, without linking anything, by `vfox link --detect <sdk>`
@@ -557,13 +576,13 @@ it. It also looks for the commands that the [profiles](profiles.md#the-format) n
 the PATH of the environment, to suggest the plugins that are not added: on the computer in the folders
 of PATH, in another environment with one shell script. It leaves out the files below `.vfox` and
 `.version-fox`, which vfox puts on PATH, on Windows the aliases of `Microsoft\WindowsApps`, which open
-the Store, on macOS the `java` and `javac` stand-ins without any JDK, and in a distribution of WSL the
+the Store, and in a distribution of WSL the
 programs of the Windows drives.
 
 The plugins find only what they know of, and only once they are added. So the application also looks,
 without running anything, in the places that the profiles name for each plugin
 ([installs](profiles.md#installs)), such as those of nvm, fnm, Volta, SDKMAN!, asdf, mise, pyenv,
-conda, Homebrew, apt, Scoop and the installers of Windows and macOS (`mygo/core/installs`): on the
+conda, Homebrew, apt, Scoop and the installers of Windows (`mygo/core/installs`): on the
 computer with the file system, in another environment with one shell script (`env.FindInstalls`, one
 run for forty places), whose drives of Windows in a distribution of WSL it leaves out. An install is
 a folder that holds a program of its rule; its version is read from its name, from a file or file
@@ -574,7 +593,7 @@ for an install comes first) and, for a plugin that is not added, its commands on
 
 - An install whose folder a linked version names already is left out.
 - A folder that holds other programs besides the SDK, such as `/usr`, `/usr/local`,
-  `/opt/homebrew`, the home folder or a shim folder of Windows, is shown but not offered to be
+  the home folder or a shim folder of Windows, is shown but not offered to be
   linked, since vfox would put all of its programs first on the PATH.
 - Linking proposes a name that no installed version has: the name of the plugin, or the version, then
   `<version>-<source>`, and `system` without a version, or with a version that no name that vfox takes
@@ -582,7 +601,7 @@ for an install comes first) and, for a plugin that is not added, its commands on
   aliases as above.
 - For a plugin that is not added, the application adds it with `vfox add <name>` and then links.
 
-CI looks for the SDKs that other tools installed on its runners on Linux, macOS and Windows, which
+CI looks for the SDKs that other tools installed on its runners on Linux and Windows, which
 come with several, such as their JDKs and Python or CMake, .NET and Node.js, and fails when it misses
 one of those (see [`machine_integration_test.go`](../../../mygo/core/installs/machine_integration_test.go)).
 
@@ -700,12 +719,41 @@ answer of a search without arguments for `cache.availableHookDuration`, one for
 each setting of the variables that the plugin reads, so a changed mirror shows in
 the list at once; a search with arguments is not kept.
 
+### What vfox 1.1.1 cannot be asked
+
+Two things that other managers (nvm-desktop) offer have no mechanism in vfox, so
+the application does not offer them; a control would only be a promise that vfox
+does not keep.
+
+- **An architecture to install.** `vfox install --help` takes `--all`, `--yes`,
+  `--reinstall`, `--use` and `--as`, no architecture; `vfox config -l` has no such
+  key; the binary reads no `VFOX_ARCH` (its `VFOX_*` variables are `VFOX_HOME`,
+  `VFOX_ORIG_PATH` and the ones of shell integration). A plugin gets the platform
+  in the global `RUNTIME.osType` and `RUNTIME.archType`, which are Go's `GOOS` and
+  `GOARCH` *of the vfox binary* (the guide of vfox-java and vfox-flutter says so;
+  changing them is a way to test a plugin, [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html),
+  not a setting of an install). So an install is always for the architecture of
+  the vfox that runs it; an x86 build on an arm64 machine needs an x86 vfox, or a
+  plugin that has its own option (those appear as the options of its profile, such
+  as a mirror or a variable the plugin reads). `--as` names a second copy of a
+  version; it does not change what is installed.
+- **A name for the version file.** vfox writes `.vfox.toml` and nothing else. The
+  names it *reads* besides it (`.nvmrc`, `.node-version`, `.sdkmanrc`,
+  `.tool-versions`, `gradle/wrapper/gradle-wrapper.properties`, …) are declared by
+  each plugin (`LegacyFilenames`), not by the user. What the user decides are the
+  two settings of `legacyVersionFile` (`enable`, `strategy`), and those are on the
+  settings page of all three frontends and, per plugin, on its Options tab, which
+  lists the files that the plugin reads. A project with a `.vfox.toml` is read
+  from it first; a version from another file is shown as "From a version file"
+  and cannot be removed or written there.
+
 ### Commands a GUI does not run
 
 | Command                                      | Why |
 | -------------------------------------------- | --- |
 | `vfox activate`, `vfox env`                  | Shell integration: they print shell code or a session environment. The GUI shows how to [activate a shell](#activating-a-shell) instead; only for Nushell, whose once command writes its own script, does it [run `vfox activate`](#activating-on-request), when a person asks for it. |
-| `vfox use --session`, `vfox exec`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox use --session`, `vfox cd` | Only meaningful inside a terminal session. |
+| `vfox exec` | Runs a program and ends; the interface does not run it. A version offers its command to copy, `vfox exec <sdk>@<version> --`, and on the desktop a terminal opened in that environment. |
 | `vfox upgrade`                               | Replaces the vfox executable, which a package manager or an installer usually owns; vfox is upgraded the way it was installed, or the latest release is [installed](#installing-vfox) into the folder of the user when a person asks for it. |
 
 ### Installing vfox
@@ -782,8 +830,7 @@ the latest release when the person asks (`mygo/core/vfoxinstall`, `mygo/state/in
 4. The environment then runs that vfox: a chosen executable in its settings is cleared, and it is chosen where another
    vfox would be found before it.
 
-CI installs the latest release from GitHub into a home of the test, as on a computer without vfox, on runners of Linux,
-macOS and Windows, and checks that the plan names the ways that they have, WinGet of Windows Server 2025
+CI installs the latest release from GitHub into a home of the test, as on a computer without vfox, on runners of Linux and Windows, and checks that the plan names the ways that they have, WinGet of Windows Server 2025
 among them (see [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)). The script of vfox was
 tried in a container without sudo, as a user, with the real network and vfox 1.1.0: it put that release into `~/.local/bin`
 and left the folder that it was started in as it was, also through a mirror that forwards `<mirror>https://…` as the
@@ -828,19 +875,17 @@ for each is what the GUI shows (`core/vfox`, `Activations`):
 | Clink      | its scripts directory        | `clink info \| findstr scripts` shows the directory, which [`clink_vfox.lua`](https://github.com/version-fox/vfox/blob/main/internal/shell/clink_vfox.lua) goes into |
 
 The shells offered depend on the system of the machine that runs vfox: Windows
-has PowerShell, Bash (Git Bash), Clink and Nushell; macOS and Linux have Bash, Zsh,
+has PowerShell, Bash (Git Bash), Clink and Nushell; Linux has Bash, Zsh,
 fish, Nushell and PowerShell. The first is the one that `SHELL` names (`nu` is
-Nushell), or PowerShell on Windows, Zsh on macOS and Bash elsewhere.
+Nushell), or PowerShell on Windows and Bash elsewhere.
 
 A new shell finds `vfox` by that name only where its folder is on `PATH`. That is so
 for a vfox of a package manager, and not for the folder of the user that the application
 [installs vfox into](#installing-vfox) (`~/.local/bin`, or `%LOCALAPPDATA%\Programs\vfox`
 on Windows), which no `PATH` has until the person adds it. The terminals of a person have the
 folders that package managers install into on their `PATH` (`/usr/bin`, `/usr/local/bin`,
-`/opt/homebrew/bin`, Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
-aliases of the Store), which an application that a desktop started often does not, such as one that
-the Finder of a Mac started: a vfox there is found by its name whatever the `PATH` of the application
-says. Where the application knows where vfox is and its folder is on no `PATH` of the machine, and is
+Linuxbrew, `/snap/bin`; on Windows Program Files, the shims of Scoop and the
+aliases of the Store), which an application that a desktop started often does not. Where the application knows where vfox is and its folder is on no `PATH` of the machine, and is
 none of those, or the program is not called
 `vfox`, the line that it shows and writes calls the program by its whole path instead
 (`Activation.Calling`), quoted as the shell reads a word:
@@ -864,7 +909,7 @@ the environment of the user in the registry.
 CI carries each activation out in its shell with the real vfox, with the folder of vfox on `PATH` and
 without it (with the line that calls vfox by its path), and checks that a new shell then runs the global
 version of an SDK, which it did not before: Bash,
-Zsh, fish, Nushell and PowerShell on Linux and macOS, and PowerShell, Windows
+Zsh, fish, Nushell and PowerShell on Linux, and PowerShell, Windows
 PowerShell, Git Bash and Nushell on Windows (see
 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)).
 Clink's script is not run. What only those runners verify is the quoting of the paths of
@@ -911,8 +956,8 @@ on. Its own `$PROFILE` is what counts, since Windows may have moved the document
 of the user, such as to OneDrive; one that does not answer in time is looked at in
 the documents folder that Windows names.
 
-On Linux and macOS, the shells are `bash`, `zsh`, `fish`, `nu` and `pwsh` that the
-login shell, `PATH`, the usual folders (`/usr/local/bin`, `/opt/homebrew/bin`,
+On Linux, the shells are `bash`, `zsh`, `fish`, `nu` and `pwsh` that the
+login shell, `PATH`, the usual folders (`/usr/local/bin`,
 Linuxbrew, `~/.local/bin`, `~/.cargo/bin`, `/snap/bin`, `/usr/bin`, `/bin`) and
 `/etc/shells` name, each file once, without the drives of Windows that WSL mounts
 (`/mnt/<letter>`). Each says its version with `--version`; on the computer,
@@ -944,15 +989,15 @@ WinGet:
 | no Nushell: Nushell 0.106.0 or newer, which vfox needs | <https://www.nushell.sh/book/installation.html> | `winget install Nushell.Nushell` |
 | a Command Prompt without Clink: Clink 1.3.10 or newer, without which only the global versions reach cmd | <https://chrisant996.github.io/clink/> | `winget install --id chrisant996.Clink -e` |
 
-On Linux and macOS, each of these is offered where it is missing:
+On Linux, each of these is offered where it is missing:
 
-| Offered | Official page | macOS (Homebrew) | Linux |
-| ------- | ------------- | ---------------- | ----- |
-| Bash | <https://www.gnu.org/software/bash/> | `brew install bash` | `apt`, `dnf` or `apk`: package `bash` |
-| Zsh | <https://zsh.sourceforge.io/> | `brew install zsh` | `apt`, `dnf` or `apk`: package `zsh` |
-| fish | <https://fishshell.com/> | `brew install fish` | `apt`, `apk`, and `dnf` on Fedora only: package `fish` |
-| PowerShell | <https://learn.microsoft.com/powershell/scripting/install/install-powershell> | `brew install powershell` | Alpine: `apk add powershell`, from its community repository, which may be older. Elsewhere the packages are in the repository of Microsoft, so the page is that of the distribution instead of a command: [Ubuntu](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu), [Debian](https://learn.microsoft.com/powershell/scripting/install/install-debian), [RHEL and Fedora](https://learn.microsoft.com/powershell/scripting/install/install-rhel) |
-| Nushell 0.106.0 or newer | <https://www.nushell.sh/book/installation.html> | `brew install nushell` | The page only: the packages of Fedora (0.99.1) and Alpine (0.104.1) are too old, and the page names the apt, dnf and apk repositories of Nushell |
+| Offered | Official page | Linux |
+| ------- | ------------- | ----- |
+| Bash | <https://www.gnu.org/software/bash/> | `apt`, `dnf` or `apk`: package `bash` |
+| Zsh | <https://zsh.sourceforge.io/> | `apt`, `dnf` or `apk`: package `zsh` |
+| fish | <https://fishshell.com/> | `apt`, `apk`, and `dnf` on Fedora only: package `fish` |
+| PowerShell | <https://learn.microsoft.com/powershell/scripting/install/install-powershell> | Alpine: `apk add powershell`, from its community repository, which may be older. Elsewhere the packages are in the repository of Microsoft, so the page is that of the distribution instead of a command: [Ubuntu](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu), [Debian](https://learn.microsoft.com/powershell/scripting/install/install-debian), [RHEL and Fedora](https://learn.microsoft.com/powershell/scripting/install/install-rhel) |
+| Nushell 0.106.0 or newer | <https://www.nushell.sh/book/installation.html> | The page only: the packages of Fedora (0.99.1) and Alpine (0.104.1) are too old, and the page names the apt, dnf and apk repositories of Nushell |
 
 The package manager of a Linux is told by `ID` and `ID_LIKE` of
 `/etc/os-release` (or else `/usr/lib/os-release`): `apk` for Alpine, `apt` for
@@ -995,8 +1040,8 @@ folder with `source` or `.` are followed too, three deep.
 | Git Bash | `~/.bashrc`, in `HOME`, or else `HOMEDRIVE` and `HOMEPATH`, or else `USERPROFILE` | The login file, `etc\bash.bashrc` and `etc\profile` of Git |
 | Zsh | `${ZDOTDIR:-~}/.zshrc`; `ZDOTDIR` may come from `.zshenv` | `.zshenv`, `/etc/zshenv`, `/etc/zshrc` and `/etc/zsh/`; for login shells `.zprofile` and `.zlogin` |
 | fish | `${XDG_CONFIG_HOME:-~/.config}/fish/config.fish` | `conf.d/*.fish` of the user and of `/etc/fish` |
-| PowerShell | `$PROFILE`, such as `~/.config/powershell/Microsoft.PowerShell_profile.ps1` on Linux and macOS | The three other profiles |
-| Nushell | `config.nu` in `%APPDATA%\nushell`, `~/.config/nushell`, or `~/Library/Application Support/nushell` on macOS, or in `XDG_CONFIG_HOME` | `env.nu`, `autoload/vfox.nu` |
+| PowerShell | `$PROFILE`, such as `~/.config/powershell/Microsoft.PowerShell_profile.ps1` on Linux | The three other profiles |
+| Nushell | `config.nu` in `%APPDATA%\nushell`, `~/.config/nushell`, or in `XDG_CONFIG_HOME` | `env.nu`, `autoload/vfox.nu` |
 | Clink | `clink_vfox.lua` in a scripts folder that `clink info` names (else the profile folder, the folder of Clink and `CLINK_PATH`) | The `AutoRun` of cmd, which has to start Clink |
 
 What a person should know besides, as notes that the interfaces say:
@@ -1004,11 +1049,11 @@ What a person should know besides, as notes that the interfaces say:
 - **Execution policy**: under `Restricted` or `AllSigned`, PowerShell runs no
   profile. `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser`
   allows the profile of the user.
-- **Login file of Bash**: terminals of Git Bash and of macOS, the distributions of
+- **Login file of Bash**: terminals of Git Bash, the distributions of
   WSL and [SSH hosts](environments.md#ssh-hosts) start Bash as a login shell, which
   reads the first of `~/.bash_profile`, `~/.bash_login` and `~/.profile`, and
   `~/.bashrc` only when that file loads it. Git for Windows writes a `~/.bash_profile` that does so when
-  none of the three exists; macOS does not. Otherwise the line in `~/.bashrc` does
+  none of the three exists. Otherwise the line in `~/.bashrc` does
   not reach those terminals until the login file has
   `test -f ~/.bashrc && . ~/.bashrc`. In WSL and on a Linux host over SSH, without a
   login file the shell counts as loading it.
@@ -1053,7 +1098,7 @@ Activation changes files only when a person asks for it and confirms it:
 - For Clink, it changes nothing: the person copies the script into the folder.
 - A distribution of WSL is activated in it, as its own environment.
 
-CI finds the shells of its runners on Linux, macOS and Windows, and activates vfox
+CI finds the shells of its runners on Linux and Windows, and activates vfox
 in those whose startup files are in a home folder of the test, with the real vfox
 and Nushell, and then in every shell in the home of the runner's user (see
 [`integration_test.go`](../../../mygo/core/shells/integration_test.go)). The unit

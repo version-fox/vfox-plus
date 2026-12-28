@@ -36,7 +36,6 @@ func TestHomeDirectory(t *testing.T) {
 		{"windows", map[string]string{}, ""},
 		{"linux", map[string]string{"HOME": "/home/me", "USERPROFILE": "/mnt/c/Users/me"}, "/home/me"},
 		{"linux", map[string]string{"USERPROFILE": "/mnt/c/Users/me"}, ""},
-		{"darwin", map[string]string{"home": "/Users/me"}, ""},
 	} {
 		if got := core.HomeDirectory(c.goos, c.environment); got != c.want {
 			t.Errorf("%s %v: %q, want %q", c.goos, c.environment, got, c.want)
@@ -55,7 +54,6 @@ func TestVariable(t *testing.T) {
 		{"windows", "ProgramFiles", ""},
 		{"linux", "Path", `C:\tools`},
 		{"linux", "PATH", ""},
-		{"darwin", "home", ""},
 	} {
 		if got := core.Variable(c.goos, environment, c.name); got != c.want {
 			t.Errorf("%s %s: %q, want %q", c.goos, c.name, got, c.want)

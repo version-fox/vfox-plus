@@ -15,6 +15,7 @@
 package kit
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestASnackbarStaysAboveWhatIsAtTheBottomOfTheWindow(t *testing.T) {
 
 // A snack bar that offers an action, or stays until it is dismissed, is what the person may still need: what comes after
 // it stacks over it instead of taking its place. One that only says something gives way, as does one of the group of the
-// new one, and the toolkit shows three at most.
+// new one, and no more than three show, as many as the toolkit shows.
 func TestASnackbarWithAnActionIsNotPushedOutByTheNextOne(t *testing.T) {
 	h := newTested(t, 400, 600, func(Ctx) {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill))
@@ -93,10 +94,42 @@ func TestASnackbarWithAnActionIsNotPushedOutByTheNextOne(t *testing.T) {
 	show(Snack{Text: "Marked two", Action: "Undo", OnAction: func() {}, Group: "marks"})
 	shows("Marked two")
 	gone("Marked one", "Saved")
-	// No more than three are kept: the oldest goes.
+	// No more than three are kept: the oldest of those that go by themselves goes, and the failure that stays is kept.
 	show(Snack{Text: "Removed other", Action: "Undo", OnAction: func() {}})
-	shows("Removed my-app", "Marked two", "Removed other")
-	gone("Install failed")
+	shows("Install failed", "Marked two", "Removed other")
+	gone("Removed my-app")
+}
+
+// Past three, the oldest snack bar that goes by itself, one that offers an action or is kept, gives way first; one that stays
+// until it is dismissed only where all the others do; and the one that comes always shows.
+func TestPastThreeTheSnackbarsThatGoByThemselvesGiveWayFirst(t *testing.T) {
+	h := newTested(t, 400, 600, func(Ctx) { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) })
+	h.tester.UseScreenReader()
+	stays := func(text string) Snack {
+		return Snack{Text: text, Persist: true, Closable: true, CloseLabel: "Dismiss"}
+	}
+	undo := func(text string) Snack { return Snack{Text: text, Action: "Undo", OnAction: func() {}} }
+	show := func(sn Snack, want ...string) {
+		t.Helper()
+		h.env.ShowSnackbar(sn)
+		h.tester.Frame()
+		h.tester.Advance(time.Second)
+		if got := snackNames(h); !slices.Equal(got, want) {
+			t.Errorf("after %q the bars are %q, want %q", sn.Text, got, want)
+		}
+	}
+	show(stays("Failed a"), "Failed a")
+	show(undo("Removed b"), "Failed a", "Removed b")
+	show(Snack{Text: "Not saved", Keep: true}, "Failed a", "Removed b", "Not saved")
+	// Not the older one that stays, but the oldest of those that go by themselves, with an action or kept.
+	show(stays("Failed c"), "Failed a", "Not saved", "Failed c")
+	show(undo("Removed d"), "Failed a", "Failed c", "Removed d")
+	show(stays("Failed e"), "Failed a", "Failed c", "Failed e")
+	// Where all the others stay, the oldest of them goes: the new one shows, also one that goes by itself.
+	show(undo("Removed f"), "Failed c", "Failed e", "Removed f")
+	show(undo("Removed g"), "Failed c", "Failed e", "Removed g")
+	show(stays("Failed h"), "Failed c", "Failed e", "Failed h")
+	show(Snack{Text: "Copied"}, "Failed e", "Failed h", "Copied")
 }
 
 // A snack bar that has to be seen, such as one that says why nothing was undone, is not pushed out by what comes after it,
@@ -127,5 +160,72 @@ func TestASnackbarThatHasToBeSeenIsNotPushedOut(t *testing.T) {
 	show(Snack{Text: "Marked two", Group: "marks"})
 	if h.tester.HasText("Marked one") {
 		t.Errorf("one of its group did not take its place: %q", h.tester.Texts())
+	}
+}
+
+// snackNames are the names that assistive technology reads of the snack bars of the window.
+func snackNames(h *tested) []string {
+	var names []string
+	for _, node := range h.tester.Access().Nodes {
+		if node.Role == ui.RoleStatus {
+			names = append(names, node.Label)
+		}
+	}
+	return names
+}
+
+// A snack bar that knows where what it is about was done (Snack.Where) says that before its words while another place shows,
+// and takes it away as that one shows again: in the words, in the name that assistive technology reads of the bar, and in what
+// it is told as the bar comes. Once it has settled, it draws no frame for it.
+func TestASnackbarSaysWhereItWasDoneWhileAnotherPlaceShows(t *testing.T) {
+	where := ui.NewSignal("Ubuntu")
+	h := newTested(t, 400, 600, func(Ctx) { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) })
+	h.tester.UseScreenReader()
+	h.env.ShowSnackbar(Snack{Text: "Removed api", Action: "Undo", Where: where.Get})
+	h.tester.Advance(time.Second)
+	says := func(want string) {
+		t.Helper()
+		if !h.tester.HasExactText(want) {
+			t.Errorf("the bar does not say %q: %q", want, h.tester.Texts())
+		}
+		if got := snackNames(h); !slices.Equal(got, []string{want}) {
+			t.Errorf("assistive technology reads the bar as %q, want %q", got, want)
+		}
+	}
+	says("Ubuntu: Removed api")
+	if told := h.tester.Announcements(); !slices.Contains(told, "Ubuntu: Removed api") {
+		t.Errorf("a screen reader was told %q as the bar came", told)
+	}
+	where.Set("")
+	h.tester.Advance(time.Second)
+	says("Removed api")
+	where.Set("Ubuntu")
+	h.tester.Advance(time.Second)
+	says("Ubuntu: Removed api")
+	frames := h.tester.Stats().Frames
+	h.tester.Advance(2 * time.Second)
+	if drawn := h.tester.Stats().Frames - frames; drawn != 0 {
+		t.Errorf("%d frames drawn once the bar had its name", drawn)
+	}
+}
+
+// Snack bars with the same words from two places are two, which the name of one tells apart; the same words of one place are
+// one, the newer in the place of the older.
+func TestSnackbarsOfTwoPlacesDoNotReplaceOneAnother(t *testing.T) {
+	h := newTested(t, 400, 600, func(Ctx) { ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)) })
+	here := func() string { return "" }
+	there := func() string { return "Ubuntu" }
+	show := func(where func() string) {
+		h.env.ShowSnackbar(Snack{Text: "Not undone", Persist: true, Where: where})
+		h.tester.Advance(time.Second)
+	}
+	show(here)
+	show(there)
+	if got, want := snackNames(h), []string{"Not undone", "Ubuntu: Not undone"}; !slices.Equal(got, want) {
+		t.Errorf("the bars are %q, want %q", got, want)
+	}
+	show(there)
+	if got, want := snackNames(h), []string{"Not undone", "Ubuntu: Not undone"}; !slices.Equal(got, want) {
+		t.Errorf("the bars are %q after the same words of the second place again, want %q", got, want)
 	}
 }

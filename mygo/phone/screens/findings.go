@@ -76,16 +76,21 @@ func (r *Root) ignoreFinding(finding remote.DoctorFinding) {
 	title := pages.FindingTitle(once, vfoxFinding(finding))
 	r.Do(func(ctx context.Context) error {
 		rule, err := r.service.IgnoreFindingAt(ctx, place, finding)
-		if err != nil {
+		switch {
+		case app.Unsaved(err):
+			// The computer hides it until vfox+ ends there, so the Undo is offered; its answer holds no rule, which is the one that the computer
+			// makes of a finding.
+			rule = vfox.RuleOf(vfoxFinding(finding)).String()
+		case err != nil:
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text: once("findingIgnored", "title", title), Action: once("actionUndo"), Group: undoGroup(place, "ignore", rule),
 				OnAction: func() { r.restoreFinding(place, rule) },
 			})
 		})
-		return nil
+		return err
 	}, "")
 }
 
@@ -95,21 +100,26 @@ func (r *Root) stopIgnoring(finding remote.DoctorFinding) {
 	place := r.service.Place()
 	title := pages.FindingTitle(once, vfoxFinding(finding))
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.RestoreFindingAt(ctx, place, finding.Rule); err != nil {
+		err := r.service.RestoreFindingAt(ctx, place, finding.Rule)
+		if err != nil && !app.Unsaved(err) {
 			return r.sayRefusal(err)
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{Text: once("findingRestored", "title", title), Group: undoGroup(place, "ignore", finding.Rule)})
+			r.env.ShowSnackbar(kit.Snack{
+				Text: once("findingRestored", "title", title), Group: undoGroup(place, "ignore", finding.Rule), Where: r.onceLeft(place),
+			})
 		})
-		return nil
+		return err
 	}, "")
 }
 
-// restoreFinding has the computer show again what rule ignored, in the place where it was ignored.
+// restoreFinding is the Undo of ignoring: it has the computer show again what rule ignored, in the place where it was ignored.
+// It is called on the main thread.
 func (r *Root) restoreFinding(place app.Place, rule string) {
-	r.Do(func(ctx context.Context) error {
-		return r.sayRefusal(r.service.RestoreFindingAt(ctx, place, rule))
-	}, "")
+	subject := r.subjectAt(place, "")
+	r.service.DoUndo(func(ctx context.Context) error {
+		return r.sayRefusalOf(subject, r.service.RestoreFindingAt(ctx, place, rule))
+	})
 }
 
 // ignoreButton is the icon button at the end of the row of a finding that ignores it; before runs first, as to give the
@@ -149,7 +159,8 @@ func (r *Root) ignoredSection(k kit.Ctx, ignored func() []remote.DoctorFinding, 
 						icon = "expandLess"
 					}
 					return kit.ButtonSpec{
-						ID: "ignoredFindings", Kind: kit.TextButton, Icon: icon, Label: tr("findingsIgnored", "count", count()),
+						// The number rolls as a finding is ignored, or taken back.
+						ID: "ignoredFindings", Kind: kit.TextButton, Icon: icon, Label: tr("findingsIgnored", "count", count()), Count: count,
 						OnClick: func() { open.Set(!open.Peek()) },
 					}
 				}), open.Get, expandedWords)

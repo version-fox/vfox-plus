@@ -15,7 +15,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { api, snack, type Profile } from "./api";
+import { api, ApiError, showError, snack, type Profile } from "./api";
 import { setConfig } from "./config";
 import { loadTasks } from "./data";
 import { allBound, bound, drawn } from "./fake-page";
@@ -24,7 +24,12 @@ import { optionsTab } from "./sdk-options";
 import { state } from "./state";
 
 vi.mock("./overlay", () => ({ openMenu: vi.fn(), openSheet: vi.fn() }));
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn(), snack: vi.fn() }));
+// An Undo reads the environment of its change (apiIn), which is the computer here, whose answers `api` gives.
+const toApi = vi.hoisted(() => (api: (path: string, opts?: RequestInit) => unknown) => (_: string, path: string, opts?: RequestInit) => (opts === undefined ? api(path) : api(path, opts)));
+vi.mock("./api", async (original) => {
+  const api = vi.fn();
+  return { ...(await original<typeof import("./api")>()), api, apiIn: toApi(api), showError: vi.fn(), snack: vi.fn() };
+});
 vi.mock("./data", async (original) => ({ ...(await original<typeof import("./data")>()), loadTasks: vi.fn(async () => state.tasks) }));
 vi.mock("./config", async (original) => ({ ...(await original<typeof import("./config")>()), setConfig: vi.fn(async () => true) }));
 vi.mock("./sdk-data", async (original) => ({ ...(await original<typeof import("./sdk-data")>()), readAliases: vi.fn(async () => {}) }));
@@ -115,7 +120,7 @@ describe("the aliases of a plugin", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 
@@ -131,21 +136,21 @@ describe("the aliases of a plugin", () => {
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     // The plugin was removed since, which the computer names removePlugin, though the request for it says remove.
     state.tasks = [{ id: 6, status: "succeeded", operation: "removePlugin", sdk: "nodejs", version: "", environment: "local" }] as typeof state.tasks;
     vi.mocked(api).mockClear();
     vi.mocked(snack).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Not undone: it was changed since"));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Not undone: it was changed since", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
     state.tasks = [];
     // Nothing is written where the tasks, which would show what waits, cannot be read.
     vi.mocked(loadTasks).mockResolvedValueOnce(null);
     vi.mocked(api).mockClear();
     undo!();
-    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Could not check it, so it was not undone."));
+    await vi.waitFor(() => expect(snack).toHaveBeenCalledWith("Alias lts of nodejs \u00b7 Could not check it, so it was not undone.", undefined, undefined, true, "local"));
     expect(vi.mocked(api).mock.calls.map(([path]) => path)).toEqual(["/api/tasks/4?wait=taken", "/api/sdks/nodejs/aliases"]);
   });
 
@@ -192,5 +197,19 @@ describe("a switch of a variable", () => {
     expect(drawn(optionsTab(listed))).toContain('data-toggle=FLUTTER_STORAGE aria-checked=true');
     refuse(new Error("no"));
     await vi.waitFor(() => expect(drawn(optionsTab(listed))).toContain('data-toggle=FLUTTER_STORAGE aria-checked=false'));
+  });
+
+  // The computer turns it and then cannot write the settings that say so, which it answers with a failure: the switch went back, though the
+  // variable was turned.
+  it("stays where it was turned where the computer turned it and could not save the settings, which is said", async () => {
+    vi.mocked(api).mockReset().mockRejectedValue(new ApiError("The settings could not be saved.", 500, "settingsNotSaved"));
+    vi.mocked(showError).mockClear();
+    vi.mocked(snack).mockClear();
+    const variable = switchable();
+    const listed = detail({ profile: { ...profile, variables: [variable] } as unknown as Profile });
+    (bound(optionsTab(listed), "data-toggle=", "@click=") as () => void)();
+    await vi.waitFor(() => expect(showError).toHaveBeenCalledWith("The settings could not be saved."));
+    expect(drawn(optionsTab(listed))).toContain('data-toggle=FLUTTER_STORAGE aria-checked=true');
+    expect(snack).not.toHaveBeenCalled();
   });
 });

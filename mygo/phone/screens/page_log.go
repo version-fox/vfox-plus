@@ -57,7 +57,7 @@ func (r *Root) logPage(k kit.Ctx, page app.Page) {
 			})
 		case none:
 			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
-				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("phoneTaskLogNone")} })
+				kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "docs", Title: tr("taskNoOutput")} })
 			})
 		case partFailed:
 			ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {

@@ -41,8 +41,6 @@ func TestActivationsOfferTheShellOfThePersonFirst(t *testing.T) {
 		{"linux", "/home/user/.cargo/bin/nu", []string{"nushell", "bash", "zsh", "fish", "pwsh"}},
 		{"linux", "/bin/dash", []string{"bash", "zsh", "fish", "nushell", "pwsh"}},
 		{"freebsd", "", []string{"bash", "zsh", "fish", "nushell", "pwsh"}},
-		{"darwin", "", []string{"zsh", "bash", "fish", "nushell", "pwsh"}},
-		{"darwin", "/bin/bash", []string{"bash", "zsh", "fish", "nushell", "pwsh"}},
 		{"windows", "", []string{"pwsh", "bash", "clink", "nushell"}},
 		{"windows", `C:\Program Files\Git\usr\bin\bash.exe`, []string{"bash", "pwsh", "clink", "nushell"}},
 		{"windows", "/usr/bin/fish", []string{"pwsh", "bash", "clink", "nushell"}},
@@ -58,7 +56,7 @@ func TestActivationsOfferTheShellOfThePersonFirst(t *testing.T) {
 // start of vfox.
 func TestActivationsAreComplete(t *testing.T) {
 	seen := map[string]vfox.Activation{}
-	for _, goos := range []string{"linux", "darwin", "windows"} {
+	for _, goos := range []string{"linux", "windows"} {
 		for _, activation := range vfox.Activations(goos, nil) {
 			seen[activation.Shell] = activation
 		}
@@ -90,7 +88,7 @@ func TestActivationsCallVfoxByItsPath(t *testing.T) {
 		shell, goos, executable, want string
 	}{
 		{"bash", "linux", "/home/u/.local/bin/vfox", `eval "$('/home/u/.local/bin/vfox' activate bash)"`},
-		{"zsh", "darwin", "/Users/u/.local/bin/vfox", `eval "$('/Users/u/.local/bin/vfox' activate zsh)"`},
+		{"zsh", "linux", "/home/u/.local/bin/vfox", `eval "$('/home/u/.local/bin/vfox' activate zsh)"`},
 		{"fish", "linux", "/home/u/.local/bin/vfox", `'/home/u/.local/bin/vfox' activate fish | source`},
 		{"pwsh", "linux", "/home/u/.local/bin/vfox", `Invoke-Expression "$(& '/home/u/.local/bin/vfox' activate pwsh)"`},
 		{

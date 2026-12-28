@@ -131,10 +131,19 @@ func (s *source[K, T]) followIf(k kit.Ctx, key func() (K, bool)) func() app.Reso
 }
 
 // sync reads again each resource that a page that shows reads, which loads it where it
-// is due, and gives its store the resource that changed.
+// is due, and gives its store the resource that changed. What only hidden pages read is
+// passed by, but while the copy of it says that it loads: a copy that no sync brought up
+// to the service would say so for as long as the pages stay hidden, whatever came of the
+// load, and what a load makes move would go on moving under them, asking the window for
+// a frame in each of its turns and painting nothing (the indicator of a pull of a tab
+// spins while what the tab shows loads). A read of a resource that loads starts no load
+// (app.load), so the pages that are hidden ask the computer for nothing more, but to read
+// once again what was made stale while it loaded. What the computer says loads, as the
+// shells that it looks for, is not followed here: what turns for it turns only while its
+// page shows (Root.overviewTab).
 func (s *source[K, T]) sync() {
 	for key, e := range s.entries {
-		if !s.shown(e) {
+		if !s.shown(e) && !e.last.Loading() {
 			continue
 		}
 		read := s.read(key)
@@ -181,6 +190,7 @@ type sources struct {
 	inventory    *source[one, remote.Inventory]
 	settings     *source[one, remote.AppSettings]
 	web          *source[one, remote.WebState]
+	devices      *source[one, []remote.Device]
 	environments *source[one, remote.Environments]
 	projects     *source[one, remote.Projects]
 	scene        *source[one, scene.Scene]
@@ -208,6 +218,7 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 		inventory:    single(service.Inventory),
 		settings:     single(service.Settings),
 		web:          single(service.Web),
+		devices:      single(service.Devices),
 		environments: single(service.Environments),
 		projects:     single(service.Projects),
 		scene:        single(service.Scene),
@@ -240,13 +251,13 @@ func newSources(service *app.Service, shows func(scope any) bool, stale func()) 
 	s.notices.shows = shows
 	s.task.shows, s.taskLog.shows, s.doctor.shows, s.profile.shows, s.versions.shows = shows, shows, shows, shows, shows
 	s.aliases.shows, s.detection.shows, s.info.shows, s.probe.shows = shows, shows, shows, shows
-	s.installer.shows, s.canInstall.shows, s.storage.shows = shows, shows, shows
+	s.installer.shows, s.canInstall.shows, s.storage.shows, s.devices.shows = shows, shows, shows, shows
 	s.inventory.stale, s.settings.stale, s.web.stale, s.environments.stale = stale, stale, stale, stale
 	s.projects.stale, s.scene.stale, s.shells.stale, s.system.stale = stale, stale, stale, stale
 	s.notices.stale = stale
 	s.task.stale, s.taskLog.stale, s.doctor.stale, s.profile.stale, s.versions.stale = stale, stale, stale, stale, stale
 	s.aliases.stale, s.detection.stale, s.info.stale, s.probe.stale = stale, stale, stale, stale
-	s.installer.stale, s.canInstall.stale, s.storage.stale = stale, stale, stale
+	s.installer.stale, s.canInstall.stale, s.storage.stale, s.devices.stale = stale, stale, stale, stale
 	return s
 }
 
@@ -273,6 +284,7 @@ func (s sources) sync() {
 	s.installer.sync()
 	s.canInstall.sync()
 	s.storage.sync()
+	s.devices.sync()
 }
 
 // taskState is the list of the tasks of the computer as the views show it. The window

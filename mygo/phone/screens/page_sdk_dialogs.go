@@ -114,12 +114,13 @@ func (r *Root) sdkOpenAlias(name, version string) {
 // picks of its presets and of the default. A save that fails is said in the dialog,
 // which stays open; a save that works closes it and says so.
 func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
+	place := r.service.Place()
 	r.showDialog(r.env, "sdkVariable/"+name+"/"+variable.Key, func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		value := ui.NewSignal(variable.Value)
 		save := newDialogCall()
 		save.close = close
-		save.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved")}) }
+		save.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved"), Where: r.onceLeft(place)}) }
 		submit := func() {
 			key, text := variable.Key, strings.TrimSpace(value.Peek())
 			send := func() {
@@ -210,11 +211,12 @@ func (r *Root) sdkOpenVariable(name string, variable remote.Variable) {
 // question for a value from a profile that the application of the computer did
 // not ship. It is for a switch, which has no dialog that waits for the answer.
 func (r *Root) sdkChangeVariable(env *kit.Env, name string, variable remote.Variable, value string) {
+	place := r.service.Place()
 	set := func() {
 		r.Do(func(ctx context.Context) error {
 			err := r.service.SetVariable(ctx, name, variable.Key, value)
 			if err == nil {
-				r.say(once("settingsSaved"))
+				r.confirm(place, once("settingsSaved"))
 			}
 			return r.sayRefusal(err)
 		}, "")

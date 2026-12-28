@@ -109,6 +109,8 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 	progress(box, false, func() (float64, bool) { return 0, false })
 	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return l().Label }})
 	var start time.Time
+	// The shape grows from LoadingEntrance of its size as the indicator comes, on the default spatial spring, which gives a little.
+	grown := easedIn(k, func() float32 { return 1 }, DefaultSpatial)
 	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
 		spec := ui.Untrack(l)
 		if spec.Contained {
@@ -132,16 +134,46 @@ func LoadingIndicator[L LoadingValue](k Ctx, spec L) ui.Element {
 		// A constant rotation, and a quarter turn per morph that follows the
 		// (overshooting) spring.
 		rotation := 2*math.Pi*(millis/float64(loadingRotationPeriod/time.Millisecond)) + (float64(step)+progress)*math.Pi/2
-		side := min(r.W, r.H) * loadingActiveScale
+		side := min(r.W, r.H) * loadingActiveScale * Lerp(LoadingEntrance, 1, grown.Peek())
 		inner := ui.Rect{X: r.X + (r.W-side)/2, Y: r.Y + (r.H-side)/2, W: side, H: side}
 		fillShape(p, morph.AsCubics(math.Min(1, math.Max(0, progress))), inner, rotation, ui.Untrack(color))
 	}, nil)
 	ui.Effect(func() {
 		color()
 		l()
+		grown.Get()
 		box.Repaint()
 	})
 	return box
+}
+
+// easedIn is Ctx.Animate for a value that begins at 0 and goes to the target on the spring that pick chooses, as what it is made
+// for comes: what it moves is not there in the first frame, and does not appear at its full size. Where the theme moves nothing or
+// the window moves less, it is at the target at once.
+func easedIn(k Ctx, target func() float32, pick func(*MotionScheme) Spring) *ui.Animated {
+	env := k.Env
+	x := ui.NewAnimated(0, ui.Smooth)
+	theme := env.theme.Peek()
+	if theme.ReducedMotion {
+		x.Jump(ui.Untrack(target))
+	} else {
+		x.Animate(ui.Untrack(target), pick(&theme.Motion).Anim())
+	}
+	ui.Watch(func() float32 {
+		env.theme.Get()
+		return target()
+	}, func(v, old float32) {
+		if v == old {
+			return
+		}
+		theme := env.theme.Peek()
+		if theme.ReducedMotion {
+			x.Jump(v)
+			return
+		}
+		x.Animate(v, pick(&theme.Motion).Anim())
+	})
+	return x
 }
 
 // progress tells assistive technology that el is a progress indicator, and how far the work has come: done gives it from
@@ -237,15 +269,20 @@ func WavyProgress[W WavyValue](k Ctx, spec W) ui.Element {
 	box.Label(func() string { return w().Label })
 	value := func() float64 { return math.Min(1, math.Max(0, w().Value)) }
 	progress(box, changes[WavySpec](spec), func() (float64, bool) { return value(), !w().Indeterminate })
-	amplitudeOf := k.Animate(func() float32 {
+	amplitudeTarget := func() float32 {
 		if spec := w(); !spec.Indeterminate && (value() <= 0.1 || value() >= 0.95) {
 			return 0
 		}
 		return 1
-	}, DefaultEffects)
+	}
+	// The waves swell from flat as the indicator comes, and follow their target on the effects spring after it: where the progress is
+	// near its ends they flatten, and they swell again as it moves away.
+	amplitudeOf := easedIn(k, amplitudeTarget, DefaultEffects)
 	shownOf := k.Animate(func() float32 { return float32(value()) }, DefaultSpatial)
 	en := k.register(box, Node{Role: RoleText}, liveNode{name: func() string { return w().Label }})
 	var start time.Time
+	// The wave is one path that every frame draws again, which keeps its room: a frame that draws it allocates nothing.
+	var path ui.Path
 	paints(k, box, en, func(p *ui.Painter, r ui.Rect) {
 		spec := ui.Untrack(w)
 		theme := env.theme.Peek()
@@ -281,7 +318,7 @@ func WavyProgress[W WavyValue](k Ctx, spec W) ui.Element {
 			if to-from <= 0 {
 				return
 			}
-			var path ui.Path
+			path.Reset()
 			begin := from + capRadius
 			end := max(begin, to-capRadius)
 			const step = 2

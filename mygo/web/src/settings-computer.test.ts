@@ -47,8 +47,9 @@ function row(id: string): string {
   return page.slice(start, page.indexOf("</div>", start));
 }
 
-// The choice of an application language is the first group of buttons of languages, "system", "english", "simplifiedChinese".
-const chooseLanguage = (index: number) => (allBound(settingsPage(), "data-l=", "@click=")[index] as () => void)();
+// The choice of an application language is the group of buttons of languages, "system", "english", "simplifiedChinese", that
+// follows the six of the theme and of the animation.
+const chooseLanguage = (index: number) => (allBound(settingsPage(), "data-l=", "@click=")[6 + index] as () => void)();
 
 beforeEach(() => {
   computer = { vfoxExecutable: "/usr/bin/vfox", extraEnvironment: { FOO: "bar", A: "1" }, language: "system" };

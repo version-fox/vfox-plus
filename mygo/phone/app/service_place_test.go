@@ -220,6 +220,11 @@ func TestACallForAPlaceIsRefusedOnceThePhoneShowsAnother(t *testing.T) {
 		if !errors.Is(err, ErrPlaceChanged) || KindOf(err) != KindPlaceChanged {
 			t.Errorf("%s of the computer, while the phone shows a distribution: %v, want ErrPlaceChanged", name, err)
 		}
+		// A screen names the environment that it was for before its words.
+		var about *remote.EnvironmentError
+		if !errors.As(err, &about) || about.Environment != here.Environment || about.Computer != here.Computer {
+			t.Errorf("%s that was not sent does not say what environment it was for: %+v", name, about)
+		}
 	}
 	if n := d.countOf(http.MethodPost, inDistribution); n != 0 {
 		t.Errorf("%d requests went to the distribution that the call was not made for", n)
@@ -246,14 +251,114 @@ func TestACallForAPlaceIsRefusedOnceThePhoneShowsAnother(t *testing.T) {
 
 	// Another computer, as a new pairing is, and none, as a disconnection leaves.
 	pairedWith(t, svc, d)
-	if _, err := svc.StartTaskAt(ctx, here, install); !errors.Is(err, ErrPlaceChanged) {
-		t.Errorf("a call for the computer before a new pairing: %v, want ErrPlaceChanged", err)
+	_, goneErr := svc.StartTaskAt(ctx, here, install)
+	if !errors.Is(goneErr, ErrPlaceChanged) {
+		t.Errorf("a call for the computer before a new pairing: %v, want ErrPlaceChanged", goneErr)
+	}
+	// A screen names the computer that the phone left, by what it counted, and the environment there.
+	var about *remote.EnvironmentError
+	if !errors.As(goneErr, &about) || about.Environment != here.Environment || about.Computer != here.Computer {
+		t.Errorf("a call for the computer before a new pairing does not say which computer and environment: %+v", about)
 	}
 	if err := svc.Disconnect(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.StartTaskAt(ctx, here, install); KindOf(err) != KindUnpaired {
-		t.Errorf("a call of a phone that is paired with none: %v, want it to be unpaired", err)
+	_, noneErr := svc.StartTaskAt(ctx, here, install)
+	// Nothing was sent for a person who disconnected, which is not said to be the computer's refusal.
+	if KindOf(noneErr) != KindPlaceChanged {
+		t.Errorf("a call of a phone that the person disconnected: %v, want it to be left undone", noneErr)
+	}
+	about = nil
+	if !errors.As(noneErr, &about) || about.Computer != here.Computer {
+		t.Errorf("a call of a phone that is paired with none does not say which computer it was for: %+v", about)
+	}
+}
+
+// What was still to be sent when the phone came to have no computer is not sent, and says why it has none: it was left undone where
+// the person disconnected, and what the computer did where that one let the phone go, as by revoking its pairing. It says so for
+// what was asked at a place and for what was asked of none, names the computer that was lost, and does not take what another
+// computer did for that of one that the person had left before.
+func TestWhatIsNotSentWithoutAComputerSaysWhyThereIsNone(t *testing.T) {
+	install := remote.TaskRequest{Operation: remote.RequestInstall, Sdk: "nodejs", Version: "20.19.0"}
+	disconnect := func(t *testing.T, svc *Service) {
+		t.Helper()
+		if err := svc.Disconnect(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	revoke := func(t *testing.T, d *desktop, svc *Service) {
+		t.Helper()
+		d.revoke()
+		if err := svc.Quit(t.Context()); KindOf(err) != KindUnpaired {
+			t.Fatalf("the answer of a computer that revoked the pairing: %v", err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		// lose pairs a service and takes its computer away, and returns the place that the phone showed with it.
+		lose func(t *testing.T) (*Service, Place)
+		// at is what is said of what was still to be sent to that place, now of what is asked of no place.
+		at, now Kind
+	}{
+		{"the person disconnected", func(t *testing.T) (*Service, Place) {
+			svc := paired(t, newDesktop(t))
+			here := svc.Place()
+			disconnect(t, svc)
+			return svc, here
+		}, KindPlaceChanged, KindPlaceChanged},
+		{"the computer revoked the pairing", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			svc := paired(t, d)
+			here := svc.Place()
+			revoke(t, d, svc)
+			return svc, here
+		}, KindUnpaired, KindUnpaired},
+		{"the computer presents another certificate", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			servers, sessions := stores(t)
+			if err := servers.Save(anotherRecord(t, d)); err != nil {
+				t.Fatal(err)
+			}
+			if err := sessions.Save(d.issueSession("a-session")); err != nil {
+				t.Fatal(err)
+			}
+			svc := newTestService(t, servers, sessions)
+			here := svc.Place()
+			startRun(t, svc)
+			waitFor(t, "the certificate to be reported", func() bool { return svc.Status().Session == CertificateChanged })
+			return svc, here
+		}, KindCertificateChanged, KindCertificateChanged},
+		{"the person disconnected, and the next computer revoked its pairing", func(t *testing.T) (*Service, Place) {
+			d := newDesktop(t)
+			svc := paired(t, d)
+			here := svc.Place()
+			disconnect(t, svc)
+			pairedWith(t, svc, d)
+			revoke(t, d, svc)
+			return svc, here
+		}, KindPlaceChanged, KindUnpaired},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			svc, here := c.lose(t)
+			ctx := t.Context()
+			_, task := svc.StartTaskAt(ctx, here, install)
+			undo := svc.AddProjectAt(ctx, here, "/home/you/project")
+			svc.MarkNoticesAt(here, true, []string{"system"}, false, func([]string) { t.Error("a mark that was not made was told") })
+			var said []Notice
+			waitFor(t, "the mark to say why", marksOf(svc, &said))
+			for what, err := range map[string]error{"a task": task, "an undo": undo, "a mark": said[0].Err} {
+				var about *remote.EnvironmentError
+				if named := errors.As(err, &about); KindOf(err) != c.at || !named || about.Computer != here.Computer || about.Environment != here.Environment {
+					t.Errorf("%s: %v of kind %v about %+v, want kind %v about %+v", what, err, KindOf(err), about, c.at, here)
+				}
+			}
+			lost := svc.Place().Computer - 1
+			err := svc.Quit(ctx)
+			var about *remote.EnvironmentError
+			if named := errors.As(err, &about); KindOf(err) != c.now || !named || about.Computer != lost || about.Environment != "" {
+				t.Errorf("quitting: %v of kind %v about %+v, want kind %v about computer %d", err, KindOf(err), about, c.now, lost)
+			}
+		})
 	}
 }
 
@@ -402,5 +507,69 @@ func TestAnAnswerOfTheComputerBeforeIsNotShownForTheNewOne(t *testing.T) {
 				t.Errorf("the phone shows %q of the new computer, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// What an Undo reads and writes goes to the environment where the action was done, whichever the phone shows by then, but for the
+// tasks, which are the computer's. Once the phone shows another computer, nothing is sent.
+func TestWhatAnUndoReadsAndWritesGoesWhereTheActionWasDone(t *testing.T) {
+	d := twoEnvironments(t)
+	svc := paired(t, d)
+	ctx := t.Context()
+	svc.SelectEnvironment(outdatedBox)
+	there := svc.Place()
+	svc.SelectEnvironment(remote.LocalEnvironment)
+
+	box := "/api/environments/" + outdatedBox
+	use := remote.TaskRequest{Operation: remote.RequestUse, Sdk: "nodejs", Version: "20.19.0", Scope: remote.ScopeGlobal}
+	calls := []struct {
+		name, method, path string
+		call               func() error
+	}{
+		{"InventoryAt", http.MethodGet, box + "/inventory", func() error { _, err := svc.InventoryAt(ctx, there); return err }},
+		{"AliasesAt", http.MethodGet, box + "/sdks/nodejs/aliases", func() error { _, err := svc.AliasesAt(ctx, there, "nodejs"); return err }},
+		{"ProjectsAt", http.MethodGet, box + "/projects", func() error { _, err := svc.ProjectsAt(ctx, there); return err }},
+		{"UndoTaskAt", http.MethodPost, box + "/tasks", func() error { _, err := svc.UndoTaskAt(ctx, there, use); return err }},
+		{"PutConfigAt", http.MethodPut, box + "/config", func() error { return svc.PutConfigAt(ctx, there, "proxy.url", "http://proxy.example") }},
+		{"AddProjectAt", http.MethodPost, box + "/projects", func() error { return svc.AddProjectAt(ctx, there, "/work/app") }},
+		{"RestoreFindingAt", http.MethodDelete, box + "/doctor/ignore", func() error { return svc.RestoreFindingAt(ctx, there, "sdk.drift:java@21") }},
+		{"UndoPlanAt", http.MethodPost, box + "/plan/undo", func() error { _, err := svc.UndoPlanAt(ctx, there, "1"); return err }},
+		{"TaskAt", http.MethodGet, "/api/tasks/1", func() error { _, err := svc.TaskAt(ctx, there, 1); return err }},
+		{"TaskAtAfterTaken", http.MethodGet, "/api/tasks/1", func() error { _, err := svc.TaskAtAfterTaken(ctx, there, 1); return err }},
+		{"TasksAt", http.MethodGet, "/api/tasks", func() error { _, err := svc.TasksAt(ctx, there); return err }},
+		{"RestoreClearedAt", http.MethodPost, "/api/tasks/finished/restore", func() error { _, err := svc.RestoreClearedAt(ctx, there, 1); return err }},
+	}
+	for _, c := range calls {
+		before := d.countOf(c.method, c.path)
+		// The computer of the test answers not every one of them, which is no matter: they are asked there.
+		if err := c.call(); errors.Is(err, ErrPlaceChanged) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if got := d.countOf(c.method, c.path) - before; got != 1 {
+			t.Errorf("%s asked %s %s %d times, want once", c.name, c.method, c.path, got)
+		}
+	}
+
+	// The environment that the phone shows and knows to be outdated refuses a change itself.
+	svc.SelectEnvironment(outdatedBox)
+	loaded(t, svc.Inventory)
+	before := d.countOf(http.MethodPost, box+"/tasks")
+	if _, err := svc.UndoTaskAt(ctx, there, use); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("an undo where vfox is outdated: %v, want ErrReadOnly", err)
+	}
+	if got := d.countOf(http.MethodPost, box+"/tasks"); got != before {
+		t.Errorf("the computer was asked for a task %d times where vfox is outdated", got-before)
+	}
+
+	// Another computer: nothing goes anywhere.
+	pairedWith(t, svc, d)
+	for _, c := range calls {
+		before := d.countOf(c.method, c.path)
+		if err := c.call(); !errors.Is(err, ErrPlaceChanged) {
+			t.Errorf("%s once the phone shows another computer: %v, want ErrPlaceChanged", c.name, err)
+		}
+		if got := d.countOf(c.method, c.path) - before; got != 0 {
+			t.Errorf("%s asked the computer %d times once the phone shows another one", c.name, got)
+		}
 	}
 }

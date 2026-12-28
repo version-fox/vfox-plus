@@ -14,22 +14,12 @@
  * limitations under the License.
  */
 
-import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACTIVITY_MODES, parseMode } from "./activity-view";
-import { en } from "./i18n-en";
-import { zh } from "./i18n-zh";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ACTIVITY_MODES, forgetRetiredChoice, parseMode } from "./activity-view";
 
-describe("the modes of the picture of the installations", () => {
-  it("are the five of the desktop, in its order, with its icons", () => {
+describe("the pictures of the overview", () => {
+  it("are the five of the desktop, in the order of the families that they show", () => {
     expect(ACTIVITY_MODES.map((entry) => entry.mode)).toEqual(["conveyor", "orbit", "loom", "locks", "rhythm"]);
-    const shared = JSON.parse(readFileSync(new URL("../../../shared/icons.json", import.meta.url), "utf8")) as { icons: Record<string, string> };
-    for (const entry of ACTIVITY_MODES) {
-      const key = "mode" + entry.mode[0].toUpperCase() + entry.mode.slice(1);
-      expect(entry.icon, entry.mode).toBe(shared.icons[key].split("_").join("-"));
-      expect(en[entry.label], entry.mode).toBeTruthy();
-      expect(zh[entry.label], entry.mode).toBeTruthy();
-    }
   });
 
   it("are read by their names, and anything else is the conveyor", () => {
@@ -40,7 +30,12 @@ describe("the modes of the picture of the installations", () => {
 
 /** A storage that keeps what it is given, and one that refuses everything. */
 function memory(stored: Record<string, string> = {}) {
-  return { stored, getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => void (stored[key] = value) };
+  return {
+    stored,
+    getItem: (key: string) => stored[key] ?? null,
+    setItem: (key: string, value: string) => void (stored[key] = value),
+    removeItem: (key: string) => void delete stored[key],
+  };
 }
 
 const refusing = {
@@ -50,40 +45,44 @@ const refusing = {
   setItem: () => {
     throw new Error("refused");
   },
+  removeItem: () => {
+    throw new Error("refused");
+  },
 };
 
-describe("the choice that the browser keeps", () => {
-  // The module keeps the choice in memory for a storage that does not: each test reads it anew.
-  const load = () => import("./activity-view");
-  beforeEach(() => vi.resetModules());
+// Nobody chooses the picture of the installations any more: the family of the task that the overview shows says it. A browser that
+// kept the choice of an older version is cleaned of it, and nothing of it is read or written again.
+describe("the choice that older versions kept in the browser", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("is the conveyor before anything was chosen, and whatever is no mode", async () => {
-    vi.stubGlobal("localStorage", memory());
-    expect((await load()).chosenMode()).toBe("conveyor");
-    vi.stubGlobal("localStorage", memory({ "vfox-plus-activity-view": "carousel" }));
-    expect((await load()).chosenMode()).toBe("conveyor");
-  });
-
-  it("is what the storage holds", async () => {
-    vi.stubGlobal("localStorage", memory({ "vfox-plus-activity-view": "locks" }));
-    expect((await load()).chosenMode()).toBe("locks");
-  });
-
-  it("is written under its key, and holds from then on", async () => {
-    const kept = memory();
+  it("is removed, and nothing else is", () => {
+    const kept = memory({ "vfox-plus-activity-view": "locks", "vfox-plus-overview-view": "list", other: "x" });
     vi.stubGlobal("localStorage", kept);
-    const view = await load();
-    view.chooseMode("rhythm");
-    expect(kept.stored).toEqual({ "vfox-plus-activity-view": "rhythm" });
-    expect(view.chosenMode()).toBe("rhythm");
+    forgetRetiredChoice();
+    expect(kept.stored).toEqual({ "vfox-plus-overview-view": "list", other: "x" });
+    // Once it is gone there is nothing to do.
+    forgetRetiredChoice();
+    expect(kept.stored).toEqual({ "vfox-plus-overview-view": "list", other: "x" });
   });
 
-  it("is kept in memory where no storage keeps it", async () => {
+  it("is removed whatever it held", () => {
+    for (const value of ["carousel", "", "conveyor"]) {
+      const kept = memory({ "vfox-plus-activity-view": value });
+      vi.stubGlobal("localStorage", kept);
+      forgetRetiredChoice();
+      expect(kept.stored, value).toEqual({});
+    }
+  });
+
+  it("is left where no storage keeps anything, or refuses", () => {
     vi.stubGlobal("localStorage", refusing);
-    const view = await load();
-    expect(view.chosenMode()).toBe("conveyor");
-    view.chooseMode("orbit");
-    expect(view.chosenMode()).toBe("orbit");
+    expect(() => forgetRetiredChoice()).not.toThrow();
+    vi.stubGlobal("localStorage", undefined);
+    expect(() => forgetRetiredChoice()).not.toThrow();
+  });
+
+  it("is not written by the page: the module has no way to choose a mode or to read the one that was chosen", async () => {
+    const view: Record<string, unknown> = await import("./activity-view");
+    expect([view.chooseMode, view.chosenMode]).toEqual([undefined, undefined]);
   });
 });

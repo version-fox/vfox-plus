@@ -101,8 +101,8 @@ const (
 	// fingerprint.
 	pairProbing = iota
 	pairReady
-	// pairPairing waits for the pairing, which pairPaired made, and which the app's going
-	// to the background cancelled in pairCancelled.
+	// pairPairing waits for the pairing, which pairPaired made (the dialog draws a check, and closes), and which the app's
+	// going to the background cancelled in pairCancelled.
 	pairPairing
 	pairPaired
 	pairCancelled
@@ -156,14 +156,17 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 		}
 		return pairProbing
 	})
+	// whenPaired is the dialog of a phone that paired: pairTrust has the overview show the computer, and the dialog draws its check
+	// (pairCheck) over it, and closes a moment after, where the theme moves anything and no other link is waiting. A link that came
+	// while the phone paired is asked about once the dialog is gone, which is at once, for the check is of the link that was paired.
 	ui.Watch(phase.Get, func(phase, _ int) {
 		switch phase {
 		case pairPaired:
-			// pairTrust has the overview show the computer.
-			close()
-			// A link that came while the phone paired is asked about once the dialog is gone.
-			if r.pairAsked.Peek() != flow.asked {
-				r.later(r.pairOpenConfirm)
+			if again := r.pairAsked.Peek() != flow.asked; again || still(c) {
+				close()
+				if again {
+					r.later(r.pairOpenConfirm)
+				}
 			}
 		case pairCancelled:
 			// The app went to the background during the call. The call is not an error.
@@ -206,6 +209,11 @@ func (r *Root) pairConfirmSpec(c kit.Ctx, close func(), flow *pairFlow) kit.Dial
 					pairBusyContent(c, msg("phonePairProbing"))
 				case pairReady:
 					r.pairFingerprint(c, ui.Untrack(candidate))
+				case pairPaired:
+					// The check closes the dialog; where nothing is drawn, the dialog closed already.
+					if !still(c) {
+						pairCheck(c, close)
+					}
 				}
 			})
 		},

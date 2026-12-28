@@ -17,6 +17,7 @@ package ui
 import (
 	"math"
 	"net/url"
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -26,6 +27,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
+	"github.com/version-fox/vfox-plus/mygo/ui/pages"
 )
 
 // The filters of the plugin registry.
@@ -96,6 +98,21 @@ func (a *App) pluginsPage(k kit.Ctx) {
 				a.refreshButton(k, "refresh", func() bool { return em.registry.Get().Loading }, func() { model.Registry.Load() })
 			},
 			func() {
+				kit.Tip(k, kit.Button(k, func() kit.ButtonSpec {
+					label, picked := a.T("planOpen"), len(a.planNames())
+					if picked > 0 {
+						label = a.T("planOpenPicked", "count", picked)
+					}
+					// The number of the plugins that are picked rolls as the person picks and unpicks them; with none the label says no number.
+					return kit.ButtonSpec{
+						ID: "plan", Kind: kit.TonalButton, Icon: "plan", Label: label, Count: func() int { return picked },
+						OnClick: func() { a.askPlan(model) },
+					}
+				}), func() string {
+					return a.T("navShortcut", "label", a.T("planTitle"), "keys", keysText(planMods, planKey))
+				})
+			},
+			func() {
 				a.keepOpener(openerSource, kit.Button(k, func() kit.ButtonSpec {
 					return kit.ButtonSpec{
 						ID: "custom", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAddCustom"), Disabled: a.readOnly(model),
@@ -159,6 +176,9 @@ func (a *App) pluginsPage(k kit.Ctx) {
 		return list
 	}, sameRows)
 	kit.Pane(k, func() {
+		// The cards settle in one row after another as the registry is shown (pages.Arrival): the first eight rows, which are rows of
+		// cards, as large as the window is: where the processor draws it they are in their places at once.
+		arrival := pages.Arrival{Heavy: true}
 		var width listWidth
 		width.sized(mui.List(rows, func(row registryRow) string {
 			if row.kind == "cards" {
@@ -179,16 +199,18 @@ func (a *App) pluginsPage(k kit.Ctx) {
 					kit.StatusMessage(k, func() kit.StatusSpec { return kit.StatusSpec{Icon: "notFound", Title: a.T("pluginsNoMatch")} })
 				default:
 					names, per := strings.Fields(row.names), row.per
-					mui.Row().Style(s.Gap(cardGap), s.Align(s.Stretch), s.Margin(0, registryInset, cardGap, registryInset)).Children(func() {
-						for column := range per {
-							if column >= len(names) {
-								mui.Box().Style(s.Grow(1), s.Basis(0))
-								continue
+					arrival.Hold(k, "cards", 0, func() {
+						mui.Row().Style(s.Gap(cardGap), s.Align(s.Stretch), s.Margin(0, registryInset, cardGap, registryInset)).Children(func() {
+							for column := range per {
+								if column >= len(names) {
+									mui.Box().Style(s.Grow(1), s.Basis(0))
+									continue
+								}
+								name := names[column]
+								a.pluginCard(k, model, func() core.AvailablePlugin { return plugin(name) }).
+									Style(s.Grow(1), s.Basis(0), s.Height(func() float32 { return cardHeight + cardTextLines*(k.TextScale()-1) }))
 							}
-							name := names[column]
-							a.pluginCard(k, model, func() core.AvailablePlugin { return plugin(name) }).
-								Style(s.Grow(1), s.Basis(0), s.Height(func() float32 { return cardHeight + cardTextLines*(k.TextScale()-1) }))
-						}
+						})
 					})
 				}
 			})
@@ -239,19 +261,33 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 							kit.Tip(k, kit.Icon(k, "verified", 18, cs.Primary, 1), func() string { return a.T("pluginsOfficial") })
 						})
 					})
-					kit.Line(k, func() string { return sourceOf(plugin().Homepage) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+					// The repository of a plugin of the community says whose it is; the official ones say it by their mark.
+					mui.Show(func() bool { return !plugin().Official }, func() {
+						kit.Line(k, func() string { return sourceOf(plugin().Homepage) }, kit.Type(kit.BodySmall), cs.OnSurfaceVariant)
+					})
 				})
 			})
 			mui.Spacer()
 			mui.Row().Children(func() {
+				// Every card has these buttons: the tooltip of each says what it does, and its name which plugin it is of.
 				kit.IconButton(k, func() kit.IconButtonSpec {
+					tooltip := a.T("actionOpenHomepage")
 					return kit.IconButtonSpec{
-						ID: "homepage", Icon: "openInNew", Tooltip: a.T("actionOpenHomepage"), Disabled: plugin().Homepage == "",
+						ID: "homepage", Icon: "openInNew", Tooltip: tooltip, Name: tooltip + " " + name, Disabled: plugin().Homepage == "",
 						OnClick: func() { a.openURL(plugin().Homepage) },
 					}
 				})
+				kit.IconButton(k, func() kit.IconButtonSpec {
+					picked := slices.Contains(a.planNames(), name)
+					label := a.T("planPick")
+					if picked {
+						label = a.T("planUnpick")
+					}
+					return kit.IconButtonSpec{ID: "plan-pick", Icon: "plan", Tooltip: label, Name: label + " " + name, Selected: picked, OnClick: func() { a.togglePlan(name) }}
+				})
 				mui.Spacer()
 				type button int
+				before := button(-1)
 				mui.DynamicOn(func() button {
 					switch {
 					case adding():
@@ -261,22 +297,34 @@ func (a *App) pluginCard(k kit.Ctx, model *state.EnvModel, plugin func() core.Av
 					}
 					return 0
 				}, func(b button) {
+					was := before
+					before = b
 					switch b {
 					case 1:
 						kit.LoadingIndicator(k, func() kit.LoadingSpec {
 							return kit.LoadingSpec{ID: "adding", Size: 40, Label: a.T("loading")}
 						})
 					case 2:
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID: "added", Kind: kit.TextButton, Icon: "check", Label: a.T("pluginsAdded"),
-								OnClick: func() { a.showSdk(name) },
-							}
-						})
+						// A check, which says that it is there; a press opens it. It is stamped on where the work ends in it.
+						check := func() {
+							kit.IconButton(k, func() kit.IconButtonSpec {
+								tooltip := a.T("pluginsAdded")
+								return kit.IconButtonSpec{
+									ID: "added", Icon: "check", Tooltip: tooltip, Name: tooltip + " " + name,
+									OnClick: func() { a.showSdk(name) },
+								}
+							})
+						}
+						if was == 1 {
+							pages.Stamp(k, check)
+						} else {
+							check()
+						}
 					default:
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID: "add", Kind: kit.TonalButton, Icon: "add", Label: a.T("pluginsAdd"), Disabled: a.readOnly(model),
+						kit.IconButton(k, func() kit.IconButtonSpec {
+							tooltip := a.T("pluginsAdd")
+							return kit.IconButtonSpec{
+								ID: "add", Icon: "add", Tooltip: tooltip, Name: tooltip + " " + name, Disabled: a.readOnly(model),
 								OnClick: func() { a.queueIn(model)(model.Cli.AddPlugin(name, "", "")) },
 							}
 						})

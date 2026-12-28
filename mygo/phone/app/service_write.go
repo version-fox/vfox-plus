@@ -29,17 +29,28 @@ package app
 // ErrPlaceChanged. The screens make the calls of the actions of the shared pages
 // (pages.Action) with them too.
 //
+// What an Undo reads and writes goes to the environment where the action was done, whichever the phone shows by then, as what was
+// done there is taken back there (UndoTaskAt, UndoPlanAt, PutConfigAt, AddProjectAt, RestoreFindingAt, MarkNoticesAt,
+// RestoreClearedAt, TaskAt, TaskAtAfterTaken, TasksAt, InventoryAt, AliasesAt and ProjectsAt). Only where the phone shows another
+// computer by then is nothing sent, with ErrPlaceChanged (see callThere). What such a call changes in an environment that is not
+// shown is read as that one is shown next.
+//
+// A change that the computer made and could not save the settings of (Unsaved) is returned as that error, for the window to say why, and marks
+// what a change that succeeds marks. Such an answer holds no state: what a success would set to it is read again.
+//
 // What each call marks:
 //
-//	StartTask, StartTaskAt, AddPlugin,
+//	StartTask, StartTaskAt, UndoTaskAt, AddPlugin,
 //	AddAndLink, AddAndLinkAt,
 //	UploadPlugin              the list of tasks (the new task is in it)
 //	CancelTask, RetryTask     the list, and that task and its log
 //	ClearFinished             the list, and every task and log
-//	RestoreCleared            the list, and every task and log
+//	RestoreClearedAt          the list, and every task and log
 //	SetSearch                 the plugin's versions (every search) and profile
 //	SetVariable               the plugin's profile
-//	PutConfig, DeleteConfig   the inventory (its configuration)
+//	PutConfig, PutConfigAt,
+//	DeleteConfig,
+//	DeleteConfigAt            the inventory (its configuration)
 //	PutSettings               the settings are set to the answer, and the inventory
 //	                          and the doctor are marked (vfox's path can change them)
 //	PutWeb                    the web state is set to the answer
@@ -48,7 +59,9 @@ package app
 //	RefreshEnvironments       the environments are set to the answer
 //	Detect                    what the plugin detects and the SDKs of the system,
 //	                          even when the call fails
-//	AddProject, RemoveProject the projects are set to the answer
+//	AddProject, AddProjectAt,
+//	RemoveProject,
+//	RemoveProjectAt           the projects are set to the answer
 //	InstallProject,
 //	InstallProjectAt          the list of tasks (the new tasks are in it)
 //	InstallVfox               where installing vfox stands in its environment is
@@ -71,6 +84,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -82,7 +96,7 @@ import (
 // StartTask queues a task on the computer and returns it, in the environment that the
 // phone shows when the call is made.
 func (s *Service) StartTask(ctx context.Context, request remote.TaskRequest) (remote.Task, error) {
-	return s.startTask(ctx, nil, request)
+	return s.startTask(ctx, nil, request, s.change)
 }
 
 // StartTaskAt is StartTask for an action that was started at place, the computer and the
@@ -91,15 +105,21 @@ func (s *Service) StartTask(ctx context.Context, request remote.TaskRequest) (re
 // makes more than one call, such as a loop of links, makes each of them at the place where
 // it was started, which the person may leave while the calls wait for the network.
 func (s *Service) StartTaskAt(ctx context.Context, place Place, request remote.TaskRequest) (remote.Task, error) {
-	return s.startTask(ctx, &place, request)
+	return s.startTask(ctx, &place, request, func(fn func(c *remote.Client) error) error { return s.changeIn(&place, fn) })
 }
 
-// startTask is StartTask and StartTaskAt: it makes the call at place, or where the phone
-// shows now when there is none.
-func (s *Service) startTask(ctx context.Context, place *Place, request remote.TaskRequest) (remote.Task, error) {
+// UndoTaskAt queues the task that takes back what was done at place, in the environment of place, whichever the phone shows by then
+// (see callThere).
+func (s *Service) UndoTaskAt(ctx context.Context, place Place, request remote.TaskRequest) (remote.Task, error) {
+	return s.startTask(ctx, &place, request, func(fn func(c *remote.Client) error) error { return s.changeThere(place, fn) })
+}
+
+// startTask is StartTask, StartTaskAt and UndoTaskAt: change makes the call, for place, or for where the phone shows now when there
+// is none.
+func (s *Service) startTask(ctx context.Context, place *Place, request remote.TaskRequest, change func(func(c *remote.Client) error) error) (remote.Task, error) {
 	defer s.asks(place, request)()
 	var task remote.Task
-	err := s.changeIn(place, func(c *remote.Client) (err error) {
+	err := change(func(c *remote.Client) (err error) {
 		task, err = c.StartTask(ctx, request)
 		return err
 	})
@@ -209,19 +229,19 @@ func (s *Service) SettingsTook() uint64 {
 // TasksAt are the tasks of every environment of the computer of place, as it has them now (see TaskAt).
 func (s *Service) TasksAt(ctx context.Context, place Place) ([]remote.Task, error) {
 	var tasks []remote.Task
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		tasks, err = c.Tasks(ctx)
 		return err
 	})
 	return tasks, err
 }
 
-// TaskAt is the task with id as the computer has it now, at place (see StartTaskAt). It, TasksAt, InventoryAt, AliasesAt and
+// TaskAt is the task with id as the computer has it now, at place (see callThere). It, TasksAt, InventoryAt, AliasesAt and
 // ProjectsAt read what an Undo checks before it writes, as the phone, and the computer itself, may not have heard yet of a
 // change that was made elsewhere; what is shown is left as it is.
 func (s *Service) TaskAt(ctx context.Context, place Place, id int) (remote.Task, error) {
 	var task remote.Task
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		task, err = c.Task(ctx, id)
 		return err
 	})
@@ -233,7 +253,7 @@ func (s *Service) TaskAt(ctx context.Context, place Place, id int) (remote.Task,
 // server ignores the wait and answers without the taken fields.
 func (s *Service) TaskAtAfterTaken(ctx context.Context, place Place, id int) (remote.Task, error) {
 	var task remote.Task
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		task, err = c.TaskAfterTaken(ctx, id)
 		return err
 	})
@@ -244,7 +264,7 @@ func (s *Service) TaskAtAfterTaken(ctx context.Context, place Place, id int) (re
 // computer (remote.Client.Inventory): what was done outside of vfox+, as in a terminal, shows only then.
 func (s *Service) InventoryAt(ctx context.Context, place Place, anew ...string) (remote.Inventory, error) {
 	var inventory remote.Inventory
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		inventory, err = c.Inventory(ctx, anew...)
 		return err
 	})
@@ -254,7 +274,7 @@ func (s *Service) InventoryAt(ctx context.Context, place Place, anew ...string) 
 // AliasesAt are the aliases of the plugin name (see TaskAt).
 func (s *Service) AliasesAt(ctx context.Context, place Place, name string) ([]remote.VersionAlias, error) {
 	var aliases []remote.VersionAlias
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		aliases, err = c.Aliases(ctx, name)
 		return err
 	})
@@ -265,7 +285,7 @@ func (s *Service) AliasesAt(ctx context.Context, place Place, name string) ([]re
 // hand, too (see TaskAt).
 func (s *Service) ProjectsAt(ctx context.Context, place Place) (remote.Projects, error) {
 	var projects remote.Projects
-	err := s.callIn(&place, func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		projects, err = c.ReloadProjects(ctx)
 		return err
 	})
@@ -301,19 +321,26 @@ func (s *Service) IgnoreFindingAt(ctx context.Context, place Place, finding remo
 		rule, err = c.IgnoreFinding(ctx, finding)
 		return err
 	})
-	if err == nil {
+	if made(err) {
 		s.touch(s.markHealthLocked)
 	}
 	return rule, err
 }
 
-// RestoreFindingAt takes back what rule ignores in the environment of place.
+// RestoreFindingAt takes back what rule ignores in the environment of place (see callThere).
 func (s *Service) RestoreFindingAt(ctx context.Context, place Place, rule string) error {
-	err := s.callIn(&place, func(c *remote.Client) error { return c.RestoreFinding(ctx, rule) })
-	if err == nil {
+	err := s.callThere(place, func(c *remote.Client) error { return c.RestoreFinding(ctx, rule) })
+	if made(err) {
 		s.touch(s.markHealthLocked)
 	}
 	return err
+}
+
+// unanswered marks e, which a write that was ended (endWrite) changed with no answer that says its state, as one that the computer could not save
+// (Unsaved): it is read again, and an answer that comes later than now is after the change. The caller holds s.mu.
+func unanswered[T any](s *Service, e *entry[T]) {
+	e.dirty = true
+	e.took = s.tick()
 }
 
 // markHealthLocked marks the health of the environment and the notices that are made of it out of date. The caller holds
@@ -345,11 +372,12 @@ func (s *Service) RetryTask(ctx context.Context, id int) error {
 	return err
 }
 
-// RestoreCleared puts back the finished tasks that the clearing of the number forgot (see ClearFinished), and returns how
-// many they are, none where tasks were cleared again since; every task is marked.
-func (s *Service) RestoreCleared(ctx context.Context, clearing int) (int, error) {
+// RestoreClearedAt puts back the finished tasks that the clearing of the number forgot at the computer of place (see
+// ClearFinished), and returns how many they are, none where tasks were cleared again since; every task is marked. The tasks of
+// every environment are cleared and put back together, so that the environment that the phone shows does not matter.
+func (s *Service) RestoreClearedAt(ctx context.Context, place Place, clearing int) (int, error) {
 	var restored int
-	err := s.call(func(c *remote.Client) (err error) {
+	err := s.callThere(place, func(c *remote.Client) (err error) {
 		restored, err = c.RestoreCleared(ctx, clearing)
 		return err
 	})
@@ -360,7 +388,7 @@ func (s *Service) RestoreCleared(ctx context.Context, clearing int) (int, error)
 }
 
 // ClearFinished forgets the finished tasks, so that every task is marked, and returns the number of the clearing, which
-// RestoreCleared takes back.
+// RestoreClearedAt takes back.
 func (s *Service) ClearFinished(ctx context.Context) (int, error) {
 	var clearing int
 	err := s.call(func(c *remote.Client) (err error) {
@@ -419,6 +447,17 @@ func (s *Service) addAndLink(ctx context.Context, place *Place, plugin string, l
 // anything is sent (KindNotPluginFile, KindFileTooLarge), and so is a file that cannot
 // be read (KindFileUnreadable). The alias is optional.
 func (s *Service) UploadPlugin(ctx context.Context, path, alias string) (remote.Task, error) {
+	return s.uploadPlugin(ctx, nil, path, alias)
+}
+
+// UploadPluginAt is UploadPlugin for a file that was asked for at place (see StartTaskAt), which the person may have left while
+// they chose it: the plugin is added where it was asked for, or nothing is sent.
+func (s *Service) UploadPluginAt(ctx context.Context, place Place, path, alias string) (remote.Task, error) {
+	return s.uploadPlugin(ctx, &place, path, alias)
+}
+
+// uploadPlugin is UploadPlugin and UploadPluginAt.
+func (s *Service) uploadPlugin(ctx context.Context, place *Place, path, alias string) (remote.Task, error) {
 	// The path is a copy that the picker of the system made in the app's cache, not text
 	// that the user typed. Clean only normalises its spelling.
 	file, err := os.Open(filepath.Clean(path))
@@ -436,7 +475,7 @@ func (s *Service) UploadPlugin(ctx context.Context, path, alias string) (remote.
 		return remote.Task{}, fmt.Errorf("%w: %s is not a file", ErrFileUnreadable, filepath.Base(path))
 	}
 	var task remote.Task
-	err = s.change(func(c *remote.Client) (err error) {
+	err = s.changeIn(place, func(c *remote.Client) (err error) {
 		task, err = c.UploadPlugin(ctx, filepath.Base(path), file, info.Size(), alias)
 		return err
 	})
@@ -452,7 +491,7 @@ func (s *Service) SetSearch(ctx context.Context, name, value string) error {
 	err := s.call(func(c *remote.Client) error {
 		return c.SetSearch(ctx, name, value)
 	})
-	if err == nil {
+	if made(err) {
 		s.touch(func() {
 			s.versions.mark(func(key versionsKey) bool { return key.name == name })
 			s.profiles.mark(func(key string) bool { return key == name })
@@ -480,7 +519,7 @@ func (s *Service) SetVariable(ctx context.Context, name, key, value string) erro
 	err := s.call(func(c *remote.Client) error {
 		return c.SetVariable(ctx, name, key, value)
 	})
-	if err == nil {
+	if made(err) {
 		s.touch(func() {
 			s.profiles.mark(func(k string) bool { return k == name })
 		})
@@ -500,14 +539,19 @@ func (s *Service) PutConfig(ctx context.Context, key, value string) error {
 	return err
 }
 
-// PutConfigAt is PutConfig in the environment of place (see StartTaskAt).
+// PutConfigAt sets a key of the vfox configuration in the environment of place, whichever the phone shows by then (see
+// callThere), as the Undo of a reset does.
 func (s *Service) PutConfigAt(ctx context.Context, place Place, key, value string) error {
 	s.writesConfig(&place, key)
-	err := s.changeIn(&place, func(c *remote.Client) error {
+	err := s.changeThere(place, func(c *remote.Client) error {
 		return c.PutConfig(ctx, key, value)
 	})
 	if err == nil {
-		s.touch(s.markConfigLocked)
+		s.touch(func() {
+			if place == s.placeLocked() {
+				s.markConfigLocked()
+			}
+		})
 	}
 	return err
 }
@@ -516,6 +560,18 @@ func (s *Service) PutConfigAt(ctx context.Context, place Place, key, value strin
 func (s *Service) DeleteConfig(ctx context.Context, key string) error {
 	s.writesConfig(nil, key)
 	err := s.change(func(c *remote.Client) error {
+		return c.DeleteConfig(ctx, key)
+	})
+	if err == nil {
+		s.touch(s.markConfigLocked)
+	}
+	return err
+}
+
+// DeleteConfigAt is DeleteConfig for a reset that was asked for at place (see StartTaskAt).
+func (s *Service) DeleteConfigAt(ctx context.Context, place Place, key string) error {
+	s.writesConfig(&place, key)
+	err := s.changeIn(&place, func(c *remote.Client) error {
 		return c.DeleteConfig(ctx, key)
 	})
 	if err == nil {
@@ -547,7 +603,10 @@ func (s *Service) PutSettings(ctx context.Context, patch remote.SettingsPatch) (
 	})
 	s.touch(func() {
 		endWrite(s, target, err == nil, settings)
-		if err == nil {
+		if Unsaved(err) {
+			unanswered(s, target)
+		}
+		if made(err) {
 			s.inventory.dirty = true
 			s.doctors.mark(nil)
 		}
@@ -567,10 +626,11 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 		state, err = c.PutWeb(ctx, patch)
 		return err
 	})
-	if err != nil {
+	if !made(err) {
 		s.touch(func() { endWrite(s, target, false, state) })
 		return state, err
 	}
+	// The computer answers a change that it could not save all the same before it ends the connections that the change ends.
 	ends := (patch.Port != nil || patch.Remote != nil && !*patch.Remote) && s.Place().Computer == computer
 	if ends {
 		// A session that cannot be forgotten is refused by the computer when it is used. It is forgotten
@@ -581,12 +641,49 @@ func (s *Service) PutWeb(ctx context.Context, patch remote.WebPatch) (remote.Web
 		s.storeMu.Unlock()
 	}
 	s.touch(func() {
-		endWrite(s, target, true, state)
+		endWrite(s, target, err == nil, state)
+		if Unsaved(err) {
+			unanswered(s, target)
+		}
 		if ends && s.computer == computer {
 			s.dropLocked(NeedsPairing, remote.ErrUnpaired)
 		}
 	})
-	return state, nil
+	return state, err
+}
+
+// RefreshDevices marks the list of the paired devices out of date, so that the next read asks the computer for it again.
+func (s *Service) RefreshDevices() {
+	s.touch(func() { s.devices.dirty = true })
+}
+
+// RevokeDevice revokes the device with id, and the devices that it invited, and returns the IDs
+// of those that ended. current is the ID of the device that the phone is, as the list of the devices
+// says it; where it is among those that ended, the phone forgets its session and must pair again,
+// as after a change of the port (PutWeb). The list of the devices is marked out of date whether
+// the computer revoked it or not: the device may be gone already, and what the phone has is old then.
+func (s *Service) RevokeDevice(ctx context.Context, id, current string) ([]string, error) {
+	computer, _ := s.webOfNow()
+	var revoked []string
+	err := s.call(func(c *remote.Client) (err error) {
+		revoked, err = c.RevokeDevice(ctx, id)
+		return err
+	})
+	s.RefreshDevices()
+	if err != nil {
+		return nil, err
+	}
+	if current != "" && slices.Contains(revoked, current) && s.Place().Computer == computer {
+		s.storeMu.Lock()
+		_ = s.sessions.Forget()
+		s.storeMu.Unlock()
+		s.touch(func() {
+			if s.computer == computer {
+				s.dropLocked(NeedsPairing, remote.ErrUnpaired)
+			}
+		})
+	}
+	return revoked, nil
 }
 
 // WebPairing makes a pairing link and its QR code for another device. host names
@@ -673,26 +770,53 @@ func (s *Service) Quit(ctx context.Context) error {
 // The list of the projects is the phone's own and changes nothing of vfox, so an
 // environment whose vfox is outdated takes it.
 func (s *Service) AddProject(ctx context.Context, folder string) error {
-	return s.addProject(ctx, nil, folder)
-}
-
-// AddProjectAt is AddProject for an action that was started at place, such as the undo of a removal, which the person may press once the
-// phone shows another environment or computer: it adds nothing, and the error is ErrPlaceChanged, then. The computer adds the folder of a
-// project that was removed a moment ago, besides those that it suggests.
-func (s *Service) AddProjectAt(ctx context.Context, place Place, folder string) error {
-	return s.addProject(ctx, &place, folder)
-}
-
-// addProject is AddProject and AddProjectAt.
-func (s *Service) addProject(ctx context.Context, place *Place, folder string) error {
-	return s.projectList(place, func(c *remote.Client) (remote.Projects, error) {
+	return s.projectList(nil, func(c *remote.Client) (remote.Projects, error) {
 		return c.AddProject(ctx, folder)
 	})
+}
+
+// AddProjectAt puts the project in folder back in the environment of place, whichever the phone shows by then (see callThere), as
+// the Undo of its removal does. The computer adds the folder of a project that was removed a moment ago, besides those that it
+// suggests.
+func (s *Service) AddProjectAt(ctx context.Context, place Place, folder string) error {
+	s.mu.Lock()
+	// The list that the phone keeps is that of the environment that it shows: the answer for another one is not for it.
+	var target *entry[remote.Projects]
+	if place == s.placeLocked() {
+		target = s.projects
+		target.beginWrite()
+	}
+	s.mu.Unlock()
+	var listed remote.Projects
+	err := s.callThere(place, func(c *remote.Client) (err error) {
+		listed, err = c.AddProject(ctx, folder)
+		return err
+	})
+	s.touch(func() {
+		switch {
+		case target != nil:
+			endWrite(s, target, err == nil, listed)
+			if Unsaved(err) {
+				unanswered(s, target)
+			}
+		case made(err) && place == s.placeLocked():
+			// The environment is shown again by now, maybe with the list of before the project came back.
+			unanswered(s, s.projects)
+		}
+	})
+	return err
 }
 
 // RemoveProject forgets a project that was added. Its files stay.
 func (s *Service) RemoveProject(ctx context.Context, folder string) error {
 	return s.projectList(nil, func(c *remote.Client) (remote.Projects, error) {
+		return c.RemoveProject(ctx, folder)
+	})
+}
+
+// RemoveProjectAt is RemoveProject for a removal that was asked for at place (see StartTaskAt).
+func (s *Service) RemoveProjectAt(ctx context.Context, place Place, folder string) error {
+	return s.projectList(&place, func(c *remote.Client) (remote.Projects, error) {
 		return c.RemoveProject(ctx, folder)
 	})
 }
@@ -710,7 +834,12 @@ func (s *Service) projectList(place *Place, fn func(c *remote.Client) (remote.Pr
 		listed, err = fn(c)
 		return err
 	})
-	s.touch(func() { endWrite(s, target, err == nil, listed) })
+	s.touch(func() {
+		endWrite(s, target, err == nil, listed)
+		if Unsaved(err) {
+			unanswered(s, target)
+		}
+	})
 	return err
 }
 
@@ -807,12 +936,15 @@ func (s *Service) change(fn func(c *remote.Client) error) error {
 // outdated is that of place, which the phone shows while it is not refused.
 func (s *Service) changeIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
-	moved := s.movedLocked(place)
+	var left error
+	if s.movedLocked(place) {
+		left = leftBehind(*place, ErrPlaceChanged)
+	}
 	inventory, loaded := s.inventory.res.Value()
 	s.mu.Unlock()
 	switch {
-	case moved:
-		return ErrPlaceChanged
+	case left != nil:
+		return left
 	case loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated:
 		return ErrReadOnly
 	}
@@ -821,42 +953,144 @@ func (s *Service) changeIn(place *Place, fn func(c *remote.Client) error) error 
 
 // call runs fn with the connection of the phone, in the chosen environment, and
 // then reads what the answer says about the connection. Without a paired computer
-// it returns ErrUnpaired.
+// nothing is sent, and the error says why there is none (unsentLocked).
 func (s *Service) call(fn func(c *remote.Client) error) error {
 	return s.callIn(nil, fn)
 }
 
 // callIn is call for what was started at place: where the phone shows another computer or
 // another environment by the time of the call, nothing is sent and the error is
-// ErrPlaceChanged. The connection that the call uses is the one of the place, chosen with
-// the check under one lock, so that a person who switches meanwhile does not move it. A
-// nil place is the place that the phone shows now.
+// ErrPlaceChanged, about place (see leftBehind). The connection that the call uses is the one
+// of the place, chosen with the check under one lock, so that a person who switches meanwhile
+// does not move it. A nil place is the place that the phone shows now.
 func (s *Service) callIn(place *Place, fn func(c *remote.Client) error) error {
 	s.mu.Lock()
-	client := s.client
-	moved := s.movedLocked(place)
+	if s.movedLocked(place) {
+		s.mu.Unlock()
+		return leftBehind(*place, ErrPlaceChanged)
+	}
+	client, computer := s.client, s.computer
 	var scoped *remote.Client
-	if client != nil && !moved {
+	var unsent error
+	if client != nil {
 		scoped = s.scopedLocked()
+	} else {
+		unsent = s.unsentLocked(place)
 	}
 	s.mu.Unlock()
+	err := s.send(computer, client, scoped, unsent, fn)
+	// A phone with no computer by now has left that of the place too, and sent nothing.
+	if place != nil && place.Computer != computer {
+		return leftBehind(*place, err)
+	}
+	return err
+}
+
+// callThere is call for an Undo of what was done at place: it goes to the environment of place, whichever the phone shows by then,
+// as what was done there is taken back there. Where the phone shows another computer by the time of the call, nothing is sent and
+// the error is ErrPlaceChanged, as the connection to the computer of the action is gone; with no computer, it says why there is
+// none (unsentLocked).
+func (s *Service) callThere(place Place, fn func(c *remote.Client) error) error {
+	s.mu.Lock()
+	client, computer := s.client, s.computer
+	var scoped *remote.Client
+	unsent := ErrPlaceChanged
 	switch {
 	case client == nil:
-		return remote.ErrUnpaired
-	case moved:
-		return ErrPlaceChanged
+		unsent = s.unsentLocked(&place)
+	case place.Computer == s.computer:
+		scoped = client.In(place.Environment)
+	}
+	s.mu.Unlock()
+	err := s.send(computer, client, scoped, unsent, fn)
+	if place.Computer != computer {
+		return leftBehind(place, err)
+	}
+	return err
+}
+
+// changeThere is change for an Undo of what was done at place (see callThere). Where the phone shows that environment and knows
+// that its vfox is outdated, it refuses the change itself (ErrReadOnly); of another one it has no inventory, and the computer
+// refuses it.
+func (s *Service) changeThere(place Place, fn func(c *remote.Client) error) error {
+	s.mu.Lock()
+	shown := place == s.placeLocked()
+	inventory, loaded := s.inventory.res.Value()
+	s.mu.Unlock()
+	if shown && loaded && inventory.Vfox.Availability == remote.AvailabilityOutdated {
+		return ErrReadOnly
+	}
+	return s.callThere(place, fn)
+}
+
+// send runs fn with scoped, the connection of client, the one to computer, for the environment that a call goes to, and then reads
+// what the answer says about the connection. Where the call may not be made, scoped is nil: nothing is sent, and the error is
+// unsent, which says why.
+func (s *Service) send(computer int, client, scoped *remote.Client, unsent error, fn func(c *remote.Client) error) error {
+	if scoped == nil {
+		return unsent
 	}
 	err := fn(scoped)
 	s.mu.Lock()
 	s.observeLocked(client, err)
+	err = s.tagLocked(computer, err)
 	s.mu.Unlock()
 	s.notify()
 	return err
 }
 
+// tagLocked is err, the failure of a request to computer, saying which computer that was (remote.EnvironmentError.Computer): where
+// it was about one of its environments, and where the phone has another computer, or none, by now. The caller holds s.mu.
+func (s *Service) tagLocked(computer int, err error) error {
+	var about *remote.EnvironmentError
+	switch {
+	case errors.As(err, &about):
+		about.Computer = computer
+	case err != nil && s.computer != computer:
+		return &remote.EnvironmentError{Computer: computer, Err: err}
+	}
+	return err
+}
+
+// leftBehind is err, why nothing was sent of what was asked at place, which the phone shows no longer: a screen names the
+// environment of place before its words, and its computer where the phone has that one no longer (remote.EnvironmentError).
+func leftBehind(place Place, err error) error {
+	return &remote.EnvironmentError{Environment: place.Environment, Computer: place.Computer, Err: err}
+}
+
+// Unsent is why nothing more is sent of what was asked at place, which the phone shows no longer: ErrPlaceChanged, or, while the
+// phone has no computer, what unsentLocked says.
+func (s *Service) Unsent(place Place) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return s.unsentLocked(&place)
+	}
+	return ErrPlaceChanged
+}
+
+// unsentLocked is why nothing is sent, while the phone has no computer, of what was asked at place, nil for what was asked of no
+// place. It was left undone (ErrPlaceChanged) where the person disconnected, or had left the computer of place before the phone
+// lost another; where the computer let the phone go by itself, it is what that one did (remote.ErrUnpaired,
+// remote.ErrCertificateChanged). The error names the computer that the phone lost last (remote.EnvironmentError). A phone that has
+// lost none is unpaired. The caller holds s.mu.
+func (s *Service) unsentLocked(place *Place) error {
+	if s.lostComputer == 0 {
+		return remote.ErrUnpaired
+	}
+	why := remote.ErrUnpaired
+	switch {
+	case s.state == Unpaired || place != nil && place.Computer < s.lostComputer:
+		why = ErrPlaceChanged
+	case s.state == CertificateChanged:
+		why = remote.ErrCertificateChanged
+	}
+	return &remote.EnvironmentError{Computer: s.lostComputer, Err: why}
+}
+
 // movedLocked reports whether the phone shows another place than place, which is nil for
 // none that must be kept to: then it never has. A phone with no computer has no place to
-// leave, and its calls say that it is unpaired. The caller holds s.mu.
+// leave, and its calls say why it has none (unsentLocked). The caller holds s.mu.
 func (s *Service) movedLocked(place *Place) bool {
 	return place != nil && s.client != nil && *place != s.placeLocked()
 }

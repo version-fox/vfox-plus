@@ -31,7 +31,8 @@
 - The tests of `mygo/ui` do not drive the built application. After changing the
   role, label or key of a control, run the scenarios, which find controls by
   them (`.github/workflows/mygo.yml`, "Run the end-to-end scenarios in a virtual
-  display"); they take about a minute once built.
+  display"); they take about four minutes once built, as the motion sessions
+  count the frames of the pictures and wait out the tails of the clock.
 
 ## Commits
 

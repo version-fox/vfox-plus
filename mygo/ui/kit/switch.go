@@ -44,6 +44,9 @@ const (
 	switchHeight = 32
 )
 
+// switchInks are the colours of a switch off and on: the track, the thumb, and the outline that the track has while it is off.
+type switchInks struct{ trackOff, trackOn, thumbOff, thumbOn, outline s.Color }
+
 // Switch is a Material 3 switch: a track with a thumb that slides, and grows
 // while it is pressed. It shows what its spec says (On), which a switch bound to a setting gives as a function of the
 // setting: a flip asks the application (OnChange), which changes the setting, and the switch follows.
@@ -81,55 +84,77 @@ func Switch[W SwitchValue](k Ctx, spec W) ui.Element {
 	position := k.Animate(func() float32 { return Flag(w().On) }, FastSpatial)
 	grow := k.Animate(func() float32 { return Flag(in.pressing()) }, FastSpatial)
 	layer := k.Animate(in.layer, FastEffects)
-	colors := func() (track, thumb, outline s.Color) {
+	// The colours that the switch has off and on, which the position of the thumb mixes as it travels, in both directions: the track
+	// and the thumb change colour on the way, and do not jump to those of the state that the switch is going to (a white thumb in a
+	// track that is still pale, in the first frame after the press is let go).
+	colors := func() (c switchInks) {
 		t, sw := env.theme.Get(), w()
-		track, thumb, outline = cs.SurfaceContainerHighest.In(t), cs.Outline.In(t), cs.Outline.In(t)
-		if sw.On {
-			track, thumb = cs.Primary.In(t), cs.OnPrimary.In(t)
+		c = switchInks{
+			trackOff: cs.SurfaceContainerHighest.In(t), trackOn: cs.Primary.In(t),
+			thumbOff: cs.Outline.In(t), thumbOn: cs.OnPrimary.In(t), outline: cs.Outline.In(t),
 		}
 		if sw.Disabled {
-			track = cs.OnSurface.Alpha(0.12).In(t)
-			thumb = cs.OnSurface.Alpha(0.38).In(t)
-			outline = cs.OnSurface.Alpha(0.12).In(t)
-			if sw.On {
-				thumb = cs.Surface.In(t)
-			}
+			c.trackOn = cs.OnSurface.Alpha(0.12).In(t)
+			c.thumbOff, c.thumbOn = cs.OnSurface.Alpha(0.38).In(t), cs.Surface.In(t)
+			c.outline = cs.OnSurface.Alpha(0.12).In(t)
 		}
-		return track, thumb, outline
+		return c
 	}
-	centreX := func() float32 { return 4 + 24.0/2 + (switchWidth-2*4-24)*position.Get() }
-	// The ring of the focus is around the track, which is the switch.
-	el.Style(s.Width(switchWidth), s.Height(switchHeight), s.NoShrink(true), s.Radius(switchHeight/2))
+	// Where the thumb is across the track, and which way it leans while it is pressed: toward the end that it will travel to,
+	// the one that it is not at (it leans to the start while the switch is on).
+	lean := func() float32 { return (1 - 2*Flag(w().On)) * SwitchStretch * grow.Get() / 2 }
+	centreX := func() float32 { return 4 + 24.0/2 + (switchWidth-2*4-24)*position.Get() + lean() }
+	// The ring of the focus is around the track, which is the switch; it grows out from its edge (press_life.go).
+	el.Style(s.Width(switchWidth), s.Height(switchHeight), s.NoShrink(true), s.Radius(switchHeight/2)).FocusRing(false)
 	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
-		track, thumb, outline := peek3(colors)
+		ink := peek(colors)
 		t := env.theme.Peek()
 		pos, pressed := position.Peek(), grow.Peek()
-		// The thumb is 16 dp, 24 dp when on, 28 dp while pressed.
-		diameter := Lerp(Lerp(16, 24, pos), 28, pressed)
+		// The thumb is SwitchThumbOff dp, SwitchThumbOn dp when on, SwitchThumbPressed dp while pressed, and while it is pressed
+		// it stretches by SwitchStretch dp toward the end that it will travel to: it keeps the edge that it comes from.
+		diameter := Lerp(Lerp(SwitchThumbOff, SwitchThumbOn, pos), SwitchThumbPressed, pressed)
+		stretch := SwitchStretch * pressed
 		full := Uniform(r.H / 2)
 		// The track changes colour with the state, which the position of the
 		// thumb already tells; the colours are mixed by it.
-		fillRRect(p, r, full, cs.SurfaceContainerHighest.In(t).Mix(track, pos))
+		fillRRect(p, r, full, ink.trackOff.Mix(ink.trackOn, pos))
 		if !peek(w).On || pos < 1 {
-			strokeRRect(p, r, full, 2, outline.Alpha(1-pos))
+			strokeRRect(p, r, full, 2, ink.outline.Alpha(1-pos))
+			// A track that is off is sunk a little under its edge, as a slot that the thumb sits in.
+			p.InsetShadow(r, r.H/2, 0, 1, 2, 0, t.Colors.Shadow.Alpha(0.14*(1-clamp01(pos))))
 		}
-		cx, cy := r.X+4+24.0/2+(switchWidth-2*4-24)*pos, r.Y+r.H/2
+		cx, cy := r.X+4+24.0/2+(switchWidth-2*4-24)*pos+(1-2*Flag(peek(w).On))*stretch/2, r.Y+r.H/2
 		if l := layer.Peek(); l > 0 {
 			p.Fill(ui.Rect{X: cx - 20, Y: cy - 20, W: 40, H: 40}, cs.OnSurface.In(t).Mix(cs.Primary.In(t), pos).Alpha(l), 20)
 		}
-		p.Fill(ui.Rect{X: cx - diameter/2, Y: cy - diameter/2, W: diameter, H: diameter}, thumb, diameter/2)
-	}, nil)
+		body := ui.Rect{X: cx - (diameter+stretch)/2, Y: cy - diameter/2, W: diameter + stretch, H: diameter}
+		// The thumb stands over the track: it casts a soft shadow, which grows as it is lifted by the press, and has a light edge
+		// above, where the light falls.
+		p.Shadow(body, diameter/2, 0, 1+pressed, 2+2*pressed, 0, t.Colors.Shadow.Alpha(0.30))
+		p.Fill(body, ink.thumbOff.Mix(ink.thumbOn, pos), diameter/2)
+		p.InsetShadow(body, diameter/2, 0, 1, 0, 0, t.Colors.Surface.Alpha(0.35*(0.4+0.6*pos)))
+	}, func(p *ui.Painter, r ui.Rect) {
+		t := env.theme.Peek()
+		in.drawRing(p, r, Uniform(r.H/2), t.Colors.Secondary, t)
+	})
 	ui.Effect(func() {
 		colors()
 		position.Get()
 		grow.Get()
 		layer.Get()
+		in.keyboard()
 		el.Repaint()
 	})
 	return el.Children(func() {
 		ui.Show(func() bool { return position.Get() > 0.01 }, func() {
-			Icon(k, "check", 16, func() Color { return cs.OnPrimaryContainer.Alpha(position.Get()) }, 0).
-				Style(s.Position(s.Absolute), s.Left(func() float32 { return centreX() - 8 }), s.Top(switchHeight/2-8))
+			// The check morphs in the thumb as the thumb arrives: it turns in from a quarter of a turn, and grows from two
+			// fifths of its size, on the spring of the thumb, which overshoots a little, so that it settles.
+			Icon(k, "check", 16, func() Color { return cs.OnPrimaryContainer.Alpha(clamp01(position.Get())) }, 0).
+				Style(s.Position(s.Absolute), s.Left(func() float32 { return centreX() - 8 }), s.Top(switchHeight/2-8),
+					ui.LivePose(func() s.Transform {
+						p := position.Get()
+						return s.Transform{Scale: Lerp(SwitchCheckFrom, 1, p), Rotate: SwitchCheckTurn * (1 - p)}
+					}))
 		})
 		touchTarget(switchHeight)
 	})

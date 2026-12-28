@@ -20,24 +20,27 @@
 import { html, nothing } from "lit-html";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk, Notice, Project } from "./api";
+import { countedText } from "./count-text";
 import { loadDoctor, loadNotices, loadScene, loadShells, loadSystem, refreshAll } from "./data";
 import { doctorAvailable, ignoredSection, reconcileDoctor } from "./findings";
 import { t, tf } from "./i18n";
 import { folding, markAllButton, noticeRow, offersButton, rowClock } from "./notices";
 import { emptyText, noticesOf, OVERVIEW_SHOWN, overviewOf, type OverviewList } from "./notices-model";
-import { activityCard, activityHeader, chosenView, mapCard, viewChoice } from "./pictures";
+import { isPictured } from "./family";
+import { activityCard, chosenView, mapCard, viewChoice } from "./pictures";
 import { openProject } from "./project-actions";
 import { projectsWithTools, summarize, toolInUse, toolsInOrder } from "./project-model";
 import { update } from "./render";
 import { navigate } from "./router";
 import { RowMemory } from "./row-memory";
-import { isEmptyPipeline } from "./scene";
 import { state } from "./state";
 import { pluginsLook } from "./system";
 import { atWork, isActive, taskList } from "./tasks";
 import { terminalsSection } from "./terminals";
 import { growFrom } from "./transition";
 import { avatar, icon, pageHeader, projectTile, spinner, sectionHeader } from "./ui";
+import { calmMark } from "./calm";
+import { afterOverview, beginVisit, inUseViews } from "./overview-motion";
 
 /** How many finished tasks the overview shows. */
 const RECENT = 3;
@@ -72,14 +75,15 @@ function checkHealth(): void {
 const allTasksButton = () =>
   html`<button type="button" class="btn text" data-all-tasks @click=${() => navigate({ page: "tasks" })}>${t("allTasks")}</button>`;
 
-// What installs, in its picture, and the tasks that run and wait; none without either.
+// The work that the computer runs, in its picture (that of the family of the task that it shows), and the tasks that run and wait;
+// none without either.
 function activity() {
   const { listed, more } = atWork(state.tasks);
-  const pipeline = state.pipeline && !isEmptyPipeline(state.pipeline) ? state.pipeline : null;
-  if (!pipeline && !listed.length) return nothing;
+  const picture = state.picture && isPictured(state.picture) ? state.picture : null;
+  if (!picture && !listed.length) return nothing;
   return html`<section class="group">
-    ${pipeline ? activityHeader(allTasksButton()) : sectionHeader(t("activity"), allTasksButton(), "h-activity")}
-    ${pipeline ? activityCard(pipeline) : nothing}
+    ${sectionHeader(t("activity"), allTasksButton(), "h-activity")}
+    ${picture ? activityCard(picture) : nothing}
     ${listed.length ? taskList(listed, "activityList", more) : nothing}
   </section>`;
 }
@@ -97,7 +101,8 @@ type AttentionRow =
   | { kind: "old" }
   | { kind: "loading" }
   | { kind: "unavailable"; error: string }
-  | { kind: "empty"; text: string };
+  // `count` is the number that the text says, where it says one, which rolls as it changes: the notices that were read and still need attention.
+  | { kind: "empty"; text: string; count?: number };
 
 // The rows of the section as they were drawn last: a notice that leaves it, as it is marked as read, folds away.
 const attentionRows = new RowMemory<AttentionRow>(rowClock);
@@ -124,7 +129,7 @@ function rowsOf(notices: Notice[] | null, list: OverviewList): AttentionRow[] {
   const doctor = doctorRow();
   if (doctor) rows.push(doctor);
   else if (!notices) rows.push(store.error ? { kind: "unavailable", error: store.error } : { kind: "loading" });
-  else if (!rows.length) rows.push({ kind: "empty", text: emptyText(list) });
+  else if (!rows.length) rows.push({ kind: "empty", text: emptyText(list), count: list.read || undefined });
   return rows;
 }
 
@@ -145,7 +150,7 @@ function attentionRow(row: AttentionRow) {
         <span class="grow"><b>${t("noticesLoadError")}</b><span class="muted t-body">${row.error}</span></span>
         <button type="button" class="btn tonal" id="noticesRetry" ?disabled=${state.notices.loading} @click=${() => void loadNotices()}>${t("retry")}</button></div>`;
     default:
-      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.text}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
+      return html`<div class="item" data-notices="empty"><span class="lead">${icon("verified")}</span><span class="grow">${row.count === undefined ? row.text : countedText(row.text, row.count)}</span>${doctorAvailable() ? checkButton() : nothing}</div>`;
   }
 }
 
@@ -177,8 +182,14 @@ function newToggle(list: OverviewList) {
     update();
   };
   return html`<button type="button" class="btn text" id="findingsAll" aria-expanded=${allNew} aria-controls="attentionList" @click=${toggle}>
-    ${allNew ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allNew ? t("findingsShowFewer") : tf("noticesShowAll", { n: list.unread })}
+    ${allNew ? icon("keyboard-arrow-up", "sm") : icon("keyboard-arrow-down", "sm")}${allNew ? t("findingsShowFewer") : countedText(tf("noticesShowAll", { n: list.unread }), list.unread)}
   </button>`;
+}
+
+// The title of the section, with the check of the desktop beside it where nothing needs attention: a small sun that breathes while it is
+// touched (calm.ts), which says in its tooltip what the row under it says. The header is the same for both, so that its nodes are kept.
+function attentionHeader(actions: unknown, calm: string | null) {
+  return html`<div class="grouphead"><span class="titlemark"><h2 class="sectiontitle" id="h-attention">${t("needsAttention")}</h2>${calm === null ? nothing : calmMark("attention-calm", "check-circle", calm)}</span>${actions ?? nothing}</div>`;
 }
 
 function attention() {
@@ -188,6 +199,8 @@ function attention() {
   const list = overviewOf(notices ?? [], allNew);
   if (list.unread <= OVERVIEW_SHOWN) allNew = false;
   const rows = rowsOf(notices, list);
+  // Nothing new, nothing that was read and still needs it, and the health is not being asked for: the section is calm.
+  const calm = rows.length === 1 && rows[0].kind === "empty" && list.read === 0 && !state.doctor.loading ? emptyText(list) : null;
   // Without a vfox that can be asked, nothing is known to need attention, and the section does not say that nothing does: it is there
   // while something is known to, new or read, which is where the page of the notices is reached from.
   if (!doctorAvailable() && !list.shown.length && !list.read && !store.old) {
@@ -199,7 +212,7 @@ function attention() {
   listed = !!notices;
   const drawn = attentionRows.draw(rows.map((row) => ({ key: rowKey(row), value: row })));
   return html`<section class="group" id="attention">
-    ${sectionHeader(t("needsAttention"), attentionActions(list, notices !== null), "h-attention")}
+    ${attentionHeader(attentionActions(list, notices !== null), calm)}
     <div class="list grouped nlist" id="attentionList">${repeat(drawn, (row) => row.key, (row) => folding(row, attentionRow(row.value)))}</div>
     ${newToggle(list)} ${ignoredSection()}
   </section>`;
@@ -259,7 +272,7 @@ function inUse() {
   const waiting = !scene && !state.sceneFailed && chosenView() === "map";
   return html`<section class="group">
     ${sectionHeader(t("inUse"), drawable ? viewChoice(view, "h-active") : nothing, "h-active")}
-    ${waiting ? html`<div class="mapwait">${spinner()}</div>` : view === "map" && scene ? mapCard(scene.map) : inUseList()}
+    ${waiting ? html`<div class="mapwait">${spinner()}</div>` : inUseViews(view, (which) => (which === "map" && scene ? mapCard(scene.map) : inUseList()))}
   </section>`;
 }
 
@@ -293,11 +306,17 @@ export function overviewPage() {
   const inventory = state.inventory;
   const version = inventory?.vfox.version;
   const subtitle = !inventory ? t("loading") : version ? "vfox " + version : t("vfoxMissing");
+  // The page comes alive once it is drawn: its parts come in, the refresh icon turns while the work runs and comes to rest, the views
+  // fade, and the calm mark breathes while it is touched (overview-motion.ts). It is the first drawing of the page that is shown.
+  const first = beginVisit();
+  const working = spinning;
+  queueMicrotask(() => afterOverview({ first, spinning: working }));
+  // The icon turns by the animation of the script and not by a class, which a person who asks for less motion does not get.
   return html`${pageHeader({
     title: t("overview"),
     subtitle,
     actions: html`<button type="button" class="iconbtn" id="overviewRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>
-      ${icon("refresh", spinning ? "spin" : "")}
+      ${icon("refresh")}
     </button>`,
   })}
   ${activity()} ${attention()} ${inUse()} ${terminalsSection()} ${recent()}`;

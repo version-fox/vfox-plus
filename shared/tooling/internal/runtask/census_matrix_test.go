@@ -52,26 +52,14 @@ func readCensusMatrix(t *testing.T) (full, reduced []censusEntry) {
 }
 
 // The groups of the census are the same in the workflow and in the sandbox: a job of the matrix runs the tests of its group, as
-// the sandbox does (censusTests), except that the census of macOS on Intel takes the text made wider in a job of its own,
-// because the screens of the others take it with them. The full set has every group on every machine, and a group that a machine
-// runs in two jobs is taken once.
+// the sandbox does (censusTests). The full set has every group on every machine, and a group that a machine runs in two jobs is
+// taken once.
 func TestTheCensusMatrixHasTheGroupsOfTheSandbox(t *testing.T) {
 	full, _ := readCensusMatrix(t)
 	machines := map[string][]string{}
 	for _, entry := range full {
-		switch {
-		case entry.OS == "macos-15-intel" && entry.Group == "wider":
-			if entry.Run != "TestTheScreensAreWithinTheBudgetsInATextThatIsWider" {
-				t.Errorf("%s, %s runs %q", entry.OS, entry.Group, entry.Run)
-			}
-		case entry.OS == "macos-15-intel" && entry.Group == "census":
-			if entry.Run != "TestTheScreensAreWithinTheBudgets$|TestTheScreensAreWithinTheBudgetsInTheFontsThatTheSystemChooses" {
-				t.Errorf("%s, %s runs %q", entry.OS, entry.Group, entry.Run)
-			}
-		default:
-			if want, ok := censusTests[entry.Group]; !ok || entry.Run != want {
-				t.Errorf("%s, %s runs %q, but the sandbox runs %q (a group that it has: %v)", entry.OS, entry.Group, entry.Run, want, ok)
-			}
+		if want, ok := censusTests[entry.Group]; !ok || entry.Run != want {
+			t.Errorf("%s, %s runs %q, but the sandbox runs %q (a group that it has: %v)", entry.OS, entry.Group, entry.Run, want, ok)
 		}
 		machines[entry.OS] = append(machines[entry.OS], entry.Group)
 	}
@@ -90,7 +78,7 @@ func TestTheCensusMatrixHasTheGroupsOfTheSandbox(t *testing.T) {
 }
 
 // What a pull request takes is part of what the full census takes: the same job, with the same tests and fonts, and every platform
-// of the reduced set is one of the three families of text engines (Pango, DirectWrite, Core Text).
+// of the reduced set is one of the two families of text engines (Pango, DirectWrite).
 func TestTheReducedCensusIsPartOfTheFullOne(t *testing.T) {
 	full, reduced := readCensusMatrix(t)
 	if len(reduced) == 0 {
@@ -108,11 +96,9 @@ func TestTheReducedCensusIsPartOfTheFullOne(t *testing.T) {
 			systems["linux"] = true
 		case len(entry.OS) >= 7 && entry.OS[:7] == "windows":
 			systems["windows"] = true
-		case len(entry.OS) >= 5 && entry.OS[:5] == "macos":
-			systems["macos"] = true
 		}
 	}
-	for _, system := range []string{"linux", "windows", "macos"} {
+	for _, system := range []string{"linux", "windows"} {
 		if !systems[system] {
 			t.Errorf("the reduced census does not take %s, whose text engine is not that of the others", system)
 		}

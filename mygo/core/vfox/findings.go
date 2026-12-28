@@ -336,6 +336,29 @@ func (r DoctorReport) Of(sdk, version string) []DoctorFinding {
 	return found
 }
 
+// Shadow is a program on the PATH that runs instead of the commands of a version of vfox.
+type Shadow struct {
+	// Version is the version of vfox whose commands it hides.
+	Version string
+	// Commands are the commands that it hides, such as `java, javac`, and Winner the file that a shell runs for the first of
+	// them. Directory is the folder of the PATH that holds it.
+	Commands, Winner, Directory string
+}
+
+// Shadowing returns the program that a shell runs instead of the commands of the plugin sdk, where vfox says that one does
+// (path.shadowed, which it tells of a folder in front of those of vfox): the first finding that is not ignored.
+func (r DoctorReport) Shadowing(sdk string) (Shadow, bool) {
+	for _, finding := range r.Of(sdk, "") {
+		if finding.ID == FindingPathShadowed && finding.Detail["winner"] != "" {
+			return Shadow{
+				Version: finding.Version, Commands: finding.Detail["commands"], Winner: finding.Detail["winner"],
+				Directory: finding.Detail["directory"],
+			}, true
+		}
+	}
+	return Shadow{}, false
+}
+
 // Drifted returns, by version, the sdk.drift finding of every version of the
 // plugin sdk that changed since vfox installed or linked it, leaving out the
 // ignored ones.

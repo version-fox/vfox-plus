@@ -175,10 +175,6 @@ func (l *VfoxLocator) home(keys ...string) string {
 // SSH session, often leave out of PATH.
 func unixDirectories(l *VfoxLocator) []string {
 	directories := []string{"/usr/local/bin", "/usr/bin"}
-	if l.goos == "darwin" {
-		// Where Homebrew installs on a Mac with Apple silicon.
-		directories = append(directories, "/opt/homebrew/bin")
-	}
 	if home := l.home("HOME"); home != "" {
 		directories = append(directories,
 			l.join(home, ".local", "bin"),

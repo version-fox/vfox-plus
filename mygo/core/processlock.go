@@ -75,7 +75,7 @@ const DataLockName = ".vfox-plus.lock"
 //
 // A lock is held by the value that took it, and a second value on the same path
 // waits for the first even in the same process: it is a lock of flock(2) on Linux
-// and macOS and of LockFileEx on Windows, which this takes on a file through
+// and of LockFileEx on Windows, which this takes on a file through
 // github.com/gofrs/flock. A value is for one goroutine at a time.
 type ProcessLock struct {
 	path string
@@ -111,7 +111,7 @@ func NewSharedLock(path string) *ProcessLock {
 
 // NewDataDirectoryLock creates the lock of the data directory of vfox at
 // directory, which every task whose command may change the directory takes,
-// whatever vfox keeps in it for that task. On Linux and macOS it locks the
+// whatever vfox keeps in it for that task. On Linux it locks the
 // directory itself (flock). Windows locks no folder: there a file of the computer
 // stands for the directory, one that its users share, named after what the
 // directory is (see lockOnMachine), so that they take turns whatever each of them

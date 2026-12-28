@@ -27,11 +27,25 @@ const texts: AtlasTexts = { bands: ["Projects", "Versions", "Plugins"], global: 
 const wide = { w: 1000, h: 380 };
 const sizes = [wide, { w: 760, h: 380 }, { w: 358, h: 320 }];
 
-/** Draws the map `now` milliseconds after it appeared. */
-function draw(options: { map?: SceneMap; state?: Partial<AtlasState>; now?: number; still?: boolean; size?: Size; theme?: "light" | "dark"; text?: number } = {}) {
-  const { map = exampleMap(), now = 20000, still = false, size = wide, theme = "light", text = 1 } = options;
-  const state = { ...newAtlasState(), born: 0, selected: "global", ...options.state };
-  const frame = atlasFrame(map, state, new Motions(() => still), now, { size, yaw: state.yaw, pitch: state.pitch, text, still });
+/**
+ * Draws the map `now` milliseconds after it appeared. Where `flowed` is set, its water has flowed that many seconds by then, as
+ * the water of an installation does: it is awake from the start, at full energy, until `flowed` seconds have passed, and then
+ * it settles on its tail.
+ */
+function draw(options: { map?: SceneMap; state?: Partial<AtlasState>; now?: number; flowed?: number; still?: boolean; size?: Size; theme?: "light" | "dark"; text?: number } = {}) {
+  const { map = exampleMap(), flowed = 0, still = false, size = wide, theme = "light", text = 1 } = options;
+  const now = options.now ?? Math.max(20000, flowed * 1000);
+  const state = { ...newAtlasState(), selected: "global", ...options.state };
+  const motions = new Motions(() => still);
+  const frameOptions = { size, yaw: state.yaw, pitch: state.pitch, text, still };
+  // The map appears at 0.
+  atlasFrame(map, state, motions, 0, frameOptions);
+  if (flowed > 0 && !still) {
+    state.wake.hold("state", true, 0);
+    for (let at = 100; at <= flowed * 1000; at += 100) state.wake.advance(at, false);
+    state.wake.hold("state", false, flowed * 1000);
+  }
+  const frame = atlasFrame(map, state, motions, now, frameOptions);
   const recording = recordingPainter(theme);
   drawAtlas(recording.painter, frame, size, texts);
   return recording;
@@ -74,23 +88,27 @@ describe("the drawing of the map", () => {
   it("is the same at every moment with less motion", () => {
     const state = { hovered: "", yaw: 0, pitch: PITCH };
     expect(draw({ still: true, now: 100, state }).log).toEqual(draw({ still: true, now: 90000, state }).log);
-    expect(draw({ now: 20000, state: { ...state, flow: 3 } }).log).not.toEqual(draw({ now: 20000, state: { ...state, flow: 4 } }).log);
+    expect(draw({ state, flowed: 3 }).log).not.toEqual(draw({ state, flowed: 4 }).log);
   });
 
   it("moves its water while it flows", () => {
-    expect(draw({ state: { flow: 1 } }).log).not.toEqual(draw({ state: { flow: 1.5 } }).log);
+    expect(draw({ flowed: 1 }).log).not.toEqual(draw({ flowed: 1.5 }).log);
+  });
+
+  it("draws the water where it stopped, whatever the time that has passed since", () => {
+    // The tail of the clock is over by 20 s, and by 90 s: the water rests where it came to, and the map is the same.
+    expect(draw({ now: 20000, flowed: 2 }).log).toEqual(draw({ now: 90000, flowed: 2 }).log);
   });
 
   // The water is drawn with filled shapes and strokes: a map has no clipped or dashed path of a mask.
   it("keeps the water of a version that installs as far as it has come, and draws the front of it", () => {
-    const state = { flow: 2 };
     const waiting = (progress: number) => {
       const map = exampleMap();
       return { ...map, nodes: map.nodes.map((node) => (node.state === "installing" ? { ...node, progress } : node)) };
     };
-    const calls = (progress: number) => draw({ map: waiting(progress), state }).log.join("\n");
+    const calls = (progress: number) => draw({ map: waiting(progress), flowed: 2 }).log.join("\n");
     expect(calls(0.5)).not.toEqual(calls(0.9));
-    expect(draw({ map: waiting(0), state }).calls()).toBeLessThan(draw({ map: waiting(0.5), state }).calls());
+    expect(draw({ map: waiting(0), flowed: 2 }).calls()).toBeLessThan(draw({ map: waiting(0.5), flowed: 2 }).calls());
   });
 
   it("draws an empty map, and one with a node that no link names", () => {

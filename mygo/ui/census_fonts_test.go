@@ -205,10 +205,10 @@ func TestTheScreensAreWithinTheBudgetsInTheWidestFontsThatTheSystemHas(t *testin
 	if len(proportional) == 0 {
 		t.Fatalf("the system has none of the families that screens are set in other than the one that it gives for sans-serif: %d", len(system.all))
 	}
-	// Verdana is on every Windows and every Mac, and is the widest font of them that is of text: a machine that has not got it, or
+	// Verdana is on every Windows, and is the widest font of them that is of text: a machine that has not got it, or
 	// that has fonts that are wider, is not the one that this test is told of, and the test says so, where it would have drawn the
 	// screens in narrower fonts.
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+	if runtime.GOOS == "windows" {
 		if !slices.ContainsFunc(proportional, func(f measuredFamily) bool { return f.name == "Verdana" }) {
 			t.Fatalf("Verdana is the widest font of %s, and is not among those that are tried: %d", runtime.GOOS, len(proportional))
 		}

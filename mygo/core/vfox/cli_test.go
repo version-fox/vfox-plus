@@ -671,6 +671,55 @@ func TestAVersionWithWhiteSpaceOrAControlCharacterReachesNoCommand(t *testing.T)
 	}
 }
 
+// A plugin chooses what it calls a version, and the lines that the application writes for a person to paste into a
+// terminal (`vfox exec …`) or to run in one carry it as it is: a version that a shell reads as more than a name, such as
+// `1.0$(curl${IFS}x|sh)`, reaches no command, whatever the command does. The versions that real plugins give stay.
+func TestAVersionThatAShellReadsAsMoreThanANameReachesNoCommand(t *testing.T) {
+	runner := testsupport.FixtureRunner()
+	cli := vfox.NewClient(runner, testConfig())
+	rejected := []string{"1.0$(curl${IFS}x|sh)", "1.0`id`", "$HOME", "1.0;reboot", "1.0|sh", "1.0&calc", "1.0>x", "1.0<x"}
+	for _, character := range strings.Split("$ ( ) ; | & < > ` ' \" \\ * ? ! { } [ ] #", " ") {
+		rejected = append(rejected, "1.0"+character+"x", character+"1.0", "1.0"+character)
+	}
+	for _, version := range rejected {
+		if vfox.IsValidVersion(version) {
+			t.Errorf("%q is a version", version)
+		}
+		// A backslash makes a path, which has a message of its own.
+		want := "Not a valid version: " + version
+		if core.IsPath(version) {
+			want = "Not a valid version, as it is a path: " + version
+		}
+		for operation, call := range map[string]func() error{
+			"install":   func() error { _, err := cli.Install("testsdk", version); return err },
+			"uninstall": func() error { _, err := cli.Uninstall("testsdk", version); return err },
+			"use":       func() error { _, err := cli.Use("testsdk", version, core.UseScopeGlobal, ""); return err },
+			"alias":     func() error { _, err := cli.AliasSet("testsdk", "a", version); return err },
+			"link":      func() error { _, err := cli.Link("testsdk", version, "/opt/x", false); return err },
+			"doctor":    func() error { _, err := cli.DoctorReport("testsdk", version); return err },
+		} {
+			if err := call(); err == nil || err.Error() != want {
+				t.Errorf("%s %q: %v", operation, version, err)
+			}
+		}
+	}
+	if calls := runner.Invocations(); len(calls) != 0 {
+		t.Errorf("vfox ran: %+v", calls)
+	}
+	// What the plugins give: letters of any script, digits, and . - _ + ~ : , between them.
+	for _, version := range []string{
+		"22.11.0", "v1.2.3", "21.0.5+11-tem", "3.13.0rc1", "2024.12.25-1", "jdk8u432-b06", "graalpy-community-24.1.0",
+		"1.0.0_5", "0.1.0~beta", "1:2.3", "1.0,2", "8.0.0é", "latest", "lts", "...", "1..2",
+	} {
+		if !vfox.IsValidVersion(version) {
+			t.Errorf("%q is no version", version)
+		}
+		if _, err := cli.Install("testsdk", version); err != nil {
+			t.Errorf("install %q: %v", version, err)
+		}
+	}
+}
+
 func TestStart(t *testing.T) {
 	runner := testsupport.FixtureRunner()
 	cli := vfox.NewClient(runner, testConfig())

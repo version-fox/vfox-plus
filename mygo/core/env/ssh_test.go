@@ -437,10 +437,10 @@ type hanging struct {
 func (h *hanging) Wait() int { <-h.ended; return -15 }
 func (h *hanging) Kill()     { h.once.Do(func() { close(h.ended) }) }
 
-// A host of another system than Linux and macOS is not worked with, and macOS is.
+// A host of another system than Linux is not worked with, and Linux is.
 func TestTheSystemsOfSSHHosts(t *testing.T) {
 	for system, want := range map[string]SSHFailure{
-		"FreeBSD arm64": SSHUnsupported, "MINGW64_NT-10.0-26100 x86_64": SSHUnsupported, "SunOS i86pc": SSHUnsupported, "Darwin arm64": "",
+		"FreeBSD arm64": SSHUnsupported, "MINGW64_NT-10.0-26100 x86_64": SSHUnsupported, "SunOS i86pc": SSHUnsupported, "Linux x86_64": "",
 	} {
 		m := newSSHMachine(t)
 		name, machine, _ := strings.Cut(system, " ")
@@ -461,7 +461,7 @@ func TestTheSystemsOfSSHHosts(t *testing.T) {
 			t.Fatalf("%s: %v", system, err)
 		}
 		connection, err := host.Connect(context.Background())
-		if err != nil || connection.Platform != (profile.Platform{OS: "darwin", Arch: "arm64"}) || connection.Executable == "" {
+		if err != nil || connection.Platform != (profile.Platform{OS: "linux", Arch: "amd64"}) || connection.Executable == "" {
 			t.Errorf("%s: %+v %v", system, connection, err)
 		}
 	}

@@ -683,9 +683,7 @@ func TestProbeAndLocate(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// macOS keeps its users in its directory service, not in /etc/passwd;
-			// SSH sets HOME and SHELL there.
-			unnamed := runtime.GOOS != "darwin" && (found.home == "" || found.shell == "")
+			unnamed := found.home == "" || found.shell == ""
 			if found.platform.OS != runtime.GOOS || found.platform.Arch == "" || found.native["VFOX_PLUS_PROBE"] != "a=b\nsecond line" ||
 				found.native["HOME"] != home || unnamed {
 				t.Errorf("found %+v", found)

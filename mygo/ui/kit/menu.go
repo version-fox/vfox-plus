@@ -64,8 +64,9 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 	if o.AlignEnd {
 		place.Align, originX = s.End, 1
 	}
-	// How the menu comes and goes: what makes the menu outlives it, and it shrinks as it goes.
-	pop := newPop(k, 0.8, DefaultSpatial, false)
+	// How the menu comes and goes: what makes the menu outlives it, it unrolls from the box of its anchor, and rolls up into it as it
+	// goes.
+	pop := newPop(k, popMenu, DefaultSpatial, false).growsFrom(anchor)
 	ui.Watch(open.Get, func(opened, was bool) {
 		if was && !opened {
 			pop.out()
@@ -87,7 +88,7 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 			en.opens = scopeOf{modal: true}
 		}
 		paints(k, panel, en, func(*ui.Painter, ui.Rect) { k.Env.PaintsAgain() }, nil)
-		pop.in(panel, originX, 0)
+		pop.in(panel, originX)
 		now := ui.NewMemoFunc(items, nil)
 		// The entries keep their elements, and the focus that one has, as the items change (entryIDs).
 		var identity entryIDs
@@ -101,6 +102,10 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 			}
 			// The elements of the entries, and the entry that had the focus last, to hand it on as that entry goes.
 			elements, focused := map[int]ui.Element{}, -1
+			// The entries that the menu opens with come in one after the other (Entrance), the first few of them: entered counts them. A
+			// menu is in view whole, unlike a long list, so the entries after the last that takes part come in with it: none is
+			// there before one above it.
+			entered := 0
 			ui.For(ids.Get, func(id int) int { return id }, func(id int) {
 				// The item of the entry as it is, and as it was last where the list has it no more.
 				var item MenuItem
@@ -114,7 +119,11 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 					at(now.Get(), ids.Get())
 					return item
 				}
-				el := menuItem(k, open, ui.Untrack(live), live, opening && id == first)
+				el := menuItem(k, anchor, open, ui.Untrack(live), live, opening && id == first)
+				if opening {
+					Pose(el, Entrance(k, min(entered, StaggerMax-1)))
+					entered++
+				}
 				elements[id] = el
 				ui.Effect(func() {
 					if el.Focused() {
@@ -199,8 +208,8 @@ func hasSelected(items []MenuItem) bool {
 	return false
 }
 
-// menuItem is an entry of a menu, made as item is, which says the label of live and does what live does.
-func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem, focus bool) ui.Element {
+// menuItem is an entry of a menu of the anchor, made as item is, which says the label of live and does what live does.
+func menuItem(k Ctx, anchor ui.Element, open *ui.Signal[bool], item MenuItem, live func() MenuItem, focus bool) ui.Element {
 	cs := k.Colors()
 	foreground, iconColor := cs.OnSurface, cs.OnSurfaceVariant
 	if item.Selected {
@@ -222,7 +231,11 @@ func menuItem(k Ctx, open *ui.Signal[bool], item MenuItem, live func() MenuItem,
 				run := peek(live).OnClick
 				open.Set(false)
 				if run != nil {
+					// A dialog that the entry opens grows from the anchor of the menu, which stays, and not from the entry,
+					// which goes with the menu.
+					done := k.Env.activate(anchor)
 					run()
+					done()
 				}
 			}
 		},
@@ -329,6 +342,7 @@ func Dropdown[D DropdownValue](k Ctx, spec D) ui.Element {
 		}), k.BorderColor(cs.Primary))
 	// The border of the focus is the ring of the field.
 	el.FocusRing(false)
+	in.ownRing = true
 	paintPress(k, el, en, in, func() Radii { return Uniform(CornerMedium) }, func() s.Color { return content().In(k.Env.theme.Get()) })
 	el.Children(func() {
 		Label(k, func() string { return d().label() }, Type(BodyLarge), content, Breakable()).Style(s.Grow(1), s.Shrink(1))

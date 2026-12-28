@@ -95,12 +95,19 @@ type Service struct {
 
 	settings *entry[remote.AppSettings]
 	web      *entry[remote.WebState]
+	// devices are the devices that are paired with the computer, which its environments share.
+	devices *entry[[]remote.Device]
+	// resumes counts the times that the app came back from the background (see Resumes).
+	resumes int
 	// environment is the ID of the environment whose vfox the phone shows, empty
 	// for the computer.
 	environment string
 	// computer counts the computers that the phone has shown, so that Place tells
 	// one from the next.
-	computer     int
+	computer int
+	// lostComputer is the computer (Place.Computer) that the phone had last, 0 before it lost one: the person left it (Disconnect), or it
+	// let the phone go (dropLocked). While the phone has none, what is asked of it says which of the two (unsentLocked).
+	lostComputer int
 	environments *entry[remote.Environments]
 	inventory    *entry[remote.Inventory]
 	tasks        *entry[[]remote.Task]
@@ -375,6 +382,30 @@ func (s *Service) RefreshDetection(name string) {
 	s.touch(func() { s.detections.mark(func(key string) bool { return key == name }) })
 }
 
+// undoTimeout is how long the calls of an Undo have, all of them together: the computer gives any one of them two minutes.
+const undoTimeout = 5 * time.Minute
+
+// DoUndo is Do for an Undo, which goes on while the app is in the background, unlike the other calls: the person may leave as
+// soon as they have pressed it, and what was not written then would be left as it is, and what the computer did not take back
+// unsaid, without a word. Its context ends after undoTimeout. A computer that the phone has left is sent nothing all the same
+// (see callThere).
+func (s *Service) DoUndo(fn func(ctx context.Context) error) {
+	s.mu.Lock()
+	calls := s.reqCtx
+	s.mu.Unlock()
+	go func() {
+		ctx, cancel := undoContext(calls)
+		defer cancel()
+		s.report(fn(ctx))
+	}()
+}
+
+// undoContext is the context of an Undo that is made while calls is the one of the other calls: it is not cancelled with them,
+// as Suspend cancels them, and it is over after undoTimeout.
+func undoContext(calls context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(calls), undoTimeout)
+}
+
 // Do runs fn on a goroutine, with the request context of the service, and reports
 // its error to the window as a Notice. It is for the calls that change the
 // computer, which wait for the network. The error of a call that the app's
@@ -536,7 +567,7 @@ func (s *Service) stop() {
 }
 
 // Suspend is called when the app goes to the background. The event stream ends and
-// the calls in flight are cancelled; the loads that they were are read again after
+// the calls in flight are cancelled, but for those of an Undo (DoUndo); the loads that they were are read again after
 // Resume, when the resources are read next. A renewal of the session that is under
 // way goes on, as the computer has replaced the session already (see
 // service_renew.go).
@@ -557,6 +588,7 @@ func (s *Service) Resume() {
 	s.mu.Lock()
 	if !s.foreground {
 		s.foreground = true
+		s.resumes++
 		s.reqCtx, s.reqCancel = context.WithCancel(context.Background())
 		s.renew.wanted = true
 	}
@@ -564,6 +596,15 @@ func (s *Service) Resume() {
 	s.kickLocked()
 	s.mu.Unlock()
 	s.notify()
+}
+
+// Resumes counts the times that the app came back from the background, which Resume does. The resources that the app's going
+// there cancelled are loaded again by themselves, as Resume marks them out of date; what a screen asked for in a call of its own, as a
+// dialog that has the computer make a link, is asked for again by the screen once the count has grown.
+func (s *Service) Resumes() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.resumes
 }
 
 // observeLocked ends the connection when the answer of the computer says that it
@@ -587,6 +628,7 @@ func (s *Service) dropLocked(state Session, cause error) {
 	s.stopStreamLocked()
 	s.stopRenewalLocked()
 	s.client = nil
+	s.lostComputer = s.computer
 	s.computer++
 	s.state, s.cause = state, cause
 	s.kickLocked()
@@ -615,6 +657,7 @@ func (s *Service) resetCachesLocked() {
 	s.computer++
 	s.environment = ""
 	s.web = &entry[remote.WebState]{}
+	s.devices = &entry[[]remote.Device]{}
 	s.environments = &entry[remote.Environments]{}
 	s.tasks = &entry[[]remote.Task]{}
 	s.task = newCache[int, remote.Task](taskLimit)
@@ -650,6 +693,7 @@ func (s *Service) resetEnvironmentLocked() {
 func (s *Service) markAllLocked() {
 	s.settings.dirty = true
 	s.web.dirty = true
+	s.devices.dirty = true
 	s.environments.dirty = true
 	s.inventory.dirty = true
 	s.tasks.dirty = true

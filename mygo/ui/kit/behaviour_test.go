@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -1341,6 +1342,20 @@ func TestAvatarsAreStable(t *testing.T) {
 	if StableHash("maven") == StableHash("mvn2") {
 		t.Error("different names have different hashes")
 	}
+	// The hash is of the code units that utf16.Encode makes of the runes of the text, whatever the text is (a byte that is no
+	// rune is U+FFFD), and it takes no allocation to make it.
+	for _, text := range []string{"", "maven", "你好", "😀 emoji 🧑‍💻", "a\xffb", "\xed\xa0\x80", "\U0010FFFF"} {
+		want := uint32(0x811C9DC5)
+		for _, unit := range utf16.Encode([]rune(text)) {
+			want = (want ^ uint32(unit)) * 0x01000193
+		}
+		if got := StableHash(text); got != want {
+			t.Errorf("%q: got %#x, want %#x of its UTF-16 code units", text, got, want)
+		}
+	}
+	if allocs := testing.AllocsPerRun(100, func() { _ = StableHash("a name of an avatar 😀") }); allocs != 0 {
+		t.Errorf("the hash of a name allocates %.0f times", allocs)
+	}
 	shape := DecorativeShape("maven")
 	if again := DecorativeShape("maven"); again != shape {
 		t.Error("a name always gets the same shape")
@@ -1452,13 +1467,16 @@ func onGPU(t *testing.T) {
 	t.Cleanup(func() { accelerated = saved })
 }
 
-// shownScale is how large the panel of role shows, of the size that the layout gave it, after a frame, and whether it is
-// drawn.
+// shownScale is how much of the size that the layout gave it the panel of role shows, after a frame, and whether it is drawn: a
+// dialog or a menu that grows is a window on its box, and not the panel scaled (pop.window). It is at most 1.
 func (h *tested) shownScale(role Role) (float32, bool) {
 	for _, n := range h.nodes() {
 		if n.Role == role && n.Visible() {
-			shown, laid := n.El.Bounds(), n.El.LayoutBounds()
-			return shown.W / laid.W, true
+			p := latestPop(role)
+			if p == nil {
+				return 0, false
+			}
+			return p.shows(), true
 		}
 	}
 	return 0, false
@@ -1487,11 +1505,12 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 		for _, shown := range []struct {
 			name string
 			role Role
-			// fades says that it fades out as it goes where nothing moves.
+			// from is the scale that it grows from, and fades says that it fades out as it goes where nothing moves.
+			from  float32
 			fades bool
 			open  func(h *tested)
 		}{
-			{"dialog", RoleDialog, true, func(h *tested) {
+			{"dialog", RoleDialog, DialogFrom, true, func(h *tested) {
 				h.env.ShowDialog("question", func(k Ctx, closeDialog func()) DialogSpec {
 					return DialogSpec{Title: "Remove the version?", Actions: []func(){func() {
 						Button(k, ButtonSpec{ID: "cancel", Label: "Cancel", Kind: TextButton, OnClick: closeDialog})
@@ -1499,7 +1518,7 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 				})
 				h.tester.Frame()
 			}},
-			{"menu", RoleMenu, false, func(h *tested) {
+			{"menu", RoleMenu, MenuFrom, false, func(h *tested) {
 				if err := h.tester.Click("More"); err != nil {
 					h.t.Fatal(err)
 				}
@@ -1530,8 +1549,8 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 				switch {
 				case !ok:
 					t.Fatalf("the %s is not drawn as it comes", shown.name)
-				case c.moves && (scale < 0.81 || scale > 0.97):
-					t.Errorf("the %s shows at %.3f of its size as it comes: it grows from 0.8 on its spring", shown.name, scale)
+				case c.moves && (scale < shown.from+0.01 || scale > 0.97):
+					t.Errorf("the %s shows at %.3f of its size as it comes: it grows from %.1f on its spring", shown.name, scale, shown.from)
 				case !c.moves && math.Abs(float64(scale-1)) > 0.001:
 					t.Errorf("the %s shows at %.3f of its size as it comes: it is at its size at once", shown.name, scale)
 				}
@@ -1550,10 +1569,10 @@ func TestADialogAndAMenuGrowAndShrinkWhereTheThemeMovesRegardlessOfTheDesktop(t 
 					}
 				case !ok:
 					t.Errorf("the %s is not drawn as it goes: it fades out", shown.name)
-				case c.moves && (scale < 0.81 || scale > 0.97):
-					t.Errorf("the %s shows at %.3f of its size as it goes: it shrinks to 0.8 on its spring", shown.name, scale)
-				case !c.moves && math.Abs(float64(scale-0.8)) > 0.001:
-					t.Errorf("the %s shows at %.3f of its size as it goes: it is at 0.8 at once", shown.name, scale)
+				case c.moves && (scale < shown.from+0.01 || scale > 0.97):
+					t.Errorf("the %s shows at %.3f of its size as it goes: it shrinks to %.1f on its spring", shown.name, scale, shown.from)
+				case !c.moves && math.Abs(float64(scale-shown.from)) > 0.001:
+					t.Errorf("the %s shows at %.3f of its size as it goes: it is at %.1f at once", shown.name, scale, shown.from)
 				}
 				tester.Advance(time.Second)
 				if _, ok := h.shownScale(shown.role); ok {
@@ -1778,7 +1797,8 @@ func TestTheThemeFollowsTheSchemeAndTheTextScale(t *testing.T) {
 }
 
 // A window given a light theme and a dark one follows the appearance of the system, and the theme of its environment is the
-// one it is in; a window given one theme keeps it, whatever the system's appearance.
+// one it is in, once its colours have flowed to it (themeflow_test.go); a window given one theme keeps it, whatever the system's
+// appearance.
 func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 	env := testEnv(t, false)
 	light, dark := NewTheme(testSeed, false, false, 1), NewTheme(testSeed, true, false, 1)
@@ -1790,7 +1810,13 @@ func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 	if env.theme.Peek() != dark {
 		t.Fatal("a window that opens in the dark is not in the dark theme")
 	}
+	// The colours flow to the theme that the appearance of the system chooses, which the window shows itself once they have arrived.
+	w := &flowWindow{env: env, tester: tester}
 	tester.SetDark(false)
+	if env.theme.Peek().Dark {
+		t.Fatal("the window did not follow the system to the light at once")
+	}
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != light {
 		t.Fatal("the window did not follow the system to the light")
 	}
@@ -1802,15 +1828,17 @@ func TestAWindowOfTwoThemesFollowsTheAppearanceOfTheSystem(t *testing.T) {
 		t.Fatal("new themes did not replace the light one")
 	}
 	tester.SetDark(true)
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != largerDark {
 		t.Fatal("the window did not follow the system to the dark")
 	}
 	// One theme is kept whatever the system does.
 	one := NewTheme(testSeed, false, false, 1)
 	env.SetTheme(one)
-	tester.Frame()
+	w.settle(flowFrames, nil)
 	tester.SetDark(false)
 	tester.SetDark(true)
+	w.settle(flowFrames, nil)
 	if env.theme.Peek() != one {
 		t.Error("a window given one theme left it as the system changed")
 	}

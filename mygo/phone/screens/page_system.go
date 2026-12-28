@@ -164,19 +164,25 @@ func (r *Root) systemOlder(k kit.Ctx, value func() remote.System) {
 	links := func() []remote.TaskRequest { return foundOf(value()) }
 	readOnly := r.readOnly(k)
 	problems := func() systemProblems { return r.systemProblemsOf(k, value().Plugins, readOnly()) }
+	// The parts of the page settle in one after another as it is shown (pages.Arrival), as those of the page by SDK do.
+	arrival := &pages.Arrival{}
 	ui.ScrollView().Style(style.Grow(1), style.Shrink(1)).Children(func() {
 		ui.Column().Style(style.Padding(0, 16, 24, 16), style.Gap(8)).Children(func() {
-			kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
-			systemLookingLine(k, func() []string { return problems().looking })
+			comesIn(k, arrival, func() {
+				kit.Label(k, msg("systemSubtitle"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
+			})
+			systemLookingLine(k, func() []string { return problems().looking }, arrival)
 			ui.Show(func() bool { return len(links()) > 0 }, func() {
-				r.systemFound(k, value, links, readOnly)
+				comesIn(k, arrival, func() { r.systemFound(k, value, links, readOnly) })
 			}, func() {
 				ui.Show(func() bool { return !value().Scanning && len(value().Plugins) > 0 }, func() {
-					kit.Label(k, msg("phoneSystemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(8, 16))
+					comesIn(k, arrival, func() {
+						kit.Label(k, msg("phoneSystemNone"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Breakable()).Style(style.Margin(8, 16))
+					})
 				})
 			})
-			r.systemSuggestions(k, func() []remote.Suggestion { return value().Suggestions }, readOnly)
-			systemGroups(k, problems)
+			r.systemSuggestions(k, func() []remote.Suggestion { return value().Suggestions }, readOnly, arrival)
+			systemGroups(k, problems, arrival)
 		})
 	})
 }
@@ -250,11 +256,13 @@ func (r *Root) detectAgain(name string) {
 
 // systemGroups lists the plugins that failed, those that cannot look and what vfox
 // leaves out, each under its title, as problems gives them.
-func systemGroups(k kit.Ctx, problems func() systemProblems) {
+func systemGroups(k kit.Ctx, problems func() systemProblems, arrival *pages.Arrival) {
 	group := func(title string, items func() []kit.ListItemSpec) {
 		ui.Show(func() bool { return len(items()) > 0 }, func() {
-			kit.GroupHeader(k, msg(title), nil)
-			kit.ListGroup(k, items)
+			comesIn(k, arrival, func() {
+				kit.GroupHeader(k, msg(title), nil)
+				kit.ListGroup(k, items)
+			})
 		})
 	}
 	group("systemFailed", func() []kit.ListItemSpec { return problems().failed })
@@ -263,7 +271,7 @@ func systemGroups(k kit.Ctx, problems func() systemProblems) {
 }
 
 // systemLookingLine says which plugins still look, by name where they are few.
-func systemLookingLine(k kit.Ctx, looking func() []string) {
+func systemLookingLine(k kit.Ctx, looking func() []string, arrival *pages.Arrival) {
 	ui.Show(func() bool { return len(looking()) > 0 }, func() {
 		text := func() string {
 			if names := looking(); len(names) <= 4 {
@@ -271,9 +279,25 @@ func systemLookingLine(k kit.Ctx, looking func() []string) {
 			}
 			return tr("systemScanning")
 		}
-		kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
+		comesIn(k, arrival, func() {
+			kit.Label(k, text, kit.Type(kit.BodyMedium), k.Colors().OnSurfaceVariant, kit.Breakable()).Style(style.Margin(0, 16))
+		})
 	})
 }
+
+// comesIn makes a part of a page that lists, in the column that has it come in on its turn among the parts that the page is made of
+// (pages.Arrival): the first eight rise into their places one after another, as the rows of the lists of the plugins do, and the others
+// are in theirs from the start. Where the page has no arrival, a screen that makes the part for another page, it is made as it is.
+func comesIn(k kit.Ctx, arrival *pages.Arrival, build func()) ui.Element {
+	if arrival == nil {
+		return ui.Column().Children(build)
+	}
+	return arrival.Hold(k, arrivalKey, 0, build)
+}
+
+// arrivalKey is the key of the one list that a page that comes in on its turns has (pages.Arrival.Next): its parts are numbered in the
+// order that they are made in, whichever they are.
+const arrivalKey = "page"
 
 // systemFound lists what can be linked, each with its button, and one for them all.
 func (r *Root) systemFound(
@@ -284,7 +308,9 @@ func (r *Root) systemFound(
 		ui.Show(func() bool { return !readOnly() && len(links()) >= 2 }, func() {
 			kit.Button(k, func() kit.ButtonSpec {
 				return kit.ButtonSpec{
+					// The number rolls as an install is linked, or the computer finds another.
 					ID: "linkAll", Kind: kit.TextButton, Label: tr("phoneSystemLinkAllCounted", "count", len(links())),
+					Count:   func() int { return len(links()) },
 					OnClick: func() { r.confirmLinkAll(env, links()) },
 				}
 			})
@@ -347,16 +373,18 @@ func (r *Root) confirmLinkAll(env *kit.Env, links []remote.TaskRequest) {
 
 // systemSuggestions lists the plugins that could be added for the commands that
 // are on the computer.
-func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggestion, readOnly func() bool) {
+func (r *Root) systemSuggestions(k kit.Ctx, suggestions func() []remote.Suggestion, readOnly func() bool, arrival *pages.Arrival) {
 	ui.Show(func() bool { return len(suggestions()) > 0 }, func() {
-		kit.GroupHeader(k, msg("systemSuggestions"), nil)
-		kit.ListGroup(k, func() []kit.ListItemSpec {
-			all := suggestions()
-			items := make([]kit.ListItemSpec, len(all))
-			for i, s := range all {
-				items[i] = r.suggestionItem(k, s.Plugin, s.Commands, func() bool { return false }, readOnly())
-			}
-			return items
+		comesIn(k, arrival, func() {
+			kit.GroupHeader(k, msg("systemSuggestions"), nil)
+			kit.ListGroup(k, func() []kit.ListItemSpec {
+				all := suggestions()
+				items := make([]kit.ListItemSpec, len(all))
+				for i, s := range all {
+					items[i] = r.suggestionItem(k, s.Plugin, s.Commands, func() bool { return false }, readOnly())
+				}
+				return items
+			})
 		})
 	})
 }

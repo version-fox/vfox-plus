@@ -20,8 +20,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// nativeTray is the icon in the tray that mygo draws: in the notification area of Windows, and in
-// the menu bar of macOS.
+// nativeTray is the icon in the tray that mygo draws: in the notification area of Windows.
 type nativeTray struct{ icon *mygo.Tray }
 
 // newNativeTray puts an icon in the tray of the desktop. The ID keeps the place that the user gave

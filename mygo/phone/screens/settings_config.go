@@ -219,6 +219,9 @@ func (r *Root) settingsSwitchItem(
 	}
 	item := kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: key,
+		// The row has no icon to swell where its setting changes, as the rows of the connection have: the whole row does, which says
+		// that something changed in it, and not what, as the others say it. The pulse follows what the switch shows.
+		Parts: kit.PulsingParts(k, on),
 		Trailing: func() {
 			kit.Switch(k, func() kit.SwitchSpec {
 				return kit.SwitchSpec{ID: key + ".switch", On: on(), Label: configName(key), Disabled: readOnly, OnChange: change}
@@ -238,6 +241,8 @@ func (r *Root) settingsChoiceItem(
 	title, widget := configTitle(k, key)
 	return kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: key,
+		// The row pulses as the choice that the dropdown shows changes: the one that was made, until the computer answers, and then what it says.
+		Parts: kit.PulsingParts(k, func() string { return chosenValue(choice, now().Value) }),
 		Below: func() {
 			kit.Dropdown(k, func() kit.DropdownSpec {
 				choices := make([]kit.Choice, len(configChoices[key]))
@@ -272,6 +277,8 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry, now func(
 	}
 	item := kit.ListItemSpec{
 		ID: key, Name: title, Title: title, TitleWidget: widget, Subtitle: subtitle, SubtitleLines: lines,
+		// The spec is made anew with each value, but its pulse is made once with the row: it follows the value as the computer has it.
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
 	}
 	// Resetting a key that is not set changes nothing, as for an empty list.
 	set := value != "" && value != "[]" && value != "map[]"
@@ -308,11 +315,12 @@ func (r *Root) settingsConfigItem(k kit.Ctx, entry remote.ConfigEntry, now func(
 // settingsEditConfig opens the dialog that changes the value of a key. The field starts
 // with the value the key has; an empty value resets the key.
 func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
+	place := r.service.Place()
 	r.showDialog(k.Env, "set-config-edit", func(c kit.Ctx, closeDialog func()) kit.DialogSpec {
 		draft := ui.NewSignal(value)
 		call := newDialogCall()
 		call.close = closeDialog
-		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved")}) }
+		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved"), Where: r.onceLeft(place)}) }
 		save := func() {
 			text := strings.TrimSpace(draft.Peek())
 			if text == "" {
@@ -352,12 +360,13 @@ func (r *Root) settingsEditConfig(k kit.Ctx, key, value string) {
 
 // settingsResetConfig takes a key back to its default, and offers its value back, where it had one.
 func (r *Root) settingsResetConfig(key, value string) {
-	place := r.service.Place()
+	subject := r.subjectOf(key)
+	place := subject.place
 	// The changes of the key, the reset among them, which an Undo expects no more of: one that is asked for since stays,
 	// though the computer may not have made it yet.
 	writes := r.service.ConfigWrites(place, key) + 1
 	r.Do(func(ctx context.Context) error {
-		if err := r.service.DeleteConfig(ctx, key); err != nil {
+		if err := r.service.DeleteConfigAt(ctx, place, key); err != nil {
 			return r.sayRefusal(err)
 		}
 		if value == "" {
@@ -371,20 +380,20 @@ func (r *Root) settingsResetConfig(key, value string) {
 			if unread == nil {
 				snack.Action = once("actionUndo")
 				snack.OnAction = func() {
-					r.Do(func(ctx context.Context) error {
+					r.service.DoUndo(func(ctx context.Context) error {
 						now, err := r.configAt(ctx, place, key)
 						if err != nil {
-							return r.unchecked(err)
+							return r.unchecked(subject, err)
 						}
 						if now != after || r.service.ConfigWrites(place, key) != writes {
-							r.sayNotUndone("undoChangedSince")
+							r.sayLeft(subject, once("undoChangedSince"))
 							return nil
 						}
-						return r.sayRefusal(r.service.PutConfigAt(ctx, place, key, value))
-					}, "")
+						return r.writeFailed(subject, r.service.PutConfigAt(ctx, place, key, value))
+					})
 				}
 			}
-			r.env.ShowSnackbar(snack)
+			r.offer(place, snack)
 		})
 		return nil
 	}, "")
@@ -422,6 +431,9 @@ func (r *Root) settingsStorageItem(
 	}
 	return kit.ListItemSpec{
 		ID: configStorageKey, Name: tr("configStorage"), Title: tr("configStorage"),
+		// The row pulses as the setting changes, which the move of the versions does at its end, and not as the folder that it shows is
+		// read (folder), which a row that is made with the setting would take for a change of its own.
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
 		SubtitleWidget: func(foreground func() kit.Color) {
 			ui.Column().Style(s.Gap(4)).Children(func() {
 				kit.Label(k, folder, kit.Type(kit.BodyMedium), foreground, kit.Monospace(), kit.Breakable(), kit.Selectable())
@@ -457,7 +469,8 @@ func (r *Root) settingsGithubItem(k kit.Ctx, now func() remote.ConfigEntry, read
 	}
 	item := kit.ListItemSpec{
 		ID: configGithubKey, Name: tr("configGithubBaseUrl"), Title: tr("configGithubBaseUrl"), Subtitle: subtitle, SubtitleLines: 3,
-		Wrap: true,
+		Parts: kit.PulsingParts(k, func() string { return now().Value }),
+		Wrap:  true,
 	}
 	if readOnly {
 		return item
@@ -477,12 +490,13 @@ func (r *Root) settingsGithubItem(k kit.Ctx, now func() remote.ConfigEntry, read
 // settingsAskGithub asks for the mirror of GitHub, which the preset fills in, says what a mirror can do, and saves it once
 // the person has confirmed it; an empty field goes back to github.com itself.
 func (r *Root) settingsAskGithub(current string) {
+	place := r.service.Place()
 	r.showDialog(r.env, "set-github", func(c kit.Ctx, close func()) kit.DialogSpec {
 		cs := c.Colors()
 		address, problem := ui.NewSignal(current), ui.NewSignal("")
 		call := newDialogCall()
 		call.close = close
-		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved")}) }
+		call.ok = func() { c.Env.ShowSnackbar(kit.Snack{Text: once("settingsSaved"), Where: r.onceLeft(place)}) }
 		submit := func() {
 			chosen := strings.TrimRight(strings.TrimSpace(address.Peek()), "/")
 			switch {

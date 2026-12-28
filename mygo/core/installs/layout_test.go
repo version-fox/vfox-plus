@@ -220,20 +220,7 @@ func TestTheProfilesFindFlutterWhereItsPluginLooks(t *testing.T) {
 		"flutter manual 3.3.10 /usr/local/flutter",
 		"flutter manual 0.9.4 " + h + "/develop/flutter",
 	})
-	// The cask of Homebrew keeps the SDK in share/flutter, with a link to it in its Caskroom, and older
-	// ones kept it in the Caskroom.
-	files = map[string]string{
-		"/opt/homebrew/share/flutter/bin/flutter":                    "x",
-		"/opt/homebrew/share/flutter/bin/cache/flutter.version.json": record("3.50.1"),
-		"/opt/homebrew/Caskroom/flutter/3.50.1/flutter":              "->../../../share/flutter",
-		"/usr/local/Caskroom/flutter/3.7.0/flutter/bin/flutter":      "x",
-		"/usr/local/Caskroom/flutter/3.7.0/flutter/version":          "3.7.0\n",
-	}
-	expect(t, find(t, "darwin", files, nil), []string{
-		"flutter homebrew 3.50.1 /opt/homebrew/share/flutter",
-		"flutter homebrew 3.7.0 /usr/local/Caskroom/flutter/3.7.0/flutter",
-	})
-	// On Linux the cask keeps it in share/flutter too.
+	// On Linux the cask keeps it in share/flutter, with a link to it in its Caskroom.
 	files = map[string]string{
 		"/home/linuxbrew/.linuxbrew/share/flutter/bin/flutter":                    "x",
 		"/home/linuxbrew/.linuxbrew/share/flutter/bin/cache/flutter.version.json": record("3.50.1"),
@@ -257,23 +244,17 @@ func TestTheProfilesFindFlutterWhereItsPluginLooks(t *testing.T) {
 		"/srv/brew/Caskroom/flutter/3.24.5/flutter/bin/flutter":                                     "x",
 		"/srv/brew/Caskroom/flutter/3.24.5/flutter/version":                                         "3.24.5\n",
 	}
-	for _, goos := range []string{"linux", "darwin"} {
-		want := []string{
-			"flutter homebrew 3.50.2 /srv/brew/share/flutter",
-			"flutter homebrew 3.24.5 /srv/brew/Caskroom/flutter/3.24.5/flutter",
-		}
-		if goos == "linux" {
-			want = append(want,
-				"flutter homebrew 3.29.0 /home/linuxbrew/.linuxbrew/Caskroom/flutter/3.29.0/flutter",
-				"flutter homebrew 3.27.4 "+h+"/.linuxbrew/Caskroom/flutter/3.27.4/flutter",
-			)
-		}
-		expect(t, find(t, goos, files, map[string]string{"HOMEBREW_PREFIX": "/srv/brew/"}), want)
+	want := []string{
+		"flutter homebrew 3.50.2 /srv/brew/share/flutter",
+		"flutter homebrew 3.24.5 /srv/brew/Caskroom/flutter/3.24.5/flutter",
+		"flutter homebrew 3.29.0 /home/linuxbrew/.linuxbrew/Caskroom/flutter/3.29.0/flutter",
+		"flutter homebrew 3.27.4 " + h + "/.linuxbrew/Caskroom/flutter/3.27.4/flutter",
 	}
+	expect(t, find(t, "linux", files, map[string]string{"HOMEBREW_PREFIX": "/srv/brew/"}), want)
 }
 
 // The Dart that Flutter brings, in a Flutter unpacked by hand and in that of the cask of Homebrew, which
-// keeps it in share/flutter on macOS and on Linux.
+// keeps it in share/flutter on Linux.
 func TestTheProfilesFindTheDartThatFlutterBrings(t *testing.T) {
 	const h = "/home/tester"
 	files := func(flutters map[string]string) map[string]string {
@@ -302,10 +283,6 @@ func TestTheProfilesFindTheDartThatFlutterBrings(t *testing.T) {
 		"dart flutter 3.9.4 /usr/local/flutter/bin/cache/dart-sdk",
 		"dart flutter 3.14.0 /home/linuxbrew/.linuxbrew/share/flutter/bin/cache/dart-sdk",
 		"dart flutter 3.13.5 "+h+"/.linuxbrew/share/flutter/bin/cache/dart-sdk",
-	)
-	dart("darwin", map[string]string{"/opt/homebrew/share/flutter": "3.14.0", "/usr/local/share/flutter": "3.13.5"},
-		"dart flutter 3.14.0 /opt/homebrew/share/flutter/bin/cache/dart-sdk",
-		"dart flutter 3.13.5 /usr/local/share/flutter/bin/cache/dart-sdk",
 	)
 }
 
@@ -339,17 +316,6 @@ func TestTheProfilesFindTheDartOfHomebrewsFormulae(t *testing.T) {
 		"dart homebrew 3.13.5 /home/linuxbrew/.linuxbrew/opt/dart/libexec",
 		"dart homebrew 3.14.2 /home/linuxbrew/.linuxbrew/opt/dart-sdk/libexec",
 	)
-	dart("darwin", map[string]string{
-		"/opt/homebrew/opt/dart":     "3.13.5",
-		"/opt/homebrew/opt/dart-sdk": "3.14.2",
-		"/usr/local/opt/dart":        "3.12.2",
-		"/usr/local/opt/dart-sdk":    "3.11.6",
-	},
-		"dart homebrew 3.11.6 /usr/local/opt/dart-sdk/libexec",
-		"dart homebrew 3.12.2 /usr/local/opt/dart/libexec",
-		"dart homebrew 3.13.5 /opt/homebrew/opt/dart/libexec",
-		"dart homebrew 3.14.2 /opt/homebrew/opt/dart-sdk/libexec",
-	)
 }
 
 // The kegs of the formulae of Homebrew in its Cellar, those that opt does not link too, and in the prefix that
@@ -364,8 +330,6 @@ func TestTheProfilesFindTheDartOfHomebrewsKegs(t *testing.T) {
 	}
 	keg("/home/linuxbrew/.linuxbrew/Cellar/dart/3.13.5", "3.13.5")
 	keg(h+"/.linuxbrew/Cellar/dart-sdk/3.12.2", "3.12.2")
-	keg("/opt/homebrew/Cellar/dart/3.11.6", "3.11.6")
-	keg("/usr/local/Cellar/dart-sdk/3.10.4", "3.10.4")
 	keg("/srv/brew/Cellar/dart/3.14.1", "3.14.1")
 	keg("/srv/brew/Cellar/dart-sdk/3.14.2_1", "3.14.2")
 	files["/srv/brew/opt/dart-sdk"] = "->../Cellar/dart-sdk/3.14.2_1"
@@ -390,43 +354,4 @@ func TestTheProfilesFindTheDartOfHomebrewsKegs(t *testing.T) {
 		"dart homebrew 3.13.5 /home/linuxbrew/.linuxbrew/Cellar/dart/3.13.5/libexec",
 		"dart homebrew 3.12.2 "+h+"/.linuxbrew/Cellar/dart-sdk/3.12.2/libexec",
 	)...)
-	dart("darwin", append(slices.Clone(custom),
-		"dart homebrew 3.11.6 /opt/homebrew/Cellar/dart/3.11.6/libexec",
-		"dart homebrew 3.10.4 /usr/local/Cellar/dart-sdk/3.10.4/libexec",
-	)...)
-}
-
-func TestTheProfilesFindTheSDKsOfMacOS(t *testing.T) {
-	const h = "/home/tester"
-	files := map[string]string{
-		"/opt/homebrew/Cellar/openjdk@17/17.0.13/libexec/openjdk.jdk/Contents/Home/bin/java": "x",
-		"/opt/homebrew/Cellar/openjdk@17/17.0.13/libexec/openjdk.jdk/Contents/Home/release":  "JAVA_VERSION=\"17.0.13\"\n",
-		"/opt/homebrew/opt/openjdk@17":                                                     "->../Cellar/openjdk@17/17.0.13",
-		"/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/bin/java":          "x",
-		"/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home/release":           "JAVA_VERSION=\"21.0.5\"\n",
-		h + "/Library/Application Support/fnm/node-versions/v22.0.0/installation/bin/node": "x",
-		"/opt/homebrew/Cellar/node@20/20.18.1_1/bin/node":                                  "x",
-		"/opt/homebrew/Cellar/go/1.23.4/libexec/bin/go":                                    "x",
-		"/Applications/CMake.app/Contents/bin/cmake":                                       "x",
-		"/Applications/CMake.app/Contents/share/cmake-3.31/x":                              "",
-		h + "/dev/go/bin/go":                                           "x",
-		h + "/dev/go/VERSION":                                          "go1.20.14",
-		"/usr/local/gradle/gradle-9.9.2/bin/gradle":                    "x",
-		"/usr/local/gradle/gradle-9.9.2/lib/gradle-launcher-9.9.2.jar": "",
-		"/opt/local/share/java/gradle/bin/gradle":                      "x",
-		"/opt/local/share/java/gradle/lib/gradle-launcher-9.9.3.jar":   "",
-		"/opt/homebrew/Cellar/gradle/9.9.1/libexec/bin/gradle":         "x",
-	}
-	expect(t, find(t, "darwin", files, map[string]string{"GOENV_ROOT": h + "/none"}), []string{
-		// Homebrew keeps the path in opt as it upgrades.
-		"java homebrew 17.0.13 /opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home -> /opt/homebrew/Cellar/openjdk@17/17.0.13/libexec/openjdk.jdk/Contents/Home",
-		"java installer 21.0.5 /Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home",
-		"nodejs fnm 22.0.0 " + h + "/Library/Application Support/fnm/node-versions/v22.0.0/installation",
-		"nodejs homebrew 20.18.1 /opt/homebrew/Cellar/node@20/20.18.1_1",
-		"golang homebrew 1.23.4 /opt/homebrew/Cellar/go/1.23.4/libexec",
-		"cmake kitware 3.31 /Applications/CMake.app/Contents",
-		"gradle manual 9.9.2 /usr/local/gradle/gradle-9.9.2",
-		"gradle macports 9.9.3 /opt/local/share/java/gradle",
-		"gradle homebrew 9.9.1 /opt/homebrew/Cellar/gradle/9.9.1/libexec",
-	})
 }

@@ -57,6 +57,16 @@ func limitProcessors() {
 	}
 }
 
+// withReleaseCheck is the options of the host with the way that the application asks for the newest release: what asks for it
+// (checkRelease) and whether the servers keep nothing of what it answered (checkReleaseEveryTime). One function sets both, so that
+// the address of a scenario, which changes what it serves between two questions, is never given a server that answers a page with
+// what an earlier one was told, and GitHub is never given a question for every request.
+func withReleaseCheck(options pair.HostOptions, environment map[string]string) pair.HostOptions {
+	options.CheckRelease = checkRelease(environment)
+	options.CheckReleaseEveryTime = checkReleaseEveryTime(environment)
+	return options
+}
+
 func main() {
 	if env.SSHAskpassMode() {
 		os.Exit(env.RunSSHAskpass())
@@ -100,7 +110,7 @@ func main() {
 	// application serves them for as long as it runs. The settings are loaded before
 	// it starts, so that it starts as they say.
 	workspace.Settings.Load()
-	web := pair.NewHost(workspace, pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit})
+	web := pair.NewHost(workspace, withReleaseCheck(pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit, Version: ui.Version}, environment))
 	application, err := ui.New(ui.Options{Workspace: workspace, Environment: environment, Web: web, SSHAuth: sshAuth})
 	if err != nil {
 		log.Fatal(err)

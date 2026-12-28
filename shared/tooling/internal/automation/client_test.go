@@ -19,6 +19,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -176,6 +179,60 @@ func TestCallReportsAClosedConnection(t *testing.T) {
 	}
 	if err := client.Call("tree", nil, nil); err == nil || !strings.HasPrefix(err.Error(), "tree: ") {
 		t.Fatalf("got %v, want the method with the failure", err)
+	}
+}
+
+func TestGoneTellsTheEndOfTheApplicationFromWhatItAnswers(t *testing.T) {
+	// An application that takes the request and ends, so that the connection closes with no answer.
+	path := socketPath(t)
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	go func() {
+		if conn, err := listener.Accept(); err == nil {
+			_, _ = bufio.NewReader(conn).ReadBytes('\n')
+			_ = conn.Close()
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client, err := Dial(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Act("1", Press, ""); !errors.Is(err, io.EOF) || !Gone(err) {
+		t.Fatalf("a connection that closed before the answer: got %v (Gone %v), want the end of the file, and gone", err, Gone(err))
+	}
+	// What is written to a connection that is closed from here is gone as well, on every system that names it differently.
+	_ = client.Close()
+	if err := client.Act("1", Press, ""); !Gone(err) {
+		t.Fatalf("a connection that was closed: got %v, want it gone", err)
+	}
+
+	for name, err := range map[string]error{
+		"nothing":                       nil,
+		"a failure of the application":  fmt.Errorf("act: %w", &Error{Code: "failed", Message: "boom"}),
+		"a failure that says EOF":       fmt.Errorf("act: %w", &Error{Code: "failed", Message: "EOF"}),
+		"no element":                    &Error{Code: "no_element", Message: "no element 1"},
+		"an answer that is no JSON":     fmt.Errorf("act: the answer is no JSON: %w", errors.New("invalid character")),
+		"an answer for another request": errors.New("act: the answer is for request 2, not 1"),
+	} {
+		if Gone(err) {
+			t.Errorf("%s is no end of the connection", name)
+		}
+	}
+	for name, err := range map[string]error{
+		"the end of the file":             fmt.Errorf("act: %w", io.EOF),
+		"the end of the file in a line":   fmt.Errorf("act: %w", io.ErrUnexpectedEOF),
+		"a reset of the connection":       fmt.Errorf("act: %w", &net.OpError{Op: "read", Net: "unix", Err: errors.New("connection reset by peer")}),
+		"a pipe that broke":               fmt.Errorf("act: %w", &net.OpError{Op: "write", Net: "unix", Err: errors.New("broken pipe")}),
+		"a reset that windows words with": fmt.Errorf("act: %w", &net.OpError{Op: "wsarecv", Net: "unix", Err: errors.New("An existing connection was forcibly closed by the remote host.")}),
+	} {
+		if !Gone(err) {
+			t.Errorf("%s is the end of the connection", name)
+		}
 	}
 }
 

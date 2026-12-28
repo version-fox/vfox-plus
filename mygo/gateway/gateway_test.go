@@ -280,6 +280,12 @@ func TestABrowserThatIsPairedPairsAnotherWithALink(t *testing.T) {
 	if status != http.StatusOK || json.Unmarshal([]byte(body), &minted) != nil || !strings.HasPrefix(minted.URL, server.URL+pairingPath) {
 		t.Errorf("/api/token = %d %s", status, body)
 	}
+	// The link that it gives is one-time, and no cache keeps it.
+	token := first.send(http.MethodGet, "/api/token", nil, nil)
+	_ = token.Body.Close()
+	if got := token.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("/api/token has Cache-Control %q, want no-store", got)
+	}
 	if response := first.send(http.MethodPost, "/api/token", nil, nil); response.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST /api/token answers %d, want 405", response.StatusCode)
 	}

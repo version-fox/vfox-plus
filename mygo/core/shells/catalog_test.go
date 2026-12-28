@@ -208,18 +208,6 @@ func TestLinuxAndMacOSAreOfferedWhatTheyLack(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 
-	// Homebrew installs them on macOS, which needs no os-release; a shell that is
-	// there is not offered.
-	mac := newUnix("darwin")
-	for _, program := range []string{"/usr/bin/fish", "/usr/local/bin/nu", "/usr/local/bin/pwsh"} {
-		mac.disk.remove(program)
-	}
-	mac.disk.set("/etc/os-release", "ID=ubuntu\n")
-	wantOffers(t, detection(t, mac.machine).Available,
-		offer(shells.OfferFish, "fish", fishPage, "brew install fish"),
-		offer(shells.OfferPowerShell, "PowerShell", powerShellPage, "brew install powershell"),
-		offer(shells.OfferNushell, "Nushell", nushellPage, "brew install nushell", atLeast("0.106.0")),
-	)
 }
 
 // The script of another machine says its system: the number of the user, and its

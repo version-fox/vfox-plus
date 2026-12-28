@@ -16,7 +16,7 @@
 # coverage gates), the real vfox in development containers of Docker, in a
 # distribution of WSL and on hosts over SSH, sign-ins with the ssh of each
 # system and with one older than 8.4, the activation of vfox in each shell
-# on Linux, macOS and Windows, the end-to-end scenarios that drive the built
+# on Linux and Windows, the end-to-end scenarios that drive the built
 # application (against captured output and against the real vfox, and its icon in
 # the tray against a stand-in for the host of the tray icons on Linux, against
 # the GNOME Shell of Ubuntu in a container, and against the taskbar on Windows),
@@ -25,13 +25,13 @@
 # against the application and the gateway (its flows, and the census of its pages held to the budgets of the design
 # system), the Linux packages and the
 # Windows MSIX bundle, and the census of the screens of the desktop in the text
-# engine of each platform (Linux, Windows on x64 and on ARM, macOS).
+# engine of each platform (Linux, Windows on x64 and on ARM).
 # shared/tooling/internal/runtask runs the same steps locally, in the sandbox, and a test of it
 # (TestTheTasksRunWhatTheJobsOfCIRun) fails when the jobs and the tasks run different commands.
 #
 # The jobs run at once, and a job waits for another only for what that one makes: the jobs that run the application on Windows and
 # install its package there, for the builds of the job windows-builds, which takes a few minutes. A run takes as long as the longest
-# of them, and GitHub gives a public repository 20 jobs at a time and five of macOS, so the number of jobs and their minutes count as
+# of them, and GitHub gives a public repository 20 jobs at a time, so the number of jobs and their minutes count as
 # much as their length: the census of the screens, which is most of them, is taken in full by a push to main, by the run of every
 # night and by a run started by hand, and by a pull request that changes what draws the screens of the desktop in a reduced set
 # (the job changes says which). The census of the screens of Linux is the job screens, which every run takes.
@@ -119,6 +119,12 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: mygo/web/package-lock.json
+      - name: Prepare the embedded assets
+        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below. It comes before the tests of
+        # the web interface: those that hold the icons that the pictures draw to the filled files of the set (picture-icons.test.ts) read
+        # the icons that it cuts (mygo/assets/icons); where `CI` is set they fail without them (needing.ts), and only a person's machine
+        # skips, which is no check.
+        uses: ./.github/actions/prepare-assets
       - name: Build and test the web interface
         # TypeScript and Vite, bundled into the single page that the gateway
         # embeds as mygo/gateway/webapp.html (no other requests, desktop and web
@@ -131,9 +137,6 @@ jobs:
           npm run build
       - name: The built page is committed
         run: git diff --exit-code -- mygo/gateway/webapp.html
-      - name: Prepare the embedded assets
-        # The icons, the translations and the licenses of the Go modules, and vfxtool for the steps below.
-        uses: ./.github/actions/prepare-assets
       - name: Verify the modules
         working-directory: mygo
         run: go mod verify
@@ -161,9 +164,14 @@ jobs:
     name: Test with the race detector
     # The unit tests of mygo with the coverage gates (shared/scripts/test-mygo.sh), with the race detector where code starts goroutines
     # and without it where none does: the tests of ui/picture alone took 17 of the 19 minutes of the run with it on everything, and
-    # have nothing for it to find. The census of the screens is taken by the job screens and by the job census, without it: the
-    # census does not need the race detector, which makes it three times slower. The tests of the tooling are those of the workflow
-    # repository. Forks do not run CI.
+    # have nothing for it to find. The tests that hold the time of a frame to a budget (the pictures, the pages and the controls of the
+    # desktop, the screens of the phone) skip under the detector and under the counters of the coverage, which slow down the code that
+    # their budgets are held to, and run a third time there without either, a package at a time: a budget is stretched for how much
+    # slower the runner is than the machine that it was set on, up to three times, and for the processors that it has fewer than the four
+    # that the application uses (a runner has four, so it is not stretched for them; one with more is timed with four, and on one the
+    # tests skip), and a frame that costs more than that is over it.
+    # The census of the screens is taken by the job screens and by the job census, without the detector: the census does not need it,
+    # which makes it three times slower. The tests of the tooling are those of the workflow repository. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     runs-on: ubuntu-26.04
     timeout-minutes: 60
@@ -440,6 +448,13 @@ jobs:
         # fonts that the desktops of Linux set their text in installed.
         working-directory: mygo
         run: go test ./ui -run TestTheScreensAreWithinTheBudgets -count=1
+      - name: Hold the motion to what a frame allocates
+        # The tests that a frame of the motion allocates nothing of its own (the pulse, the calm mark, the awake tiles, the parts of a
+        # task, the controls of the kit) skip under the race detector, which the job unit runs these packages with, as it changes what
+        # they count: they run here without it. Their counts do not depend on how fast the runner is, as the times of the frames do,
+        # which the job unit holds to budgets that stretch with the runner (shared/scripts/test-mygo.sh, docs/en/dev/memory.md#motion-and-memory).
+        working-directory: mygo
+        run: go test ./ui ./ui/pages ./ui/kit -run 'Allocate(s)?Nothing|KeepsNoBreath' -count=1
 
   wsl:
     name: Run vfox in WSL and from the installed package
@@ -744,14 +759,14 @@ jobs:
     # the service of the system (see mygo/core/env/ssh_signin_test.go). On Windows they sign in with the ssh of Git too,
     # which the application runs on a computer without the OpenSSH client of Windows, on one runner with the OpenSSH 8.1
     # of older computers of Windows, and the tests of the processes and the settings that only Windows has run as well. On Linux the job of the unit tests runs the sign-ins, with the race
-    # detector. Of Windows and of macOS the newest and the oldest that GitHub has, and the other architecture of each, as
+    # detector. Of Windows the newest and the oldest that GitHub has, and the other architecture of each, as
     # in the census. The tests of the lock of the tasks run on each of them as well: the lock is another system call on
     # each (flock(2), LockFileEx), and the job of the unit tests runs on Linux only. Forks do not run CI.
     if: github.repository == 'version-fox/vfox-plus'
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15, macos-15-intel, windows-2025-vs2026, windows-2022, windows-11-vs2026-arm]
+        os: [windows-2025-vs2026, windows-2022, windows-11-vs2026-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -818,69 +833,11 @@ jobs:
           go test -count=1 -v -run 'Lock|CompareDirectories|Beside' ./core/
           go test -count=1 -v -run 'Lock|ACancelledTask|TwoSettingsFolders|NothingIsMade|TheQuestionOfTheStorage' ./state/
 
-  ssh-macos:
-    name: Run vfox on a host of macOS over SSH
-    # A host of macOS: the OpenSSH server of the system, which the job starts on localhost with keys that it makes and
-    # which signs in the user of the runner, and the real vfox, which the application connects to, looks into, runs and
-    # cancels, as on the hosts of Linux (see mygo/core/env/ssh_integration_test.go). Forks do not run CI.
-    if: github.repository == 'version-fox/vfox-plus'
-    runs-on: macos-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Read the pinned versions
-        run: grep -hE '^[A-Z0-9_]+=' mygo/versions.env >> "$GITHUB_ENV"
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: mygo/go.mod
-          cache-dependency-path: mygo/go.sum
-      - name: Install vfox
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          archive="vfox_${VFOX_VERSION}_macos_aarch64"
-          gh release download "v$VFOX_VERSION" --repo version-fox/vfox --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
-          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
-          echo "$VFOX_MACOS_SHA256  $RUNNER_TEMP/$archive.tar.gz" | shasum -a 256 --check --strict -
-          mkdir -p "$RUNNER_TEMP/vfox"
-          tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP/vfox"
-          sudo mkdir -p /usr/local/bin
-          sudo install -m 755 "$(find "$RUNNER_TEMP/vfox" -type f -name vfox | head -n 1)" /usr/local/bin/vfox
-      - name: Start an SSH server on localhost
-        run: |
-          ssh="$RUNNER_TEMP/ssh"
-          mkdir -p "$ssh"
-          ssh-keygen -q -t ed25519 -N '' -f "$ssh/host_key"
-          ssh-keygen -q -t ed25519 -N '' -f "$ssh/key"
-          printf '[127.0.0.1]:2222 %s\n' "$(cut -d ' ' -f 1,2 "$ssh/host_key.pub")" > "$ssh/known_hosts"
-          cp "$ssh/key.pub" "$ssh/authorized_keys"
-          printf '%s\n' 'Port 2222' 'ListenAddress 127.0.0.1' "HostKey $ssh/host_key" "PidFile $ssh/sshd.pid" \
-            "AuthorizedKeysFile $ssh/authorized_keys" 'StrictModes no' 'UsePAM no' 'PasswordAuthentication no' \
-            'KbdInteractiveAuthentication no' 'Subsystem sftp internal-sftp' > "$ssh/sshd_config"
-          sudo /usr/sbin/sshd -f "$ssh/sshd_config" -E "$ssh/sshd.log"
-          for _ in $(seq 50); do
-            if ssh-keyscan -p 2222 127.0.0.1 > /dev/null 2>&1; then exit 0; fi
-            sleep 0.2
-          done
-          echo "the SSH server does not answer" >&2
-          exit 1
-      - name: Test the application with the host
-        working-directory: mygo
-        run: |
-          VFOX_PLUS_TEST_SSH_HOSTS="$(whoami)@127.0.0.1" VFOX_PLUS_TEST_SSH_PORT=2222 \
-            VFOX_PLUS_TEST_SSH_KEY="$RUNNER_TEMP/ssh/key" VFOX_PLUS_TEST_SSH_KNOWN_HOSTS="$RUNNER_TEMP/ssh/known_hosts" \
-            go test -run TestSSHHosts -count=1 -v ./core/env/
-      - name: Show what the SSH server said
-        if: failure()
-        run: sudo cat "$RUNNER_TEMP/ssh/sshd.log" || true
-
   activations:
     name: Activate vfox in each shell (${{ matrix.os }})
     # The activation that the application offers for each shell, carried out in that shell with the real vfox, after
     # which a new shell runs the global version of an SDK (see mygo/core/vfox/activation_integration_test.go): Bash,
-    # Zsh, fish, Nushell and PowerShell on Linux and macOS; PowerShell, Windows PowerShell, the Bash of Git and
+    # Zsh, fish, Nushell and PowerShell on Linux; PowerShell, Windows PowerShell, the Bash of Git and
     # Nushell on Windows. Clink takes a script that a person puts into it, which the test leaves out. The health
     # check of the application runs with the same vfox, as the application runs it, outside an activated shell. On
     # Windows the tests write to the environment of the user and to the PowerShell profile, which a runner may.
@@ -897,13 +854,6 @@ jobs:
             vfox-checksum: VFOX_SHA256
             nushell: x86_64-unknown-linux-gnu.tar.gz
             nushell-checksum: NUSHELL_LINUX_SHA256
-            shells: bash,zsh,fish,nushell,pwsh
-            found: bash,zsh,fish,nushell,pwsh
-          - os: macos-latest
-            vfox: macos_aarch64.tar.gz
-            vfox-checksum: VFOX_MACOS_SHA256
-            nushell: aarch64-apple-darwin.tar.gz
-            nushell-checksum: NUSHELL_MACOS_SHA256
             shells: bash,zsh,fish,nushell,pwsh
             found: bash,zsh,fish,nushell,pwsh
           - os: windows-2025-vs2026
@@ -931,11 +881,6 @@ jobs:
         uses: ./.github/actions/install-linux-packages
         with:
           packages: zsh fish
-      - name: Install fish
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install fish
       - name: Download vfox and Nushell
         shell: bash
         env:
@@ -947,9 +892,7 @@ jobs:
         run: |
           temp="$RUNNER_TEMP"
           if [ "$RUNNER_OS" = Windows ]; then temp="$(cygpath -u "$RUNNER_TEMP")"; fi
-          # macOS has shasum, which checks as sha256sum does, and no sha256sum.
           check=(sha256sum)
-          if [ "$RUNNER_OS" = macOS ]; then check=(shasum -a 256); fi
           # download REPOSITORY TAG ARCHIVE CHECKSUM DIRECTORY: the archive of a release, checked and unpacked.
           # The zip archives are those of Windows, unpacked by its own tar (bsdtar, which reads a zip): Git Bash has
           # no unzip since Git for Windows 2.56.1.2 (git-for-windows/git#6585).
@@ -1007,9 +950,6 @@ jobs:
           - os: ubuntu-26.04
             sdks: java,python
             managers: apt
-          - os: macos-latest
-            sdks: java,python
-            managers: Homebrew
           - os: windows-2025-vs2026
             sdks: cmake,dotnet,nodejs
             managers: winget
@@ -1242,10 +1182,17 @@ jobs:
         # program of the gateway, and drives the page in the headless Chrome of the runner, as a person does: it pairs on
         # the pages of the gateway, installs a version, answers an installation with the page of HTML of a proxy and reads
         # the error in the words of the page, and ends the session from another tab, after which the page has to go
-        # where it pairs again. Between the last two, it takes the census of the six pages of the navigation and of
-        # eight scenes in five windows (360x800, 412x915, 915x412, 740x360, 1280x800), in both languages and both colour
-        # schemes, and holds each of the 280 screens to the budgets of the design system. An error in the console of the
-        # browser fails it too. It keeps Chrome's sandbox, which the runner lets it have.
+        # where it pairs again. After the installation it drives what the pages got last, by the words and the labels
+        # that a person reads: the plan (from the registry and from the command palette), the notes of a newer release
+        # (shown as text, whatever markup they hold) and the settings where GitHub cannot be reached, the groups of
+        # projects (a group that is deleted comes back whole, in its place) and the backup (the preview of an import, and
+        # its undo). Before the groups it records, frame by frame, the sheets that change step and the rows that come and
+        # go: each has to be seen between its start and its end, to move one way, to overshoot by no more than its spring
+        # does and to stop; with reduced motion none of them is seen on its way. Between the last two steps, it takes
+        # the census of the seven pages and of thirteen scenes in five windows (360x800, 412x915, 915x412, 740x360,
+        # 1280x800), in both languages and both colour schemes, and holds each of the 400 screens to the budgets of the
+        # design system. An error in the console of the browser fails it too. It keeps Chrome's sandbox, which the
+        # runner lets it have.
         run: |
           go -C mygo build -o "$RUNNER_TEMP/vfox-plus-gateway" ./cmd/vfox-plus-gateway
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session -- \
@@ -1349,10 +1296,10 @@ jobs:
   changes:
     name: Choose the census of the screens
     # What a run takes of the census, which is most of the minutes of this workflow (about 220 of 300), on seven machines, and the
-    # minutes of macOS, of which GitHub gives a public repository five at a time, are what a run waits for:
+    # minutes of the Windows runners, of which GitHub gives a public repository a few at a time, are what a run waits for:
     #   - a push to main, the run of every night and a run started by hand take the full census (every machine, every group);
     #   - a pull request that changes what draws the screens of the desktop (the interface and its state, the data and the texts that
-    #     it shows, the toolkit) takes the reduced one: Linux, Windows and macOS, in the platform's fonts and in the widest that the
+    #     it shows, the toolkit) takes the reduced one: Linux and Windows, in the platform's fonts and in the widest that the
     #     machine has, which is where the text engines differ;
     #   - any other pull request takes none: the screens of Linux are taken by the job screens, every time.
     # The two sets are in .github/census-matrix.json, which a test of the sandbox (runtask) holds to the groups that it runs.
@@ -1391,20 +1338,19 @@ jobs:
   census:
     name: Take the census of the screens (${{ matrix.os }}, ${{ matrix.group }})
     # What holds text is as wide as the text, which a platform sets in its own engine and fonts (Pango on Linux,
-    # DirectWrite on Windows, Core Text on macOS), and a version of a platform has its own: each draws every screen and
+    # DirectWrite on Windows), and a version of a platform has its own: each draws every screen and
     # holds it to the budgets of the design system, in English and in Chinese, at every size of text that the sweep
     # names, in the widest fonts that the machine has, and in a text made wider than any font. The census of the newest
     # Ubuntu is the job screens;
     # here it takes the rest, with the fonts that the desktops of Linux set their text in installed, and the others
-    # take it all. Of Windows and of macOS the newest and the oldest that GitHub has are taken (windows-2022 is Windows
-    # Server 2022, macos-15 is macOS 15), and the other architecture of each: windows-11-vs2026-arm, and macos-15-intel.
+    # take it all. Of Windows the newest and the oldest that GitHub has are taken (windows-2022 is Windows Server 2022),
+    # and the other architecture of each: windows-11-vs2026-arm.
     #
     # The tests are four jobs on each machine, and five on Intel, not one: the screens (the census with the fonts of the system, and on
     # Intel the text made wider in a job of its own), the widest fonts, and the sweep of the sizes of text in two jobs, the windows of
     # 1280 dp, which take half of the sweep, and the others. A machine runs them at once, and a run of the census is as long as the
     # longest of them, not as long as their sum. The machines and the groups are in .github/census-matrix.json, longest first, so
-    # that the queue starts with them: on the macOS runners five jobs run at once, and the jobs of Intel, which take the longest,
-    # waited behind the others. A pull request takes a part of them (see the job changes).
+    # that the queue starts with them, the longest first. A pull request takes a part of them (see the job changes).
     # Forks do not run CI.
     needs: changes
     if: github.repository == 'version-fox/vfox-plus' && needs.changes.outputs.census != 'none'
@@ -1412,8 +1358,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
-    # The slowest of the machines, macOS 15 on Intel, took 44 minutes for all of the tests on the run at da7d186, before the sweep was
-    # split in two. The tests of a group have 65 minutes, and the job an hour and a quarter.
+    # The slowest of the machines took 44 minutes for all of the tests on the run at da7d186, before the sweep was split in two.
+    # The tests of a group have 65 minutes, and the job an hour and a quarter.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1438,7 +1384,6 @@ jobs:
         run: |
           uname -srm
           if [ "$RUNNER_OS" = Linux ]; then . /etc/os-release && echo "$PRETTY_NAME"; fi
-          if [ "$RUNNER_OS" = macOS ]; then sw_vers; fi
           if [ "$RUNNER_OS" = Windows ]; then cmd //c ver; fi
       - name: Prepare the embedded assets
         # The icons and the translations: the licenses of the modules are not what a census reads.
@@ -1470,7 +1415,9 @@ jobs:
           fi
       - name: Test the kit
         # The components measure the text and wrap by what they measure, whatever it is set in: what their tests hold is the
-        # same on every platform. It runs when the census did not pass, too, so that a run says both.
+        # same on every platform, but for what compares a label that rolls a number with the plain text of it, which holds only
+        # where the digits of the font are all as wide and is skipped where they are not (the fonts of Windows). It
+        # runs when the census did not pass, too, so that a run says both.
         if: ${{ !cancelled() && steps.prepare.conclusion == 'success' }}
         working-directory: mygo
         shell: bash

@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"slices"
 
+	"github.com/version-fox/vfox-plus/mygo/core/settings"
 	"github.com/version-fox/vfox-plus/mygo/state"
 )
 
@@ -57,7 +58,9 @@ type ProjectDTO struct {
 	Path string `json:"path"`
 	Name string `json:"name"`
 	// Source is added, or container for the project of a development container.
-	Source  string `json:"source"`
+	Source string `json:"source"`
+	// Group is the name of the group that holds the project, left out where it is in none.
+	Group   string `json:"group,omitempty"`
 	Loading bool   `json:"loading"`
 	Error   string `json:"error,omitempty"`
 	// File reports whether it has a .vfox.toml or a vfox.toml.
@@ -102,8 +105,12 @@ func projectsDTO(ctx context.Context, model *state.EnvModel, fresh bool) Project
 		await(ctx, allDone(loads))
 	}
 	dto := ProjectsDTO{Projects: []ProjectDTO{}, Suggestions: orEmpty(model.Projects.Suggestions())}
+	groups := model.Groups()
 	for i, ref := range refs {
 		one := ProjectDTO{Path: ref.Path, Name: ref.Name(), Source: string(ref.Source), Tools: []ProjectToolDTO{}}
+		if index := settings.GroupOf(groups, ref.Path); index >= 0 {
+			one.Group = groups[index].Name
+		}
 		switch {
 		case probing:
 			one.Loading = true

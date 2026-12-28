@@ -16,10 +16,12 @@
 
 // What the pictures of the installations on their way remember and share (mygo/ui/picture/activity.go). Every mode shows
 // the same: the installation that runs, or else the one that ended last, at the stage that vfox said it reached, with how
-// far its download has come and how many wait. What moves moves only while something runs, or for a moment after it
-// ended; with less motion nothing moves.
+// far its download has come and how many wait. What moves moves while the picture is awake (awake.ts,
+// docs/en/dev/design-system.md#awake-on-touch): as it is shown, while the pointer is over it or the keyboard touches it,
+// while something runs and for a tail after the last of that; with less motion nothing moves.
 
 import type { ActivityMode } from "./activity-view";
+import type { Pulse } from "./awake";
 import { front, shownParcel, station as stationOf, STATION, type Parcel, type Pipeline } from "./scene";
 import { SPRINGS, type Motions } from "./spring";
 
@@ -111,6 +113,17 @@ export function remember(memory: ActivityMemory, parcel: Parcel | null, now: num
   return next;
 }
 
+/**
+ * What the picture follows of the parcel that it shows, as one value (mygo/ui/picture/activity.go, `shownOf`): which task it is, the
+ * station that it is at, its status, what vfox said last and how far the download has come. It is empty where the picture shows none.
+ * What the picture shows has changed when this has, which is what touches its clock; the computer that says the same again, as it does
+ * where only another list of its own changed, changes nothing.
+ */
+export function followed(parcel: Parcel | null): string {
+  if (!parcel) return "";
+  return [parcel.task, stationOf(parcel), parcel.status, parcel.line ?? "", parcel.progress ?? -1].join("\u0001");
+}
+
 /** The milliseconds since `at`, an hour for what happened before: its motion is over. */
 export function elapsed(now: number, at: number | null): number {
   return at === null ? 3600_000 : now - at;
@@ -151,6 +164,25 @@ export interface ActivityFrame {
   /** Nothing moves with the time. */
   still: boolean;
   now: number;
+  /**
+   * What the clock of the picture says (awake.ts): how awake the picture is, from 0 at rest to 1 while it is touched or
+   * something runs; the clock of what moves by itself, in seconds, which advances as fast as the energy says and so slows
+   * to a stop as the picture settles; and whether the picture asks for another frame. What moves by itself, such as a wave,
+   * a wheel that turns or a boat that sways, moves by the phase and as far as the energy lets it:
+   * sin(phase · rate) · amplitude · energy, which comes to rest at its middle.
+   */
+  energy: number;
+  phase: number;
+  awake: boolean;
+}
+
+/**
+ * What the clock of a picture that has none says: the picture is awake while something runs, at full energy, with the clock
+ * of the browser (a wheel that stops with the installation), and not at all with less motion.
+ */
+function runningPulse(running: boolean, still: boolean, now: number): Pulse {
+  const on = running && !still;
+  return { energy: on ? 1 : 0, phase: on ? (now % 100000) / 1000 : 0, age: 0, awake: on, touched: on };
 }
 
 /** The frame of a picture of the installations at `now`, with its springs on their way. */
@@ -160,7 +192,7 @@ export function activityFrame<M extends ActivityMode>(
   memory: ActivityMemory,
   motions: Motions,
   now: number,
-  options: { text: number; still: boolean },
+  options: { text: number; still: boolean; pulse?: Pulse },
 ): ActivityFrame & { mode: M } {
   const parcel = shownParcel(pipeline);
   const station = parcel ? stationOf(parcel) : STATION.resolve;
@@ -171,6 +203,7 @@ export function activityFrame<M extends ActivityMode>(
   const flag = (on: boolean) => (on ? 1 : 0);
   const to = (key: string, value: number, spring: (typeof SPRINGS)[keyof typeof SPRINGS]) => motions.to(key, value, spring, now);
   const stages = Array.from({ length: STAGES }, (_, i) => i);
+  const pulse = options.pulse ?? runningPulse(running, options.still, now);
   return {
     mode,
     pipeline,
@@ -192,12 +225,19 @@ export function activityFrame<M extends ActivityMode>(
     ended: memory.ended,
     still: options.still,
     now,
+    energy: pulse.energy,
+    phase: pulse.phase,
+    awake: pulse.awake,
   };
 }
 
-/** Whether something moves with the time: what runs, and the motions that end by themselves. */
+/**
+ * Whether the picture asks for another frame: its clock is awake (what runs, what the pointer and the keyboard touch, and
+ * the tail after them), or a motion that ends by itself still goes on, such as the shake of a failure, the confetti of a
+ * success and the notes of the rhythm, each of which the event that started it touched the picture for.
+ */
 export function moves(f: ActivityFrame): boolean {
-  if (f.running) return true;
+  if (f.awake) return true;
   if (f.failed && elapsed(f.now, f.ended) < FAILED_TIME) return true;
   if (f.done && elapsed(f.now, f.ended) < DONE_TIME) return true;
   // A note of what vfox said last falls on to its line, even where nothing else moves, as after a cancel.

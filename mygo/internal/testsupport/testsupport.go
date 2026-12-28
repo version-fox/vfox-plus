@@ -280,8 +280,8 @@ func (r *FakeProcessRunner) OnDynamic(args string, respond func() core.ProcessOu
 	return r
 }
 
-// OnDirectory responds to `vfox <args>` with the result of respond for the directory that it runs in, such as
-// `vfox current` in a project.
+// OnDirectory responds to `vfox <args>`, run or started, with the result of respond for the directory that it runs in, such
+// as `vfox current` in a project, or a `vfox use --project` that respond writes the file of the project for.
 func (r *FakeProcessRunner) OnDirectory(args string, respond func(directory string) core.ProcessOutput) *FakeProcessRunner {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -482,9 +482,13 @@ func (r *FakeProcessRunner) Start(executable string, args []string, options core
 	if err := r.record(executable, args, options, true); err != nil {
 		return nil, err
 	}
+	joined := strings.Join(args, " ")
 	r.mu.Lock()
-	create := r.streams[strings.Join(args, " ")]
-	respond := r.responses[strings.Join(args, " ")]
+	create := r.streams[joined]
+	respond := r.responses[joined]
+	if inDirectory := r.inDirectory[joined]; inDirectory != nil {
+		respond = func() core.ProcessOutput { return inDirectory(options.WorkingDirectory) }
+	}
 	r.mu.Unlock()
 	var process *FakeRunningProcess
 	switch {

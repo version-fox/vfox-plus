@@ -21,16 +21,19 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import { api, fetchOk, messageOf, openExternal, type RegistryEntry } from "./api";
+import { countedText } from "./count-text";
 import { loadInventory, loadTasks, reloadRegistry } from "./data";
 import { notSending, sendRequest } from "./dialog-send";
-import { t } from "./i18n";
+import { t, tf } from "./i18n";
 import { openSheet } from "./overlay";
 import { update } from "./render";
 import { goUp, navigate } from "./router";
 import { scopedPath } from "./scope";
+import { openPlan, pickedPlugins, togglePick } from "./plan";
 import { installedSdk } from "./sdk-data";
 import { readOnly, state } from "./state";
 import { addingPlugin, runTask } from "./tasks";
+import { arrives, noteWork, stamped, workedRecently } from "./toolchain-motion";
 import { avatar, icon, named, pageHeader, sectionStatus, spinner, stateBlock } from "./ui";
 
 type Filter = "all" | "official" | "community";
@@ -69,6 +72,11 @@ export function matchingPlugins(plugins: RegistryEntry[], search: string, which:
 
 function card(plugin: RegistryEntry) {
   const source = shortSource(plugin.Homepage);
+  // The work ends before the plugin is listed as installed: the button that says so is stamped on where the progress was, soon after,
+  // and one that the card is made with is not (toolchain-motion.ts).
+  const work = "add:" + plugin.Name;
+  const adding = addingPlugin(plugin.Name);
+  if (adding) noteWork(work);
   return html`<div class="pcard" data-plugin=${plugin.Name}>
     <div class="lead">
       ${avatar(plugin.Name)}
@@ -84,11 +92,14 @@ function card(plugin: RegistryEntry) {
         ? html`<button type="button" class="iconbtn sm" data-home=${plugin.Homepage} aria-label=${named(t("homepage"), plugin.Name)} title=${t("homepage")}
             @click=${() => openExternal(plugin.Homepage)}>${icon("open-in-new", "sm")}</button>`
         : ""}
+      <button type="button" class="iconbtn sm" data-pick=${plugin.Name} aria-pressed=${pickedPlugins().includes(plugin.Name)}
+        aria-label=${named(t(pickedPlugins().includes(plugin.Name) ? "planUnpick" : "planPick"), plugin.Name)} title=${t(pickedPlugins().includes(plugin.Name) ? "planUnpick" : "planPick")}
+        @click=${() => togglePick(plugin.Name)}>${icon("checklist", "sm")}</button>
       <span class="grow"></span>
       ${installedSdk(plugin.Name)
-        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)}
+        ? html`<button type="button" class="btn tonal" data-open=${plugin.Name} aria-label=${named(t("added"), plugin.Name)} ${stamped(workedRecently(work))}
             @click=${() => navigate({ page: "toolchain", sdk: plugin.Name, download: false })}>${t("added")}</button>`
-        : addingPlugin(plugin.Name)
+        : adding
           ? spinner(plugin.Name, true)
           : readOnly()
             ? nothing
@@ -182,8 +193,21 @@ function cards() {
   const status = sectionStatus(section, () => void reloadRegistry());
   if (status) return status;
   const list = matchingPlugins(section!.value ?? [], query, filter);
-  if (!list.length) return stateBlock({ icon: "search-off", title: t("noPlugins") });
-  return html`<div class="grid-cards" id="pluginList">${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
+  if (!list.length) return stateBlock({
+      icon: "search-off",
+      title: t("noPlugins"),
+      // A plugin that the list lacks is added from its source: the way on from a search that found nothing.
+      actions: readOnly() ? undefined : html`<button type="button" class="btn tonal" id="noPluginsAdd" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`,
+    });
+  return html`<div class="grid-cards" id="pluginList" ${arrives("rise")}>${repeat(list, (p) => p.Name, (p) => card(p))}</div>`;
+}
+
+/**
+ * The label of the button that opens the plan: "Plan (3)" for the plugins that are picked, whose number rolls as the person picks and
+ * unpicks (count-text.ts), and "Plan" for none, which has no number to roll. The button is named by the whole label, as before.
+ */
+export function planLabel(picked: number) {
+  return countedText(picked ? tf("planOpenPicked", { count: picked }) : t("planOpen"), picked);
 }
 
 export function registryPage() {
@@ -199,6 +223,7 @@ export function registryPage() {
     actions: html`${refreshing
         ? spinner(t("refresh"), true)
         : html`<button type="button" class="iconbtn" id="regRefresh" aria-label=${t("refresh")} title=${t("refresh")} @click=${refresh}>${icon("refresh")}</button>`}
+      <button type="button" class="btn tonal" id="planBtn" @click=${openPlan}>${icon("checklist", "sm")}<span>${planLabel(pickedPlugins().length)}</span></button>
       ${readOnly() ? nothing : html`<button type="button" class="btn tonal" id="addPluginBtn" @click=${openAddFromSource}>${icon("add", "sm")}<span>${t("addFromSource")}</span></button>`}`,
   })}
   <div class="row searchrow">

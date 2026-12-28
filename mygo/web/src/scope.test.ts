@@ -47,6 +47,12 @@ describe("scopedPath", () => {
     expect(scopedPath("/api/system?refresh=true", "GET", box)).toBe(under + "/system?refresh=true");
     expect(scopedPath("/api/shells", "GET", LOCAL)).toBe("/api/shells");
   });
+  it("asks the groups of the environment that is shown, for the versions that they hold as for the others, as the undo of a change puts them back", () => {
+    for (const route of ["/api/groups", "/api/groups/use", "/api/groups/versions"]) {
+      expect(scopedPath(route, "PUT", LOCAL), route).toBe(route);
+      expect(scopedPath(route, "PUT", box), route).toBe(under + route.slice("/api".length));
+    }
+  });
   it("asks the notices of the environment that is shown", () => {
     expect(scopedPath("/api/notices", "GET", LOCAL)).toBe("/api/notices");
     expect(scopedPath("/api/notices", "GET", box)).toBe(under + "/notices");

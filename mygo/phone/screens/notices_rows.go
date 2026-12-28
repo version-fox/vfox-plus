@@ -99,6 +99,27 @@ func noticeLine(detail, when string) string {
 	return detail + " · " + when
 }
 
+// noticeTitleCount is the number that the title of a notice says where it says no more than that, and whether it does: the SDKs of the system that
+// vfox could manage, and the global versions that are not installed, are told by their count alone (pages.Title). The title of a project holds its
+// name too, which the number is found among by its value, and that of a finding is its own words: they roll nothing.
+func noticeTitleCount(n notice.Notice) (count int, rolls bool) {
+	switch n.Kind {
+	case notice.KindSystem:
+		return n.Found, true
+	case notice.KindMissing:
+		return len(n.Missing), true
+	}
+	return 0, false
+}
+
+// rollTitle has the title of the item of the notice n roll its number as the notice at gives it, where it says one: as the computer finds
+// another SDK, or one of the versions is installed, while the notice is watched.
+func rollTitle(item *kit.ListItemSpec, n notice.Notice, at func() notice.Notice) {
+	if _, rolls := noticeTitleCount(n); rolls {
+		item.TitleCount = func() int { count, _ := noticeTitleCount(at()); return count }
+	}
+}
+
 // overviewRow is the row of a notice that is new, on the overview: what it is about and the button that does what it is for, which is
 // under its text, and the button that marks it as read at its end. A press opens what it is about. at is the notice as it is now, which
 // what is made once follows; ids are those of the rows that are listed, for the focus.
@@ -117,6 +138,7 @@ func (r *Root) overviewRow(k kit.Ctx, n notice.Notice, by func(string) notice.No
 		OnClick:  func() { r.openNotice(env, at()) },
 		Trailing: func() { r.noticeButtons(k, n, at, true, ids, toHeader) },
 	}
+	rollTitle(&item, n, at)
 	if action := r.noticeAction(k, env, n, at, projects, readOnly); action != nil {
 		item.Subtitle = ""
 		item.SubtitleWidget = func(foreground func() kit.Color) {
@@ -246,7 +268,7 @@ func (t noticeTargets) opens(n notice.Notice) bool {
 // marks them as read, those that were read the one that makes them new again, and those that were put right none. A row says when it came as the
 // minute of now is, which follows the clock of the page.
 func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.State) (pages.Group, bool), by func(string) notice.Notice, now func() time.Time,
-	target noticeTargets, ids func() []string, fallback func() *focusHandle) {
+	target noticeTargets, ids func() []string, fallback func() *focusHandle, arrival *pages.Arrival) {
 	// A notice that moves from one group to another collapses out of the one and grows into the other, on a spring that draws no layer
 	// (kit.CollapseRows), and the rows after each follow.
 	kit.ListGroup(k, func() []kit.ListItemSpec {
@@ -254,7 +276,7 @@ func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.
 		at := now()
 		rows := make([]kit.ListItemSpec, 0, len(g.Notices))
 		for _, n := range g.Notices {
-			rows = append(rows, r.pageRow(k, n, at, by, target, ids, fallback))
+			rows = append(rows, r.pageRow(k, n, at, by, target, ids, fallback, arrival))
 		}
 		return rows
 	}, kit.CollapseRows())
@@ -262,7 +284,7 @@ func (r *Root) noticeGroupRows(k kit.Ctx, state notice.State, group func(notice.
 
 // pageRow is the row of a notice on the page of the notices.
 func (r *Root) pageRow(k kit.Ctx, n notice.Notice, now time.Time, by func(string) notice.Notice, target noticeTargets, ids func() []string,
-	fallback func() *focusHandle) kit.ListItemSpec {
+	fallback func() *focusHandle, arrival *pages.Arrival) kit.ListItemSpec {
 	id, env := n.ID, k.Env
 	at := func() notice.Notice { return by(id) }
 	item := kit.ListItemSpec{
@@ -271,7 +293,11 @@ func (r *Root) pageRow(k kit.Ctx, n notice.Notice, now time.Time, by func(string
 		Title:    pages.Title(tr, n),
 		Subtitle: noticeLine(pages.Detail(tr, n), pages.When(tr, now, n)),
 		Leading:  r.noticeLeading(k, at),
+		// The row comes in on its turn as the page is shown, once, as it is made, among the titles of the groups, which are of the same
+		// arrival (comesIn).
+		Parts: func() []kit.Part { return arrival.Rise(k, arrivalKey) },
 	}
+	rollTitle(&item, n, at)
 	if target.opens(n) {
 		item.OnClick = func() { r.openNotice(env, at()) }
 	}

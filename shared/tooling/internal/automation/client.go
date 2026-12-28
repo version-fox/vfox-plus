@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -49,6 +50,17 @@ func (e *Error) Error() string { return e.Code + ": " + e.Message }
 func IsCode(err error, code string) bool {
 	var failure *Error
 	return errors.As(err, &failure) && failure.Code == code
+}
+
+// Gone reports whether err says that the connection to the application is gone, and not that the application refused or failed what it
+// was asked: the application ended before it answered, or as it took the request, so that the connection closed (EOF), broke (a reset,
+// a broken pipe, whatever the system calls it) or was closed from here. What the application answers is an *Error, which is never gone,
+// whatever it says; and an answer that is no JSON, or is for another request, is no end of the connection either.
+func Gone(err error) bool {
+	var failure *Error
+	var broken *net.OpError
+	return err != nil && !errors.As(err, &failure) &&
+		(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &broken))
 }
 
 // maxAnswer is the longest answer a line may hold: a capture of a window is a

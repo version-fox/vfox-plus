@@ -96,8 +96,14 @@ func (a *App) storageItem(k kit.Ctx, model *state.EnvModel) kit.ListItemSpec {
 	case current.path == "":
 		subtitle = a.T("loading")
 	}
+	// The row pulses as the setting changes, which the move of the versions does at its end, and not as the folder that it shows is read
+	// (current): that is read after the row is made, and where the setting is not set it is read as vfox says where it puts the versions,
+	// which a row that is made with the setting would take for a change of its own. The setting is read again each time, since the spec is
+	// made anew with each value and its pulse is made once with the row.
+	setting := func() string { return a.mirror.env(model).config.Get().valueFor(keyStorage) }
 	item := kit.ListItemSpec{
-		ID: keyStorage, Title: a.T("configStorage"), Subtitle: subtitle, Leading: configLeading(k, "storage"),
+		ID: keyStorage, Title: a.T("configStorage"), Subtitle: subtitle,
+		Leading: kit.PulsingIcon(k, "storage", setting), Parts: kit.PulsingParts(k, setting),
 		Wrap: a.wideSettingsWrap(),
 		Trailing: func() {
 			mui.Show(func() bool { return a.pages.storage.Get().loading || a.moving(model) }, func() {
@@ -143,7 +149,7 @@ func (a *App) migrate(model *state.EnvModel, folder string, problem func(string)
 			problem(text)
 			return
 		}
-		a.notify(text)
+		a.notifyOf(model, text)
 	}
 	if model.Vfox.Availability() == state.VfoxOutdated {
 		say(a.T("environmentReadOnly"))

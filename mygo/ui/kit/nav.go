@@ -237,7 +237,7 @@ func railItem(k Ctx, r func() NavRailSpec, follows bool, index int, t *ui.Animat
 		return cs.OnSurfaceVariant
 	}
 	el.Children(func() {
-		navIcon(k, d, iconColor, fill.Get).Style(s.Position(s.Absolute),
+		navIcon(k, d, iconColor, fill.Get, selected).Style(s.Position(s.Absolute),
 			s.Left(func() float32 { ind := indicator(); return Lerp(ind.X+ind.W/2, ind.X+16+12, t.Get()) - 12 }),
 			s.Top(func() float32 { ind := indicator(); return ind.Y + ind.H/2 - 12 }))
 		ui.Show(func() bool { return 1-t.Get()*2 > 0 }, func() {
@@ -349,11 +349,13 @@ func navSwitcher(k Ctx, sw func() NavSwitcher, t *ui.Animated, width func() floa
 	surface := func(box ui.Element) ui.Element {
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			th := env.theme.Peek()
+			ink := cs.OnSurface.In(th)
 			fillRRect(p, r, Uniform(CornerLarge), cs.SurfaceContainerHighest.In(th))
-			fillRRect(p, r, Uniform(CornerLarge), cs.OnSurface.In(th).Alpha(layer.Peek()))
-			if el.FocusVisible() {
-				strokeRRect(p, ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, Uniform(CornerLarge), 3, cs.Secondary.In(th))
-			}
+			fillRRect(p, r, Uniform(CornerLarge), ink.Alpha(layer.Peek()))
+			// The light, the ripple and the ring are those of the surface, though the pointer is kept in the box of the switcher.
+			in.drawGlow(p, el.LayoutBounds(), r, Uniform(CornerLarge), ink, layer.Peek(), th)
+			in.drawRipple(p, el.LayoutBounds(), r, Uniform(CornerLarge), ink, th)
+			in.drawRing(p, r, Uniform(CornerLarge), th.Colors.Secondary, th)
 		})
 		ui.Effect(func() {
 			layer.Get()
@@ -433,34 +435,36 @@ func healthMark(k Ctx, health func() Health) ui.Element {
 	})
 }
 
-// navIcon is the icon of a destination, a 24 dp box with the badge at its top
-// end.
-func navIcon(k Ctx, d func() NavDestination, col func() Color, fill func() float32) ui.Element {
+// navIcon is the icon of a destination, a 24 dp box with the badge at its top end. The icon bounces as the destination becomes
+// selected (iconBounce), and the badge, which is not part of the icon, does not: it pops in and out as its count comes and goes, and
+// rolls as it changes (badgeLife).
+func navIcon(k Ctx, d func() NavDestination, col func() Color, fill func() float32, selected func() bool) ui.Element {
 	return ui.Box().Style(s.Width(24), s.Height(24), s.NoShrink(true)).Children(func() {
-		iconOf(k, func() string { return d().Icon }, 24, col, fill, never)
-		ui.Show(func() bool { return d().Badge > 0 }, func() {
-			badge(k, func() int { return d().Badge }).Style(s.Position(s.Absolute), s.Left(16), s.Top(-4))
+		bounce := iconBounce(k, selected)
+		iconOf(k, func() string { return d().Icon }, 24, col, fill, never).Style(ui.LivePose(func() s.Transform {
+			return s.Transform{Scale: bounce.Get()}
+		}))
+		count := func() int { return d().Badge }
+		life := newBadgeLife(k, count)
+		ui.Show(life.shown.Get, func() {
+			badge(k, life, life.count(count)).Style(s.Position(s.Absolute), s.Left(16), s.Top(-4))
 		})
 	})
 }
 
-// badge is the count at the top end of an icon.
-func badge(k Ctx, count func() int) ui.Element {
+// badge is the count at the top end of an icon: a pill of the error colour, which pops in and out on the fast spatial spring (life),
+// and the digits of the count over it, which roll as it changes (CounterCapped) and come and go with the pill. The count is as large
+// as the labels are read, and no larger, and the badge is as high as its line: a count of 22 dp was drawn in a badge of 16, as high as
+// the digit. The pill is the sibling of the digits and not their parent, since what is scaled is drawn again at its scale, and a
+// digit would make a font of each size that it passes through.
+func badge(k Ctx, life *badgeLife, count func() int) ui.Element {
 	cs := k.Colors()
-	label := func() string {
-		n := count()
-		if n > 999 {
-			return "999+"
-		}
-		return strconv.Itoa(n)
-	}
-	// The count is as large as the labels are read, and no larger, and the badge is as high as its line: a count of 22 dp was drawn in a
-	// badge of 16, as high as the digit.
 	height := func() float32 { return Type(LabelSmall).Line * max(min(k.TextScale(), barLabelMaxScale), 1) }
-	return ui.Row().Style(s.Height(height), s.MinWidth(height), s.PaddingX(4), s.Justify(s.Center),
-		s.Radius(func() float32 { return height() / 2 }), k.Background(cs.Error), s.NoShrink(true)).
+	return ui.Row().Style(s.Height(height), s.MinWidth(height), s.PaddingX(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
 		Children(func() {
-			Line(k, label, Type(LabelSmall), cs.OnError, ScaleCap(barLabelMaxScale)).Style(s.NoWrap(true))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0),
+				s.Radius(func() float32 { return height() / 2 }), k.Background(cs.Error), ui.LivePose(life.scale))
+			CounterCapped(k, count, Type(LabelSmall), cs.OnError, barLabelMaxScale, life.ink)
 		})
 }
 
@@ -475,14 +479,16 @@ func drawNavIndicator(k Ctx, el ui.Element, en *entry, rects func() (grown, indi
 		grown, _ := peek2(rects)
 		g := ui.Rect{X: r.X + grown.X, Y: r.Y + grown.Y, W: grown.W, H: grown.H}
 		radii := Uniform(g.H / 2)
+		ink := cs.OnSurface.In(th)
 		fillRRect(p, g, radii, cs.SecondaryContainer.In(th).Alpha(clamp01(selection.Peek())))
-		fillRRect(p, g, radii, cs.OnSurface.In(th).Alpha(layer.Peek()))
+		fillRRect(p, g, radii, ink.Alpha(layer.Peek()))
+		// The light under the pointer and the ripple of a press are the indicator's, not the room that the destination takes.
+		in.drawGlow(p, r, g, radii, ink, layer.Peek(), th)
+		in.drawRipple(p, r, g, radii, ink, th)
 	}, func(p *ui.Painter, r ui.Rect) {
-		if el.FocusVisible() {
-			_, ind := peek2(rects)
-			i := ui.Rect{X: r.X + ind.X - 2, Y: r.Y + ind.Y - 2, W: ind.W + 4, H: ind.H + 4}
-			strokeRRect(p, i, Uniform(i.H/2), 3, cs.Secondary.In(env.theme.Peek()))
-		}
+		th := env.theme.Peek()
+		_, ind := peek2(rects)
+		in.drawRing(p, ui.Rect{X: r.X + ind.X, Y: r.Y + ind.Y, W: ind.W, H: ind.H}, Uniform(ind.H/2), th.Colors.Secondary, th)
 	})
 	ui.Effect(func() {
 		rects()
@@ -594,18 +600,21 @@ func barItem(k Ctx, b func() NavBarSpec, follows bool, index int, labelScale fun
 	fill := k.Animate(func() float32 { return Flag(selected()) }, FastEffects)
 	layer := k.Animate(in.layer, FastEffects)
 	el.Style(s.Grow(1), s.Basis(0), s.Align(s.Start), s.Justify(s.Start)).FocusRing(false)
+	barIndicator := func(r ui.Rect) ui.Rect { return ui.Rect{X: r.X + (r.W-64)/2, Y: r.Y + barPadding, W: 64, H: 32} }
 	paints(k, el, en, func(p *ui.Painter, r ui.Rect) {
 		th := env.theme.Peek()
-		indicator := ui.Rect{X: r.X + (r.W-64)/2, Y: r.Y + barPadding, W: 64, H: 32}
-		grown := scaleRectX(indicator, 0.5+0.5*min(max(selection.Peek(), 0), 1.2))
+		grown := scaleRectX(barIndicator(r), 0.5+0.5*min(max(selection.Peek(), 0), 1.2))
 		radii := Uniform(grown.H / 2)
+		ink := cs.OnSurface.In(th)
 		fillRRect(p, grown, radii, cs.SecondaryContainer.In(th).Alpha(clamp01(selection.Peek())))
-		fillRRect(p, grown, radii, cs.OnSurface.In(th).Alpha(layer.Peek()))
-		if el.FocusVisible() {
-			ring := ui.Rect{X: indicator.X - 2, Y: indicator.Y - 2, W: indicator.W + 4, H: indicator.H + 4}
-			strokeRRect(p, ring, Uniform(ring.H/2), 3, cs.Secondary.In(th))
-		}
-	}, nil)
+		fillRRect(p, grown, radii, ink.Alpha(layer.Peek()))
+		in.drawGlow(p, r, grown, radii, ink, layer.Peek(), th)
+		in.drawRipple(p, r, grown, radii, ink, th)
+	}, func(p *ui.Painter, r ui.Rect) {
+		th := env.theme.Peek()
+		indicator := barIndicator(r)
+		in.drawRing(p, indicator, Uniform(indicator.H/2), th.Colors.Secondary, th)
+	})
 	ui.Effect(func() {
 		selection.Get()
 		layer.Get()
@@ -627,7 +636,7 @@ func barItem(k Ctx, b func() NavBarSpec, follows bool, index int, labelScale fun
 	el.Children(func() {
 		// The icon is centred in the indicator, and the label has the room of the bar below it.
 		ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(barPadding+4, 0, barPadding, 0), s.Gap(8)).Children(func() {
-			navIcon(k, d, iconColor, fill.Get)
+			navIcon(k, d, iconColor, fill.Get, selected)
 			Line(k, func() string { return d().Label }, Type(LabelMedium), labelColor, Centered(), scaleCapOf(labelScale),
 				weightOf(func() int { return navWeight(selected()) })).Style(s.MaxWidth(100))
 		})

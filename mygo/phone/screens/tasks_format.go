@@ -73,9 +73,29 @@ func taskTitleBy(say sayer, task remote.Task) string {
 		return say("taskAliasUnset", "alias", task.Alias, "subject", subject)
 	}
 	if key, ok := taskTitleKeys[task.Operation]; ok {
+		// "Use globally" says where the use acts: a use in a project, or one that acts elsewhere, is named as the desktop names every use.
+		if task.Operation == remote.OperationUse && !actsForTheUser(task) {
+			key = "taskUse"
+		}
 		return strings.TrimSpace(say(key, "subject", subject))
 	}
 	return strings.TrimSpace(upperFirst(task.Operation) + " " + subject)
+}
+
+// actsForTheUser tells whether the use of a task is the user's own, the global version, which "Use globally" may say of it. A use that
+// works in the folder of a project (Path, which asks no link of vfox where Unlink says so) is not, and neither is one whose command line
+// says another scope than `--global` (`vfox use --global|--project <name>@<version>`, which is what the computer reads of a use for the
+// picture of the overview): a computer with an older vfox+ leaves the folder out of a task, and its command line says the scope all the
+// same. A task that says nothing of a scope has nothing against it, as the tasks of the fakes of the tests are.
+func actsForTheUser(task remote.Task) bool {
+	if task.Path != "" || task.Unlink {
+		return false
+	}
+	words := strings.Fields(task.CommandLine)
+	if i := slices.Index(words, "use"); i >= 0 && i+1 < len(words) && strings.HasPrefix(words[i+1], "-") {
+		return words[i+1] == "--global"
+	}
+	return true
 }
 
 // upperFirst capitalises the first letter of s, as the web does with the names of

@@ -72,6 +72,11 @@ type Node struct {
 	// Heading says that a text is the title of a group or of a card: it is copy, and the census counts it where it says that a text is
 	// cut, whatever its size, where a name that a title of a row may be is not.
 	Heading bool
+	// Counted is the number, as it is written (`1,234`), that a text rolls as it changes: the label of a button or a chip that says a count
+	// (ButtonSpec.Count, ChipSpec.Count) and the title of an item or of a group that does (ListItemSpec.TitleCount, TitleCount) are one text that
+	// has a counter in it, and the digits of the counter are no text of their own, so that the census reads the label whole, as it reads a label
+	// that says no number. This tells the number that the counter shows now, and is "" for a text that rolls nothing, a plain label among them.
+	Counted string
 	// Choice says that the widget is one of the alternatives of a group, a
 	// segment of a button group or a filter chip, and not an action of its own.
 	Choice bool
@@ -148,6 +153,7 @@ type entry struct {
 // liveNode are the parts of a node that change, which a snapshot reads.
 type liveNode struct {
 	name, text        func() string
+	counted           func() string
 	enabled, selected func() bool
 	color             func() s.Color
 	position          func() Position
@@ -357,6 +363,9 @@ func (en *entry) read() *Node {
 	}
 	if live.text != nil {
 		n.Text = ui.Untrack(live.text)
+	}
+	if live.counted != nil {
+		n.Counted = ui.Untrack(live.counted)
 	}
 	if live.enabled != nil {
 		n.Enabled = ui.Untrack(live.enabled)

@@ -36,7 +36,7 @@ func TestScreenReadersAreToldWhatIsFoldedOpen(t *testing.T) {
 		{scene: "notices-page-resolved", button: "Resolved · 2"},
 		{scene: "install-vfox-more", button: "More ways, which need an administrator"},
 		{scene: "ssh-failure-details", button: "Details"},
-		{scene: "task-output", row: "Install maven@3.9.16", button: "Show output", opened: "Hide output"},
+		{scene: "task-output", row: "Install maven@3.9.16", button: "Show output Install maven@3.9.16", opened: "Hide output Install maven@3.9.16"},
 	} {
 		t.Run(fold.scene, func(t *testing.T) {
 			i := slices.IndexFunc(censusScenes, func(s censusScene) bool { return s.name == fold.scene })

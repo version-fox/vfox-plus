@@ -21,6 +21,7 @@ import { html, nothing } from "lit-html";
 import { live } from "lit-html/directives/live.js";
 import { repeat } from "lit-html/directives/repeat.js";
 import type { InstalledSdk } from "./api";
+import { countedText } from "./count-text";
 import { refreshAll, reloadInstalled } from "./data";
 import { reconcileDoctor } from "./findings";
 import { t, tf, tn } from "./i18n";
@@ -33,6 +34,7 @@ import { detailView } from "./sdk-detail";
 import { readOnly, state } from "./state";
 import { reconcileSystem } from "./system";
 import { isActive, runTask } from "./tasks";
+import { arrives } from "./toolchain-motion";
 import { growFrom } from "./transition";
 import { avatar, icon, pageHeader, sectionStatus, spinner, stateBlock, tag, warningTag } from "./ui";
 import { withPendingGlobal } from "./version-model";
@@ -93,13 +95,14 @@ function openSdk(name: string, event: Event): void {
 
 function row(installed: InstalledSdk, shown: string | null) {
   const sdk = withPendingGlobal(installed, state.tasks, state.environment);
+  const versions = sdk.Versions?.length ?? 0;
   // The version in use goes under the count, not beside the name: the list is narrow, and the
-  // names of Java and Flutter versions (21.0.12.1+1-tem, 3.47.7-x64) are long.
+  // names of Java and Flutter versions (21.0.12.1+1-tem, 3.47.7-x64) are long. The count rolls where a version comes or goes.
   return html`<button type="button" class="item" data-container data-sdk=${sdk.Name} aria-current=${shown === sdk.Name} @click=${(event: Event) => openSdk(sdk.Name, event)}>
     ${avatar(sdk.Name)}
     <span class="grow">
       <b><code>${sdk.Name}</code></b>
-      <span class="muted t-body">${tn("oneVersion", "nVersions", sdk.Versions?.length ?? 0)}</span>
+      <span class="muted t-body">${countedText(tn("oneVersion", "nVersions", versions), versions)}</span>
       ${sdk.HasCurrent || sdk.Missing
         ? html`<span class="tags">${sdk.HasCurrent ? tag(sdk.Current, true) : nothing}${sdk.Missing ? warningTag(tf("sdkMissingTag", { version: sdk.Missing })) : nothing}</span>`
         : nothing}
@@ -131,7 +134,7 @@ function list(shown: string | null) {
         }}>
     </div>
     ${rows.length
-      ? html`<div class="list" id="sdkList">${repeat(rows, (sdk) => sdk.Name, (sdk) => row(sdk, shown))}</div>`
+      ? html`<div class="list" id="sdkList" ${arrives("rise")}>${repeat(rows, (sdk) => sdk.Name, (sdk) => row(sdk, shown))}</div>`
       : html`<div id="sdkList">${stateBlock({ icon: "search-off", title: t("noSdkMatch") })}</div>`}`;
 }
 

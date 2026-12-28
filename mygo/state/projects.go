@@ -23,8 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -55,13 +53,10 @@ type ProjectRef struct {
 }
 
 // Name is the last element of the folder of the project.
-func (r ProjectRef) Name() string {
-	trimmed := strings.TrimRight(r.Path, `/\`)
-	if name := trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]; name != "" {
-		return name
-	}
-	return r.Path
-}
+func (r ProjectRef) Name() string { return core.FolderName(r.Path) }
+
+// NamesApart are the names that tell the projects in the folders apart, in the order of the folders (core.NamesApart).
+func NamesApart(paths []string) []string { return core.NamesApart(paths) }
 
 // ProjectTool is a version that a project asks for, and how vfox answers it.
 type ProjectTool struct {
@@ -79,6 +74,10 @@ type ProjectTool struct {
 	// .tool-versions, which vfox reads, and not from the .vfox.toml or vfox.toml of
 	// the project.
 	Legacy bool
+	// FromToolVersions reports that the version is that of the .tool-versions of a folder without a project file of vfox,
+	// which the application reads itself. vfox turns that file into a .vfox.toml when it writes in the folder, and reads it no
+	// more, so that a version that is taken out of the .vfox.toml does not come back from it (see replacedByUse).
+	FromToolVersions bool
 	// Plugin reports whether the plugin is added.
 	Plugin bool
 	// Candidates are the installed versions that a Required that vfox cannot use
@@ -108,6 +107,17 @@ func (t ProjectTool) Installable() bool {
 	return t.Missing() && len(t.Candidates) == 0 && t.Refusal() == ""
 }
 
+// replacedByUse reports whether a `vfox use --project` of the plugin takes the place of this version, so that the undo of the use has to put it back: that of
+// the project file, and that of a .tool-versions, which vfox turns into a .vfox.toml as it writes. A version of another version file, such as .nvmrc, is not one
+// that a use writes, and it is in effect again once the plugin is taken out of the .vfox.toml.
+func (t ProjectTool) replacedByUse() bool { return !t.Legacy || t.FromToolVersions }
+
+// comesBack reports whether a use of Required writes it as it stands, which is all that puts back what a project asked for, in its .vfox.toml or in its
+// .tool-versions: vfox writes the installed version that a name stands for (`22` as `22.21.0`, an alias as what it names, `latest` as what it finds), and
+// refuses a name that stands for none (such as `system` or `ref:…` where nothing installed is called that), so only the name of an installed version comes
+// back. That is also the name of a version that vfox puts in effect in the project: one that is written in part, as an alias, or that is not installed is not.
+func (t ProjectTool) comesBack() bool { return t.Current == t.Required }
+
 // Project is what vfox says of a project.
 type Project struct {
 	// Path is its folder in the environment.
@@ -133,8 +143,9 @@ func (p Project) Missing() int {
 // ErrNoDirectory reports that the folder of a project is not there.
 var ErrNoDirectory = errors.New("the folder is not there")
 
-// ErrNotAbsolute reports that a folder is not named by an absolute path.
-var ErrNotAbsolute = errors.New("a project folder needs an absolute path")
+// ErrNotAbsolute reports that a folder is not named by an absolute path: the error of settings.CleanFolder, which adding a
+// project and the import of the settings both clean a folder by.
+var ErrNotAbsolute = settings.ErrNotAbsolute
 
 // ProjectsController keeps the projects of one environment and what vfox says of
 // each. Its listeners are told when the list changes, and when what vfox says of
@@ -156,12 +167,14 @@ const (
 	forgottenFor = 10 * time.Minute
 )
 
-// forgottenProject is a project that was removed, when, and where it was in the
-// list of those that the person added.
+// forgottenProject is a project that was removed, when, where it was in the
+// list of those that the person added, and the group that it was in, by name,
+// empty for none.
 type forgottenProject struct {
 	folder string
 	at     time.Time
 	index  int
+	group  string
 }
 
 // now is the time of the clock of the workspace, which tests set: that of the wall clock, without the reading of the
@@ -192,27 +205,27 @@ func (c *ProjectsController) Forgotten(folder string) (string, bool) {
 	return c.forgotten[i].folder, true
 }
 
-// removedAt is where the project in folder was in the list, if it was removed
-// lately, which is where its removal is undone to.
-func (c *ProjectsController) removedAt(folder string) (int, bool) {
+// removedAt is where the project in folder was in the list, and the group that it
+// was in, if it was removed lately, which is where its removal is undone to.
+func (c *ProjectsController) removedAt(folder string) (index int, group string, removed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := c.now()
 	for _, f := range c.forgotten {
 		if f.folder == folder && now.Sub(f.at) <= forgottenFor {
-			return f.index, true
+			return f.index, f.group, true
 		}
 	}
-	return 0, false
+	return 0, "", false
 }
 
-// forget remembers that the project in folder, which was at index, was removed,
-// so that its removal can be undone.
-func (c *ProjectsController) forget(folder string, index int) {
+// forget remembers that the project in folder, which was at index and in the group
+// called group (empty for none), was removed, so that its removal can be undone.
+func (c *ProjectsController) forget(folder string, index int, group string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.forgotten = slices.DeleteFunc(c.forgotten, func(f forgottenProject) bool { return f.folder == folder })
-	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now(), index: index})
+	c.forgotten = append(c.forgotten, forgottenProject{folder: folder, at: c.now(), index: index, group: group})
 	if extra := len(c.forgotten) - maxForgotten; extra > 0 {
 		c.forgotten = slices.Clone(c.forgotten[extra:])
 	}
@@ -243,6 +256,9 @@ func (c *ProjectsController) List() []ProjectRef {
 	}
 	return list
 }
+
+// Groups are the groups of the projects.
+func (c *ProjectsController) Groups() []settings.ProjectGroup { return c.model.Groups() }
 
 // Suggestions are the folders of the projects of the development containers that
 // the machine of the environment created and that are not listed: those of the
@@ -291,7 +307,7 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	folder, err = cleanFolder(goos, folder)
+	folder, err = settings.CleanFolder(goos, folder)
 	if err != nil {
 		return "", err
 	}
@@ -302,9 +318,11 @@ func (c *ProjectsController) Find(folder string) (string, error) {
 }
 
 // Keep adds the folder that Find returned to the projects, unless it is one of
-// them.
+// them. The undo of a removal (a folder that was removed lately, whoever adds it
+// again) puts it back where it was in the list and in the group that it was in,
+// which may be gone since, and then it is in none.
 func (c *ProjectsController) Keep(folder string) {
-	index, undone := c.removedAt(folder)
+	index, group, undone := c.removedAt(folder)
 	c.remembered(folder)
 	if slices.ContainsFunc(c.List(), func(ref ProjectRef) bool { return ref.Path == folder }) {
 		return
@@ -320,26 +338,11 @@ func (c *ProjectsController) Keep(folder string) {
 		}
 		return current
 	})
+	if undone && group != "" {
+		// A group that was deleted since is no reason to refuse the project: it is back, in none.
+		_, _ = c.model.AddToGroup(group, folder)
+	}
 	c.NotifyListeners()
-}
-
-// cleanFolder is folder, an absolute path of a machine of goos, without what
-// does not matter in it.
-func cleanFolder(goos, folder string) (string, error) {
-	folder = strings.TrimSpace(folder)
-	if goos == "windows" {
-		// The drive of a path of Windows is no volume to the filepath of another
-		// system, where the application runs for a distribution.
-		drive := len(folder) > 2 && folder[1] == ':'
-		if filepath.VolumeName(folder) == "" && !strings.HasPrefix(folder, `\\`) && !drive {
-			return "", ErrNotAbsolute
-		}
-		return filepath.Clean(folder), nil
-	}
-	if !strings.HasPrefix(folder, "/") {
-		return "", ErrNotAbsolute
-	}
-	return path.Clean(folder), nil
 }
 
 // Remove forgets the project in folder that the user added; its files stay.
@@ -350,9 +353,10 @@ func (c *ProjectsController) Remove(folder string) {
 		current.Projects = slices.DeleteFunc(current.Projects, func(p string) bool { return p == folder })
 		return current
 	})
+	group := c.model.forgetInGroups(folder)
 	if added {
-		// What was removed may be put back for a while: the undo of a removal never asks.
-		c.forget(folder, index)
+		// What was removed may be put back for a while, in its place and in its group: the undo of a removal never asks.
+		c.forget(folder, index, group)
 	}
 	c.mu.Lock()
 	resource := c.resources[folder]
@@ -492,7 +496,10 @@ func (c *ProjectsController) read(ctx context.Context, folder string) (Project, 
 		project.Tools = append(project.Tools, tool(requirement, false))
 	}
 	for _, requirement := range legacy {
-		project.Tools = append(project.Tools, tool(requirement, true))
+		one := tool(requirement, true)
+		// legacy is what a .tool-versions asks for where there is one that names a tool, and else what vfox reports of other version files.
+		one.FromToolVersions = len(asdf) > 0
+		project.Tools = append(project.Tools, one)
 	}
 	return project, nil
 }

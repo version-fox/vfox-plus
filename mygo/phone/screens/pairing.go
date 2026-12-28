@@ -40,7 +40,26 @@ func (r *Root) pairingScreen(k kit.Ctx) {
 const (
 	pairMargin   = 16
 	pairEntryGap = 8
+	// pairGap is the space between the parts of the form.
+	pairGap = 16
 )
+
+// The places of what the form holds in the order that it comes in (kit.Stagger): the cards of the status and of the last computer
+// are the first two, and the others follow. The preview of the camera, which comes when it is asked for, has its own way in.
+const (
+	pairStatusIndex = iota
+	pairLastIndex
+	pairLeadIndex
+	pairFieldIndex
+	pairEntriesIndex
+	pairButtonsIndex
+)
+
+// pairItem is a part of the form in a box of its own, which comes in on its turn (kit.Stagger): where the theme or the system
+// asks for less motion it is in its place from the first frame. The box takes the width of the form, as what it holds did.
+func pairItem(k kit.Ctx, index int, content func()) ui.Element {
+	return kit.Stagger(k, ui.Column().Children(content), index)
+}
 
 // pairForm is the pairing: what the computer needs from the phone, the field of the
 // link, the ways to get a link, the camera's preview while it is on, the button that
@@ -51,27 +70,36 @@ func (r *Root) pairForm(k kit.Ctx) {
 	c := ui.Current()
 	ui.Column().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
-			ui.Column().Style(s.Padding(0, pairMargin, pairMargin, pairMargin), s.Gap(16)).Children(func() {
+			// What the form holds comes in one after another, the first ones of it (kit.Stagger): the cards of the status and of the
+			// last computer, which are there only where the phone must pair again, then the lead, the field, the ways to get a link
+			// and the buttons, each in a box of its own that rises into its place.
+			ui.Column().Style(s.Padding(0, pairMargin, pairMargin, pairMargin), s.Gap(pairGap)).Children(func() {
 				r.pairStatusCard(k, reading, c)
 				r.pairLastCard(k, reading, c)
-				kit.Label(k, msg("phonePairLead"), kit.Type(kit.BodyLarge), k.Colors().OnSurfaceVariant)
-				r.pairLinkField(k, reading)
-				r.pairEntries(k, reading, c)
+				pairItem(k, pairLeadIndex, func() {
+					kit.Label(k, msg("phonePairLead"), kit.Type(kit.BodyLarge), k.Colors().OnSurfaceVariant)
+				})
+				pairItem(k, pairFieldIndex, func() { r.pairLinkField(k, reading) })
+				reading.entries = pairItem(k, pairEntriesIndex, func() { r.pairEntries(k, reading, c) })
 				r.pairCameraPage(k, reading)
-				ui.Column().Style(s.Gap(8)).Children(func() {
-					r.pairLinkButton(k)
-					kit.Button(k, func() kit.ButtonSpec {
-						return kit.ButtonSpec{
-							ID:      "howToPair",
-							Kind:    kit.TextButton,
-							Label:   tr("phonePairHow"),
-							Icon:    "info",
-							OnClick: r.pairHowDialog,
-						}
+				pairItem(k, pairButtonsIndex, func() {
+					ui.Column().Style(s.Gap(8)).Children(func() {
+						r.pairLinkButton(k)
+						kit.Button(k, func() kit.ButtonSpec {
+							return kit.ButtonSpec{
+								ID:      "howToPair",
+								Kind:    kit.TextButton,
+								Label:   tr("phonePairHow"),
+								Icon:    "info",
+								OnClick: r.pairHowDialog,
+							}
+						})
 					})
 				})
 			})
 		})
+		// The code that was read flies over the form, from the preview of the camera to the field of the link.
+		r.pairFlightLayer(k, reading)
 	})
 }
 
@@ -81,7 +109,8 @@ func (r *Root) pairLinkField(k kit.Ctx, reading *pairReading) {
 	// The note of a read is of the text that the field held then: it goes as that text changes, typed, pasted, or filled by a
 	// picture or a deep link.
 	ui.Watch(r.linkText.Get, func(string, string) { reading.note.Set("") })
-	kit.TextField(k, func() kit.TextFieldSpec {
+	// The field is where the code that was read flies to (pairing_flight.go).
+	reading.field = kit.TextField(k, func() kit.TextFieldSpec {
 		message := pairLinkError(r.linkText.Get())
 		if note := reading.note.Get(); message == "" && note != "" {
 			message = tr(note)
@@ -148,17 +177,28 @@ func (r *Root) pairEntries(k kit.Ctx, reading *pairReading, c *ui.Context) {
 		if stacked {
 			ui.Column().Style(s.Gap(pairEntryGap)).Children(func() {
 				for i := range 3 {
-					kit.Button(k, entry(i))
+					reading.entry(i, kit.Button(k, entry(i)))
 				}
 			})
 			return
 		}
 		ui.Row().Style(s.Gap(pairEntryGap)).Children(func() {
 			for i := range 3 {
-				kit.Button(k, entry(i)).Style(s.Grow(1))
+				reading.entry(i, kit.Button(k, entry(i)).Style(s.Grow(1)))
 			}
 		})
 	})
+}
+
+// The places of the ways to get a link: the one that opens the camera is the second.
+const pairPhotoEntry = 1
+
+// entry keeps the button of the way to get a link at index that is made, as the preview of the camera opens out of the one of the
+// photo (pairOpening).
+func (p *pairReading) entry(index int, button ui.Element) {
+	if index == pairPhotoEntry {
+		p.photo = button
+	}
 }
 
 // pairStatus is what the card of the status of the computer says: the session that
@@ -197,11 +237,15 @@ func (r *Root) pairStatusCard(k kit.Ctx, reading *pairReading, c *ui.Context) {
 	ui.DynamicOn(status, func(status pairStatus) {
 		switch status.session {
 		case app.NeedsPairing:
-			pairCard(k, "pairNeeds", "warning", msg("phonePairNeedsTitle"), func() string { return pairNeedsText(status.unreadable) },
-				cs.SurfaceContainerHigh, cs.OnSurface, cs.OnSurfaceVariant, pairAgain)
+			pairItem(k, pairStatusIndex, func() {
+				pairCard(k, "pairNeeds", "warning", msg("phonePairNeedsTitle"), func() string { return pairNeedsText(status.unreadable) },
+					cs.SurfaceContainerHigh, cs.OnSurface, cs.OnSurfaceVariant, pairAgain)
+			})
 		case app.CertificateChanged:
-			pairCard(k, "pairCert", "certificate", msg("phonePairCertTitle"), func() string { return noticeText(app.KindCertificateChanged) },
-				cs.ErrorContainer, cs.OnErrorContainer, cs.OnErrorContainer, pairAgain)
+			pairItem(k, pairStatusIndex, func() {
+				pairCard(k, "pairCert", "certificate", msg("phonePairCertTitle"), func() string { return noticeText(app.KindCertificateChanged) },
+					cs.ErrorContainer, cs.OnErrorContainer, cs.OnErrorContainer, pairAgain)
+			})
 		}
 	})
 }
@@ -231,35 +275,49 @@ func (r *Root) pairLastCard(k kit.Ctx, reading *pairReading, c *ui.Context) {
 	}
 	ui.Show(shown, func() {
 		cs := k.Colors()
-		kit.Card(k, func() kit.CardSpec {
-			return kit.CardSpec{
-				ID:      "lastComputer",
-				Color:   cs.SurfaceContainerHigh,
-				Radius:  16,
-				Content: cs.OnSurface,
-				Name:    tr("phonePairLastComputer"),
-				Children: func() {
-					ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
-						kit.Label(k, msg("phonePairLastComputer"), kit.Type(kit.TitleMedium), cs.OnSurface)
-						kit.Label(k, base, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable())
-						kit.Button(k, func() kit.ButtonSpec {
-							return kit.ButtonSpec{
-								ID:    "reconnect",
-								Kind:  kit.TonalButton,
-								Label: tr("phoneConnect"),
-								Icon:  "link",
-								OnClick: func() {
-									if key := r.pairPasteClipboard(c); key != "" {
-										reading.note.Set(key)
-										return
+		pairItem(k, pairLastIndex, func() {
+			// A long press on the card copies the address, and the card takes the shape of a held one while the finger is down.
+			r.holdToCopy(k, kit.Card(k, func() kit.CardSpec {
+				return kit.CardSpec{
+					ID:      "lastComputer",
+					Color:   cs.SurfaceContainerHigh,
+					Radius:  16,
+					Content: cs.OnSurface,
+					Name:    tr("phonePairLastComputer"),
+					Children: func() {
+						ui.Column().Style(s.Padding(16), s.Gap(8)).Children(func() {
+							kit.Label(k, msg("phonePairLastComputer"), kit.Type(kit.TitleMedium), cs.OnSurface)
+							// The long press is for a finger that knows it; the button says that the address can be copied, to a
+							// person who does not, and to one who cannot hold (assistive technology reaches it by its name).
+							ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+								kit.Label(k, base, kit.Type(kit.BodyMedium), cs.OnSurfaceVariant, kit.Monospace(), kit.Breakable()).
+									Style(s.Grow(1), s.Shrink(1), s.MinWidth(0))
+								kit.IconButton(k, func() kit.IconButtonSpec {
+									return kit.IconButtonSpec{
+										ID: "copyLastComputer", Icon: "copy", Tooltip: tr("actionCopy"),
+										OnClick: func() { r.copied(ui.Untrack(base)) },
 									}
-									r.pairConnectText(r.linkText.Peek())
-								},
-							}
+								})
+							})
+							kit.Button(k, func() kit.ButtonSpec {
+								return kit.ButtonSpec{
+									ID:    "reconnect",
+									Kind:  kit.TonalButton,
+									Label: tr("phoneConnect"),
+									Icon:  "link",
+									OnClick: func() {
+										if key := r.pairPasteClipboard(c); key != "" {
+											reading.note.Set(key)
+											return
+										}
+										r.pairConnectText(r.linkText.Peek())
+									},
+								}
+							})
 						})
-					})
-				},
-			}
+					},
+				}
+			}), func() string { return ui.Untrack(base) })
 		})
 	})
 }

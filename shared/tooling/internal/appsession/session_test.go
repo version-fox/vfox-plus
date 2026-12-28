@@ -254,8 +254,12 @@ func TestRunScenarioReportsAFailureWithWhatTheWindowShows(t *testing.T) {
 	if err == nil || err.Error() != "Check failed: the page is right" {
 		t.Fatalf("got %v, want the failure of the scenario", err)
 	}
-	if !strings.Contains(out.String(), "e2e: scenario helper FAILED: Check failed: the page is right\ne2e: on screen:\ntext \"In use\"\n") {
-		t.Errorf("the failure is not reported with the screen:\n%s", out)
+	// The window is told first, with whether it is shown and has the keyboard, which a window that is drawn as inactive does not, and
+	// whose pictures are then paused; then what it shows.
+	if !strings.Contains(out.String(), "e2e: scenario helper FAILED: Check failed: the page is right\n"+
+		"e2e: the window \"vfox+\" is shown: true, has the keyboard: true, takes 800 by 600 dp\n"+
+		"e2e: on screen:\ntext \"In use\"\n") {
+		t.Errorf("the failure is not reported with the window and the screen:\n%s", out)
 	}
 }
 
@@ -599,6 +603,36 @@ func TestEnvironmentSendsVfoxToTheSandbox(t *testing.T) {
 	}
 	if got, _ := value(env, "LANG"); got != "de_DE.UTF-8" {
 		t.Errorf("LANG = %q: the environment of the configuration comes last", got)
+	}
+}
+
+// An application that is run on a display of X, as under xvfb-run, is held to it: GTK would find the compositor of Wayland of
+// the person's desktop by itself.
+func TestEnvironmentHoldsTheApplicationToTheDisplayThatWasChosen(t *testing.T) {
+	for _, c := range []struct {
+		name                      string
+		display, wayland, backend string
+		want                      string
+	}{
+		{"xvfb-run", ":99", "", "", "x11"},
+		{"a desktop of Wayland", ":0", "wayland-0", "", ""},
+		{"a backend that was chosen", ":99", "", "broadway", "broadway"},
+		{"no display of X", "", "", "", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("DISPLAY", c.display)
+			t.Setenv("WAYLAND_DISPLAY", c.wayland)
+			t.Setenv("GDK_BACKEND", c.backend)
+			got := ""
+			for _, kv := range environment("/sandbox/home", "/s", "/v", Config{}) {
+				if value, found := strings.CutPrefix(kv, "GDK_BACKEND="); found {
+					got = value
+				}
+			}
+			if got != c.want {
+				t.Errorf("GDK_BACKEND = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

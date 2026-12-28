@@ -70,6 +70,17 @@ func fitsTheWindow() step {
 	})()`)
 }
 
+// fill types the text into the field that the selector names, as a person's typing does: the value, and the event that tells
+// the page of it; and then clicks the field, as the focus that a person gives it.
+func fill(selector, text string) step {
+	return step{click: fmt.Sprintf(`(() => {
+		const field = document.querySelector(%q);
+		if (!field) return null;
+		if (field.value !== %q) { field.value = %q; field.dispatchEvent(new Event("input", {bubbles: true})); }
+		return field;
+	})()`, selector, text, text)}
+}
+
 // plugin opens the toolchain, and in it the details of a plugin. In a wide window the details of another plugin are
 // open before the click, so the step waits for the ones of this plugin.
 func plugin(name string) []step {
@@ -187,6 +198,61 @@ func init() {
 	scenes["terminals-more"] = []step{
 		pick("#moreShells"), exists("#moreShellsList [data-offer]"),
 		until(`document.getElementById("moreShellsList").getAnimations().length === 0`), scrollTo("#moreShells"),
+	}
+	// The plan: the plugin that the registry picks is in the field of the sheet of the plan, to which a version is added, and
+	// a version that is a link, which the preview says may stand in the way: what it would do, before it does.
+	registry := []step{pick(`[data-tab="toolchain"]`), pick("#openRegistry"), exists("#pluginList [data-pick]")}
+	scenes["plan-preview"] = concat(registry, []step{
+		pick(`#pluginList [data-pick="nodejs"]`), exists(`#pluginList [data-pick="nodejs"][aria-pressed="true"]`),
+		pick("#planBtn"), exists("#planText"),
+		fill("#planText", "nodejs@22.20.0\nflutter@system"), pick("#planPreview"), exists(`#planBody [data-plan^="conflict"]`),
+	})
+	// The command palette asked for the plan: the entry that opens it, found by a word of its name (of either language, as the
+	// palette matches both); it is the one with the mark of the checklist.
+	scenes["palette-plan"] = []step{
+		{click: `[...document.querySelectorAll("#paletteTop, #paletteRail")].find((button) => button.getClientRects().length > 0)`},
+		exists("#paletteInput"), fill("#paletteInput", "plan"),
+		until(`document.querySelector("#palette-option-0 use")?.getAttribute("href") === "#i-checklist"`),
+	}
+	// What the newest release says of itself, in the sheet that the About group opens: it needs an application that has a newer
+	// release to say (VFOX_PLUS_E2E_UPDATE_API names the address that it asks for it, as `vfxtool web-check` does).
+	scenes["release-notes"] = []step{
+		pick(`[data-tab="settings"]`), exists("#aboutRelease"), pick("#aboutRelease"), exists("#sheetBody #releaseNotes .noteline"),
+	}
+	// The first group of the projects, which needs a group (the flow of `vfxtool web-check` makes two): its projects, and its
+	// version.
+	scenes["group-sheet"] = []step{
+		pick(`[data-tab="projects"]`), exists("#groupList [data-group] .rowopen"), pick("#groupList [data-group] .rowopen"),
+		exists("#sheetBody #groupMembers [data-member]"),
+	}
+	// The file of an export that says more than the settings do, chosen as a person chooses a file: the sheet that says what
+	// importing it would change, before it does. The export is read from the application, and a theme and a variable are added.
+	scenes["backup-preview"] = []step{
+		pick(`[data-tab="settings"]`), exists("#backupFile"),
+		until(`(() => {
+			if (window.__export === undefined) {
+				window.__export = "";
+				fetch("/api/backup", {credentials: "same-origin"}).then((answer) => answer.json()).then((bundle) => {
+					bundle.settings.theme = "dark";
+					bundle.settings.extraEnvironment = {...bundle.settings.extraEnvironment, VFOX_NODEJS_MIRROR: "https://npmmirror.com/mirrors/node"};
+					window.__export = JSON.stringify(bundle);
+				});
+			}
+			return window.__export !== "";
+		})()`),
+		{click: `(() => {
+			const input = document.getElementById("backupFile");
+			if (!input || !window.__export) return null;
+			if (!input.dataset.chosen) {
+				input.dataset.chosen = "yes";
+				const files = new DataTransfer();
+				files.items.add(new File([window.__export], "vfox-plus-settings.json", {type: "application/json"}));
+				input.files = files.files;
+				input.dispatchEvent(new Event("change", {bubbles: true}));
+			}
+			return input;
+		})()`},
+		exists("#sheetBody #backupDifferences .item"),
 	}
 	// A page that does not fit its window is not one to take a picture of, whatever the scene shows.
 	for name, steps := range scenes {

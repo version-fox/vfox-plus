@@ -33,7 +33,7 @@ type BoundProcess struct {
 //   - On Windows the process runs in a job that ends every process in it once the last handle to the job is closed, which the
 //     system does for the handles of a process that ends. The processes of the tasks run in jobs too, which leave them alone
 //     (see ProcessOptions.Tree).
-//   - Elsewhere, such as on macOS, no system call ends a process with its parent, and the process is started as any other: it
+//   - Elsewhere, no system call ends a process with its parent, and the process is started as any other: it
 //     ends when the application stops it, and not when the application is killed.
 //
 // On Linux and on Windows a process that the system fails to bind is not left to run unbound: the start fails and nothing

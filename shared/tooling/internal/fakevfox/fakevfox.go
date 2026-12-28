@@ -22,8 +22,10 @@
 // NO_COLOR=1, no __VFOX_PID of an activated shell and the root of the file
 // system as the working directory (/ on Unix, the root of the system drive,
 // such as C:\, on Windows) for commands that are not about a project. It keeps
-// no state: installing a
-// version does not add it to the output of `vfox list`.
+// no state unless VFOX_PLUS_FAKE_STATE names a file (see state.go): then what it
+// is asked to add, remove, install and uninstall is in the output of `vfox
+// list`, and what it is asked to use and unuse globally in that of `vfox
+// current`; without the variable installing a version does not add it to them.
 //
 // It also replays the searches and the plugin information of the plugins that vfox-plus
 // knows more about, every official one. Those of java (`search java`, `search java tem`,
@@ -38,6 +40,11 @@
 // version without a receipt and a link to a folder that is gone.
 // VFOX_PLUS_FAKE_INVENTORY=official answers for the machine of every official plugin
 // with several versions (see official.go). Without it, `link --detect` finds nothing.
+//
+// VFOX_PLUS_FAKE_LOG names a file that every invocation is appended to, with the folder
+// that it ran in and its arguments (see calls.go): that is how a scenario sees what the
+// application asked it to change, and in which folder, which the state does not say (it
+// holds only what `vfox list` shows, and not what `vfox use` does).
 //
 // VFOX_PLUS_FIXTURES is the fixture directory, by default the vfox-1.1.1
 // directory next to the running executable.
@@ -75,14 +82,24 @@ func Run(args []string) error {
 // hasProjectFile reports whether the folder is that of a project, which has the
 // .vfox.toml that `vfox current` reads there.
 func hasProjectFile(folder string) bool {
-	info, err := os.Stat(filepath.Join(folder, ".vfox.toml"))
+	return isFile(filepath.Join(folder, ".vfox.toml"))
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
 	return err == nil && !info.IsDir()
 }
+
+// ProjectFileNext is the file that a scenario writes in the folder of a project to say what its .vfox.toml is once the next `vfox use
+// --project` there is done. vfox writes the version into that file before it ends, and the application reads it there at once (see
+// VfoxTask.Wrote of mygo/state); the fake vfox writes no project file, so it does where the scenario says what the file is then.
+const ProjectFileNext = ".vfox.toml.next"
 
 // runCommand executes the fake vfox command with args, writing standard
 // output to out and standard error to errOut, and returns the exit code the
 // invocation produces.
 func runCommand(args []string, out, errOut io.Writer) int {
+	recordCall(args)
 	if os.Getenv("NO_COLOR") != "1" {
 		fmt.Fprintln(out, "NO_COLOR is not set")
 		return exitNoColor
@@ -133,6 +150,11 @@ func runCommand(args []string, out, errOut io.Writer) int {
 	if asksFolder {
 		return currentJSON(wd, fixtures, inventory, out)
 	}
+	// What `vfox list` says is the capture of the machine, with the changes made to it that are remembered where the fake
+	// remembers any (see state.go): it is the same for the machine of every inventory.
+	if joined == "list" {
+		return list(inventory, fixtures, reply, out, errOut)
+	}
 	if inventory == officialInventory {
 		if code, answered := official(args, wd, fixtures, reply, out); answered {
 			return code
@@ -149,26 +171,12 @@ func runCommand(args []string, out, errOut io.Writer) int {
 		return 0
 	case joined == "--version":
 		return reply("version")
-	case joined == "list" && inventory == "profiles":
-		return reply("list-profiles")
-	case joined == "list" && inventory == "plugins":
-		return reply("list-plugins")
-	case joined == "current" && inventory == "plugins":
-		return reply("current-plugins")
-	case joined == "list" && inventory == "python":
-		return reply("list-python")
-	case joined == "list" && inventory == "system":
-		return reply("list-system")
-	case joined == "list":
-		return reply("list")
-	case joined == "current" && inventory == "profiles":
-		return reply("current-profiles")
-	case joined == "current" && inventory == "python":
-		return reply("current-python")
-	case joined == "current" && inventory == "system":
-		return reply("current-system")
 	case joined == "current":
-		return reply("current")
+		names, ok := currentFixtures[inventory]
+		if !ok {
+			names = currentFixtures[""]
+		}
+		return current(fixtures, names[0], reply, out, errOut)
 	case joined == "available":
 		return reply("available")
 	case joined == "config --list":
@@ -269,9 +277,16 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			fmt.Fprintf(errOut, "\rDownloading... %3d%% [=====>    ]\r", percent)
 			time.Sleep(fakeDelay())
 		}
+		// A version is installed once it has been downloaded: one that is cancelled on the way is not.
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Install %s success!\n", installed)
 		return 0
 	case strings.HasPrefix(joined, "uninstall ") && len(args) >= 2:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Uninstalled %s successfully!\n", args[1])
 		return 0
 	case (strings.HasPrefix(joined, "use --global ") || strings.HasPrefix(joined, "use --project ")) && len(args) >= 3:
@@ -280,15 +295,37 @@ func runCommand(args []string, out, errOut io.Writer) int {
 			reply("use-without-hook")
 			return 1
 		}
+		if args[1] == "--project" {
+			if next := filepath.Join(wd, ProjectFileNext); isFile(next) {
+				if err := os.Rename(next, filepath.Join(wd, ".vfox.toml")); err != nil {
+					fmt.Fprintln(errOut, err)
+					return 1
+				}
+			}
+		}
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Now using %s.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "unuse ") && len(args) >= 3:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Unset %s successfully.\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "add ") && len(args) >= 2:
+		// A plugin is added once it has been fetched: one that is cancelled on the way is not.
+		time.Sleep(addDelay())
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Plugin %s added successfully!\n", args[len(args)-1])
 		return 0
 	case strings.HasPrefix(joined, "remove --yes ") && len(args) >= 3:
+		if code := remember(args, errOut); code != 0 {
+			return code
+		}
 		fmt.Fprintf(out, "Remove %s plugin successfully!\n", args[2])
 		return 0
 	case strings.HasPrefix(joined, "update ") && len(args) >= 2:
@@ -363,6 +400,20 @@ func showFile(path string, w io.Writer) {
 		return
 	}
 	_, _ = w.Write(DecodePercentB(string(data)))
+}
+
+// AddDelayVariable is how long the fake vfox takes to add a plugin, in seconds (none where it is not set), for a scenario that has
+// to see the task run: what the application says as it ends stays for seconds, and a check that reads the screen of a slow emulator
+// has to be reading it by then (phone-flows.sh).
+const AddDelayVariable = "VFOX_PLUS_FAKE_ADD_DELAY"
+
+// addDelay is what AddDelayVariable asks for: none where it says no number, or one below zero.
+func addDelay() time.Duration {
+	f, err := strconv.ParseFloat(os.Getenv(AddDelayVariable), 64)
+	if err != nil || f <= 0 {
+		return 0
+	}
+	return time.Duration(f * float64(time.Second))
 }
 
 // fakeDelay returns how long to pause between install progress updates,

@@ -23,13 +23,22 @@ import { LOCAL } from "./scope";
 /** How an environment is, which marks it: nothing asked yet, working, working with a limit, failing or not running. */
 export type Health = "" | "good" | "warning" | "error" | "off";
 
+// The names that the lists of the computer have given the environments, by their IDs: what is said of one that is gone since, such as of
+// what was done there, names it as it was named, and not by its ID.
+const names = new Map<string, string>();
+
+/** Keeps the names of the environments of a list of the computer, for those that a later list does not have. */
+export function rememberNames(list: Environments): void {
+  for (const e of list.environments) if (e.name) names.set(e.id, e.name);
+}
+
 /** The environment with an ID, or what is known of one that the computer no longer lists, from its ID. */
 export function findEnvironment(list: Environments | null, id: string): Environment {
   const found = list?.environments.find((e) => e.id === id);
   if (found) return found;
   const prefix = id.split(":")[0];
   const kind = prefix === "wsl" || prefix === "container" || prefix === "ssh" ? prefix : LOCAL;
-  return { id, kind, name: kind === LOCAL ? "" : id, running: true };
+  return { id, kind, name: kind === LOCAL ? "" : (names.get(id) ?? id), running: true };
 }
 
 export function environmentName(e: Environment): string {

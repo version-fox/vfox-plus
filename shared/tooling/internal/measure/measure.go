@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/appsession"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/automation"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
@@ -224,7 +225,7 @@ func scenario(s *appsession.Session, output string) {
 	s.Navigate(appsession.Toolchain)
 	s.ClickItem("nodejs")
 	s.ClickButton("Add version")
-	s.WaitForText("885 versions")
+	s.WaitUntil("the versions to download", 60*time.Second, func(t automation.Tree) bool { return len(t.VersionRows()) > 0 })
 	s.Pause(settle)
 	measureAt("nodejs")
 }

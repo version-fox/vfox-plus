@@ -16,6 +16,8 @@ package screens
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -205,23 +207,145 @@ func TestTheOverviewShowsTheInstallationOnTheConveyor(t *testing.T) {
 		t.Errorf("the conveyor says nothing of the installation: %q", tt.Texts())
 	}
 	pairSavePicture(t, tt, "overview-conveyor-zh")
-	// The other modes of the picture, from the choice in the header, which the
-	// phone keeps.
-	current := "传送带"
-	for _, mode := range []struct{ name, want string }{{"轨道仪表", "orbit"}, {"织机", "loom"}, {"船闸", "locks"}, {"节拍", "rhythm"}} {
-		if err := tt.Click("动画：" + current); err != nil {
-			t.Fatalf("open the choice at %s: %v", current, err)
+	// The picture is that of the function whose task it shows, and no person chooses it: the header has the way to the tasks, and
+	// nothing that picks an animation (it was "动画：传送带", with the five of them to pick from).
+	if hasLabel(tt, "动画") {
+		t.Errorf("the header offers a choice of the animation: %q", tt.Texts())
+	}
+	for _, gone := range []string{"传送带", "轨道仪表", "织机", "船闸", "节拍"} {
+		if _, ok := tt.Find(gone); ok {
+			t.Errorf("the overview offers the picture %q", gone)
 		}
-		current = mode.name
-		tt.Frame()
-		if err := tt.Click(mode.name); err != nil {
-			t.Fatalf("Click(%s): %v", mode.name, err)
-		}
-		tt.Frame()
-		if got := loadOverviewView().Activity; got != mode.want {
-			t.Errorf("after %s the phone keeps %q, want %q", mode.name, got, mode.want)
-		}
-		pairSavePicture(t, tt, "overview-"+mode.want+"-zh")
+	}
+}
+
+// The picture of the overview is that of the function whose task it shows (docs/en/dev/design-system.md#the-pictures-of-the-functions):
+// the computer says the tasks of the other functions in the doing of its scene, and the phone says each in the words of its list of
+// the tasks, with no stages, which are those of an installation.
+func TestTheOverviewPicturesTheTaskOfEachFunction(t *testing.T) {
+	for _, run := range []struct {
+		name   string
+		parcel scene.Parcel
+		says   string
+	}{
+		{"use", scene.Parcel{Task: 4, Operation: "use", Sdk: "go", Version: "1.24", Scope: scene.ScopeGlobal, Status: scene.StatusRunning}, "Use globally go@1.24"},
+		// A use that is in a project, or that a computer says no scope of, is not said to be global.
+		{"useProject", scene.Parcel{Task: 4, Operation: "use", Sdk: "go", Version: "1.24", Scope: scene.ScopeProject, Status: scene.StatusRunning}, "Use go@1.24"},
+		{"useUnscoped", scene.Parcel{Task: 4, Operation: "use", Sdk: "go", Version: "1.24", Status: scene.StatusRunning}, "Use go@1.24"},
+		{"plugins", scene.Parcel{Task: 5, Operation: "addPlugin", Sdk: "golang", Status: scene.StatusRunning}, "Add plugin golang"},
+		{"migrate", scene.Parcel{Task: 6, Operation: "migrate", Target: "/data/sdks", Status: scene.StatusRunning}, "Move installed versions to /data/sdks"},
+		{"uninstall", scene.Parcel{Task: 7, Operation: "uninstall", Sdk: "go", Version: "1.22.0", Status: scene.StatusRunning}, "Uninstall go@1.22.0"},
+	} {
+		t.Run(run.name, func(t *testing.T) {
+			parcel := run.parcel
+			fd := pictureDesktop(t, scene.Scene{Doing: scene.Pipeline{Current: &parcel}})
+			root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+			pairStartService(t, root)
+			tt := newTester(t, root, 480, 900)
+			pairWaitUntil(t, tt, run.says, func() bool { _, ok := tt.Find(run.says); return ok })
+			settle(tt)
+			// The stages are those of an installation: a task of another function has none.
+			for _, stage := range []string{"Resolve", "Download", "Verify", "Unpack", "Installed"} {
+				if hasLabel(tt, stage) {
+					t.Errorf("a task that is no installation shows the stage %q: %q", stage, tt.Texts())
+				}
+			}
+			if hasLabel(tt, "Animation") {
+				t.Errorf("the header offers a choice of the animation: %q", tt.Texts())
+			}
+			if !hasText(tt, "All tasks") {
+				t.Errorf("the header has no way to the tasks: %q", tt.Texts())
+			}
+			pairSavePicture(t, tt, "overview-"+run.name)
+		})
+	}
+}
+
+// What a task of another function became is said as the task that ended says it, and one that waits says how it stands.
+func TestThePictureOfAnotherFunctionSaysWhatBecameOfItsTask(t *testing.T) {
+	fd := pictureDesktop(t, scene.Scene{Doing: scene.Pipeline{
+		Ended: []scene.Parcel{{Task: 8, Operation: "use", Sdk: "go", Version: "1.24", Scope: scene.ScopeGlobal, Status: scene.StatusSucceeded}},
+	}})
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 900)
+	says := i18n.Text("taskSucceeded", "title", "Use globally go@1.24")
+	pairWaitUntil(t, tt, says, func() bool { _, ok := tt.Find(says); return ok })
+}
+
+// A computer that says no more than the installations (the one of before the pictures of the functions, or one that has none to say)
+// has the conveyor, as before, and a task of a function that this version does not know is no picture.
+func TestTheOverviewKeepsTheConveyorForAComputerThatSaysTheInstallationsOnly(t *testing.T) {
+	progress := 0.42
+	body, err := json.Marshal(scene.Scene{Pipeline: scene.Pipeline{
+		Current: &scene.Parcel{Task: 2, Sdk: "java", Version: "25", Status: scene.StatusRunning, Stage: scene.StageDownloading, Progress: &progress},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// What the computer of before said has no "doing", and one of after it says a function that this version has no picture for.
+	var said map[string]any
+	if err := json.Unmarshal(body, &said); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := said["doing"]; ok {
+		t.Fatalf("a scene that says no task of another function has a doing: %s", body)
+	}
+	said["doing"] = map[string]any{"current": map[string]any{"task": 3, "operation": "teleport", "status": "running"}}
+	body, err = json.Marshal(said)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd := newPairDesktop(t)
+	fd.scene = string(body)
+	root := pairSavedRoot(t, fd.server.URL, fd.certificate, true)
+	pairStartService(t, root)
+	tt := newTester(t, root, 480, 900)
+	pairWaitUntil(t, tt, "the conveyor", func() bool { return hasLabel(tt, "Installing java 25") })
+	if hasLabel(tt, "Teleport") {
+		t.Errorf("a task that no picture is for is said: %q", tt.Texts())
+	}
+	pairWaitUntil(t, tt, "its stages", func() bool { return hasLabel(tt, "Resolve") })
+}
+
+// The phone of before the pictures of the functions kept which picture the installation had, in "activity". Nobody chooses that now:
+// the file is read for the lists only, and the next save drops it.
+func TestTheRetiredChoiceOfThePictureIsReadByNobodyAndNeverWritten(t *testing.T) {
+	i18n.SetLanguage(i18n.English)
+	t.Cleanup(func() { i18n.SetLanguage(i18n.English) })
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	path, err := overviewViewPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"list":true,"activity":"locks"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := loadOverviewView(); !got.List {
+		t.Errorf("the choice of the lists, which the file has beside the retired one, is lost: %+v", got)
+	}
+	root, err := newQuietRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !root.prefersList() {
+		t.Error("a phone that kept the lists does not show them")
+	}
+	root.chooseList(false)
+	// The path joins the configuration directory of the test and the name of the file.
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept map[string]any
+	if err := json.Unmarshal(data, &kept); err != nil {
+		t.Fatalf("the file is not JSON after the save: %s", data)
+	}
+	if _, ok := kept["activity"]; ok || len(kept) != 1 || kept["list"] != false {
+		t.Errorf("the save keeps what it should not, or loses the choice: %s", data)
 	}
 }
 

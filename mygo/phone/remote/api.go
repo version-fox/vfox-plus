@@ -55,7 +55,11 @@ func (c *Client) StartEnvironment(ctx context.Context, id string) (Environments,
 	if id == "" || strings.Contains(id, "/") {
 		return Environments{}, ErrNotFound
 	}
-	return result[Environments](ctx, c, http.MethodPost, "/api/environments/"+id+"/start", nil, nil)
+	environments, err := result[Environments](ctx, c, http.MethodPost, "/api/environments/"+id+"/start", nil, nil)
+	if err != nil {
+		return environments, &EnvironmentError{Environment: id, Err: err}
+	}
+	return environments, nil
 }
 
 // Inventory returns the installed SDKs, the plugin registry and the vfox
@@ -399,6 +403,25 @@ func (c *Client) Web(ctx context.Context) (WebState, error) {
 // (PUT /api/web).
 func (c *Client) PutWeb(ctx context.Context, patch WebPatch) (WebState, error) {
 	return result[WebState](ctx, c, http.MethodPut, "/api/web", nil, patch)
+}
+
+// Devices lists the devices that are paired with the computer, the one that paired first first
+// (GET /api/devices). A computer with an older vfox+ answers ErrNotFound.
+func (c *Client) Devices(ctx context.Context) ([]Device, error) {
+	list, err := result[struct {
+		Devices []Device `json:"devices"`
+	}](ctx, c, http.MethodGet, "/api/devices", nil, nil)
+	return list.Devices, err
+}
+
+// RevokeDevice ends the session of the device with id, and of those that it invited
+// (DELETE /api/devices/<id>), and returns the IDs of those that ended.
+func (c *Client) RevokeDevice(ctx context.Context, id string) ([]string, error) {
+	if !validSegment(id) {
+		return nil, fmt.Errorf("remote: %q is not the ID of a device", id)
+	}
+	answer, err := result[Revocation](ctx, c, http.MethodDelete, "/api/devices/"+id, nil, nil)
+	return answer.Revoked, err
 }
 
 // WebPairing makes a pairing link and its QR code for another device

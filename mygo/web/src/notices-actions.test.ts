@@ -15,7 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, showError, snack, type Notice, type Notices } from "./api";
+import { api, apiIn, ApiError, showError, snack, type Notice, type Notices } from "./api";
 import { loadNotices } from "./data";
 import { setLang } from "./i18n";
 import { markAllRead, markNotices, onUndone } from "./notices-actions";
@@ -23,7 +23,7 @@ import { noticesOf } from "./notices-model";
 import { answerOf, asRead, found, project, storeOf, system } from "./notice-fixtures";
 import { forgetEnvironmentData, state } from "./state";
 
-vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), showError: vi.fn(), snack: vi.fn(() => vi.fn()) }));
+vi.mock("./api", async (original) => ({ ...(await original<typeof import("./api")>()), api: vi.fn(), apiIn: vi.fn(async () => ({ notices: [], unread: 0, changed: [] })), showError: vi.fn(), snack: vi.fn(() => vi.fn()) }));
 
 // What the computer is asked, with the answer that the test gives when it likes.
 interface Asked {
@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.mocked(api).mockReset();
   vi.mocked(showError).mockReset();
   vi.mocked(snack).mockReset().mockImplementation(() => vi.fn());
+  vi.mocked(apiIn).mockClear();
   asked = [];
   vi.mocked(api).mockImplementation(
     (path: string, init?: RequestInit) =>
@@ -98,8 +99,8 @@ describe("marking a notice as read", () => {
     await done;
     expect(snack).toHaveBeenCalledTimes(1);
     const [message, action, undo] = vi.mocked(snack).mock.calls[0];
-    // The snack bar goes as another environment is shown, as its button would undo what was done in this one.
-    expect(vi.mocked(snack).mock.calls[0].slice(3)).toEqual([false, true]);
+    // It goes by itself, and is of the environment that was marked, which its button marks again.
+    expect(vi.mocked(snack).mock.calls[0].slice(3)).toEqual([false, "local"]);
     expect([message, action]).toEqual(["Marked as read", "Undo"]);
     undo!();
     // Back at once, before the computer says it.
@@ -129,6 +130,21 @@ describe("marking a notice as read", () => {
     await done;
     vi.mocked(snack).mock.calls[0][2]!();
     expect(undone).toHaveBeenCalledWith([shop.id], false);
+  });
+
+  // The page of another environment may show a notice of the same name, which the undo is not about: the focus goes to no button of it.
+  it("gives the focus to the title, and to no notice of the same name, where the undo is pressed as another environment is shown", async () => {
+    const undone = vi.fn();
+    onUndone(undone);
+    const done = markNotices([shop.id], true);
+    await waitFor(1);
+    asked[0].answer(answered(state.notices.confirmed!.notices, [shop.id]));
+    await done;
+    state.environment = "container:abc";
+    forgetEnvironmentData();
+    state.notices = storeOf([shop]);
+    vi.mocked(snack).mock.calls[0][2]!();
+    expect(undone.mock.calls).toEqual([[[], true]]);
   });
 
   it("makes a notice that was read new again, and says it", async () => {
@@ -284,7 +300,7 @@ describe("what the computer says while a mark waits", () => {
 });
 
 describe("a mark of an environment that was left", () => {
-  it("is not shown in the notices of the one that is shown, and says nothing", async () => {
+  it("is not shown in the notices of the one that is shown, and offers the Undo of its own environment, which asks that one", async () => {
     const done = markNotices([shop.id], true);
     await waitFor(1);
     state.environment = "container:abc";
@@ -294,20 +310,108 @@ describe("a mark of an environment that was left", () => {
     await done;
     expect(state.notices).toBe(other);
     expect(other.confirmed).toBeNull();
-    expect(snack).not.toHaveBeenCalled();
+    const [message, action, undo, ...more] = vi.mocked(snack).mock.lastCall!;
+    expect([message, action, more]).toEqual(["Marked as read", "Undo", [false, "local"]]);
+    undo!();
+    // The page shows the notices of another environment: the request goes to the one of the mark (apiIn), and shows nothing here.
+    await vi.waitFor(() => expect(vi.mocked(apiIn)).toHaveBeenCalledWith("local", "/api/notices", { method: "POST", body: JSON.stringify({ action: "unread", ids: [shop.id] }) }));
+    expect(other.marks).toEqual([]);
+    expect(asked).toHaveLength(1);
   });
 
-  it("is not asked where its turn comes after the person chose another environment, and its failure is not said", async () => {
-    // The request of the first mark holds the line; the second waits behind it.
+  it("asks the environment of the mark where the page shows another as the Undo waits for its turn", async () => {
+    const done = markNotices([shop.id], true);
+    await waitFor(1);
+    asked[0].answer(answered(state.notices.confirmed!.notices, [shop.id]));
+    await done;
+    const undo = vi.mocked(snack).mock.lastCall![2]!;
+    // A mark that holds the line while the page goes to another environment.
+    const holding = markNotices([api2.id], true);
+    await waitFor(2);
+    undo();
+    state.environment = "container:abc";
+    forgetEnvironmentData();
+    const other = state.notices;
+    asked[1].answer(answered([shop, api2], [api2.id]));
+    await holding;
+    await vi.waitFor(() => expect(vi.mocked(apiIn)).toHaveBeenCalledWith("local", "/api/notices", { method: "POST", body: JSON.stringify({ action: "unread", ids: [shop.id] }) }));
+    expect(other.marks).toEqual([]);
+    expect(showError).not.toHaveBeenCalled();
+  });
+
+  it("says that its Undo failed, named after the environment that it was for", async () => {
+    state.environments = { environments: [{ id: "local", kind: "local", name: "", running: true }, { id: "container:abc", kind: "container", name: "Dev", running: true }], discovering: false };
+    try {
+      const done = markNotices([shop.id], true);
+      await waitFor(1);
+      asked[0].answer(answered(state.notices.confirmed!.notices, [shop.id]));
+      await done;
+      const undo = vi.mocked(snack).mock.lastCall![2]!;
+      state.environment = "container:abc";
+      forgetEnvironmentData();
+      vi.mocked(apiIn).mockRejectedValueOnce(new ApiError("The environment is busy.", 500));
+      undo();
+      await vi.waitFor(() => expect(showError).toHaveBeenCalledWith("This computer: The environment is busy."));
+    } finally {
+      state.environments = null;
+    }
+  });
+
+  // What the person pressed is made where they pressed it, however long it waits for its turn: the page showed it as made.
+  it.each([
+    ["a mark of one notice as read", () => markNotices([api2.id], true), { action: "read", ids: [api2.id] }, [api2.id], "Marked as read"],
+    ["a mark of one notice as new again", () => markNotices(["project:/work/old"], false), { action: "unread", ids: ["project:/work/old"] }, ["project:/work/old"], "Marked as unread"],
+    ["the mark of all as read", () => markAllRead(), { action: "read", all: true }, [api2.id, drift.id], "2 marked as read"],
+  ])("makes %s there where its turn comes after the person chose another environment, and offers its Undo", async (_, press, body, changed, said) => {
+    // The request of an earlier mark holds the line; this one waits behind it.
     const first = markNotices([shop.id], true);
-    const second = markNotices([api2.id], true);
+    const waiting = press();
     await waitFor(1);
     state.environment = "container:abc";
     forgetEnvironmentData();
-    asked[0].answer(new ApiError("no", 500));
-    await Promise.all([first, second]);
+    const other = state.notices;
+    vi.mocked(apiIn).mockResolvedValueOnce(answered([shop, api2, drift], changed));
+    asked[0].answer(answered([shop, api2, drift], [shop.id]));
+    await Promise.all([first, waiting]);
+    expect(vi.mocked(apiIn).mock.calls).toEqual([["local", "/api/notices", { method: "POST", body: JSON.stringify(body) }]]);
+    // The page shows the notices of another environment, which none of this is.
+    expect(state.notices).toBe(other);
+    expect([other.confirmed, other.marks]).toEqual([null, []]);
+    const [message, action, , ...more] = vi.mocked(snack).mock.lastCall!;
+    expect([message, action, more]).toEqual([said, "Undo", [false, "local"]]);
+  });
+
+  it("says that a mark which waited its turn failed, named after the environment that it was for", async () => {
+    state.environments = { environments: [{ id: "local", kind: "local", name: "", running: true }, { id: "container:abc", kind: "container", name: "Dev", running: true }], discovering: false };
+    try {
+      const first = markNotices([shop.id], true);
+      const waiting = markNotices([api2.id], true);
+      await waitFor(1);
+      state.environment = "container:abc";
+      forgetEnvironmentData();
+      const other = state.notices;
+      vi.mocked(apiIn).mockRejectedValueOnce(new ApiError("The environment is busy.", 500));
+      asked[0].answer(new ApiError("The disk is full.", 500));
+      await Promise.all([first, waiting]);
+      // Both, the one that was under way and the one that waited.
+      expect(vi.mocked(showError).mock.calls).toEqual([["This computer: The disk is full."], ["This computer: The environment is busy."]]);
+      expect([other.confirmed, other.marks]).toEqual([null, []]);
+      expect(snack).not.toHaveBeenCalled();
+    } finally {
+      state.environments = null;
+    }
+  });
+
+  it("does not ask for a read that waits its turn behind the mark", async () => {
+    const first = markNotices([shop.id], true);
+    const reading = loadNotices();
+    await waitFor(1);
+    state.environment = "container:abc";
+    forgetEnvironmentData();
+    asked[0].answer(answered([shop, api2], [shop.id]));
+    await Promise.all([first, reading]);
     expect(asked).toHaveLength(1);
-    expect(showError).not.toHaveBeenCalled();
+    expect(apiIn).not.toHaveBeenCalled();
   });
 });
 

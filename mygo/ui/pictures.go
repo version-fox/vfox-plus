@@ -14,9 +14,9 @@
 
 package ui
 
-// The pictures of the overview: that of the installations, in the mode that the
-// user chooses, with its stages in words, and the map of what is in use
-// (docs/en/dev/ui-spec.md#overview).
+// The pictures of the overview: that of the work that the application runs as tasks, which the family of the task that it shows
+// chooses (picture.FamilyModes) and which no person chooses, with the stages of an installation in words, and the map of what is
+// in use (docs/en/dev/ui-spec.md#overview).
 
 import (
 	"github.com/egoist/mygo/style"
@@ -24,6 +24,7 @@ import (
 
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/core/settings"
+	"github.com/version-fox/vfox-plus/mygo/core/vfox"
 	"github.com/version-fox/vfox-plus/mygo/state"
 	layout "github.com/version-fox/vfox-plus/mygo/state/scene"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
@@ -32,77 +33,85 @@ import (
 
 // The values of the choice between the map and the lists of what is in use,
 // which gives up its icons, and at last becomes a dropdown, where it would be
-// wider than viewChoiceWidth dp or than viewChoiceShare of the page. The choice
-// of the picture of the installations gives up its icons too, and becomes a
-// button with a menu beyond modeChoiceShare of the page.
+// wider than viewChoiceWidth dp or than viewChoiceShare of the page.
 const (
 	viewMap         = "map"
 	viewList        = "list"
 	viewChoiceWidth = 240
 	viewChoiceShare = 0.55
-	modeChoiceShare = 0.6
 )
 
-// activityHeader is the title of what installs, with the choice of how it is
-// pictured, which the settings keep, and the way to all tasks.
-func (a *App) activityHeader(k kit.Ctx) {
-	kit.SectionHeader(k, func() string { return a.T("overviewActivity") }, func() {
-		kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
-			return kit.ButtonGroupSpec{
-				ID: "activity-view", Selected: string(a.activityMode()), MaxWidth: a.pageWidth() * modeChoiceShare, Collapse: true,
-				OnSelect: func(value string) {
-					a.updateSettings(func(s *settings.AppSettings) { s.ActivityView = value })
-				},
-				Segments:      picture.ModeSegments(func(key string) string { return a.T(key) }),
-				CollapsedName: func(name string) string { return a.T("activityView", "name", name) },
-			}
-		}).Style(style.Margin(0, gapS, 0, 0))
+// activityHeader is the title of the work that the application runs, with the way to all tasks.
+func (a *App) activityHeader(k kit.Ctx, in *kit.Arrivals) {
+	in.Rise(k, kit.SectionHeader(k, func() string { return a.T("overviewActivity") }, func() {
 		a.allTasksButton(k)
-	}).Style(style.Align(style.Center))
+	}).Style(style.Align(style.Center)))
 }
 
-// activityMode is the mode of the picture of the installations, which a binding follows.
-func (a *App) activityMode() picture.Mode {
-	return picture.ParseMode(a.mirror.settings.Get().ActivityView)
-}
-
-// pipeline is what installs, as the picture of the installations shows it, which a binding follows.
-func (a *App) pipeline() scene.Pipeline {
+// tasks are the tasks of the computer, the newest first.
+func (a *App) tasks() []*state.VfoxTask {
 	views := a.mirror.tasks.Get()
 	tasks := make([]*state.VfoxTask, len(views))
 	for i, view := range views {
 		tasks[i] = view.Task
 	}
-	return layout.NewPipeline(tasks)
+	return tasks
 }
 
-// activityCard is the picture of the installations on their way and, under it,
-// the stages of the one that it shows.
-func (a *App) activityCard(k kit.Ctx) {
-	pipeline := mui.NewMemoFunc(a.pipeline, nil)
-	picture.Activity(k, func() picture.ActivitySpec {
-		current := pipeline.Get()
-		parcel, shown := current.Shown()
-		description := a.T("conveyorQueued", "count", len(current.Queue))
-		if shown {
-			description = a.parcelSays(parcel)
-		}
-		return picture.ActivitySpec{
-			ID: "activity", Mode: a.activityMode(), Pipeline: current, Description: description,
-			Words: a.stageWords(), Shelf: a.T("conveyorShelf"),
-			Queued:  func(count int) string { return a.T("conveyorQueued", "count", count) },
-			OnClick: a.showTasks,
-		}
+// pipeline is what installs, as the conveyor and the rivers of the map show it, which a binding follows.
+func (a *App) pipeline() scene.Pipeline { return layout.NewPipeline(a.tasks()) }
+
+// pictured is the picture of the overview: the family of the task that it shows, which runs, or else the one that was started
+// last of those that ended, and the parcels of that family. Its family is none where there is no task to picture. It is a binding's.
+func (a *App) pictured() scene.Picture {
+	tasks := a.tasks()
+	return scene.Choose(layout.NewPipeline(tasks), layout.NewDoing(tasks))
+}
+
+// hasPicture reports whether there is a task to picture, which a binding follows.
+func (a *App) hasPicture() bool { return a.pictured().Family != scene.FamilyNone }
+
+// activityCard is the picture of the work that the application runs, which the family of the task that it shows chooses, and,
+// under the conveyor, the stages of the installation that it shows.
+func (a *App) activityCard(k kit.Ctx, in *kit.Arrivals) {
+	pictured := mui.NewMemoFunc(a.pictured, nil)
+	// The picture has a pose of its own, as it is touched: it is held by a column that comes in on its turn.
+	in.Block(k, func() {
+		picture.Activity(k, func() picture.ActivitySpec {
+			current := pictured.Get()
+			return picture.ActivitySpec{
+				ID: "activity", Family: current.Family, Pipeline: current.Pipeline, Description: picture.Says(a.T, current, a.parcelTitle),
+				Words: a.stageWords(), Title: a.parcelTitle, Status: picture.StatusWordsOf(a.T), Shelf: a.T("conveyorShelf"),
+				Queued:  func(count int) string { return a.T("conveyorQueued", "count", count) },
+				OnClick: a.showTasks,
+			}
+		})
 	})
-	mui.Show(func() bool { _, shown := pipeline.Get().Shown(); return shown }, func() {
-		picture.Stages(k, func() scene.Parcel { parcel, _ := pipeline.Get().Shown(); return parcel }, a.stageWords).
+	// The stages are those of an installation, and no other task has any.
+	installation := func() (scene.Parcel, bool) {
+		current := pictured.Get()
+		if current.Family != scene.FamilyInstall {
+			return scene.Parcel{}, false
+		}
+		return current.Pipeline.Shown()
+	}
+	mui.Show(func() bool { _, shown := installation(); return shown }, func() {
+		picture.Stages(k, func() scene.Parcel { parcel, _ := installation(); return parcel }, a.stageWords).
 			Style(style.Margin(gapM, gapXS, 0, gapXS))
 	})
 }
 
-// parcelSays says what an installation does, or did.
-func (a *App) parcelSays(parcel scene.Parcel) string {
-	return a.T(picture.ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
+// parcelTitle names what the task of a parcel does as the list of the tasks names it: "Install nodejs@24.11.0", "Use go@1.24",
+// "Move installed versions to /data/sdks".
+func (a *App) parcelTitle(parcel scene.Parcel) string {
+	command := vfox.VfoxCommand{Operation: vfox.VfoxOperation(parcel.Operation), Sdk: parcel.Sdk, Version: parcel.Version}
+	switch command.Operation {
+	case "":
+		command.Operation = vfox.OperationInstall
+	case vfox.OperationMigrate:
+		command.Arguments = []string{"migrate", parcel.Target}
+	}
+	return a.taskTitle(command)
 }
 
 // stageWords are the words of the stages of an installation.
@@ -144,7 +153,7 @@ func (a *App) inUseMap(model *state.EnvModel) scene.Map {
 
 // inUseSection is what is in use: the global version of each plugin, and the
 // versions that each project uses, drawn as a map or listed.
-func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel) {
+func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel, in *kit.Arrivals) {
 	atlas := mui.NewMemoFunc(func() scene.Map { return a.inUseMap(model) }, nil)
 	// A map of nothing says less than the list, which says that nothing is in use.
 	drawable := func() bool { return len(atlas.Get().Links) > 0 }
@@ -154,7 +163,7 @@ func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel) {
 		}
 		return viewMap
 	}
-	kit.SectionHeader(k, func() string { return a.T("overviewInUse") }, func() {
+	in.Rise(k, kit.SectionHeader(k, func() string { return a.T("overviewInUse") }, func() {
 		mui.Show(drawable, func() {
 			kit.ButtonGroup(k, func() kit.ButtonGroupSpec {
 				return kit.ButtonGroupSpec{
@@ -169,13 +178,16 @@ func (a *App) inUseSection(k kit.Ctx, model *state.EnvModel) {
 				}
 			})
 		})
-	})
-	mui.DynamicOn(view, func(view string) {
-		if view == viewList {
-			a.inUseList(k, model)
-			return
-		}
-		a.mapCard(k, atlas.Get)
+	}))
+	// What is in use comes in on its turn, and the view that the choice picks rises into its place as the one that was there goes.
+	in.Block(k, func() {
+		switchView(k, view, func(view string) {
+			if view == viewList {
+				a.inUseList(k, model)
+				return
+			}
+			a.mapCard(k, atlas.Get)
+		})
 	})
 }
 

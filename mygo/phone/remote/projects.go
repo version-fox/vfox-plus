@@ -59,6 +59,9 @@ type Project struct {
 	Name string `json:"name"`
 	// Source is ProjectAdded or ProjectContainer.
 	Source string `json:"source"`
+	// Group is the name of the group that holds it, left out where it is in none: a computer from before the groups leaves it out,
+	// and the row has no tag then.
+	Group string `json:"group,omitempty"`
 	// Loading reports that vfox has not answered about it yet.
 	Loading bool `json:"loading"`
 	// Error says why it could not be read, empty when it could.

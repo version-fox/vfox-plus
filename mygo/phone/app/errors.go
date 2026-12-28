@@ -34,8 +34,8 @@ var ErrFileUnreadable = errors.New("the file cannot be read")
 var ErrReadOnly = errors.New("vfox in this environment is too old to change anything with")
 
 // ErrPlaceChanged is a call that was started for a place, the computer and the
-// environment that the phone showed, once the phone shows another: nothing was sent
-// (see Service.StartTaskAt).
+// environment that the phone showed, once the phone shows another, or once the person
+// disconnected from the computer: nothing was sent (see Service.StartTaskAt).
 var ErrPlaceChanged = errors.New("the phone shows another computer or environment than the one the call was made for")
 
 // Kind tells the errors of the service apart for the user interface, which says
@@ -79,11 +79,26 @@ const (
 	KindReadOnly
 	// KindPlaceChanged is a call that was not made, or the rest of an action that was not,
 	// because the phone shows another computer or environment than the one that the person
-	// started it in.
+	// started it in, or because the person disconnected from the computer.
 	KindPlaceChanged
 	// KindOther is any other error. It is the last kind.
 	KindOther
 )
+
+// codeSettingsNotSaved is the code of the refusal of a change that the computer made, and uses until vfox+ ends there, but whose settings it
+// could not save (mygo/pair/refusal.go, CodeSettingsNotSaved; docs/en/dev/remote-protocol.md, "Errors").
+const codeSettingsNotSaved = "settingsNotSaved"
+
+// Unsaved reports whether err says that the computer made the change that a call asked for, and could not save the settings that keep it:
+// it is used until vfox+ ends. The phone goes on as for a change that was made, as the desktop and the web interface do, and says why it
+// was not saved. The calls that get such an answer return it, having marked what they change.
+func Unsaved(err error) bool {
+	var api *remote.APIError
+	return errors.As(err, &api) && api.Code == codeSettingsNotSaved
+}
+
+// made reports whether the computer made the change of a call that returned err.
+func made(err error) bool { return err == nil || Unsaved(err) }
 
 // KindOf returns the kind of err. The checks that match a sentinel come first: the
 // certificate error, for example, is also a network error.

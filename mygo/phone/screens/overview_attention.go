@@ -32,6 +32,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
 // healthNow is how the health of vfox stands on the overview, which is not a notice: it is being read, or it could not be.
@@ -76,7 +77,7 @@ func healthOf(data overviewData) healthNow {
 // could not be read, or vfox does not run, a row says why, with the button that checks again. The phone still has the computer read the
 // projects, the SDKs of the system and the health (the overview reads them), which is what the notices are made of, and works out nothing of
 // them itself.
-func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
+func (r *Root) overviewAttention(k kit.Ctx, data overviewData, in *kit.Arrivals) {
 	cs := k.Colors()
 	snapshot := snapshotOf(data.notices)
 	by := noticesByID(snapshot)
@@ -137,16 +138,17 @@ func (r *Root) overviewAttention(k kit.Ctx, data overviewData) {
 	}
 	ui.Show(func() bool { return !silent() }, func() {
 		ui.Column().Key("attention").Style(s.Gap(8)).Children(func() {
-			kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center))
+			in.Rise(k, kit.GroupHeader(k, msg("overviewAttention"), func() { r.attentionActions(k, list.Get, state.Get) }).Style(s.Align(s.Center)))
 			ui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
-				// A notice that is marked collapses out and those after it follow, on a spring that draws no layer (kit.CollapseRows).
-				kit.ListGroup(k, rows.Get, kit.CollapseRows())
+				// The notices come in one after another, a notice that is marked collapses out and those after it follow, on a spring
+				// that draws no layer (kit.CollapseRoom).
+				arrivingList(k, in, rows.Get)
 			})
 			ui.Show(func() bool {
 				l := list.Get()
 				return l.Hidden > 0 || r.allNotices.Get() && l.Unread > pages.OverviewShown
 			}, func() {
-				r.noticesToggle(k, func() int { return list.Get().Unread })
+				r.noticesToggle(k, in, func() int { return list.Get().Unread })
 			})
 			ui.Show(func() bool { return state.Get() == noticesLoading || health.Get().checking }, func() {
 				kit.Label(k, msg("loading"), kit.Type(kit.BodyMedium), cs.OnSurfaceVariant).Style(s.Margin(0, 16))
@@ -177,30 +179,38 @@ func (r *Root) attentionActions(k kit.Ctx, list func() pages.OverviewList, state
 }
 
 // noticesToggle is the button under the notices of the overview that lists all of those that are new, or the first ones only. unread is how
-// many are new.
-func (r *Root) noticesToggle(k kit.Ctx, unread func() int) {
-	ui.Row().Children(func() {
+// many are new. It comes in on its turn, as the part of its page that it is (kit.Arrivals).
+func (r *Root) noticesToggle(k kit.Ctx, in *kit.Arrivals, unread func() int) {
+	in.Rise(k, ui.Row().Children(func() {
 		kit.Button(k, func() kit.ButtonSpec {
 			label, icon := tr("noticesShowAll", "count", unread()), "expandMore"
 			if r.allNotices.Get() {
 				label, icon = tr("findingsShowFewer"), "expandLess"
 			}
 			return kit.ButtonSpec{
-				ID: "notices-all", Kind: kit.TextButton, Icon: icon, Label: label,
+				// The number rolls as a notice comes or is read; the label that says fewer says no number, and is a plain label.
+				ID: "notices-all", Kind: kit.TextButton, Icon: icon, Label: label, Count: unread,
 				OnClick: func() { r.allNotices.Set(!r.allNotices.Peek()) },
 			}
 		}).Expanded(r.allNotices)
-	})
+	}))
 }
 
 // nothingRow is the row that says why the overview lists no notice: that nothing needs attention, or that what does was marked as read. Where
-// vfox runs it has the button that checks the health again.
+// vfox runs it has the button that checks the health again. Its mark is the small picture of what has nothing to do, which breathes while a
+// finger touches it (calmMark).
 func (r *Root) nothingRow(k kit.Ctx, list pages.OverviewList, checks bool) kit.ListItemSpec {
 	cs := k.Colors()
 	item := kit.ListItemSpec{
-		ID:      "healthy",
-		Leading: func(func() kit.Color) { kit.Icon(k, "succeeded", 24, cs.Primary, 1) },
-		Title:   list.Empty(tr),
+		ID: "healthy",
+		Leading: func(func() kit.Color) {
+			calmMark(k, "attention-calm", calmMarkSize, calmMarkIcon, shapes.ShapeSunny, "succeeded", cs.PrimaryContainer, cs.OnPrimaryContainer)
+		},
+		Title: list.Empty(tr),
+	}
+	if list.Read > 0 {
+		// How many that were read still need attention changes while the row is watched, and rolls.
+		item.TitleCount = func() int { return list.Read }
 	}
 	if checks {
 		item.Trailing = func() { r.checkHealthButton(k, r.service.RefreshDoctor) }

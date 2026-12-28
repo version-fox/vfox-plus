@@ -15,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetRows } from "./row-memory";
 import { api, ApiError, confirmDlg, showError, type Device, type WebState } from "./api";
 import { allBound, bound, drawn } from "./fake-page";
 import { setLang } from "./i18n";
@@ -47,8 +48,12 @@ const leavePort = (value: string) => (bound(page(), 'id="webPort"', "@change=") 
 const portField = () => (bound(page(), 'id="webPort"', ".value=") as { values: string[] }).values[0];
 const puts = () => vi.mocked(api).mock.calls.filter(([path, init]) => path === "/api/web" && init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)));
 const asked = () => vi.mocked(confirmDlg).mock.calls[0];
+// What the computer answers where it put a change in force and could not write the settings that say so.
+const unsavedWords = "vfox+ made the change and could not save the settings.";
+const notSaved = () => new ApiError(unsavedWords, 500, "settingsNotSaved");
 
 beforeEach(() => {
+  forgetRows();
   vi.mocked(api)
     .mockReset()
     .mockImplementation(async (path: string, init?: RequestInit) => (path === "/api/web" && init?.method === "PUT" ? { ...state.web, ...JSON.parse(String(init.body)) } : {}));
@@ -70,7 +75,7 @@ describe("turning other devices off", () => {
     await switches()[0]();
     expect(asked()).toEqual([
       "Stop other devices?",
-      "Other devices lose their connection, and this browser with them. This browser and every paired device must pair again to come back.",
+      "This browser and every paired device lose their connection, and must pair again with a new link.",
       "Stop",
       true,
     ]);
@@ -89,7 +94,7 @@ describe("turning other devices off", () => {
     expect(puts()).toEqual([{ remote: false }]);
     expect(state.web?.remote).toBe(false);
     expect(sessionEnded).toHaveBeenCalledWith(
-      "Other devices are off, and this browser has lost its connection. Turn them on again on the computer, then pair this browser with a new link.",
+      "Other devices are off, and this browser has lost its connection.",
     );
   });
 
@@ -101,12 +106,22 @@ describe("turning other devices off", () => {
     expect(state.web?.remote).toBe(true);
   });
 
+  // The computer turns them off and cannot write the settings that say so: it answers 500 settingsNotSaved and ends the sessions all the same
+  // (pair/webapi.go changeWeb). The page said the error and went on as if they were on, with a session that had ended.
+  it("goes on as for a change that was taken where the computer could not save it, and says that", async () => {
+    vi.mocked(api).mockRejectedValue(notSaved());
+    await switches()[0]();
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(sessionEnded).toHaveBeenCalledWith("Other devices are off, and this browser has lost its connection.");
+    expect(state.web?.remote).toBe(false);
+  });
+
   it("asks in the language of the page", async () => {
     setLang("zh");
     await switches()[0]();
     expect(asked().slice(0, 3)).toEqual([
       "停止其他设备的访问？",
-      "其他设备会断开连接，这个浏览器也一样。这个浏览器和所有已配对的设备都需要重新配对才能再次连接。",
+      "这个浏览器和所有已配对的设备都会断开连接，需要用新链接重新配对。",
       "停止",
     ]);
   });
@@ -119,6 +134,15 @@ describe("allowing other devices", () => {
     expect(asked()[0]).toBe("Allow other devices?");
     expect(asked()[3]).toBe(false);
     expect(puts()).toEqual([{ remote: true }]);
+    expect(sessionEnded).not.toHaveBeenCalled();
+  });
+
+  it("shows them as allowed where the computer could not save it, and says that", async () => {
+    state.web = { ...web, remote: false, listening: false };
+    vi.mocked(api).mockRejectedValue(notSaved());
+    await switches()[0]();
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(state.web?.remote).toBe(true);
     expect(sessionEnded).not.toHaveBeenCalled();
   });
 });
@@ -139,7 +163,7 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(asked()).toEqual([
       "Use port 9444?",
-      "Other devices lose their connection, and this browser with them. This browser and every paired device must pair again, with a new link.",
+      "This browser and every paired device lose their connection, and must pair again with a new link.",
       "Change port",
       true,
     ]);
@@ -159,6 +183,17 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(puts()).toEqual([{ port: 9444 }]);
     expect(sessionEnded).toHaveBeenCalledWith("vfox+ listens on port 9444 now, and this browser has lost its connection. Pair it again with a new link.");
+  });
+
+  it("moves to the port where the computer could not save it, says that, and says that this browser lost its connection", async () => {
+    vi.mocked(api).mockRejectedValue(notSaved());
+    typePort("9444");
+    await leavePort("9444");
+    expect(showError).toHaveBeenCalledWith(unsavedWords);
+    expect(sessionEnded).toHaveBeenCalledWith("vfox+ listens on port 9444 now, and this browser has lost its connection. Pair it again with a new link.");
+    expect(portField()).toBe("9444");
+    // It is no refusal of the port, which the settings would say beside the field.
+    expect(drawn(page())).not.toContain(unsavedWords);
   });
 
   // 409 portUnavailable: nothing was saved, and the device stays paired.
@@ -208,7 +243,7 @@ describe("changing the port", () => {
     await leavePort("9444");
     expect(asked().slice(0, 3)).toEqual([
       "改用端口 9444？",
-      "其他设备会断开连接，这个浏览器也一样。这个浏览器和所有已配对的设备都需要用新链接重新配对。",
+      "这个浏览器和所有已配对的设备都会断开连接，需要用新链接重新配对。",
       "更改端口",
     ]);
   });

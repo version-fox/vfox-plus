@@ -136,13 +136,10 @@ func (r *Root) pluginsUploadFile(call *dialogCall, alias string) {
 			return errNothingDone
 		}
 		defer forgetPicked(path)
-		// The dialog was of what the phone showed when it was opened.
-		if r.service.Place() != at {
-			return errNothingDone
-		}
 		// The picker is another activity, which suspends the app: the calls made before
-		// it are ended then, and the upload is one of its own.
-		_, err = r.Service().UploadPlugin(context.WithoutCancel(ctx), path, alias)
+		// it are ended then, and the upload is one of its own. The dialog was of what the
+		// phone showed when it was opened: the file goes there, or nowhere.
+		_, err = r.Service().UploadPluginAt(context.WithoutCancel(ctx), at, path, alias)
 		return err
 	})
 }

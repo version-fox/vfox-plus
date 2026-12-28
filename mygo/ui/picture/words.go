@@ -14,10 +14,11 @@
 
 package picture
 
-// What the desktop and the phone app say beside the pictures: the choice of how
-// the installations are pictured, the stages of an installation in a row of chips
-// under the picture, and the messages of a parcel and of a node, which both
-// applications keep under the same keys (docs/en/dev/ui-spec.md#overview).
+// What the desktop and the phone app say beside the pictures: the stages of an
+// installation in a row of chips under the picture, what a picture says of the task that
+// it shows (the accessible name of the picture), and the messages of a parcel and of a node,
+// which both applications keep under the same keys (docs/en/dev/ui-spec.md#overview). The
+// words are those that the application has: a picture of the overview adds none.
 
 import (
 	s "github.com/egoist/mygo/style"
@@ -26,26 +27,6 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/core/scene"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 )
-
-// modeNames are the keys of the messages that name the modes of the picture of
-// the installations, which both applications keep, and their icons.
-var modeNames = map[Mode]struct{ message, icon string }{
-	ModeConveyor: {"activityConveyor", "modeConveyor"},
-	ModeOrbit:    {"activityOrbit", "modeOrbit"},
-	ModeLoom:     {"activityLoom", "modeLoom"},
-	ModeLocks:    {"activityLocks", "modeLocks"},
-	ModeRhythm:   {"activityRhythm", "modeRhythm"},
-}
-
-// ModeSegments are the buttons of the choice between the modes of the picture of
-// the installations, named by the messages that text answers.
-func ModeSegments(text func(key string) string) []kit.Segment {
-	segments := make([]kit.Segment, len(Modes))
-	for i, mode := range Modes {
-		segments[i] = kit.Segment{Value: string(mode), Label: text(modeNames[mode].message), Icon: modeNames[mode].icon}
-	}
-	return segments
-}
 
 // ParcelMessage is the key of the message that says what an installation does, or
 // did; its arguments are the name and the version of the parcel.
@@ -59,6 +40,77 @@ func ParcelMessage(p scene.Parcel) string {
 		return "conveyorCancelled"
 	}
 	return "conveyorInstalling"
+}
+
+// Text says a message of the application by its key, with its arguments: pairs of names and values (the T of the desktop, the tr
+// of the phone app).
+type Text func(key string, args ...any) string
+
+// StatusWords say how a task stands, in the words of the list of the tasks.
+type StatusWords struct {
+	Queued, Running, Done, Failed, Cancelled string
+}
+
+// StatusWordsOf are the words of the tasks that text says: taskStatusQueued, taskStatusRunning, taskStatusSucceeded,
+// taskStatusFailed and taskStatusCancelled.
+func StatusWordsOf(text Text) StatusWords {
+	return StatusWords{
+		Queued: text("taskStatusQueued"), Running: text("taskStatusRunning"), Done: text("taskStatusSucceeded"),
+		Failed: text("taskStatusFailed"), Cancelled: text("taskStatusCancelled"),
+	}
+}
+
+// Of says how a task of that status stands (scene.Status…), and the status itself where it is none that is known.
+func (w StatusWords) Of(status string) string {
+	switch status {
+	case scene.StatusQueued:
+		return w.Queued
+	case scene.StatusRunning:
+		return w.Running
+	case scene.StatusSucceeded:
+		return w.Done
+	case scene.StatusFailed:
+		return w.Failed
+	case scene.StatusCancelled:
+		return w.Cancelled
+	}
+	return status
+}
+
+// DoingSays says what a task that is no installation does, or did, as the snack bar says it: its title, which the list of the
+// tasks names it by, as done (taskSucceeded) or as failed (taskFailed) where it ended so, and with how it stands after it where it
+// waits or was cancelled. A task that runs is its title.
+func DoingSays(text Text, title string, parcel scene.Parcel) string {
+	switch parcel.Status {
+	case scene.StatusSucceeded:
+		return text("taskSucceeded", "title", title)
+	case scene.StatusFailed:
+		return text("taskFailed", "title", title)
+	case scene.StatusQueued:
+		return title + " · " + text("taskStatusQueued")
+	case scene.StatusCancelled:
+		return title + " · " + text("taskStatusCancelled")
+	}
+	return title
+}
+
+// Says is what a picture of the overview says of itself, its accessible name (ActivitySpec.Description): of an installation what
+// the conveyor says (ParcelMessage), of another family what its task says in the words of the tasks (DoingSays, with the title
+// that title gives), and, where no parcel is shown, how many wait. Where only tasks of another family wait, the first of them is
+// what the picture says.
+func Says(text Text, picture scene.Picture, title func(scene.Parcel) string) string {
+	pipeline := picture.Pipeline
+	parcel, shown := pipeline.Shown()
+	if !shown && picture.Family != scene.FamilyInstall && len(pipeline.Queue) > 0 {
+		parcel, shown = pipeline.Queue[0], true
+	}
+	switch {
+	case !shown:
+		return text("conveyorQueued", "count", len(pipeline.Queue))
+	case picture.Family == scene.FamilyInstall || title == nil:
+		return text(ParcelMessage(parcel), "name", parcel.Sdk, "version", parcel.Version)
+	}
+	return DoingSays(text, title(parcel), parcel)
 }
 
 // NodeMessage is the key of the message that says what a node of the map stands

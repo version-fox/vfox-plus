@@ -22,8 +22,8 @@
   运行于自己的会话，它启动的任何东西都无法在应用的终端里提问，[取消](#取消)时也会全部结束。
 - 标准输出与标准错误按 UTF-8 读取，坏字节替换。
 - 先校验用户输入再传递：插件名以及添加插件时用的别名匹配 `^[a-z][a-z0-9_-]*$`，至多 64 字节（`core.IsValidPluginName`，
-  插件配置档案、它的 schema 以及读取插件文件夹时用的也是它）；版本不得以 `-`
-  开头，不得含任何文字的空白（也包括不换行空格与垂直制表符）、控制字符（NUL、转义符）或 `@`，也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
+  插件配置档案、它的 schema 以及读取插件文件夹时用的也是它）；版本（`core.IsValidVersion`，分组记着的版本也按它来）不得以 `-`
+  开头，不得含任何文字的空白（也包括不换行空格与垂直制表符）、控制字符或格式字符（NUL、转义符、零宽空格）、`@`，或 shell 当作不止是名字的字符（``$ ( ) & | ; < > ` ' " * ? ! [ ] { } #``），也不得是路径，即不得含 `/` 或 `\`，也不得是 `.` 或 `..`；配置键为点分隔标识符。
   防止 `--all` 之类插件名的选项注入。
 - vfox 按小写名称查找插件，带大写字母名称添加的插件从此找不到
   （[version-fox/vfox#883](https://github.com/version-fox/vfox/issues/883)）。vfox 拒绝不是「字母开头、后跟字母、
@@ -341,7 +341,7 @@ vfox-gradle 记录启动器 jar（`launcher`）。vfox 重装前先删掉旧副�
 应用在总览展示时读取报告；读过之后，在任务结束、vfox 可执行文件或其配置变化、刷新时，以及窗口获得焦点或应用恢复时
 发现报告超过期望的时效时重读。它从不向过旧的 vfox 要报告。
 
-应用在未激活的 shell 里运行 vfox（见[环境](#环境)），所以 vfox 总会发现 `path.not-activated`：Linux、macOS 上是 `error` 且退出码为 1，Windows 上是 `warn`。它说的是发问的进程，而不是用户的终端（总览另有激活命令给用户看），所以应用去掉它，再按剩下的结果重新得出 `ok`。夹具：`doctor` 与 `doctor-json`（在已激活的 shell 里）、`doctor-json-not-activated`（应用运行时的情况）。CI 在 Linux、macOS 与 Windows 上用真实的 vfox 运行健康检查（[`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)）。
+应用在未激活的 shell 里运行 vfox（见[环境](#环境)），所以 vfox 总会发现 `path.not-activated`：Linux、macOS 上是 `error` 且退出码为 1，Windows 上是 `warn`。它说的是发问的进程，而不是用户的终端（总览另有激活命令给用户看），所以应用去掉它，再按剩下的结果重新得出 `ok`。夹具：`doctor` 与 `doctor-json`（在已激活的 shell 里）、`doctor-json-not-activated`（应用运行时的情况）。CI 在 Linux 与 Windows 上用真实的 vfox 运行健康检查（[`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)）。
 
 `vfox alias list [<sdk>]` 每行打印 `<sdk>@<别名> -> <sdk>@<版本>`，没有别名时打印 `No aliases defined. …`。
 `vfox alias set <sdk> <alias> <version>` 命名已安装版本，`vfox alias unset <sdk> <alias>` 删除；别名可用在
@@ -382,6 +382,12 @@ vfox，界面把这个项目显示为无法读取，并说明是哪一行。一�
 没有时提供 `vfox install --yes <插件>@<版本>`，它会先添加缺少的插件。应用从不运行 `vfox install --all`。
 缺失工具的插件名或版本若不可交给 vfox（见[进程](#进程)），应用不安装它：界面说明原因，而不提供安装。
 
+在只有 `.tool-versions` 的文件夹里 `vfox use --project`，写出的就是那个 `.vfox.toml`。`.tool-versions` 留着，但 vfox 不再读它，`.vfox.toml`
+里一个工具也不剩时也一样：把插件删掉（`vfox unuse --project`）并不会让 `.tool-versions` 原来要求的版本回来。所以撤销使用（[分组](ui-spec.md#确认与对话框)里的和计划里的）要用
+`vfox use --project` 把那个版本写回去，而且只在写回的结果与原文一致时才这么做，也就是它本身就是一个已安装版本的名字：vfox 写入的是名字所指的版本（`22` 记为 `22.21.0`，别名记为它所指的版本，
+`latest` 记为它找到的版本），没有已安装版本对得上的名字则被拒绝。做不到时撤销让项目保持原样并说明，绝不把插件删掉。`.vfox.toml` 或 `vfox.toml` 要求而 vfox 在那里并未生效的版本（例如有人手写了只写一部分的版本）也一样：计划即使名字相同也会去使用它，而撤销这次使用不会在原处写下别的版本。若这次使用写下的正是原来的名字（原先要求的版本只是还没安装时就是这样），那么除了它略去的 `--unlink` 之外没有要放回的东西。任何命令都带不了的版本（`22.*`）指明原因。其他版本文件（如 `.nvmrc`）什么也不丢：插件从 `.vfox.toml` 删掉后
+vfox 照样读它们。出于同样的原因，撤销分组里的使用时，项目文件是与 vfox 为这次使用写下的版本比较（任务成功后应用立即读出），而不是与当时指定的名字比较。
+
 ### 机器上的 SDK
 
 机器上已有的安装用不带 `--yes` 的 `vfox link --detect <sdk>` 列出，不链接任何东西；因为没有人能确认，它以 1 退出：
@@ -420,26 +426,26 @@ vfox-scala 与 vfox-zig。夹具：`detect-system-*`。
 应用用每个可能带这个钩子的已添加插件查找（文件表明没有钩子的插件不运行），一次几个，结果保留到任务、vfox 或其配置
 改变它为止。它还在环境的 PATH 上查找[配置档案](profiles.md#格式)列出的命令（`commands`），推荐尚未添加的插件：在本机上
 查 PATH 各目录，在其他环境里用一段 shell 脚本查。它忽略 vfox 放进 PATH 的 `.vfox` 与 `.version-fox` 之下的文件、
-Windows 上打开应用商店的 `Microsoft\WindowsApps` 别名、macOS 上没有任何 JDK 时的 `java` 与 `javac` 占位程序，以及
+Windows 上打开应用商店的 `Microsoft\WindowsApps` 别名，以及
 WSL 发行版里 Windows 盘上的程序。
 
 插件只能找到自己认识的位置，而且要先添加。因此应用还会在档案为每个插件列出的位置（[安装位置](profiles.md#安装位置)）
 查找，不运行任何程序，如 nvm、fnm、Volta、SDKMAN!、asdf、mise、pyenv、conda、Homebrew、apt、Scoop 以及 Windows
-和 macOS 安装程序的目录（`mygo/core/installs`）：本机上直接读文件系统，其他环境里用一段 shell 脚本
+安装程序的目录（`mygo/core/installs`）：本机上直接读文件系统，其他环境里用一段 shell 脚本
 （`env.FindInstalls`，每次查四十处），WSL 发行版里略过 Windows 盘。安装是含有规则里某个程序的目录；版本取自目录名、
 目录里的文件或文件名，或 dpkg 的数据库。指向同一目录的多条路径（如 `update-alternatives` 的链接、SDKMAN! 的
 `current`）算一个安装，vfox 管理的内容不列出。应用按 SDK 把这些安装与插件探测到的结果放在一起（插件给出的名称优先），
 未添加的插件还列出 PATH 上的命令：
 
 - 已有链接版本指向其目录的安装不再列出。
-- 除 SDK 外还装着其他程序的目录（如 `/usr`、`/usr/local`、`/opt/homebrew`、主目录或 Windows 的 shim 目录）只显示、
+- 除 SDK 外还装着其他程序的目录（如 `/usr`、`/usr/local`、主目录或 Windows 的 shim 目录）只显示、
   不提供链接，否则 vfox 会把整个目录的程序排到 PATH 最前面。
 - 链接时建议一个没有已安装版本使用的名称：插件给的名称或版本号，其次 `<版本>-<来源>`；没有版本，或版本无法变成 vfox
   接受的名称时，为 `system`，其次 `<来源>` 与 `<来源>-2`。总会有一个名称。
   名称照上文对照别名检查。
 - 插件未添加时，应用先运行 `vfox add <名称>`，再链接。
 
-CI 在 Linux、macOS 与 Windows 的 runner 上查找其他工具装的 SDK（runner 自带若干，如 JDK 与 Python，或 CMake、.NET 与
+CI 在 Linux 与 Windows 的 runner 上查找其他工具装的 SDK（runner 自带若干，如 JDK 与 Python，或 CMake、.NET 与
 Node.js），漏掉其中任何一个就失败（见 [`machine_integration_test.go`](../../../mygo/core/installs/machine_integration_test.go)）。
 
 ### PATH 顺序
@@ -511,12 +517,30 @@ Retargeted global, current project, and session links. In other projects, rerun 
 `VFOX_NODEJS_LIBC`（`musl` 或 `glibc`）、`VFOX_GRADLE_MIRRORS`、`VFOX_GOLANG_MIRROR`（以 `/` 结尾）、`VFOX_PYTHON_MIRROR`、`VFOX_PYTHON_UV_BUILD_MIRROR`、`VFOX_PYTHON_USE_UV_BUILD`（`0` 或 `1`）、`VFOX_PYTHON_UV_LIBC`（`gnu` 或 `musl`）与 `VFOX_PYTHON_REGISTER_PY_LAUNCHER`（Windows 上设为 `0` 则关闭启动器注册）与 `VFOX_JAVA_JDKS_LINKS`（把 JDK 暴露给 Gradle 与 IDEA）。`VFOX_FLUTTER_OHOS_REPOSITORY`（网址或绝对路径）指定另一个仓库，vfox-flutter 从那里获取 OpenHarmony 构建；选项页签提供一个镜像 AtomGit。`PHP_WITH_PEAR`（PHP 7.4 及以后）、`PHP_WITH_MHASH`（PHP 8.4 及以后）与 `PHP_WITHOUT_PCRE_JIT`（取 `yes` 或 `no`）是 vfox-php 在 Linux 和 macOS 上的构建选项；PHP 7.4 之前默认构建 PEAR，用 `PHP_WITHOUT_PEAR` 关闭。插件的选项页签把这些开关写进同一个列表。`PHP_CONFIGURE_OPTIONS` 与 `MAKEFLAGS` 接受任意文本，所以选项页签不提供它们：在*设置 → 环境变量*里以 `KEY=VALUE` 的形式设置，应用会把这一列表传给每条 vfox 命令。vfox-dart、vfox-kotlin、vfox-dotnet、vfox-cmake、vfox-deno、vfox-scala 与 vfox-zig 不读取上述任何变量：它们的选项页签只有说明、可安装的名称与文档。vfox-groovy 读取 `VFOX_GROOVY_MIRROR`，选项页签提供 dlcdn.apache.org 这一个只保留当前发行版的 Apache 归档镜像。vfox-elixir 读取 `VFOX_ELIXIR_MIRROR`，Linux 上选项页签以 `hex` 值提供预编译构建。vfox-erlang 读取 `USE_PREBUILT_OTP`（Linux 上选项页签提供 `ubuntu-20.04`、`ubuntu-22.04` 与 `ubuntu-24.04`），`OTP_CONFIGURE_ARGS` 与 `MAKEFLAGS` 为自由文本，在*设置 → 环境变量*里设置。vfox-clang 读取 `Conda_Forge`（选项页签提供两个镜像），以及 `GITHUB_URL`（在*设置 → 环境变量*里设置，没有预设）。vfox-etcd 读取 `BUILD_WITH_FAILPOINT`，但选项页签不提供它，因为只有部分发行版能带 failpoint 构建；只有值 `yes` 会开启该构建，`1` 与 `YES` 会被拒绝，`no` 或留空则安装官方构建。vfox-cmake 的探测钩子读取 `CMAKE_HOME`，和 `PHP_CONFIGURE_OPTIONS` 一样在*设置 → 环境变量*里设置。vfox 按参数列表把搜索的答案缓存 `cache.availableHookDuration`，
 无参数搜索的缓存按插件读取的环境变量区分，所以更换镜像后列表立即反映出来；带参数的搜索不缓存。
 
+### vfox 1.1.1 不能被要求做的事
+
+nvm-desktop 等管理器提供的两件事，vfox 没有对应机制，所以应用不提供：做一个控件只是许下 vfox 兑现不了的承诺。
+
+- **按架构安装。** `vfox install --help` 只有 `--all`、`--yes`、`--reinstall`、`--use`、`--as`，没有架构；
+  `vfox config -l` 没有这样的键；二进制也不读 `VFOX_ARCH`（它的 `VFOX_*` 变量只有 `VFOX_HOME`、
+  `VFOX_ORIG_PATH` 和 shell 集成用的那些）。插件通过全局的 `RUNTIME.osType`、`RUNTIME.archType` 取得平台，
+  它们是 *运行 vfox 的二进制* 的 `GOOS`、`GOARCH`（vfox-java、vfox-flutter 的文档都这样写；改写它们是测试插件的办法，
+  见 [vfox.dev/plugins/create/testing](https://vfox.dev/plugins/create/testing.html)，不是安装的设置）。
+  所以安装总是针对运行它的 vfox 的架构；要在 arm64 机器上装 x86 版，需要一个 x86 的 vfox，或插件自带的选项
+  （那会出现在它的配置档的选项里，如镜像或插件读取的变量）。`--as` 只是给同一版本再起一个名字的副本，不改变装什么。
+- **版本文件的名字。** vfox 只写 `.vfox.toml`。除它之外 *读* 的文件名（`.nvmrc`、`.node-version`、`.sdkmanrc`、
+  `.tool-versions`、`gradle/wrapper/gradle-wrapper.properties` 等）由各插件声明（`LegacyFilenames`），
+  不由用户决定。用户能决定的是 `legacyVersionFile` 的两个设置（`enable`、`strategy`），它们在三个前端的设置页里，
+  并且每个插件的"选项"页还列出该插件读取的文件。有 `.vfox.toml` 的项目先读它；来自其他文件的版本显示为
+  "来自版本文件"，不能在那里删除或写入。
+
 ### GUI 不跑的命令
 
 | 命令 | 原因 |
 | --- | --- |
 | `vfox activate`、`vfox env` | Shell 集成：打印 shell 代码或会话环境。GUI 只展示[激活 shell](#激活-shell) 的方法；只有 Nushell（它的一次性命令自己写脚本）会在用户要求时[运行 `vfox activate`](#按需激活)。 |
-| `vfox use --session`、`vfox exec`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox use --session`、`vfox cd` | 只在终端会话有意义。 |
+| `vfox exec` | 运行程序后即结束，界面不运行它。版本提供可复制的命令 `vfox exec <sdk>@<version> --`；桌面端还可在该环境中打开终端。 |
 | `vfox upgrade` | 替换 vfox 可执行文件，归包管理器或安装器管；vfox 按安装方式升级，或在用户要求时把最新版[安装](#安装-vfox)到用户目录。 |
 
 ### 安装 vfox
@@ -577,7 +601,7 @@ Retargeted global, current project, and session links. In other projects, rerun 
    管理员权限。
 4. 之后环境运行这个 vfox：清除设置里手选的可执行文件；若查找时会先找到别的 vfox，则在设置里选定它。
 
-CI 在 Linux、macOS 与 Windows 的 runner 上，像在没有 vfox 的电脑上那样，把 GitHub 上的最新版本装进测试的家目录，
+CI 在 Linux 与 Windows 的 runner 上，像在没有 vfox 的电脑上那样，把 GitHub 上的最新版本装进测试的家目录，
 并核对安装方案列出了机器上有的方式，其中包括 Windows Server 2025 的 WinGet
 （见 [`installer_integration_test.go`](../../../mygo/state/installer_integration_test.go)）。vfox 的脚本在没有 sudo 的容器里、
 以普通用户、用真实网络与 vfox 1.1.0 试过：它把那个版本装进 `~/.local/bin`，不改动启动它的文件夹；经一个转发
@@ -617,14 +641,14 @@ vfox 只检查 `__VFOX_SHELL` 非空。`--global` 或 `--project` 下 `use` 只�
 | Clink      | 它的脚本目录                 | `clink info \| findstr scripts` 给出目录，把 [`clink_vfox.lua`](https://github.com/version-fox/vfox/blob/main/internal/shell/clink_vfox.lua) 放进去 |
 
 列出哪些 shell 取决于运行 vfox 的系统：Windows 有 PowerShell、Bash（Git Bash）、Clink 与 Nushell；
-macOS 与 Linux 有 Bash、Zsh、fish、Nushell 与 PowerShell。排在最前的是 `SHELL` 指出的那个（`nu` 即
-Nushell），否则 Windows 为 PowerShell，macOS 为 Zsh，其他为 Bash。
+Linux 有 Bash、Zsh、fish、Nushell 与 PowerShell。排在最前的是 `SHELL` 指出的那个（`nu` 即
+Nushell），否则 Windows 为 PowerShell，其他为 Bash。
 
 新开的 shell 只有在 vfox 所在文件夹位于 `PATH` 里时，才能按 `vfox` 这个名字找到它。包管理器装的 vfox 是这样，应用
 [安装 vfox](#安装-vfox) 所用的用户文件夹则不是（`~/.local/bin`，Windows 上是 `%LOCALAPPDATA%\Programs\vfox`）：
 用户自己加进去之前，没有任何 `PATH` 含有它。用户的终端把包管理器安装的文件夹放在 `PATH` 里（`/usr/bin`、`/usr/local/bin`、
-`/opt/homebrew/bin`、Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
-而桌面启动的应用往往没有，比如 Mac 的 Finder 启动的应用：这些文件夹里的 vfox 不论应用的 `PATH` 如何，都按名字找到。应用知道
+Linuxbrew、`/snap/bin`；Windows 上是 Program Files、Scoop 的 shims 与应用商店别名所在的 `WindowsApps`），
+而桌面启动的应用往往没有。应用知道
 vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是上面那些，或者程序不叫 `vfox` 时，它展示并写入的那一行就改为按完整路径调用程序（`Activation.Calling`），并按各 shell 读取一个词的方式加引号：
 
 | Shell      | 带 vfox 路径的命令 |
@@ -641,7 +665,7 @@ vfox 在哪里、而它所在的文件夹不在本机的 `PATH` 里、又不是�
 
 CI 用真实的 vfox 在各个 shell 里执行对应的激活，分别在 vfox 所在文件夹位于 `PATH` 里与不在（用按路径调用 vfox 的那一行）时，
 确认之后新开的 shell 能运行 SDK 的全局版本（激活之前不能）：
-Linux 与 macOS 上是 Bash、Zsh、fish、Nushell 与 PowerShell，Windows 上是 PowerShell、Windows PowerShell、Git Bash
+Linux 上是 Bash、Zsh、fish、Nushell 与 PowerShell，Windows 上是 PowerShell、Windows PowerShell、Git Bash
 与 Nushell（见 [`activation_integration_test.go`](../../../mygo/core/vfox/activation_integration_test.go)）。Clink
 的脚本不在其中。只有这些 runner 才验证到的是 Windows 路径的加引号：PowerShell、Windows PowerShell 与 Git Bash，以及 Git Bash 用的 `'C:/…'`。
 
@@ -674,7 +698,7 @@ PowerShell 以 `-NoProfile -NonInteractive` 询问，并去掉启动应用的 Po
 `PSExecutionPolicyPreference`；它用 base64 回答，任何代码页都能原样传回。以它自己的 `$PROFILE` 为准，因为 Windows
 可能把用户的文档文件夹挪到别处（如 OneDrive）；没有按时回答的，则按 Windows 给出的文档文件夹查看。
 
-Linux 与 macOS 上，shell 是登录 shell、`PATH`、常见文件夹（`/usr/local/bin`、`/opt/homebrew/bin`、Linuxbrew、
+Linux 上，shell 是登录 shell、`PATH`、常见文件夹（`/usr/local/bin`、Linuxbrew、
 `~/.local/bin`、`~/.cargo/bin`、`/snap/bin`、`/usr/bin`、`/bin`）与 `/etc/shells` 指到的 `bash`、`zsh`、`fish`、
 `nu` 与 `pwsh`，每个文件只列一次，不含 WSL 挂载的 Windows 盘（`/mnt/<盘符>`）。各自用 `--version` 报版本；本机上还会问
 PowerShell 与 Nushell 它们的文件在哪。在其他环境里，一个 `sh` 脚本一次找出登录 shell、各 shell 及版本、启动文件、用户编号与
@@ -697,15 +721,15 @@ Windows 上不提供 Zsh 和 fish，命令都用 WinGet：
 | 没有 Nushell 时：Nushell 0.106.0 或更高（vfox 的要求） | <https://www.nushell.sh/book/installation.html> | `winget install Nushell.Nushell` |
 | 有命令提示符而没有 Clink 时：Clink 1.3.10 或更高（没有它，cmd 只能用全局版本） | <https://chrisant996.github.io/clink/> | `winget install --id chrisant996.Clink -e` |
 
-Linux 与 macOS 上，缺少下列任何一个就提供它：
+Linux 上，缺少下列任何一个就提供它：
 
-| 提供 | 官方页面 | macOS（Homebrew） | Linux |
-| ---- | -------- | ----------------- | ----- |
-| Bash | <https://www.gnu.org/software/bash/> | `brew install bash` | `apt`、`dnf` 或 `apk`：软件包 `bash` |
-| Zsh | <https://zsh.sourceforge.io/> | `brew install zsh` | `apt`、`dnf` 或 `apk`：软件包 `zsh` |
-| fish | <https://fishshell.com/> | `brew install fish` | `apt`、`apk`，以及仅 Fedora 的 `dnf`：软件包 `fish` |
-| PowerShell | <https://learn.microsoft.com/powershell/scripting/install/install-powershell> | `brew install powershell` | Alpine：`apk add powershell`，来自社区仓库，版本可能较旧。其他发行版的软件包在微软的仓库里，所以给出该发行版的页面而不是命令：[Ubuntu](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu)、[Debian](https://learn.microsoft.com/powershell/scripting/install/install-debian)、[RHEL 与 Fedora](https://learn.microsoft.com/powershell/scripting/install/install-rhel) |
-| Nushell 0.106.0 或更高 | <https://www.nushell.sh/book/installation.html> | `brew install nushell` | 只给页面：Fedora（0.99.1）与 Alpine（0.104.1）自带的软件包太旧，页面给出 Nushell 自己的 apt、dnf 与 apk 仓库 |
+| 提供 | 官方页面 | Linux |
+| ---- | -------- | ----- |
+| Bash | <https://www.gnu.org/software/bash/> | `apt`、`dnf` 或 `apk`：软件包 `bash` |
+| Zsh | <https://zsh.sourceforge.io/> | `apt`、`dnf` 或 `apk`：软件包 `zsh` |
+| fish | <https://fishshell.com/> | `apt`、`apk`，以及仅 Fedora 的 `dnf`：软件包 `fish` |
+| PowerShell | <https://learn.microsoft.com/powershell/scripting/install/install-powershell> | Alpine：`apk add powershell`，来自社区仓库，版本可能较旧。其他发行版的软件包在微软的仓库里，所以给出该发行版的页面而不是命令：[Ubuntu](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu)、[Debian](https://learn.microsoft.com/powershell/scripting/install/install-debian)、[RHEL 与 Fedora](https://learn.microsoft.com/powershell/scripting/install/install-rhel) |
+| Nushell 0.106.0 或更高 | <https://www.nushell.sh/book/installation.html> | 只给页面：Fedora（0.99.1）与 Alpine（0.104.1）自带的软件包太旧，页面给出 Nushell 自己的 apt、dnf 与 apk 仓库 |
 
 Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 `ID` 与 `ID_LIKE` 判断：Alpine 用 `apk`，Debian、Ubuntu 及其
 衍生版用 `apt`，Fedora、RHEL 及其衍生版从版本 8 起用 `dnf`（CentOS 7 与 Amazon Linux 2 用 yum，只给页面）；其他发行版以及读不到
@@ -735,17 +759,17 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 | Git Bash | `~/.bashrc`，家目录为 `HOME`，否则 `HOMEDRIVE` 与 `HOMEPATH`，否则 `USERPROFILE` | 登录文件、Git 的 `etc\bash.bashrc` 与 `etc\profile` |
 | Zsh | `${ZDOTDIR:-~}/.zshrc`；`ZDOTDIR` 可能来自 `.zshenv` | `.zshenv`、`/etc/zshenv`、`/etc/zshrc` 与 `/etc/zsh/`；登录 shell 还读 `.zprofile` 与 `.zlogin` |
 | fish | `${XDG_CONFIG_HOME:-~/.config}/fish/config.fish` | 用户与 `/etc/fish` 的 `conf.d/*.fish` |
-| PowerShell | `$PROFILE`，Linux 与 macOS 上如 `~/.config/powershell/Microsoft.PowerShell_profile.ps1` | 另外三个 profile |
-| Nushell | `%APPDATA%\nushell`、`~/.config/nushell`（macOS 上 `~/Library/Application Support/nushell`）或 `XDG_CONFIG_HOME` 下的 `config.nu` | `env.nu`、`autoload/vfox.nu` |
+| PowerShell | `$PROFILE`，Linux 上如 `~/.config/powershell/Microsoft.PowerShell_profile.ps1` | 另外三个 profile |
+| Nushell | `%APPDATA%\nushell`、`~/.config/nushell` 或 `XDG_CONFIG_HOME` 下的 `config.nu` | `env.nu`、`autoload/vfox.nu` |
 | Clink | `clink info` 给出的某个脚本目录里的 `clink_vfox.lua`（否则看配置目录、Clink 目录与 `CLINK_PATH`） | cmd 的 `AutoRun`，它要启动 Clink |
 
 此外用户应当知道的事，以附注给出，由界面说明：
 
 - **执行策略**：`Restricted` 或 `AllSigned` 下 PowerShell 不运行任何 profile。
   `Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser` 允许用户自己的 profile。
-- **Bash 的登录文件**：Git Bash 与 macOS 的终端、WSL 发行版和 [SSH 主机](environments.md#ssh-主机)把 Bash 当作登录 shell 启动，读取 `~/.bash_profile`、
+- **Bash 的登录文件**：Git Bash 的终端、WSL 发行版和 [SSH 主机](environments.md#ssh-主机)把 Bash 当作登录 shell 启动，读取 `~/.bash_profile`、
   `~/.bash_login`、`~/.profile` 中第一个存在的，只有该文件加载 `~/.bashrc` 时才会读它。三者都不存在时，Git for Windows
-  会写一个加载它的 `~/.bash_profile`，macOS 不会。否则 `~/.bashrc` 里的命令到不了这些终端，要在登录文件里加
+  会写一个加载它的 `~/.bash_profile`。否则 `~/.bashrc` 里的命令到不了这些终端，要在登录文件里加
   `test -f ~/.bashrc && . ~/.bashrc`。WSL 与经 SSH 的 Linux 主机上没有登录文件时按会加载处理。
 - **vfox 不在 `PATH` 里**：那一行按名字调用 vfox，而新开的 shell 找不到它（`notOnPath`，带有 vfox 所在的文件夹，以及
   按路径调用它、用来替换的那一行）：这个 shell 处于 inactive。应用的早先版本曾为刚装好的 vfox 写下这样的一行。应用只往启动文件里追加、
@@ -772,7 +796,7 @@ Linux 的包管理器按 `/etc/os-release`（否则 `/usr/lib/os-release`）的 
 - Clink：什么都不改，由用户把脚本复制进目录。
 - WSL 发行版在其自身环境里激活。
 
-CI 在 Linux、macOS 与 Windows 的 runner 上查找它们的 shell，并用真实的 vfox 与 Nushell 在启动文件位于测试家目录里的那些
+CI 在 Linux 与 Windows 的 runner 上查找它们的 shell，并用真实的 vfox 与 Nushell 在启动文件位于测试家目录里的那些
 shell 中激活，然后在 runner 用户自己的家目录里激活每个 shell（见
 [`integration_test.go`](../../../mygo/core/shells/integration_test.go)）。单元测试用假的注册表、文件夹与
 程序模拟 Windows，并用本机的 shell 运行其他环境的脚本。

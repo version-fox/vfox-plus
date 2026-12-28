@@ -33,6 +33,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
+	"github.com/version-fox/vfox-plus/mygo/ui/shapes"
 )
 
 // The states of the notices that the computer lists: there are some, there are none, the computer has no route of them
@@ -89,22 +90,28 @@ func snapshotOf(res func() app.Resource[notice.Snapshot]) func() notice.Snapshot
 // computer changed the other way. It never asks first. The mark, and its undo, are made at the place where the person was when
 // they pressed.
 func (r *Root) markNotices(place app.Place, read bool, ids []string, all bool) {
-	r.service.MarkNoticesAt(place, read, ids, all, func(changed []string) {
+	r.service.MarkNoticesAt(place, read, ids, all, r.saysMarked(place, read))
+}
+
+// saysMarked is what says which notices the computer changed as they were marked read, or new again, at place, with the Undo
+// that marks exactly those the other way.
+func (r *Root) saysMarked(place app.Place, read bool) func(changed []string) {
+	return func(changed []string) {
 		if len(changed) == 0 {
 			return
 		}
 		r.later(func() {
-			r.env.ShowSnackbar(kit.Snack{
+			r.offer(place, kit.Snack{
 				Text:   pages.Marked(once, read, len(changed)),
 				Action: once("actionUndo"),
-				// Of the marks, the last is the one that can be undone: it takes the place of the one before it.
-				Group: "notice-marks",
+				// Of the marks of a place, the last is the one that can be undone: it takes the place of the one before it.
+				Group: undoGroup(place, "notice-marks"),
 				OnAction: func() {
-					r.markNotices(place, !read, changed, false)
+					r.service.UndoMarkNoticesAt(place, !read, changed, r.saysMarked(place, !read))
 				},
 			})
 		})
-	})
+	}
 }
 
 // focusHandle is a button that the keyboard focus can go to: the one that marks a notice, or the one of the header of the overview that opens
@@ -301,13 +308,14 @@ func (r *Root) noticesPage(k kit.Ctx) {
 			case noticesListed:
 				r.noticeGroupsView(k, groups.Get, by, clock.Get, target, func() { r.ignoredSection(k, ignored.Get, ignoredOpen) })
 			case noticesNone:
-				empty := func() kit.StatusSpec {
-					return kit.StatusSpec{Icon: "notices", Title: tr("noticesEmptyTitle"), Body: tr("noticesEmptyBody")}
-				}
-				ui.Show(func() bool { return len(ignored.Get()) == 0 }, func() { statusView(k, empty) }, func() {
+				// The badge of the message is the small picture that is awake on touch (calmMark).
+				title, body := func() string { return tr("noticesEmptyTitle") }, func() string { return tr("noticesEmptyBody") }
+				ui.Show(func() bool { return len(ignored.Get()) == 0 }, func() {
+					calmStatusView(k, "notices-empty", "notices", shapes.ShapeSunny, title, body)
+				}, func() {
 					ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 						ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
-							kit.StatusMessage(k, empty)
+							calmStatus(k, "notices-empty", "notices", shapes.ShapeSunny, title, body)
 							r.ignoredSection(k, ignored.Get, ignoredOpen)
 						})
 					})
@@ -365,14 +373,21 @@ func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(
 		}
 		return pages.Group{}, false
 	}
+	// The titles of the groups and the notices settle in one after another as the page is shown (pages.Arrival): the first eight, from
+	// below, and the others are where they are. A row that is made after the page was shown, as one is when a notice is marked and
+	// grows into another group, is in its place at once.
+	arrival := &pages.Arrival{}
 	ui.ScrollView().Style(s.Grow(1), s.Shrink(1)).Children(func() {
 		ui.Column().Style(s.Padding(0, 16, 24, 16)).Children(func() {
 			for _, state := range noticeGroups {
 				ui.Show(func() bool { _, has := group(state); return has }, func() {
 					ui.Column().Key("group/" + string(state)).Style(s.Gap(2)).Children(func() {
-						r.noticeGroupHeader(k, state, group, resolvedOpen, func() bool { return len(groups()) == 1 })
+						// The title and the line under it come in as one part, 2 dp apart as they are in the group.
+						comesIn(k, arrival, func() {
+							r.noticeGroupHeader(k, state, group, resolvedOpen, func() bool { return len(groups()) == 1 })
+						}).Style(s.Gap(2))
 						ui.Show(func() bool { return state != notice.StateResolved || resolvedOpen.Get() || len(groups()) == 1 }, func() {
-							r.noticeGroupRows(k, state, group, by, now, target, ids, back)
+							r.noticeGroupRows(k, state, group, by, now, target, ids, back, arrival)
 						})
 					})
 				})
@@ -387,10 +402,12 @@ func (r *Root) noticeGroupsView(k kit.Ctx, groups func() []pages.Group, by func(
 // give way to; alone, it is a title as the others are, and the group is open.
 func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notice.State) (pages.Group, bool), open *ui.Signal[bool], only func() bool) {
 	title := func() string { g, _ := group(state); return g.Title }
+	// The number in the title rolls as a notice is marked, comes or is put right; the group is not shown once it has none.
+	count := func() int { g, _ := group(state); return len(g.Notices) }
 	folds := func() bool { return state == notice.StateResolved && !only() }
 	ui.DynamicOn(folds, func(folds bool) {
 		if !folds {
-			kit.GroupHeader(k, title, nil)
+			kit.GroupHeader(k, title, nil, kit.TitleCount(count))
 			return
 		}
 		ui.Row().Style(s.Padding(16, 0, 0, 0)).Children(func() {
@@ -400,7 +417,7 @@ func (r *Root) noticeGroupHeader(k kit.Ctx, state notice.State, group func(notic
 					icon = "expandLess"
 				}
 				return kit.ButtonSpec{
-					ID: "resolved", Kind: kit.TextButton, Icon: icon, Label: title(),
+					ID: "resolved", Kind: kit.TextButton, Icon: icon, Label: title(), Count: count,
 					OnClick: func() { open.Set(!open.Peek()) },
 				}
 			}), open.Get, expandedWords)

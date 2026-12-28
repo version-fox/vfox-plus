@@ -237,6 +237,11 @@ export function groupsOf(notices: Notice[]): NoticeGroup[] {
   return groups;
 }
 
+/** Every version that a project misses, in full, as the name that assistive technology reads of a row: `nodejs 22, maven 3.9.16, go 1.27`. */
+export function missingNames(missing: NoticeMissing[]): string {
+  return missing.map((version) => version.sdk + " " + version.required).join(t("listSeparator"));
+}
+
 /** The versions that a project misses, as `nodejs 22, maven 3.9.16 +2`: the first of them named, and the rest counted. */
 export function missingSummary(missing: NoticeMissing[]): string {
   const { named, more } = summarize(missing.map((version) => version.sdk + " " + version.required));
@@ -257,6 +262,22 @@ export function noticeTitle(notice: Notice): string {
       return tn("systemOverviewOne", "systemOverview", notice.found ?? 0);
     default:
       return notice.finding ? findingTitle(notice.finding) : notice.id;
+  }
+}
+
+/**
+ * The count that the title of a notice says, which rolls as it changes while the row is looked at: how many global versions are not
+ * installed, and how many SDKs of the system vfox could manage. None for the other titles, which hold no count, or a name among their
+ * words (the project that misses versions), and are shown as they stand.
+ */
+export function noticeTitleCount(notice: Notice): number | undefined {
+  switch (notice.kind) {
+    case "missing":
+      return notice.missing?.length ?? 0;
+    case "system":
+      return notice.found ?? 0;
+    default:
+      return undefined;
   }
 }
 

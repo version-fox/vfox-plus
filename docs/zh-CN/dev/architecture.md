@@ -154,7 +154,7 @@ Material 3 Expressive 组件在 `ui/kit`，基于 mygo 元素与无样式部件�
 vfox 对每个插件都用同样的方式列出、安装、选择与移除版本，但插件提供的更多，这些在 vfox 的输出里一点也看不出来：
 `vfox search java tem` 列出 Java 的一个发行版，而 `vfox search java` 只列出 OpenJDK；`nodejs@24` 安装最新的
 Node.js 24；插件还会读取把下载指向镜像的环境变量与 `.nvmrc` 之类的版本文件。不了解这些，界面只能提供所有插件共有的功能，
-第一版的 Web 界面就是这样只显示了 Java 的 OpenJDK 列表（[#43](https://github.com/version-fox/vfox-plus/issues/43)）。
+第一版的网页界面就是这样只显示了 Java 的 OpenJDK 列表（[#43](https://github.com/version-fox/vfox-plus/issues/43)）。
 
 *配置档案*把这些写成三个界面共用的数据：搜索的选项、安装的简写、变量、版本文件、筛选、版本名的读法，以及两种语言的说明、
 须知和链接。[插件配置档案](profiles.md)说明格式、来源（用户、插件自带的 `lib/vfox-plus.json`、在线目录、应用内置与推断）
@@ -172,7 +172,7 @@ Node.js 24；插件还会读取把下载指向镜像的环境变量与 `.nvmrc` 
   也一致。`EnvModel.SetPluginVariable` 按变量检查值，存入该运行环境的额外环境变量，那里的每个 vfox 进程都带着它运行；
   对应用没有内置的值，界面会先询问（`Variable.NeedsConfirmation`）。
 
-档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为 Web 界面通过 HTTP 获取它们，页面本身也不带翻译目录。
+档案里的文字用两种语言写在数据旁边，而不放进翻译目录，因为网页界面通过 HTTP 获取它们，页面本身也不带翻译目录。
 
 ## 与 vfox 对话
 
@@ -199,7 +199,7 @@ GUI 自身设置存为 JSON：
 以及供其他设备连接的服务器的证书和密钥（`serve-cert.pem` 与 `serve-key.pem`）都放在同一个文件夹，所以它们也不会写到那里。
 `settings.json` 如果是链接（例如指向 dotfile 管理工具保管的文件），会穿过链接写入：链接保持不变，被指向的文件被替换，并保留原来的权限模式。
 
-设置、配置档案在线目录的缓存、网关记住的内容、手机应用的记录、`cloudflared`、应用安装的 vfox 以及更新下载的文件都以同样的方式写入，
+设置、配置档案在线目录的缓存、网关记住的内容、手机端应用的记录、`cloudflared`、应用安装的 vfox、更新下载的文件，以及设置导出所写入的文件（它替换已有文件时保留原文件的权限模式，新建时是 0600）都以同样的方式写入，
 由 [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go) 完成：先写进该文件所在文件夹里的一个新文件，
 同步到磁盘，再改名覆盖原文件，因此崩溃只会留下旧内容或新内容，绝不会留下一部分。链接会被穿过，只有应用安装的 vfox 例外：
 它像在环境里安装时一样，用程序替换链接本身。在 Windows 上，另一个程序（例如病毒扫描程序）短暂打开文件时文件无法被替换，
@@ -209,7 +209,7 @@ GUI 自身设置存为 JSON：
 对象，或读不了）不会在下一次保存设置时被覆盖：它会改名为 `settings.json.invalid-<日期>-<时间>`，日志里会说明，应用用默认值
 启动。同时发生的更改按顺序保存，因此文件最终是最新的设置。无法保存的更改（例如文件夹不可写，或磁盘已满）照样生效，
 直到应用退出：桌面端做的每一项更改（例如导航栏的标签、项目、要运行的 vfox）都会说设置未能保存及原因（`settingsNotSaved`），
-而不是说已保存；做出更改的其他设备会收到带原因的拒绝 `settingsNotSaved`（见[错误](remote-protocol.md#错误)）；之后第一次成功的保存（没有改动任何东西的那次也算）会把它连同此后的更改一并写入（`SettingsController.SaveError`）。
+而不是说已保存；做出更改的其他设备会收到带原因的拒绝 `settingsNotSaved`（见[错误](remote-protocol.md#错误)），网页界面和手机把它当作已生效的更改：重读改到的内容，保留所做的选择，照样提供撤销，并说明原因；之后第一次成功的保存（没有改动任何东西的那次也算）会把它连同此后的更改一并写入（`SettingsController.SaveError`）。
 安装 vfox 时，如果选用该程序的设置无法保存，安装以失败结束并给出这个原因（`SettingsNotSavedError`）：vfox 已经装好并在运行，重试即可保存。
 
 | 键 | 类型 | 默认 | 含义 |
@@ -227,10 +227,12 @@ GUI 自身设置存为 JSON：
 | `sshHosts` | array | 无 | 用户添加的 [SSH 主机](environments.md#ssh-主机)，按添加顺序：`[{"id": "ssh:0123456789ab", "name": "Build box", "destination": "ci@build.example.com", "port": 2222, "identityFile": "~/.ssh/build"}]`，其中 `port` 和 `identityFile` 可以没有。无效的条目忽略。 |
 | `railExpanded` | boolean | `false` | 导航栏是否显示标签。 |
 | `overviewList` | boolean | `false` | 总览是否用列表显示正在使用的内容，而不画[地图](ui-spec.md#总览)。 |
-| `activityView` | string | 无 | 总览用哪种模式画进行中的安装（[进行中](design-system.md#图画)）：`conveyor`、`orbit`、`loom`、`locks` 或 `rhythm`。没有，或是这个版本不认识的模式，即为 `conveyor`。 |
-| `lightweight` | boolean | `false` | 其他设备可以连接时，关闭窗口后应用不退出，继续无窗口运行。 |
+| `activityView` | string | 无 | 已退役：总览的图画由它所展示的任务种类决定，不再有人选择（[各功能的图画](design-system.md#各功能的图画)）。只读，用来让它从文件与导入中被丢弃，且从不写入。 |
+| `groups` | list | `[]` | 项目分组：名称、项目文件夹与在其上设置的版本。 |
+| `editor` | string | `""` | 打开项目文件夹的命令（仅桌面端）。 |
+| `lightweight` | boolean | `false` | 关闭窗口后应用不退出，在托盘里继续无窗口运行，无论其他设备能否连接。 |
 | `webRemote` | boolean | `false` | 允许网络中的其他设备通过 HTTPS 连接：Docker 网关、手机与其他电脑。 |
-| `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供 Web 界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
+| `webInterface`、`remoteAccess` | boolean | 无 | 已退役：应用不在自己的电脑上提供网页界面。只读，用来让它们从文件中被丢弃，且从不写入。 |
 | `webPort` | integer | 无 | 其他设备连接的端口，1024 到 65535；无表示 8369。 |
 | `webPublicAddress` | string | 无 | 别的东西（反向代理、隧道或网关）为其他设备发布服务器的地址，如 `https://vfox.example.com`。配对链接与二维码随之使用它。 |
 | `webCertificate`、`webKey` | string | 无 | 其他设备得到的证书与私钥的 PEM 文件；无表示由应用自己生成证书。 |
@@ -248,7 +250,6 @@ vfox 配置（代理、仓库、存储目录等）**不是**这些设置的一�
 
 - Linux：`/usr/local/bin`、`/usr/bin`、`~/.local/bin`、`~/bin`、
   `~/.linuxbrew/bin`、`/home/linuxbrew/.linuxbrew/bin` 和 `/snap/bin`，找 `vfox`；
-- macOS（例如 [SSH 主机](environments.md#ssh-主机)）：Linux 的各处以及 `/opt/homebrew/bin`；
 - Windows：`%ProgramFiles%/vfox`、`%LOCALAPPDATA%/Programs/vfox`、
   `%LOCALAPPDATA%/Microsoft/WindowsApps`、`~/scoop/shims` 和 `~/.vfox/bin`，找
   `vfox.exe`（`PATH` 按 `;` 分隔，条目可以带引号）。Windows 的变量名不区分大小写：它把 `PATH` 写作 `Path`。
@@ -319,29 +320,29 @@ GTK 4、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
 强 copyleft 代码；若有 B 类弱 copyleft 依赖，按其许可证发布。`shared/tooling`
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
 `nfpm`（Debian 打包库）、`go-licenses`（许可证分类）、`go-getter`（带校验和的断点续传，用于包预取与图标的 npm 包，以及 `vfxtool sign-msix` 对 osslsigncode 压缩包的下载与解压）、`chromedp`
-（启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与 Web 界面的截图，MIT）、`golang.org/x/image`
+（启动 Chrome 并讲 DevTools Protocol，用于 Web 堆的测量与网页界面的截图，MIT）、`golang.org/x/image`
 （绘制 Windows 徽标的矢量光栅化库，BSD-3-Clause）、`go.yaml.in/yaml/v3`（`vfxtool check-ci` 用它读取工作流关心的路径，MIT 与 Apache-2.0）、`golang.org/x/tools`（覆盖率文件的解析器，
 BSD-3-Clause）、`golang.org/x/sys`
 （`vfxtool sign-msix` 的 Windows 调用：提权用的令牌、证书库；BSD-3-Clause）与 `godbus/dbus`（会话总线，端到端测试用它做
 替身托盘宿主，以及向 GNOME Shell 提问；BSD-2-Clause），均为 A 类。`vfxtool profile lint` 运行的档案检查程序
 `core/profile/cmd/profilelint` 是 `mygo` 模块里的程序，所以它新增的唯一依赖声明在该模块中：`santhosh-tekuri/jsonschema`
 （按[档案的 schema](profiles.md#描述你的插件) 校验每份档案；Apache-2.0，A 类）。只有这个程序导入它，所以应用从不构建它，
-该程序的一个测试用桌面应用与手机应用的 `go list -deps` 检查这一点。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
+该程序的一个测试用桌面应用与手机端应用的 `go list -deps` 检查这一点。图标是 Google 的 Material Symbols Rounded（Apache-2.0），由 `vfxtool prepare` 从
 `shared/icons.json` 锁定的 npm 包 `@iconify-json/material-symbols` 切出：该包在构建时下载并校验，
 不链接，只有所用符号的 SVG 被嵌入。
 Windows `.msix` 与 `.msixbundle` 无额外运行时依赖：Go 可执行文件自包含，包自带徽标。
 优先用平台与技术官方库而非第三方包，依赖声明旁注明用途。
 
 许可证门禁是 `vfxtool golicenses`，由 `vfxtool prepare` 运行；遇到不能发布的模块，构建即失败。程序编进什么，
-取决于它为哪个系统构建（Windows 程序会用到 Linux 程序用不到的模块，手机应用则是另一个程序），
+取决于它为哪个系统构建（Windows 程序会用到 Linux 程序用不到的模块，手机端应用则是另一个程序），
 所以门禁列出每个发布构建的模块：Linux 与 Windows 的桌面应用（各有 amd64 与 arm64），以及 Android
-每个 ABI 的手机应用。对每个模块，它读取每个被构建引入的包所在目录、以及往上直到模块根的各级目录里的许可证文件。
+每个 ABI 的手机端应用。对每个模块，它读取每个被构建引入的包所在目录、以及往上直到模块根的各级目录里的许可证文件。
 接受的许可证是 Apache-2.0、MIT、BSD-2-Clause、BSD-3-Clause、ISC 与 Unlicense（A 类），以及 MPL-2.0 与
 EPL-2.0（B 类）。模块里只要有一个许可证文件含有分类器识别出的其他许可证（如 GPL 或 LGPL），即使它的另一个文件是
 MIT，构建也失败。某个许可证文件里分类器识别不出任何许可证（`NOTICE` 除外）时同样失败：除了许可证全文，门禁还读文件里的声明：
 把代码置于 GPL 系许可证之下的文件头或句子、GPL 系的 SPDX 标识，即使与可发布许可证的全文写在同一个文件里，模块也会失败。双重许可的模块，或这类文件已有人读过的模块，若应用按可发布的那个许可证使用，就在
 [`golicenses.go`](../../../shared/tooling/internal/golicenses/golicenses.go) 的 `allowed` 里按模块名列出，并写明使用的许可证；目前一个也没有。
-所有模块的许可证文本在同一个文件 `licenses.txt` 里，每个构建都嵌入它：Linux 包把它装进系统，桌面应用与手机应用展示它。
+所有模块的许可证文本在同一个文件 `licenses.txt` 里，每个构建都嵌入它：Linux 包把它装进系统，桌面应用与手机端应用展示它。
 
 ### 选择依赖
 
@@ -383,7 +384,7 @@ star、下载量与发布时间都不计。依赖声明旁的注释里说明它�
 
 应用是桌面应用，没有命令行：不接受任何参数，它还做什么由设置决定。其中之一是是否允许其他设备连接。
 `mygo/pair` 包放着给它们用的服务器，由 `Host` 按设置运行；窗口和已配对页面都会改写这些设置。应用不在它所在的电脑上提供
-Web 界面：Docker 网关把界面提供给浏览器；手机端应用则是同一 API 的原生客户端，有自己的界面。
+网页界面：Docker 网关把界面提供给浏览器；手机端应用则是同一 API 的原生客户端，有自己的界面。
 
 ```mermaid
 ---
@@ -442,7 +443,7 @@ flowchart TB
   比应用活得更久的隧道会继续把它的地址转发到 `127.0.0.1` 和那个端口，下一个监听该端口的程序就会被它连到。在 Linux 上，启动它的线程
   结束时内核会向它发 SIGKILL（`Pdeathsig`；由一个守着自己线程的 goroutine 启动程序并等它结束，因为 Go 的线程只有在锁定它的 goroutine
   结束时才会结束），在 Windows 上它运行在一个作业里，该作业在最后一个句柄关闭时结束其中的进程（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`，
-  代码在 `mygo/core/process_windows.go`，和容纳任务进程的作业是同一份），应用结束时由系统关闭这个句柄。macOS 两者都没有，那里的程序只在应用
+  代码在 `mygo/core/process_windows.go`，和容纳任务进程的作业是同一份），应用结束时由系统关闭这个句柄。无论哪种，程序都只在应用
   让它结束时才结束：`App.shutDown` 会关闭 host，隧道随之结束，凡是会运行它的退出方式都一样（窗口退出、mygo 当作退出的 SIGINT 与 SIGTERM、
   会话结束、窗口失败后的 `os.Exit`）；应用被强行结束或崩溃，或收到第二个信号（mygo 会立即退出）时则不会。
 - **设置立即生效。**`Host` 监听设置并应用差异（`Host.Apply`）；它再通知自己的监听者，窗口据此重绘，已配对的页面通过
@@ -485,11 +486,11 @@ config:
 ---
 stateDiagram-v2
     accTitle: 窗口与轻量模式
-    accDescr: 应用带着窗口启动。关闭窗口时应用退出，除非轻量模式开启且其他设备可以连接，此时它无窗口继续运行，释放窗口占用的东西，并在托盘里放一个图标。在图标的菜单里选打开，或再次启动应用，会重新打开窗口；从图标的菜单、设置、已配对的页面退出，或收到信号，应用结束。
+    accDescr: 应用带着窗口启动。关闭窗口时应用退出，除非轻量模式开启，此时它无窗口继续运行，释放窗口占用的东西，并在托盘里放一个图标。在图标的菜单里选打开，或再次启动应用，会重新打开窗口；从图标的菜单、设置、已配对的页面退出，或收到信号，应用结束。
     direction LR
     [*] --> window: 启动
-    window --> quit: 关闭窗口，<br/>轻量模式关闭<br/>或没有其他设备
-    window --> background: 关闭窗口，<br/>轻量模式开启且<br/>其他设备已允许
+    window --> quit: 关闭窗口，<br/>轻量模式关闭
+    window --> background: 关闭窗口，<br/>轻量模式开启
     background --> window: 托盘图标 ·<br/>再次启动
     background --> quit: 退出 · 信号
     window --> quit: 退出
@@ -502,8 +503,7 @@ stateDiagram-v2
     class quit stop
 ```
 
-关闭最后一个窗口（`OnWindowAllClosed`）会让应用退出，除非 `Settings.Lightweight` 开启且
-`Host.Status().Remote`。此时 `App.releaseWindow` 放掉窗口占用的全部东西（控件、页面、列表、任务上的监听、
+关闭最后一个窗口（`OnWindowAllClosed`）会让应用退出，除非 `Settings.Lightweight` 开启（它不需要其他设备：就是“最小化到托盘”选项）。此时 `App.releaseWindow` 放掉窗口占用的全部东西（控件、页面、列表、任务上的监听、
 本为窗口准备的工作），在托盘里放上图标（见[托盘](#托盘)），并把 Go 的内存还给系统，两秒后如果窗口仍关着，
 再告诉系统它暂时不要自己文件的页（`App.scheduleTrim`，见
 [内存页](memory.md#应用对文件页做了什么)）；之后打开的窗口从干净状态开始。任务、给其他设备的服务器及其会话继续，因为它们不属于窗口。mygo 的界面库（GTK 4 及其库）仍留在内存里，所以轻量模式
@@ -523,7 +523,7 @@ stateDiagram-v2
 再按同样的顺序拿环境内数据目录的锁，后者由运行 vfox 的包装脚本在环境里有 `flock` 时用它拿
 （[运行命令](environments.md#运行命令)）。
 
-数据目录的锁（`core.NewDataDirectoryLock`）加在目录本身上（Linux 与 macOS 用 flock(2)），同时加在一个锁文件上。
+数据目录的锁（`core.NewDataDirectoryLock`）加在目录本身上（Linux 用 flock(2)），同时加在一个锁文件上。
 Windows 不能给目录加锁，改由本机的一个锁文件代替它：`%ProgramData%\vfox-plus\locks\<卷序列号>-<文件索引>.lock`，按目录所在卷的
 序列号和它的文件索引命名，所以本机的每条任务无论经哪个路径到达这个目录、无论其用户能不能在目录里面或旁边写东西，拿的都是
 同一个。本机用户共用这个文件夹：各人都能在里面建文件，也能给别人建的、自己可读的文件加锁。`storage.sdkPath` 的文件夹里
@@ -558,7 +558,7 @@ umask 的影响（`core.SharedLockMode`：所有人可读；能写该目录的�
 应用没有窗口时，由托盘里的一个图标代表它。它在应用测试的两种桌面上受支持：Windows 11，图标在通知区域；
 GNOME，由 Shell 的 AppIndicator 扩展把它显示在面板里（Ubuntu 默认启用这个扩展）。其他桌面不受支持：
 KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或者不用这个图标，没有图标时应用照常运行。
-代码并不拒绝它们（Linux 上会话总线上有 StatusNotifierWatcher 就会创建图标；macOS 则是菜单栏），
+代码并不拒绝它们（Linux 上会话总线上有 StatusNotifierWatcher 就会创建图标），
 但这些都没有测试，也不作承诺。菜单有*打开 vfox+*和*退出 vfox+*。没有窗口的进程原本缺少的两样东西，回到窗口的路和结束应用的路，由它提供。代码在
 `mygo/ui/tray.go`，Linux 的图标在 `mygo/ui/tray_linux.go`，mygo 的图标在 `mygo/ui/tray_other.go`。
 
@@ -567,12 +567,12 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
 - **身份。**Linux 上图标是 StatusNotifierItem 协议的一个条目，由代码自己（用 godbus）放到会话总线上，不通过桌面的库。
   条目带着应用的 ID，桌面凭它保存对这个图标的设置。每次出现都是会话总线上的一个新条目，用一个名字：
   `org.freedesktop.StatusNotifierItem-PID-N`，N 是计数器。打开窗口时放掉这个名字，桌面于是把图标从面板里拿掉并忘记该条目；
-  再次关窗时，下一个名字的新条目出现。Windows 与 macOS 上，ID 保留用户给图标定下的位置（mygo 0.9.1 遵守这一点）。
+  再次关窗时，下一个名字的新条目出现。Windows 上，ID 保留用户给图标定下的位置（mygo 0.9.1 遵守这一点）。
   这是协议的做法，也是 GNOME Shell 能正确处理的做法。应用以前加载的库（libayatana-appindicator3）在应用的整个生命周期里只保留一个条目：
   GNOME Shell 对同一 ID 重新注册的条目保留着原来隐藏的指示器，图标在第一次出现之后就留在面板外，而且每次出现都会留下一个隐藏的指示器
   （每次约 1.6 MB 的 Shell 内存）。`vfxtool e2e-run tray-gnome` 检查这两点。
 - **与窗口一样是一道接缝。**`desktop.newTray` 接收 `trayOptions`（PNG、提示文字、由标签与点击组成的条目、以及激活时做什么），
-  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 在 Linux 上把条目放到总线上，在 Windows 与 macOS 上调用 `mygo.NewTray`；
+  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 在 Linux 上把条目放到总线上，在 Windows 上调用 `mygo.NewTray`；
   测试用一个记录器（`fakeTray`）替换它，并由它点击条目。
 - **回到窗口靠菜单。**Linux 上条目本身就是菜单（`ItemIsMenu`），点击图标即显示菜单，不需要激活。条目也实现了 `Activate`，
   供那些不显示菜单、而是对点击调用 `Activate` 的桌面使用，它同样打开窗口。
@@ -602,7 +602,8 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
   （godbus，BSD-2-Clause，是它唯一的依赖）。`vfxtool e2e-run tray`（`build` 任务的一步）关闭窗口，检查图标、它的 ID、
   提示文字、图片（条目自己带的像素，32×32 的狐狸，无底板）和菜单；选*打开 vfox+*（窗口回来，条目离开总线）；并确认应用不打开任何链接
   （一个注册为链接处理程序的、代替用户浏览器的程序什么也不会收到）；从菜单退出（应用以 0 结束，条目离开总线）。
-  然后宿主重新启动一次，图标跟着新的宿主走；再之后，在窗口关闭时还没有宿主的地方运行应用，宿主出现以后图标由它接管（`tray-late`）。
+  然后宿主重新启动一次，图标跟着新的宿主走；再之后，在窗口关闭时还没有宿主的地方运行应用，宿主出现以后图标由它接管（`tray-late`）。最后单独试用来让应用留在托盘里的那个模式，不允许其他设备（`lightweight`）：用户在设置里打开它，
+  关闭窗口后应用带着图标继续运行，图标把窗口带回来；再把它关掉，关闭窗口就结束应用。
 - **Shell**：用真正的 GNOME Shell。`vfxtool gnome-session` 在 `shared/sandbox/gnome.Dockerfile` 的容器里，在没有屏幕的 Ubuntu GNOME Shell 50
   （mutter 无需 GPU 就能提供 Wayland）里运行一条命令，并启用 AppIndicator 扩展；`vfxtool e2e-run tray-gnome`（`tray-gnome` 任务运行）
   是对着它的场景：应用关闭窗口，Shell 在面板里为它放一个指示器并为它生成菜单（用 `org.gnome.Shell.Eval` 读取，Shell 在不安全模式下提供它），
@@ -616,7 +617,7 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
   来查明，用 `Shell_NotifyIconW` 和每个程序都用的结构（`tray_windows_probe.go`），应用的图标拿它来对照。在 Windows 11
   ARM 的运行器上，shell 不接受任何程序的图标（连那个普通图标也被这个调用拒绝，而 `explorer.exe` 及其任务栏与测试在
   同一个桌面、会话和用户下），所以那里不检查图标的位置：场景用一条 NOTE 说明，并检查能检查的，也就是窗口和应用。
-  场景的第一行会说它运行在哪个 Windows 上。
+  场景的第一行会说它运行在哪个 Windows 上。之后在同一个桌面上跟着 `lightweight` 场景（单独测轻量模式，如上），它的图标用同样的方式判断。
 
 控制文件是端到端构建的 `VFOX_PLUS_E2E_CONTROL`：工具往里写 `close`、`show` 或 `quit`，应用就做用户用关闭按钮和
 菜单的两个条目所做的事，并把文件删掉。mygo 的自动化插件没有关闭窗口的办法，Windows 也没有可发的信号。
@@ -633,7 +634,7 @@ KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或
 它的包有 `remote`（API 的客户端）、`pairing`（配对链接与指纹）、`store`（保存的电脑及其会话）、`app`（连接与屏幕所示的数据）、
 `screens`（界面）与 `i18n`（屏幕的语言；它的中英两种文字就是桌面端也读取的[共享目录](i18n.md)中的消息）。
 
-Web 界面遵循[设计系统](design-system.md)（种子色、形状、动效），资源全部内联（favicon 也是），因为网关提供的是
+网页界面遵循[设计系统](design-system.md)（种子色、形状、动效），资源全部内联（favicon 也是），因为网关提供的是
 单个无外部请求的嵌入页面。网关在 `/manifest.webmanifest` 提供的 Web 应用清单让 Chromium 系浏览器能把该页面安装为应用，图标相同。
 
 ### 桌面端与手机端的页面
@@ -677,7 +678,8 @@ Web 界面遵循[设计系统](design-system.md)（种子色、形状、动效�
 项目所缺的版本。桌面端基于自己的状态实现它（`ui/backend.go`），能到达它显示过的每个运行环境，所以人切换到别的环境之后，
 操作仍然发往原来的环境；vfox 只能读取的环境会拒绝它。手机端基于自己的 service 实现它（`phone/screens/backend.go`），
 `Service.StartTaskAt` 与 `Service.InstallProjectAt` 的调用发往它们的地方；一旦手机改为显示另一个环境或另一台电脑，
-就不再发送（`ErrPlaceChanged`）。
+就不再发送（`ErrPlaceChanged`）。撤销要读和写的东西（`Service.UndoTaskAt`、`Service.PutConfigAt`、`Service.AddProjectAt`
+以及它核对时的读取等）发往操作所在的环境，不管手机此时显示哪个环境；手机改连另一台电脑后则不发送。
 
 ### 通知
 

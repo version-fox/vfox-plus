@@ -57,8 +57,6 @@ func (m Machine) nushellDirectory() string {
 		return m.join(configuration, "nushell")
 	case m.OS == "windows":
 		return m.join(m.places().appData, "nushell")
-	case m.OS == "darwin":
-		return m.join(m.variable("HOME"), "Library", "Application Support", "nushell")
 	}
 	return m.join(m.variable("HOME"), ".config", "nushell")
 }

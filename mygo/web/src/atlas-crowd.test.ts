@@ -20,6 +20,7 @@ import {
   ARRIVAL, atlasCamera, atlasFrame, CAPTION, CROWD_PILL_ABOVE, labelRunes, layOut, move, nameAt, NODE_SIZE, newAtlasState, nodeAt, PILL_PADDING,
   pillAt, PITCH, place, RUNE_WIDTH, streams,
 } from "./atlas-model";
+import { WEB_TAIL } from "./awake";
 import { shorten } from "./dom";
 import { setLang } from "./i18n";
 import { CROWD_RESTING, CROWD_WIDEST, see } from "./river";
@@ -188,22 +189,50 @@ describe("a crowded map", () => {
     }
   });
 
-  it("moves its water once it appeared only while a node is lit, as its rivers that rest have no current", () => {
+  it("is held awake while the pointer is over it, wherever it points, and goes on for the tail of the clock, as any map does", () => {
     const { map, crowd } = layOut(tools(20, 2), 1072, 1);
     const state = { ...newAtlasState(), selected: "global" };
     const size = { w: 1072, h: Math.round(crowd!.height) };
     const frame = (now: number) =>
       atlasFrame(map, state, new Motions(), now, { size, yaw: 0, pitch: PITCH, text: 1, still: false, crowd });
     expect(frame(0).flowing).toBe(true);
-    expect(frame(ARRIVAL).flowing).toBe(false);
+    // The entrance and the tail that follows it are over: it rests.
+    expect(frame(ARRIVAL + WEB_TAIL + 2000).flowing).toBe(false);
+    // The pointer that is over it holds it, on a node or on none, whole, however long: the light of the pointer and the lean of the
+    // islands that it draws (a canvas is drawn by the graphics card) follow it, and its rivers that rest have no current until a node is lit.
     state.over = true;
-    expect(frame(10000).flowing).toBe(false);
+    expect(frame(30040).flowing).toBe(true);
+    expect(frame(34000).energy).toBeGreaterThan(0.99);
     state.hovered = "plugin:sdk00";
-    expect(frame(10040).flowing).toBe(true);
+    expect(frame(34040).flowing).toBe(true);
+    // It leaves: the water goes on for the tail, as that of any map, easing down, and rests at its end.
     Object.assign(state, { over: false, hovered: "" });
-    expect(frame(10080).flowing).toBe(false);
-    state.focusVisible = true;
-    expect(frame(10120).flowing).toBe(true);
+    expect(frame(34080).flowing).toBe(true);
+    expect(frame(34400).flowing).toBe(true);
+    const eased = frame(34400 + WEB_TAIL / 2);
+    expect(eased.flowing).toBe(true);
+    expect(eased.energy).toBeGreaterThan(0);
+    expect(eased.energy).toBeLessThan(0.9);
+    expect(frame(34400 + WEB_TAIL + 2000).flowing).toBe(false);
+    // The keyboard lights a node, and the pointer over the map is then on what is lit.
+    Object.assign(state, { over: true, focusVisible: true });
+    expect(frame(50000).flowing).toBe(true);
+  });
+
+  it("wakes for the tail of the clock as a key, the wheel or a change of the map touch it, as any map does", () => {
+    const { map, crowd } = layOut(tools(20, 2), 1072, 1);
+    const state = { ...newAtlasState(), selected: "global" };
+    const size = { w: 1072, h: Math.round(crowd!.height) };
+    const frame = (now: number) =>
+      atlasFrame(map, state, new Motions(), now, { size, yaw: 0, pitch: PITCH, text: 1, still: false, crowd });
+    expect(frame(0).flowing).toBe(true);
+    expect(frame(ARRIVAL + WEB_TAIL + 2000).flowing).toBe(false);
+    // The poke that the element gives it (atlas.ts) holds the energy whole for a moment, and the tail is long.
+    state.wake.poke("key", 30000);
+    expect(frame(30040).flowing).toBe(true);
+    expect(frame(30040).energy).toBeGreaterThan(0.5);
+    expect(frame(30000 + WEB_TAIL / 2).flowing).toBe(true);
+    expect(frame(30000 + WEB_TAIL + 2000).flowing).toBe(false);
   });
 
   it("rests its rivers as thin lines, and lets the others be a little wider, but far from the size of a node", () => {

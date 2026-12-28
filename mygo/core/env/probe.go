@@ -30,7 +30,7 @@ import (
 
 // probeScript prints, each ended by a zero byte, the system, the machine, the
 // line of the user in the password database, and the environment: that of a
-// process where /proc has it, and else, as on macOS, the variables that awk sees,
+// process where /proc has it, and else the variables that awk sees,
 // which the shell prints with their values.
 const probeScript = `printf '%s\0%s\0' "$(uname -s)" "$(uname -m)"; u=$(id -u); ` +
 	`p=$(getent passwd "$u" 2>/dev/null || awk -F: -v u="$u" '$3 == u' /etc/passwd 2>/dev/null); ` +
@@ -108,7 +108,7 @@ func (e *unknownSystemError) Error() string {
 func platformOf(system, machine string) (profile.Platform, error) {
 	os := strings.ToLower(strings.TrimSpace(system))
 	switch os {
-	case "linux", "darwin", "freebsd":
+	case "linux", "freebsd":
 	default:
 		return profile.Platform{}, &unknownSystemError{system}
 	}

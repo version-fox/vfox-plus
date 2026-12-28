@@ -76,19 +76,20 @@ func (a *App) findingAction(model *state.EnvModel, finding vfox.DoctorFinding) (
 	case vfox.ActionAdopt:
 		return a.T("doctorAdopt"), run
 	case vfox.ActionUnlink:
-		return a.T("findingUnlink"), ask(confirmation{
-			Icon: "link", Title: a.says("findingUnlinkTitle", "name", subject), Body: a.says("findingUnlinkBody"),
-			ConfirmLabel: a.says("findingUnlink"), Destructive: true,
-		})
+		// A link whose directory is gone points at nothing: taking it away loses nothing that a question would protect, and
+		// there is no directory for an Undo to link to. It is done, and the task says so.
+		return a.T("findingUnlink"), run
 	case vfox.ActionInstall:
 		return a.T("overviewInstall"), run
 	case vfox.ActionAddPlugin:
 		return a.T("systemAddPlugin"), run
 	case vfox.ActionUnsetAlias:
-		return a.T("findingUnsetAlias"), ask(confirmation{
-			Icon: "alias", Title: a.says("findingUnsetAliasTitle", "name", finding.AliasName()), Body: a.says("findingUnsetAliasBody"),
-			ConfirmLabel: a.says("findingUnsetAlias"), Destructive: true,
-		})
+		// Done at once, as the alias is unset from the options of its plugin: Undo writes back what it stood for.
+		return a.T("findingUnsetAlias"), func() {
+			alias := finding.AliasName()
+			command, err := model.Cli.FixCommand(finding)
+			a.runUndoably(model, command, err, a.T("aliasRemoved", "alias", alias), "", a.T("undoItemAlias", "name", finding.Sdk, "alias", alias), aliasTarget(model, finding.Sdk, alias))
+		}
 	}
 	return "", nil
 }
@@ -195,4 +196,16 @@ func (a *App) findingMenu(model *state.EnvModel, sdk, version string) []kit.Menu
 		return nil
 	}
 	return []kit.MenuItem{{Label: a.T("findingDetails"), Icon: "health", OnClick: func() { a.showFinding(model, finding) }}}
+}
+
+// whichLine says which program a shell runs for the commands of the plugin where it is not the one of vfox: the file that is first
+// on the PATH, as `vfox doctor` found it (path.shadowed). It is nothing where nothing hides them.
+func (a *App) whichLine(k kit.Ctx, d *detailState) {
+	shadow := func() (vfox.Shadow, bool) { return a.mirror.env(d.model).doctor.Get().Value.Shadowing(d.name) }
+	mui.Show(func() bool { _, ok := shadow(); return ok }, func() {
+		kit.Label(k, func() string {
+			found, _ := shadow()
+			return a.T("sdkWhichShadowed", "commands", found.Commands, "path", found.Winner, "version", found.Version)
+		}, kit.Type(kit.BodyMedium), k.Colors().Error, kit.Breakable(), kit.Selectable()).Style(s.Margin(gapS, 0, 0, 0))
+	})
 }

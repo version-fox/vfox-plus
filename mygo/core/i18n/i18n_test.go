@@ -163,13 +163,13 @@ func TestLocalizations(t *testing.T) {
 	english, chinese := catalogues(t)
 	en := i18n.NewLocalizations(i18n.English, english, english)
 	zh := i18n.NewLocalizations(i18n.SimplifiedChinese, chinese, english)
-	if got := en.T("sdksVersionCount", i18n.MessageArguments{"count": 2}); got != "2 versions installed" {
+	if got := en.T("projectGroupProjects", i18n.MessageArguments{"count": 2}); got != "2 projects" {
 		t.Errorf("got %q", got)
 	}
-	if got := en.T("sdksVersionCount", i18n.MessageArguments{"count": 1}); got != "1 version installed" {
+	if got := en.T("projectGroupProjects", i18n.MessageArguments{"count": 1}); got != "1 project" {
 		t.Errorf("got %q", got)
 	}
-	if got := zh.T("sdksVersionCount", i18n.MessageArguments{"count": 2}); got != "已安装 2 个版本" {
+	if got := zh.T("projectGroupProjects", i18n.MessageArguments{"count": 2}); got != "2 个项目" {
 		t.Errorf("got %q", got)
 	}
 	if got := zh.T("taskInstall", i18n.MessageArguments{"subject": "maven@3.9.16"}); got != "安装 maven@3.9.16" {

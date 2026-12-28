@@ -174,6 +174,21 @@ func TestRunUsage(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--pair-link-file") {
 		t.Errorf("--loopback-link-file without --pair-link-file: err = %v, want the usage", err)
 	}
+	// The checks of the flows are of a paired computer, and the one of the camera needs the computer that makes the codes it shows.
+	for _, flag := range []string{"--check-plan", "--check-palette"} {
+		err = Run([]string{"--apk", "phone.apk", "--output", "out", flag})
+		if err == nil || !strings.Contains(err.Error(), flag) {
+			t.Errorf("%s without --pair-link-file: err = %v, want the usage", flag, err)
+		}
+	}
+	err = Run([]string{"--apk", "phone.apk", "--output", "out", "--check-live-scan", "camera.png"})
+	if err == nil || !strings.Contains(err.Error(), "--check-live-scan needs --pair-link-file") {
+		t.Errorf("--check-live-scan without --pair-link-file: err = %v, want the usage", err)
+	}
+	err = Run([]string{"--apk", "phone.apk", "--output", "out", "--pair-link-file", "link.txt", "--shots", "shots", "--check-live-scan", "camera.png"})
+	if err == nil || !strings.Contains(err.Error(), "--loopback-link-file") {
+		t.Errorf("--check-live-scan without --loopback-link-file: err = %v, want the usage", err)
+	}
 	// A measurement of no start at all reads nothing: that is a mistake, and the median of none is not a number to report.
 	for _, runs := range []string{"0", "-1"} {
 		err = Run([]string{"--apk", "phone.apk", "--output", "out", "--cold-runs", runs})
@@ -422,6 +437,12 @@ type fakeDevice struct {
 	night    string
 	// fails are the commands that the device cannot run.
 	fails map[string]bool
+	// gone is a device that has ended, as an emulator of CI does when its process crashes: every command fails as adb words a device
+	// that is not there. blips is how many looks at its state (adb get-state) say that it is offline before it is there again, and
+	// hung a device that adb knows (get-state says it is there) and whose commands do not end.
+	gone  bool
+	blips int
+	hung  bool
 }
 
 // screenMachine is a device that shows one screen at a time, and goes to another when it is tapped or when
@@ -458,8 +479,14 @@ type screenMachine struct {
 	// takenBacks how many keys of Android that go back, as a dialog of the system takes them.
 	lost       map[string]int
 	takenBacks int
-	// tapped, when it is set, hears of each tap that is not lost.
-	tapped func(string)
+	// tapped, when it is set, hears of each tap that is not lost. combined and typed hear of each key combination that
+	// `input keycombination` presses (its keys, as "KEYCODE_CTRL_LEFT KEYCODE_K") and of each text that `input text` types (as it
+	// is given, with %s for a space), as the app takes them: they change the screen.
+	tapped          func(string)
+	combined, typed func(string)
+	// shot, when it is set, is the screenshot that the device takes of the screen that is shown, as a PNG; it gives nil for a screen
+	// that has none of its own, whose screenshot is the one that holds its name.
+	shot func() []byte
 	// strips is how many more dumps have the strip that says that the computer did not answer, over the page, as
 	// the app shows it for a moment when its connection is lost, and clean is how many dumps come before them.
 	strips, clean int
@@ -592,6 +619,18 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 	command := strings.Join(args, " ")
 	d.commands = append(d.commands, command)
 	switch {
+	case d.gone:
+		return nil, fmt.Errorf("adb %s: exit status 1: adb: device 'emulator-5554' not found", args[0])
+	case command == "get-state":
+		if d.blips > 0 {
+			d.blips--
+			return []byte("offline\n"), nil
+		}
+		return []byte("device\n"), nil
+	case d.hung:
+		return nil, fmt.Errorf("adb %s: %w (%s)", args[0], errNoAnswer, adbTimeout)
+	case command == "shell true":
+		return nil, nil
 	case d.fails[command]:
 		return nil, errors.New("adb shell: exit status 1")
 	case args[0] == "install":
@@ -623,8 +662,20 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 	case d.night != "" && command == "shell cmd uimode night":
 		return []byte("Night mode: " + d.night + "\n"), nil
 	case strings.HasPrefix(command, "shell ip "), strings.HasPrefix(command, "shell getprop "),
-		strings.HasPrefix(command, "shell ping "), strings.HasPrefix(command, "shell echo | nc "):
+		strings.HasPrefix(command, "shell ping "), strings.HasPrefix(command, "shell echo | nc "),
+		strings.HasPrefix(command, "shell pm list features"), strings.HasPrefix(command, "shell dumpsys media.camera"),
+		strings.HasPrefix(command, "shell dumpsys package "):
 		return []byte("answer of the device to: " + strings.TrimPrefix(command, "shell ") + "\n"), nil
+	case strings.HasPrefix(command, "shell input keycombination "):
+		if d.machine != nil && d.machine.combined != nil {
+			d.machine.combined(strings.TrimPrefix(command, "shell input keycombination "))
+		}
+		return nil, nil
+	case strings.HasPrefix(command, "shell input text "):
+		if d.machine != nil && d.machine.typed != nil {
+			d.machine.typed(strings.TrimPrefix(command, "shell input text "))
+		}
+		return nil, nil
 	case args[0] == "exec-out" && d.machine != nil:
 		m := d.machine
 		if m.delay > 0 {
@@ -632,6 +683,11 @@ func (d *fakeDevice) adb(args ...string) ([]byte, error) {
 		}
 		if m.delay == 0 {
 			m.shownNight = m.night
+		}
+		if m.shot != nil {
+			if data := m.shot(); data != nil {
+				return data, nil
+			}
 		}
 		return []byte(fmt.Sprintf("\x89PNG fake screen=%s night=%t ime=%t", m.now, m.shownNight, m.ime)), nil
 	case args[0] == "exec-out":
@@ -1284,17 +1340,17 @@ func TestMeasurePairingAsksTheComputerForANewLinkAtEachOpening(t *testing.T) {
 	}
 	s := d.session()
 	made := 0
-	s.connect = func(loopbackFile, host string) (func() (string, error), error) {
+	s.connect = func(loopbackFile, host string) (computer, error) {
 		if loopbackFile != "loopback.txt" || host != "10.0.2.2" {
 			t.Errorf("connect(%q, %q)", loopbackFile, host)
 		}
 		if len(d.commands) != 0 {
 			t.Errorf("the computer was paired with after commands of the device: %q", d.commands)
 		}
-		return func() (string, error) {
+		return computer{link: func() (string, error) {
 			made++
 			return fmt.Sprintf("https://10.0.2.2:8443/auth/connect/tok%d", made), nil
-		}, nil
+		}}, nil
 	}
 	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: link, loopbackLinkFile: "loopback.txt", linkHost: "10.0.2.2",
 		shots: filepath.Join(dir, "shots"), aapt2: "aapt2"}
@@ -1323,7 +1379,7 @@ func TestMeasurePairingFailsWithoutALinkOfTheComputer(t *testing.T) {
 	dir := t.TempDir()
 	d := &fakeDevice{screens: []string{confirmScreen}}
 	s := d.session()
-	s.connect = func(string, string) (func() (string, error), error) { return nil, errors.New("no computer answers") }
+	s.connect = func(string, string) (computer, error) { return computer{}, errors.New("no computer answers") }
 	c := config{apk: "phone.apk", outputDir: dir, pairLinkFile: filepath.Join(dir, "link.txt"), loopbackLinkFile: "loopback.txt",
 		linkHost: "10.0.2.2", shots: filepath.Join(dir, "shots"), aapt2: "aapt2"}
 	if err := s.measure(c); err == nil || !strings.Contains(err.Error(), "no computer answers") {
@@ -1334,13 +1390,13 @@ func TestMeasurePairingFailsWithoutALinkOfTheComputer(t *testing.T) {
 	}
 
 	made := 0
-	s.connect = func(string, string) (func() (string, error), error) {
-		return func() (string, error) {
+	s.connect = func(string, string) (computer, error) {
+		return computer{link: func() (string, error) {
 			if made++; made > 1 {
 				return "", errors.New("the computer stopped")
 			}
 			return "https://10.0.2.2:8443/auth/connect/tok1", nil
-		}, nil
+		}}, nil
 	}
 	if err := s.measure(c); err == nil || !strings.Contains(err.Error(), "a new pairing link: the computer stopped") {
 		t.Fatalf("measure = %v, want the link that was not made", err)

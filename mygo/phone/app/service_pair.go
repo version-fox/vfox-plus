@@ -141,6 +141,7 @@ func (s *Service) Disconnect() error {
 	s.stopRenewalLocked()
 	s.client, s.server = nil, store.Record{}
 	s.state, s.cause = Unpaired, nil
+	s.lostComputer = s.computer
 	s.resetCachesLocked()
 	s.kickLocked()
 	s.mu.Unlock()

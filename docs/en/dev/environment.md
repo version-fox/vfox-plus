@@ -367,6 +367,9 @@ the build.
   theme, the weight of the text, and with `--check-restore` the backups and their
   transport) is put back as it was when the run ends, also when it is interrupted with
   Ctrl-C or SIGTERM; a second Ctrl-C ends it at once, with what is not put back yet.
+  `--check-live-scan FILE` writes pictures over the file that the emulator was started to read as its back camera
+  (`-camera-back imagefile:FILE`, see [the packaging page](packaging-android.md#continuous-integration)), and
+  `--check-palette` switches the language of the screens of the app to Chinese and back.
 
 ### An emulator of your own
 
@@ -380,7 +383,7 @@ export ANDROID_HOME=$HOME/Android/Sdk
 export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 android --no-metrics sdk install platform-tools emulator cmdline-tools/latest system-images/android-37.0/default/x86_64
 avdmanager create avd -n pixel6 -k "system-images;android-37.0;default;x86_64" -d pixel_6
-emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect &
+emulator -avd pixel6 -no-window -no-audio -no-boot-anim -no-snapshot -gpu lavapipe &
 adb wait-for-device && adb shell getprop sys.boot_completed   # 1 once it has booted, about a minute
 ```
 
@@ -388,9 +391,9 @@ The profile `pixel_6` is 1080 by 2400 at 420 dpi, as the emulator of CI is. The 
 living room when `hw.camera.back=virtualscene` is in
 `~/.android/avd/pixel6.avd/config.ini` (`avdmanager` writes `emulated`, which shows a
 plain animation). The phone app draws its interface with the GPU, so the emulator needs one:
-keep `-gpu swiftshader_indirect`, the software GPU that CI measures the memory with, or use `-gpu host`
-for the GPU of your machine, or `-gpu lavapipe`, which CI takes the guide's pictures with, where the emulator ends
-while a large picture is on screen. Leave out `-no-window` to see the emulator on a display (WSLg). To install the
+keep `-gpu lavapipe`, the software GPU that CI measures the memory and takes the guide's pictures with, or use
+`-gpu host` for the GPU of your machine; `-gpu swiftshader_indirect` is the one under which the emulator ends while a
+large picture is on screen. Leave out `-no-window` to see the emulator on a display (WSLg). To install the
 APK that CI has built, without building it, download it from the run of the pull request:
 `gh run download RUN -n vfox-plus-android-amd64`.
 

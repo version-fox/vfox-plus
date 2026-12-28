@@ -107,8 +107,22 @@ func TestTheHostFollowsTheSettingsAndTellsWhoListens(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if told.Load() == 0 {
-		t.Error("the host tells its listeners that it started")
+	// The status turns before the listeners are told, and the settings can be applied more than once: wait for the
+	// first notice, then for the notices to stop, before counting what a change that is none of its business adds.
+	for told.Load() == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the host tells its listeners that it started")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for quiet := 0; quiet < 10; {
+		seen := told.Load()
+		time.Sleep(10 * time.Millisecond)
+		if told.Load() == seen {
+			quiet++
+		} else {
+			quiet = 0
+		}
 	}
 	// A change that is none of its business is none of its business.
 	before := told.Load()

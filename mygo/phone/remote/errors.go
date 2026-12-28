@@ -67,6 +67,23 @@ var (
 // may be a page of HTML when it is not the API that answered.
 const maxMessageRunes = 500
 
+// EnvironmentError is a failed request about an environment of the computer, or one about no environment that failed once the phone
+// had another computer, or none. It says what the error that it wraps says, and a screen names Environment before it while the
+// phone shows another one, and the computer once the phone has it no longer.
+type EnvironmentError struct {
+	// Environment is the ID of the environment, LocalEnvironment for the computer itself, and empty for a request about none.
+	Environment string
+	// Computer counts the computer that the request was made to (app.Place.Computer), 0 until the service says it.
+	Computer int
+	Err      error
+}
+
+// Error is what the error that it wraps says.
+func (e *EnvironmentError) Error() string { return e.Err.Error() }
+
+// Unwrap is the error that it wraps.
+func (e *EnvironmentError) Unwrap() error { return e.Err }
+
 // APIError is an answer of the server with a status that is not 2xx.
 type APIError struct {
 	// Status is the HTTP status code.

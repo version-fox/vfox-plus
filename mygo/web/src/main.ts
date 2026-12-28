@@ -18,6 +18,7 @@ import "./theme.css";
 import { render } from "lit-html";
 import type { Task } from "./api";
 import { initChrome, renderChrome } from "./chrome";
+import { pulseChangedKeys } from "./config";
 import { loadInventory, loadNotices, loadProjects, loadTasks, loadTheme, onInventory, onTasks, outdate, refreshAll, sceneChanged } from "./data";
 import { renderDock, seenFailures } from "./dock";
 import { el } from "./dom";
@@ -320,6 +321,8 @@ initChrome();
 initShortcuts();
 initEnvironments(showEnvironment);
 onInventory(updateDetail);
+// The keys of the configuration that the inventory changed pulse their rows, whoever changed them (settings-motion.ts).
+onInventory(pulseChangedKeys);
 // The moves of the installed versions that were cancelled and have not ended.
 let movingBack: number[] = [];
 onTasks((tasks) => {
