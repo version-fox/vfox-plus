@@ -49,7 +49,7 @@
 
 | 插件仓库 | 设置 |
 | --- | --- |
-| ![插件](https://iili.io/DCtoBwvU.png) | ![设置](https://iili.io/Nvtnd5M6.png) |
+| ![插件](https://iili.io/DCtoBwvU.png) | ![设置](https://iili.io/9YY5qLKE.png) |
 
 | 窄窗口的总览 | 窄窗口 SDK 页 |
 | --- | --- |

@@ -28,7 +28,7 @@ colour.
 
 | The plugin registry | Settings |
 | --- | --- |
-| ![Plugins](https://iili.io/DCtoBwvU.png) | ![Settings](https://iili.io/qHCHYULY.png) |
+| ![Plugins](https://iili.io/DCtoBwvU.png) | ![Settings](https://iili.io/tvMYsi5e.png) |
 
 | The overview in a compact window | An SDK in a compact window |
 | --- | --- |

@@ -34,7 +34,7 @@ is a program that vfox runs however it is added.
 
 | The question that comes first | What the settings show once it is allowed |
 | --- | --- |
-| ![The question that asks whether other devices may connect](https://iili.io/LZob5RYq.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/fWWLY8en.png) |
+| ![The question that asks whether other devices may connect](https://iili.io/1DTkuCPc.png) | ![The settings with other devices allowed: the port, the code that pairs a phone and the certificate](https://iili.io/fWWLY8en.png) |
 
 - vfox-plus listens on the **port** that the settings show, 8369 unless you change it. The
   firewall of this computer has to allow it. A port that another program has is refused, with the
