@@ -53,7 +53,7 @@ func get(t *testing.T, url string) (int, []byte, http.Header) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(response.Body)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func extract(t *testing.T, archive []byte) map[string]*tar.Header {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 	files := map[string]*tar.Header{}
 	tarReader := tar.NewReader(reader)
 	for {
@@ -127,7 +127,7 @@ func extract(t *testing.T, archive []byte) map[string]*tar.Header {
 			t.Fatal(err)
 		}
 		files[header.Name] = header
-		if _, err := io.Copy(io.Discard, tarReader); err != nil {
+		if _, err := io.CopyN(io.Discard, tarReader, header.Size); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -188,7 +188,7 @@ func TestHoldAndRelease(t *testing.T) {
 			failed <- err
 			return
 		}
-		defer response.Body.Close()
+		defer func() { _ = response.Body.Close() }()
 		r.status = response.StatusCode
 		r.body, r.err = io.ReadAll(response.Body)
 		done <- r

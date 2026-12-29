@@ -42,10 +42,11 @@ const testMain = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 func TestMain(m *testing.M) {
 	// CI sets these. The tests must not write to the summary of the job that
 	// runs them, or take the repository and the implementations from it.
-	os.Unsetenv("GITHUB_STEP_SUMMARY")
-	os.Unsetenv("GITHUB_REPOSITORY")
-	os.Unsetenv("MEMORY_IMPLEMENTATIONS")
-	os.Unsetenv("GH_TOKEN")
+	for _, name := range []string{"GITHUB_STEP_SUMMARY", "GITHUB_REPOSITORY", "MEMORY_IMPLEMENTATIONS", "GH_TOKEN"} {
+		if err := os.Unsetenv(name); err != nil {
+			panic(err)
+		}
+	}
 	// A request that fails is sent again at once.
 	retryWait = func(int) time.Duration { return 0 }
 	os.Exit(m.Run())
@@ -124,24 +125,19 @@ func (f *FakeAPI) nextID() int {
 	return f.ids
 }
 
-func (f *FakeAPI) addWorkflow(implementation, name, state string) {
+func (f *FakeAPI) addWorkflow(implementation, name string) {
 	if name == "" {
 		name = strings.ToUpper(implementation[:1]) + implementation[1:]
-	}
-	if state == "" {
-		state = "active"
 	}
 	f.workflows = append(f.workflows, map[string]any{
 		"path":  ".github/workflows/" + implementation + ".yml",
 		"name":  name,
-		"state": state,
+		"state": "active",
 	})
 }
 
-func (f *FakeAPI) addPullRequest(number int, sha, state string) {
-	if number == 0 {
-		number = 7
-	}
+func (f *FakeAPI) addPullRequest(sha, state string) {
+	const number = 7
 	if sha == "" {
 		sha = testHead
 	}
@@ -486,7 +482,9 @@ func (f *FakeAPI) Get(path string, params map[string]any) (any, error) {
 		return pulls, nil
 	case strings.HasPrefix(path, "pulls/"):
 		var number int
-		fmt.Sscanf(strings.TrimPrefix(path, "pulls/"), "%d", &number)
+		if _, err := fmt.Sscanf(strings.TrimPrefix(path, "pulls/"), "%d", &number); err != nil {
+			return nil, err
+		}
 		if pull, ok := f.pulls[number]; ok {
 			return pull, nil
 		}
@@ -521,14 +519,18 @@ func (f *FakeAPI) Send(method, path string, payload map[string]any) (any, error)
 	f.writes = append(f.writes, [2]string{method, path})
 	if match := commentsPath.FindStringSubmatch(path); match != nil && method == http.MethodPost {
 		var number int
-		fmt.Sscanf(match[1], "%d", &number)
+		if _, err := fmt.Sscanf(match[1], "%d", &number); err != nil {
+			return nil, err
+		}
 		comment := map[string]any{"id": f.nextID(), "body": payload["body"], "user": map[string]any{"login": Bot}}
 		f.comments[number] = append(f.comments[number], comment)
 		return comment, nil
 	}
 	if match := regexp.MustCompile(`^issues/comments/(\d+)$`).FindStringSubmatch(path); match != nil {
 		var id int
-		fmt.Sscanf(match[1], "%d", &id)
+		if _, err := fmt.Sscanf(match[1], "%d", &id); err != nil {
+			return nil, err
+		}
 		for number, comments := range f.comments {
 			for i, comment := range comments {
 				if asInt(comment["id"]) == int64(id) {
@@ -1065,7 +1067,7 @@ func TestBaseline(t *testing.T) {
 func TestFindPullRequests(t *testing.T) {
 	t.Run("finds it by the branch of the run", func(t *testing.T) {
 		fake := newFakeAPI()
-		fake.addPullRequest(7, "", "")
+		fake.addPullRequest("", "")
 		pulls, err := FindPullRequests(context.Background(), fake.repository(t), "contributor", "feature", testHead)
 		if err != nil {
 			t.Fatal(err)
@@ -1076,7 +1078,7 @@ func TestFindPullRequests(t *testing.T) {
 	})
 	t.Run("finds it by the commit without the owner", func(t *testing.T) {
 		fake := newFakeAPI()
-		fake.addPullRequest(7, "", "")
+		fake.addPullRequest("", "")
 		pulls, err := FindPullRequests(context.Background(), fake.repository(t), "", "feature", testHead)
 		if err != nil {
 			t.Fatal(err)
@@ -1087,7 +1089,7 @@ func TestFindPullRequests(t *testing.T) {
 	})
 	t.Run("a newer commit is not the one of the run", func(t *testing.T) {
 		fake := newFakeAPI()
-		fake.addPullRequest(7, strings.Repeat("c", 40), "")
+		fake.addPullRequest(strings.Repeat("c", 40), "")
 		pulls, err := FindPullRequests(context.Background(), fake.repository(t), "contributor", "feature", testHead)
 		if err != nil {
 			t.Fatal(err)
@@ -1098,7 +1100,7 @@ func TestFindPullRequests(t *testing.T) {
 	})
 	t.Run("a closed pull request is not found", func(t *testing.T) {
 		fake := newFakeAPI()
-		fake.addPullRequest(7, "", "closed")
+		fake.addPullRequest("", "closed")
 		pulls, err := FindPullRequests(context.Background(), fake.repository(t), "contributor", "feature", testHead)
 		if err != nil {
 			t.Fatal(err)
@@ -1257,10 +1259,10 @@ func newReportFixture() *reportFixture {
 	}
 	for _, implementation := range []string{"mygo", "tauri", "uno"} {
 		numbers := mainNumbers[implementation]
-		fake.addWorkflow(implementation, numbers.name, "")
+		fake.addWorkflow(implementation, numbers.name)
 		fake.addArtifact(implementation, map[string]string{"memory.txt": memoryText(numbers.home, numbers.versions)}, artifactOptions{})
 	}
-	fake.addPullRequest(7, "", "")
+	fake.addPullRequest("", "")
 	return &reportFixture{fake: fake}
 }
 
@@ -1364,7 +1366,7 @@ func TestReport(t *testing.T) {
 		}
 		var names []string
 		for _, row := range renderTable(f.body(t))[2:] {
-			names = append(names, strings.TrimSpace(row[1-1]))
+			names = append(names, strings.TrimSpace(row[0]))
 		}
 		if strings.Join(names, ",") != "mygo,Uno (main),Tauri (main)" {
 			t.Fatalf("names = %v", names)

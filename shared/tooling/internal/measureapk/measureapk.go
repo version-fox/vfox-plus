@@ -1318,8 +1318,8 @@ func (s *session) tapWhen(pattern *regexp.Regexp, timeout time.Duration, what st
 // tapOnPage is tapWhen on a page of the app that has paired. When the app loses its connection, which it does for a
 // moment on a slow emulator, a strip above the page says so and moves what is under it: a tap that is aimed at a screen
 // with the strip lands elsewhere once the strip has gone, so the tool waits for a screen without it.
-func (s *session) tapOnPage(pattern *regexp.Regexp, timeout time.Duration, what string) (screen, error) {
-	return s.tapWhere(pattern, timeout, what, func(shot screen) bool { return !hasStrip(shot) })
+func (s *session) tapOnPage(pattern *regexp.Regexp, what string) (screen, error) {
+	return s.tapWhere(pattern, tabTimeout, what, func(shot screen) bool { return !hasStrip(shot) })
 }
 
 // tapWhere is tapWhen on the screens that ready accepts.

@@ -69,7 +69,7 @@ func application(t *testing.T) *httptest.Server {
 			w.Header().Add("Set-Cookie", "vfox-plus-session=abc123; Path=/; Secure; HttpOnly; SameSite=Lax")
 			w.WriteHeader(http.StatusNoContent)
 		case path == "/auth/connect/redirect":
-			http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "s2", Path: "/"})
+			http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "s2", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 			http.Redirect(w, r, "/auth/connect/good", http.StatusSeeOther)
 		case path == "/auth/connect/page":
 			_, _ = io.WriteString(w, "a page, to a POST too")

@@ -345,7 +345,7 @@ func (s *session) pairBrowser(ctx context.Context, link, landing string) error {
 func (s *session) pairApplication(ctx context.Context, link string) error {
 	paste := fmt.Sprintf(`(() => { const field = document.getElementById("link"); if (!field) return false; field.value = %q; return true; })()`, link)
 	if pasted, err := evaluate[bool](s, paste); err != nil || !pasted {
-		return fmt.Errorf("the page of the gateway has no field for the link of the application (is the gateway paired already?): %v", err)
+		return fmt.Errorf("the page of the gateway has no field for the link of the application (is the gateway paired already?): %v", err) //nolint:errorlint // err is nil where the page has no field
 	}
 	if _, err := evaluate[chromedp.Void](s, `document.querySelector('form[action="/gateway/connect"] button').click()`); err != nil {
 		return fmt.Errorf("pairing the gateway with the application: %w", err)

@@ -44,6 +44,14 @@
     go test ./ui -run TestTheScreensAreWithinTheBudgets
     ```
 
+    改动 `shared/tooling/` 时，像 Repository 工作流那样用它自己的[配置](../../../shared/tooling/.golangci.yml)做 lint：
+
+    ```sh
+    cd shared/tooling
+    golangci-lint fmt --diff
+    golangci-lint run && GOOS=windows golangci-lint run
+    ```
+
     [`shared/scripts/test-mygo.sh`](../../../shared/scripts/test-mygo.sh) 像 CI 那样跑单元测试：带竞态检测，
     但不启动协程的包（`ui/picture` 与 `phone/screens`）不带，两次运行各有半小时。第三遍把卡一帧耗时的测试单独再跑（图画、桌面的页面与控件、手机端应用的屏幕：脚本里的 `timed` 清单），
     不带竞态检测，也不带覆盖率计数器（带它们时这些测试跳过，因为两者都会拖慢预算所守的代码），并且一次一个包，免得有测试与别的测试并排计时；结果从不取自测试缓存（`-count=1`），否则会把上一次运行量到的时间重放一遍。预算是定它那台机器的数，
@@ -85,7 +93,7 @@ git 都忽略它们（开发容器创建时两个都已运行过）。APK 与 AA
 
 | 工作流 | 触发 | 检查 |
 | --- | --- | --- |
-| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、`shared/scripts` 里的 shell 脚本（ShellCheck，用钉住的发行版：`shellcheck -S warning shared/scripts/*.sh`）、vfxtool（`gofmt`、`go vet`、`go test`；它里面驱动 Chrome 的测试在没有 Chrome 时失败，因为那里设了 `VFOX_PLUS_REQUIRE_CHROME=1`，在没有 Chrome 的个人电脑上则跳过）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
+| [`repository.yml`](../../../.github/workflows/repository.yml) | 每次变更 | 没有 AI agent 或工具的 `Co-authored-by` trailer、许可证头（SkyWalking Eyes）、工作流（actionlint）、`shared/scripts` 里的 shell 脚本（ShellCheck，用钉住的发行版：`shellcheck -S warning shared/scripts/*.sh`）、vfxtool（针对 Linux 与 Windows 的 golangci-lint、`gofmt`、`go vet`、`go test`；它里面驱动 Chrome 的测试在没有 Chrome 时失败，因为那里设了 `VFOX_PLUS_REQUIRE_CHROME=1`，在没有 Chrome 的个人电脑上则跳过）、文档语言与链接（`vfxtool docs-check`）、Markdown（markdownlint）、共享 JSON、无二进制文件，以及对本仓库一个插件运行[插件仓库调用的工作流](profiles.md) |
 | [`memory.yml`](../../../.github/workflows/memory.yml) | `mygo` 或 `phone` 工作流结束、Pull Request | 在 Pull Request 下评论应用内存及与 `main` 的差异（见[内存评论](memory.md#pull-request-中的内存)） |
 | [`mygo.yml`](../../../.github/workflows/mygo.yml) | `mygo/`、`shared/`、`snap/`、`.github/actions/`、`.github/census-matrix.json`，以及每天夜里 | 格式化与 lint（golangci-lint，含端到端构建标签）和网页界面在一个任务里，单元测试在另一个任务里——有协程的地方带竞态检测，没有的地方不带（`shared/scripts/test-mygo.sh`）——与覆盖率门禁、Go 模块许可证、驱动构建好的应用的端到端场景（夹具与真实 vfox）、真实 vfox 在[开发容器、WSL 发行版与 SSH 主机](environments.md#测试)中的集成测试，以及 Windows 的 SSH 客户端的登录、从已安装的 Windows 包里安装 vfox，以及在 Linux 与 Windows 的运行器上安装 GitHub 上最新的 vfox 并找出其他工具装的 SDK、在 Linux 与 Windows 上用真实 vfox 执行[各 Shell 的激活](vfox-cli-contract.md#激活-shell)与[健康检查](vfox-cli-contract.md#健康别名与链接版本)、构建并对着应用运行的网关 Docker 镜像（另在一台 ARM 机器上构建）、在无头 Chrome 里对着应用与网关驱动的网页界面（它的流程，以及它各页面的普查，见[审查界面](#审查界面)）、内存测量、Windows 上对着假 vfox 运行的应用及其托盘图标（GNOME 上的托盘图标也测）、取桌面应用各屏幕的普查：Linux 上每次运行都取；Windows（Server 2025 与 2022，以及 ARM 版 11）上，推送到 `main`、每天夜里的运行和手动触发时才取全套，而改了屏幕绘制内容的 Pull Request 在 Linux 与 Windows 上取缩减的一套，其他 Pull Request 除 Linux 外都不取（[审查界面](#审查界面)）、发布构建与冒烟测试、amd64 的 `.deb` 与 `.tar.gz`（lintian 校验并装入干净 Ubuntu 容器），由这个 `.deb` 打包的 core26 classic snap（装好并启动），arm64 的 `.deb` 与 `.tar.gz`（lintian 校验，并核对程序的机器类型；没有 arm64 机器装它们），以及 Windows 11 未签名 `.msix` 和 `.msixbundle`（x64 与 arm64，Linux 上 `vfxtool validate-msix` 校验，并在 `vfxtool sign-msix` 的测试里由真正的 osslsigncode 在 Linux 上签名，Windows Server 2025（x64）与 ARM 版 Windows 11（arm64）上校验并安装/卸载） |
 | [`sandboxes.yml`](../../../.github/workflows/sandboxes.yml) | `mygo/sandbox/`、`mygo/versions.env`、`shared/sandbox/`、`shared/scripts/test-mygo.sh`、`shared/tooling/` | 构建 Docker 沙箱并在其中分别跑各部分（`vfxtool sandbox check`、`e2e`、`package` 与普查的四组），每部分一个任务 |

@@ -112,7 +112,7 @@ func parseArgs(args []string) (config, error) {
 	}
 	rest := fs.Args()
 	if len(rest) != 1 || rest[0] == "" {
-		return config{}, errors.New("Usage: build [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>")
+		return config{}, errors.New("usage: build [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>")
 	}
 	cfg.output = rest[0]
 	return cfg, nil
@@ -153,7 +153,7 @@ func (c config) tags() string {
 // not to the module, mirroring build.sh.
 func resolveOutput(output string) (string, error) {
 	if output == "" {
-		return "", errors.New("Usage: build [--e2e] <output>")
+		return "", errors.New("usage: build [--e2e] <output>")
 	}
 	dir := filepath.Dir(output)
 	if dir != "" && dir != "." {

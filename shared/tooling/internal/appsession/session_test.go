@@ -270,7 +270,7 @@ func TestRunScenarioKillsTheApplicationWhenTheScenarioTakesTooLong(t *testing.T)
 	err := RunScenario(helperConfig(t, "serve"), "slow", func(s *Session) {
 		s.WaitUntil("a thing that never shows", time.Hour, func(automation.Tree) bool { return false })
 	})
-	if err == nil || err.Error() != "The scenario did not finish in time." {
+	if err == nil || err.Error() != "the scenario did not finish in time" {
 		t.Fatalf("got %v, want the scenario to be late", err)
 	}
 	if elapsed := time.Since(start); elapsed > 30*time.Second {

@@ -81,7 +81,7 @@ func TestTheMotionFlowsLookForWhatTheSourcesOfThePageHave(t *testing.T) {
 
 // framesOf makes the recording of the frames that saw the left of one element, with the number of animations that the page ran in
 // each frame after the first.
-func framesOf(selector string, active int, lefts ...float64) chrome.Recording {
+func framesOf(selector string, active int, lefts ...float64) chrome.Recording { //nolint:unparam // The selector is that of the case.
 	var recording chrome.Recording
 	for i, left := range lefts {
 		recording = append(recording, chrome.Frame{At: float64(i) * 16, Boxes: map[string]chrome.Box{selector: {Element: 1, Left: left, Opacity: 1}}, Active: active * min(i, 1)})

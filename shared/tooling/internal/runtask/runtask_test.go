@@ -147,7 +147,7 @@ func TestTheCopyOfTheRepositoryHoldsWhatTheTestsOfTheToolingRead(t *testing.T) {
 		if err != nil || entry.IsDir() || !strings.HasSuffix(path, "_test.go") {
 			return err
 		}
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(path) //nolint:gosec // the sources of this module, which nothing changes meanwhile
 		if err != nil {
 			return err
 		}

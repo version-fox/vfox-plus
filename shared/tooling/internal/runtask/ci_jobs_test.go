@@ -135,7 +135,7 @@ func runRecorded(t *testing.T, task string) (commands []recordedCommand, work, e
 	})
 	testerHome = home
 	newCommand = func(name string, args ...string) *exec.Cmd {
-		return exec.Command(os.Args[0], append([]string{recordFlag, record, name}, args...)...)
+		return exec.Command(os.Args[0], append([]string{recordFlag, record, name}, args...)...) //nolint:gosec // the test starts itself
 	}
 	startDisplayOn = func(screen string, _ func() ([]byte, error)) (*display.Display, error) {
 		return &display.Display{Name: ":99", BusAddress: "unix:path=/nonexistent"}, appendRecord(record, recordedCommand{Argv: []string{"display", screen}})

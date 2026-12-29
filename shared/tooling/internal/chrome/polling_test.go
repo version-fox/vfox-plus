@@ -49,9 +49,9 @@ func waited(within time.Duration, what string, condition func() (holds bool, saw
 
 // waitFor ends the test where what it waits for does not come: the browser does it in the time that it takes, which is no time that the
 // test knows.
-func waitFor(t *testing.T, within time.Duration, what string, condition func() (holds bool, saw string)) {
+func waitFor(t *testing.T, what string, condition func() (holds bool, saw string)) {
 	t.Helper()
-	if err := waited(within, what, condition); err != nil {
+	if err := waited(browserWait, what, condition); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -46,7 +46,7 @@ func withTrusted(keep func(Certificate) bool, act func([]trustedCertificate) err
 	if err != nil {
 		return err
 	}
-	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0, windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, uintptr(unsafe.Pointer(name)))
+	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0, windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, uintptr(unsafe.Pointer(name))) //nolint:gosec // the Win32 call takes the pointer of the name, which is kept alive
 	runtime.KeepAlive(name)
 	if err != nil {
 		return fmt.Errorf("cannot open the TrustedPeople store of this machine: %w", err)
@@ -61,9 +61,9 @@ func withTrusted(keep func(Certificate) bool, act func([]trustedCertificate) err
 		if err != nil || current == nil {
 			break
 		}
-		der := append([]byte(nil), unsafe.Slice(current.EncodedCert, current.Length)...)
+		der := append([]byte(nil), unsafe.Slice(current.EncodedCert, current.Length)...) //nolint:gosec // the certificate of the store is a pointer and a length
 		if parsed, err := x509.ParseCertificate(der); err == nil {
-			sum := sha1.Sum(der)
+			sum := sha1.Sum(der) //nolint:gosec // the thumbprint of a certificate in Windows is its SHA-1; nothing trusts the digest
 			cert := Certificate{Thumbprint: hex.EncodeToString(sum[:]), Subject: parsed.Subject.String()}
 			if keep(cert) {
 				found = append(found, trustedCertificate{context: windows.CertDuplicateCertificateContext(current), certificate: cert})

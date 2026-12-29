@@ -250,7 +250,7 @@ func TestTheAttributesOfHTMLTags(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var got []attribute
 			for _, a := range htmlAttributes(c.text) {
-				got = append(got, attribute{a.name, a.value, a.line})
+				got = append(got, attribute(a))
 			}
 			if !slices.Equal(got, c.want) {
 				t.Errorf("htmlAttributes(%q) = %v, want %v", c.text, got, c.want)

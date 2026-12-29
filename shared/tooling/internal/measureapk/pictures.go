@@ -200,7 +200,7 @@ func pageOf(screenshot []byte) []byte {
 	for y := bounds.Min.Y + top; y < bounds.Max.Y; y++ {
 		for x := bounds.Min.X; x < bounds.Max.X; x++ {
 			r, g, b, a := img.At(x, y).RGBA()
-			pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8))
+			pixels = append(pixels, byte(r>>8), byte(g>>8), byte(b>>8), byte(a>>8)) //nolint:gosec // RGBA gives 16 bits per channel, so the high byte fits
 		}
 	}
 	return pixels
@@ -779,7 +779,7 @@ func swipeCommand(from, distance int) string {
 // tapAndSettle taps the control and waits for what the tap does. A screen that does not show it is kept as
 // name-not-found beside the screenshots.
 func (s *session) tapAndSettle(c config, from control) error {
-	shot, err := s.tapOnPage(from.label, tabTimeout, from.what)
+	shot, err := s.tapOnPage(from.label, from.what)
 	if err != nil {
 		s.keepDump(c.shots, from.name+"-not-found", shot)
 		return err

@@ -325,7 +325,7 @@ func TestTheCheckOfTheConditionsOfThePhoneJobFindsWhatIsWrongWithThem(t *testing
 		want string
 	}{
 		{"an output with a wrong name", change("flows-plan-again", func(s *phoneStep) {
-			s.If = strings.ReplaceAll(s.If, "measure-again", "measure-agian")
+			s.If = strings.ReplaceAll(s.If, "measure-again", "measure-agian") //nolint:misspell // The wrong name is the point of the case.
 		}), "nothing that the step flows-plan runs writes an output of that name"},
 		{"a step that has no such id", change("flows-scan-again", func(s *phoneStep) {
 			s.If = strings.ReplaceAll(s.If, "steps.flows-scan.", "steps.flows-scans.")

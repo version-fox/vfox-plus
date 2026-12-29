@@ -22,6 +22,7 @@ import (
 	"testing"
 
 	"github.com/google/go-github/v93/github"
+
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/measure"
 )
 
@@ -75,9 +76,9 @@ func TestParseExtras(t *testing.T) {
 // request, and baselines on main for the two extra artifacts.
 func extrasFixture() *FakeAPI {
 	f := newFakeAPI()
-	f.addWorkflow("mygo", "mygo", "")
-	f.addWorkflow("phone", "phone", "")
-	f.addPullRequest(7, "", "")
+	f.addWorkflow("mygo", "mygo")
+	f.addWorkflow("phone", "phone")
+	f.addPullRequest("", "")
 	f.addArtifact("mygo", map[string]string{"memory.txt": lightweightText([3]int{11, 10, 1}, [3]int{12, 11, 1})},
 		artifactOptions{name: LightweightArtifact})
 	f.addArtifact("mygo", map[string]string{"memory.txt": privateText(14336, 14848)},
@@ -176,9 +177,9 @@ func TestCollectExtras(t *testing.T) {
 
 	t.Run("missing numbers fail, missing everything is left out", func(t *testing.T) {
 		f := newFakeAPI()
-		f.addWorkflow("mygo", "mygo", "")
-		f.addWorkflow("phone", "phone", "")
-		f.addPullRequest(7, "", "")
+		f.addWorkflow("mygo", "mygo")
+		f.addWorkflow("phone", "phone")
+		f.addPullRequest("", "")
 		f.addRun("mygo", runOptions{})
 		repo := f.repository(t)
 		extras, err := CollectExtras(context.Background(), repo, extrasRuns(t, repo), "main")
@@ -236,9 +237,9 @@ func TestCollectExtras(t *testing.T) {
 
 	t.Run("no baseline says so", func(t *testing.T) {
 		f := newFakeAPI()
-		f.addWorkflow("mygo", "mygo", "")
-		f.addWorkflow("phone", "phone", "")
-		f.addPullRequest(7, "", "")
+		f.addWorkflow("mygo", "mygo")
+		f.addWorkflow("phone", "phone")
+		f.addPullRequest("", "")
 		mygo := f.addRun("mygo", runOptions{})
 		f.addArtifact("mygo", map[string]string{"memory.txt": lightweightText([3]int{12, 10, 1}, [3]int{13, 12, 1})},
 			artifactOptions{runID: mygo, name: LightweightArtifact, branch: "feature", sha: testHead})
@@ -285,9 +286,9 @@ func TestRenderInsertExtras(t *testing.T) {
 
 func TestReportWaitsForPhone(t *testing.T) {
 	f := newFakeAPI()
-	f.addWorkflow("mygo", "mygo", "")
-	f.addWorkflow("phone", "phone", "")
-	f.addPullRequest(7, "", "")
+	f.addWorkflow("mygo", "mygo")
+	f.addWorkflow("phone", "phone")
+	f.addPullRequest("", "")
 	f.addArtifact("mygo", map[string]string{"memory.txt": defaultMemoryText()}, artifactOptions{})
 	mygo := f.addRun("mygo", runOptions{hasText: true, text: defaultMemoryText()})
 	f.addRun("phone", runOptions{status: "in_progress", conclusion: ""})

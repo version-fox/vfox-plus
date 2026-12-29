@@ -39,7 +39,7 @@ func SetVersion(root, version, date string) error {
 		return err
 	}
 	if _, err := time.Parse("2006-01-02", date); err != nil {
-		return fmt.Errorf("The date of the release must be YYYY-MM-DD: %s", date)
+		return fmt.Errorf("the date of the release must be YYYY-MM-DD: %s", date)
 	}
 	path := func(file string) string { return filepath.Join(root, filepath.FromSlash(file)) }
 

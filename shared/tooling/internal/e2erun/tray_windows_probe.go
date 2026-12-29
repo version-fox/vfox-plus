@@ -135,13 +135,13 @@ func probePlainIcon() (result probeResult) {
 		}),
 	}
 	class.Size = uint32(unsafe.Sizeof(class))
-	if atom, _, callErr := user32.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&class))); atom == 0 {
+	if atom, _, callErr := user32.NewProc("RegisterClassExW").Call(uintptr(unsafe.Pointer(&class))); atom == 0 { //nolint:gosec // The Windows API takes pointers.
 		return probeResult{Report: "the probe could not register its window class: " + callErr.Error()}
 	}
 	defer func() {
-		_, _, _ = user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(className)), uintptr(instance))
+		_, _, _ = user32.NewProc("UnregisterClassW").Call(uintptr(unsafe.Pointer(className)), uintptr(instance)) //nolint:gosec // The Windows API takes pointers.
 	}()
-	window, _, callErr := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(className)),
+	window, _, callErr := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(className)), //nolint:gosec // The Windows API takes pointers.
 		0, 0, 0, 0, 0, 0, 0, uintptr(instance), 0)
 	if window == 0 {
 		return probeResult{Report: "the probe could not make its window: " + callErr.Error()}
@@ -155,11 +155,11 @@ func probePlainIcon() (result probeResult) {
 	copy(data.Tip[:], tip)
 
 	notifyIcon := shell32.NewProc("Shell_NotifyIconW")
-	added, _, _ := notifyIcon.Call(probeNIMAdd, uintptr(unsafe.Pointer(&data)))
+	added, _, _ := notifyIcon.Call(probeNIMAdd, uintptr(unsafe.Pointer(&data))) //nolint:gosec // The Windows API takes pointers.
 	if added == 0 {
 		return probeResult{Report: "Shell_NotifyIcon did not take a plain icon"}
 	}
-	defer func() { _, _, _ = notifyIcon.Call(probeNIMDelete, uintptr(unsafe.Pointer(&data))) }()
+	defer func() { _, _, _ = notifyIcon.Call(probeNIMDelete, uintptr(unsafe.Pointer(&data))) }() //nolint:gosec // The Windows API takes pointers.
 
 	identifier := probeNotifyIconIdentifier{Wnd: window, ID: 1}
 	identifier.Size = uint32(unsafe.Sizeof(identifier))
@@ -169,7 +169,7 @@ func probePlainIcon() (result probeResult) {
 		answer uintptr
 	)
 	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		answer, _, _ = getRect.Call(uintptr(unsafe.Pointer(&identifier)), uintptr(unsafe.Pointer(&place)))
+		answer, _, _ = getRect.Call(uintptr(unsafe.Pointer(&identifier)), uintptr(unsafe.Pointer(&place))) //nolint:gosec // The Windows API takes pointers.
 		if answer == 0 && place.Right > place.Left && place.Bottom > place.Top {
 			return probeResult{Added: true, Placed: true, Report: fmt.Sprintf(
 				"Shell_NotifyIcon took a plain icon and Shell_NotifyIconGetRect says where it is: %d,%d to %d,%d",
@@ -178,7 +178,7 @@ func probePlainIcon() (result probeResult) {
 		if time.Now().After(deadline) {
 			return probeResult{Added: true, Report: fmt.Sprintf(
 				"Shell_NotifyIcon took a plain icon, and Shell_NotifyIconGetRect did not say where it is in 5 s (it answered 0x%08x, the rectangle %d,%d to %d,%d)",
-				uint32(answer), place.Left, place.Top, place.Right, place.Bottom)}
+				uint32(answer), place.Left, place.Top, place.Right, place.Bottom)} //nolint:gosec // An HRESULT has 32 bits.
 		}
 	}
 }

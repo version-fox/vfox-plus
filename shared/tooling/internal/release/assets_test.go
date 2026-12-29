@@ -96,7 +96,7 @@ func TestCheckAssetsRefusesAReleaseThatIsNotComplete(t *testing.T) {
 			},
 			wantErr: "dist-android/vfox-plus_0.9.0.apk does not carry the version 1.0.0"},
 		{name: "the version is not major.minor.patch", version: "1.0",
-			wantErr: "Not a version"},
+			wantErr: "not a version"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

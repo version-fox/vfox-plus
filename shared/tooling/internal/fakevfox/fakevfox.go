@@ -480,7 +480,7 @@ func DecodePercentB(s string) []byte {
 			if n == 0 {
 				out = append(out, '\\', 'x')
 			} else {
-				out = append(out, byte(v))
+				out = append(out, byte(v&0xff))
 				i += n
 			}
 		case 'u', 'U':
@@ -492,7 +492,7 @@ func DecodePercentB(s string) []byte {
 			if n == 0 {
 				out = append(out, '\\', e)
 			} else {
-				out = append(out, string(rune(v))...)
+				out = append(out, string(rune(v))...) //nolint:gosec // A number that is no code point gives U+FFFD, as it should.
 				i += n
 			}
 		default:

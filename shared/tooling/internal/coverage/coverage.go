@@ -221,7 +221,7 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer profile.Close()
+	defer func() { _ = profile.Close() }()
 	stats, err := summarize(profile)
 	if err != nil {
 		return fmt.Errorf("%s: %w", args[0], err)

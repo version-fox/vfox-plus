@@ -267,7 +267,7 @@ func TestHideHidesTheTabAndShowShowsIt(t *testing.T) {
 	}
 	// A page that loops runs frames as it loads: some are waited for, in the time that the browser takes, and not for the time that is enough
 	// on a computer that is not busy.
-	waitFor(t, browserWait, "a page that loops to run 5 frames", func() (bool, string) {
+	waitFor(t, "a page that loops to run 5 frames", func() (bool, string) {
 		ran, err := FramesRan(tab)
 		return err == nil && ran >= 5, fmt.Sprintf("%d frames ran (%v)", ran, err)
 	})
@@ -286,7 +286,7 @@ func TestHideHidesTheTabAndShowShowsIt(t *testing.T) {
 	if err := show(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, browserWait, "a page that is shown again to run a frame", func() (bool, string) {
+	waitFor(t, "a page that is shown again to run a frame", func() (bool, string) {
 		shown, err := FramesRan(tab)
 		return err == nil && shown > hidden, fmt.Sprintf("a page that is shown again ran no frame (%d, then %d; %v)", hidden, shown, err)
 	})
@@ -345,7 +345,7 @@ func TestTheNumbersOfTheWebInterfaceAreTheOnesOfItsClock(t *testing.T) {
 	}
 	// The pointer is held over a picture for whole beats that outlast its tail, or a picture that it wakes for a tail only would not be seen to rest.
 	for name, a := range map[string]Awake{"the web interface": WebAwake, "the page of the tests": scaled(nil)} {
-		if held := time.Duration(a.holdFor()/a.Beat) * a.Beat; held <= a.Tail {
+		if held := a.holdFor() / a.Beat * a.Beat; held <= a.Tail {
 			t.Errorf("%s: the pointer is held over a picture for %v in whole beats of %v, which does not outlast its tail of %v", name, held, a.Beat, a.Tail)
 		}
 	}

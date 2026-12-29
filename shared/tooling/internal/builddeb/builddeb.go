@@ -146,7 +146,7 @@ func Run(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(temporary)
+	defer func() { _ = os.RemoveAll(temporary) }()
 
 	// Package a copy of the stage, not the stage itself. nfpm reads the path of every file
 	// as a glob, so a stage under a folder named "build [old]" would be packaged as other
@@ -263,7 +263,7 @@ func parseArgs(args []string) (options, error) {
 		case "--notice":
 			dest = &opts.notice
 		default:
-			return opts, fmt.Errorf("Unknown option: %s", arg)
+			return opts, fmt.Errorf("unknown option: %s", arg)
 		}
 		*dest = rest[1]
 		rest = rest[2:]
@@ -302,7 +302,7 @@ func MapDebArch(machine string) (debArch, tarArch string, err error) {
 	case "aarch64":
 		return "arm64", "arm64", nil
 	default:
-		return "", "", fmt.Errorf("Unsupported architecture: %s", machine)
+		return "", "", fmt.Errorf("unsupported architecture: %s", machine)
 	}
 }
 
@@ -326,7 +326,7 @@ func MapGoArch(goarch string) (debArch, tarArch string, err error) {
 	case "arm64":
 		return "arm64", "arm64", nil
 	default:
-		return "", "", fmt.Errorf("Unsupported architecture: %s", goarch)
+		return "", "", fmt.Errorf("unsupported architecture: %s", goarch)
 	}
 }
 
@@ -338,7 +338,7 @@ func checkMachine(path, goarch string) error {
 	if err != nil {
 		return fmt.Errorf("%s is not an ELF file: %w", path, err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	if file.Machine != machines[goarch] {
 		return fmt.Errorf("%s is for %v, but the package is for %s", path, file.Machine, goarch)
 	}
@@ -488,7 +488,7 @@ func normalizeMode(m os.FileMode, isDir bool) os.FileMode {
 	}
 	perm |= 0o044
 	perm &^= 0o022
-	out := os.FileMode(perm)
+	out := perm
 	if m&os.ModeSetuid != 0 {
 		out |= os.ModeSetuid
 	}
@@ -537,11 +537,11 @@ func copyStage(src, dst string) error {
 			if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 				return err
 			}
-			return os.Symlink(target, out)
+			return os.Symlink(target, out) //nolint:gosec // Nobody else writes the stage, or the temporary directory of the copy.
 		case d.IsDir():
 			return os.MkdirAll(out, 0o755)
 		case d.Type().IsRegular():
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(path) //nolint:gosec // Nobody else writes the stage while it is packaged.
 			if err != nil {
 				return err
 			}
@@ -600,8 +600,8 @@ func globEscape(path string) string {
 // the metainfo, the icon and the documentation. Every entry carries an
 // explicit owner, mode and timestamp so the .deb is reproducible.
 func buildContents(cfg buildContentsConfig) (files.Contents, error) {
-	root := func(owner, group string, mode os.FileMode) *files.ContentFileInfo {
-		return &files.ContentFileInfo{Owner: owner, Group: group, Mode: mode, MTime: cfg.mtime}
+	root := func(mode os.FileMode) *files.ContentFileInfo {
+		return &files.ContentFileInfo{Owner: "root", Group: "root", Mode: mode, MTime: cfg.mtime}
 	}
 	var contents []*files.Content
 	err := filepath.WalkDir(cfg.staging, func(path string, d fs.DirEntry, err error) error {
@@ -616,7 +616,7 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 			contents = append(contents, &files.Content{
 				Destination: "/usr/lib/vfox-plus",
 				Type:        files.TypeDir,
-				FileInfo:    root("root", "root", 0o755),
+				FileInfo:    root(0o755),
 			})
 			return nil
 		}
@@ -632,7 +632,7 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 				Source:      filepath.ToSlash(target),
 				Destination: destination,
 				Type:        files.TypeSymlink,
-				FileInfo:    root("root", "root", 0o777),
+				FileInfo:    root(0o777),
 			})
 		case d.IsDir():
 			info, err := d.Info()
@@ -642,7 +642,7 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 			contents = append(contents, &files.Content{
 				Destination: destination,
 				Type:        files.TypeDir,
-				FileInfo:    root("root", "root", normalizeMode(info.Mode(), true)),
+				FileInfo:    root(normalizeMode(info.Mode(), true)),
 			})
 		case d.Type().IsRegular():
 			info, err := d.Info()
@@ -652,7 +652,7 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 			contents = append(contents, &files.Content{
 				Source:      globEscape(path),
 				Destination: destination,
-				FileInfo:    root("root", "root", normalizeMode(info.Mode(), false)),
+				FileInfo:    root(normalizeMode(info.Mode(), false)),
 			})
 		default:
 			return fmt.Errorf("%s is not a regular file", path)
@@ -677,14 +677,14 @@ func buildContents(cfg buildContentsConfig) (files.Contents, error) {
 		contents = append(contents, &files.Content{
 			Source:      doc.source,
 			Destination: doc.destination,
-			FileInfo:    root("root", "root", 0o644),
+			FileInfo:    root(0o644),
 		})
 	}
 	contents = append(contents, &files.Content{
 		Source:      "../lib/vfox-plus/" + cfg.executable,
 		Destination: "/usr/bin/vfox-plus",
 		Type:        files.TypeSymlink,
-		FileInfo:    root("root", "root", 0o777),
+		FileInfo:    root(0o777),
 	})
 	return contents, nil
 }
@@ -700,7 +700,7 @@ func writeDeb(info *nfpm.Info, debPath string) error {
 		return err
 	}
 	if err := packager.Package(info, out); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()
@@ -795,52 +795,49 @@ func writeTarball(tarball, folder, staging, repo, notice string, epoch int64) er
 	}
 	gz, err := gzip.NewWriterLevel(out, gzip.BestCompression)
 	if err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
-	gz.Header.ModTime = mtime
+	gz.ModTime = mtime
 	tw := tar.NewWriter(gz)
 	for _, e := range entries {
-		if err := tw.WriteHeader(e.header); err != nil {
-			tw.Close()
-			gz.Close()
-			out.Close()
+		if err := writeEntry(tw, e.header, e.source); err != nil {
+			_ = tw.Close()
+			_ = gz.Close()
+			_ = out.Close()
 			return err
-		}
-		if e.source != "" {
-			f, err := os.Open(e.source)
-			if err != nil {
-				tw.Close()
-				gz.Close()
-				out.Close()
-				return err
-			}
-			_, copyErr := io.Copy(tw, f)
-			closeErr := f.Close()
-			if copyErr != nil {
-				tw.Close()
-				gz.Close()
-				out.Close()
-				return copyErr
-			}
-			if closeErr != nil {
-				tw.Close()
-				gz.Close()
-				out.Close()
-				return closeErr
-			}
 		}
 	}
 	if err := tw.Close(); err != nil {
-		gz.Close()
-		out.Close()
+		_ = gz.Close()
+		_ = out.Close()
 		return err
 	}
 	if err := gz.Close(); err != nil {
-		out.Close()
+		_ = out.Close()
 		return err
 	}
 	return out.Close()
+}
+
+// writeEntry writes one entry of the tarball: its header, and the content of source, when it has one.
+func writeEntry(tw *tar.Writer, header *tar.Header, source string) error {
+	if err := tw.WriteHeader(header); err != nil {
+		return err
+	}
+	if source == "" {
+		return nil
+	}
+	f, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(tw, f)
+	closeErr := f.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
 }
 
 // gzipBest compresses data like gzip -9n: best compression without a file
@@ -851,7 +848,7 @@ func gzipBest(data string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	w.Header.ModTime = time.Unix(0, 0).UTC()
+	w.ModTime = time.Unix(0, 0).UTC()
 	if _, err := w.Write([]byte(data)); err != nil {
 		return nil, err
 	}

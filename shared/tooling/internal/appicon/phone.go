@@ -99,11 +99,11 @@ func writePNG(path string, img image.Image) error {
 // for example `vfxtool appicon mygo/phone/resources` before `mygo build`.
 func Run(args []string) error {
 	if len(args) != 1 {
-		return errors.New("Usage: appicon <directory>")
+		return errors.New("usage: appicon <directory>")
 	}
 	// An option is no directory: `appicon --help` made a directory called --help, with the icons in it.
 	if strings.HasPrefix(args[0], "-") {
-		return fmt.Errorf("Usage: appicon <directory>: %q is an option, and not a directory (write ./%s for a directory of that name)", args[0], args[0])
+		return fmt.Errorf("usage: appicon <directory>: %q is an option, and not a directory (write ./%s for a directory of that name)", args[0], args[0])
 	}
 	return WritePhoneIcons(args[0])
 }

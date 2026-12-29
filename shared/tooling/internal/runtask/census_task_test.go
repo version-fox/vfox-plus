@@ -57,7 +57,7 @@ func useFakeGoTest(t *testing.T, output string, failing bool) *[]string {
 	t.Cleanup(func() { goTest = previous })
 	goTest = func(args ...string) *exec.Cmd {
 		arguments = args
-		cmd := exec.Command(os.Args[0])
+		cmd := exec.Command(os.Args[0]) //nolint:gosec // the test starts itself
 		cmd.Env = append(os.Environ(), fakeGoTestEnv+"="+output)
 		if failing {
 			cmd.Env = append(cmd.Env, fakeGoTestStatusEnv+"=1")

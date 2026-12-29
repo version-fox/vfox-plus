@@ -49,7 +49,7 @@ func fakeServer(t *testing.T, listenAfter int, setCookie bool) *httptest.Server 
 		}
 		used = true
 		if setCookie {
-			http.SetCookie(w, &http.Cookie{Name: loopback.CookieName, Value: "sess123", Path: "/", HttpOnly: true, Secure: true})
+			http.SetCookie(w, &http.Cookie{Name: loopback.CookieName, Value: "sess123", Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

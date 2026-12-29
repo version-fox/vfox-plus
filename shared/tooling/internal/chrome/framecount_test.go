@@ -73,7 +73,7 @@ func TestTheCountOfFramesSeesAPageThatMovesAndThenRests(t *testing.T) {
 	// It moved as it loaded, and rests: no more frames are asked for, however long the wait. How long the browser takes to run the 12 frames of
 	// the entrance is its own (a computer that is busy takes longer), so they are waited for until every one that was asked for has run.
 	var rested int
-	waitFor(t, browserWait, "the page to ask for the 12 frames of its entrance, and the browser to run them", func() (bool, string) {
+	waitFor(t, "the page to ask for the 12 frames of its entrance, and the browser to run them", func() (bool, string) {
 		counted, err := readFrames(tab)
 		if err != nil {
 			return false, err.Error()
@@ -90,7 +90,7 @@ func TestTheCountOfFramesSeesAPageThatMovesAndThenRests(t *testing.T) {
 		t.Fatal(err)
 	}
 	var woken int
-	waitFor(t, browserWait, "the touch to ask for 25 frames, and the browser to run them all", func() (bool, string) {
+	waitFor(t, "the touch to ask for 25 frames, and the browser to run them all", func() (bool, string) {
 		counted, err := readFrames(tab)
 		if err != nil {
 			return false, err.Error()

@@ -89,7 +89,7 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 	s.WaitForSnack("nodejs@22.21.0 is used in 2 projects.")
 	s.WaitForKey("version:nodejs")
 	s.Check(s.Tree().ShowsContaining("22.21.0"), "the group says which version it keeps")
-	settings = waitForSettings(s, "the version of the group in the settings", func(settings map[string]any) bool {
+	waitForSettings(s, "the version of the group in the settings", func(settings map[string]any) bool {
 		one, _ := groupNamed(settings, "backend")
 		return one.Versions["nodejs"] == "22.21.0"
 	})
@@ -140,7 +140,7 @@ func groupsScenario(s *appsession.Session, projects featuresProjects) {
 		return !found
 	})
 	s.ClickSnackAction("Deleted group backend.", "Undo")
-	settings = waitForSettings(s, "the group back in the settings", func(settings map[string]any) bool {
+	waitForSettings(s, "the group back in the settings", func(settings map[string]any) bool {
 		one, found := groupNamed(settings, "backend")
 		return found && len(one.Projects) == 2
 	})

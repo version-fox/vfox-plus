@@ -32,6 +32,19 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/trayhost"
 )
 
+// trayToolTip is what the icon says it is.
+const trayToolTip = "vfox+ is running in the background"
+
+// trayMenu is the menu of the icon, in English, which the scenario chooses by position and
+// checks by label. The empty one is the separator.
+var trayMenu = []string{"Open vfox+", "", "Quit vfox+"}
+
+// The positions of the entries that the scenario chooses.
+const (
+	menuOpen = 0
+	menuQuit = 2
+)
+
 // trayItemID is the ID of the icon: the ID of the application, by which a desktop keeps the
 // settings it has for the icon, and which therefore stays the same from one appearance to the next.
 const trayItemID = "dev.vfox.VfoxPlus"

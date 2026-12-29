@@ -151,7 +151,7 @@ func measureWindow(steps *interrupt.Cleanups, argv []string, fixturesDir, fakeVf
 		time.Sleep(settle)
 		select {
 		case err := <-done:
-			return "", "", fmt.Errorf("the application exited early: %v", err)
+			return "", "", fmt.Errorf("the application exited early: %v", err) //nolint:errorlint // err is nil where it exited with status 0
 		default:
 		}
 		usage := measure.UsageOf(command.Process.Pid)
@@ -293,7 +293,7 @@ func waitForLink(file string, done <-chan error, timeout time.Duration) (string,
 	for {
 		select {
 		case err := <-done:
-			return "", fmt.Errorf("the application exited before it wrote a pairing link: %v", err)
+			return "", fmt.Errorf("the application exited before it wrote a pairing link: %v", err) //nolint:errorlint // err is nil where it exited with status 0
 		case <-deadline:
 			return "", errors.New("timed out waiting for the pairing link")
 		case <-time.After(100 * time.Millisecond):

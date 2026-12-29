@@ -179,7 +179,7 @@ func grayAt(t *testing.T, img image.Image, x, y int) uint8 {
 	if a != 0xffff || r != g || g != b {
 		t.Fatalf("the pixel at %d, %d is not an opaque gray: %d %d %d %d", x, y, r, g, b, a)
 	}
-	return uint8(r >> 8)
+	return uint8(r >> 8) //nolint:gosec // RGBA gives 16 bits per channel, so the high byte fits
 }
 
 // measuredWindow is the part of the picture that the preview of the emulator of CI showed in the first run of --check-live-scan,

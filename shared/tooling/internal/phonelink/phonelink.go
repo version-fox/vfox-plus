@@ -154,7 +154,7 @@ func allowOtherDevices(ctx context.Context, client *http.Client, base, cookie st
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("allowing other devices: %s", response.Status)
 	}
@@ -170,7 +170,7 @@ func waitForListening(ctx context.Context, client *http.Client, base, cookie str
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("the server for other devices does not listen: %v", ctxOrErr(ctx, err))
+			return fmt.Errorf("the server for other devices does not listen: %w", ctxOrErr(ctx, err))
 		case <-time.After(pollInterval):
 		}
 	}
@@ -182,7 +182,7 @@ func webListening(ctx context.Context, client *http.Client, base, cookie string)
 	if err != nil {
 		return false, err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("reading the settings of other devices: %s", response.Status)
 	}
@@ -206,7 +206,7 @@ func pairingCode(ctx context.Context, client *http.Client, base, cookie, host st
 	if err != nil {
 		return "", "", err
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return "", "", fmt.Errorf("asking for a pairing link: %s", response.Status)
 	}

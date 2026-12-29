@@ -120,7 +120,7 @@ func closedWindow(steps *interrupt.Cleanups, argv []string, fixturesDir, fakeVfo
 	time.Sleep(settle)
 	select {
 	case err := <-app.done:
-		return measure.Usage{}, fmt.Errorf("the application exited early: %v", err)
+		return measure.Usage{}, fmt.Errorf("the application exited early: %v", err) //nolint:errorlint // err is nil where it exited with status 0
 	default:
 	}
 	usage := measure.UsageOf(app.command.Process.Pid)

@@ -137,10 +137,10 @@ func gnomeScenario(s *appsession.Session, host *trayhost.Host, sh shellOf) {
 	properties := checkIcon(s, first)
 	key := panelKeyOf(s, sh, "")
 	s.Step("the icon is in the panel of the shell: " + key)
-	poll(s, "the shell to show the icon", trayWait, func() bool { return visible(s, sh, key) })
+	poll(s, "the shell to show the icon", func() bool { return visible(s, sh, key) })
 	// The extension fills the menu once it has read it from the application, after the icon is in the panel.
 	var labels string
-	poll(s, fmt.Sprintf("the shell to make the menu %q of the menu of the application", trayMenu), trayWait, func() bool {
+	poll(s, fmt.Sprintf("the shell to make the menu %q of the menu of the application", trayMenu), func() bool {
 		labels = menuOf(s, sh, key)
 		return labels == strings.Join(trayMenu, "|")
 	})
@@ -161,8 +161,8 @@ func gnomeScenario(s *appsession.Session, host *trayhost.Host, sh shellOf) {
 	// one icon of the application, not one more for each time that the window closed.
 	secondKey := panelKeyOf(s, sh, key)
 	s.Check(secondKey != key, "the icon that comes back is an item of its own, with a place of its own in the panel: "+secondKey)
-	poll(s, "the shell to show the new icon", trayWait, func() bool { return visible(s, sh, secondKey) })
-	poll(s, "the shell to make the menu of the new icon", trayWait, func() bool { return menuOf(s, sh, secondKey) == strings.Join(trayMenu, "|") })
+	poll(s, "the shell to show the new icon", func() bool { return visible(s, sh, secondKey) })
+	poll(s, "the shell to make the menu of the new icon", func() bool { return menuOf(s, sh, secondKey) == strings.Join(trayMenu, "|") })
 
 	s.Step("the application opens no browser of this computer")
 	expectNoBrowser(s)
@@ -174,15 +174,15 @@ func gnomeScenario(s *appsession.Session, host *trayhost.Host, sh shellOf) {
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	// The application is gone: what is waited for is the shell, which learns it from the bus.
-	poll(s, "the shell to take the icon of the application that ended out of its panel", trayWait, func() bool { return len(panelKeys(s, sh)) == 0 })
+	poll(s, "the shell to take the icon of the application that ended out of its panel", func() bool { return len(panelKeys(s, sh)) == 0 })
 	alive, err := sh.eval("1 + 1")
 	s.Check(err == nil && alive == "2", fmt.Sprintf("the shell is still up after all this (%q, %v)", alive, err))
 }
 
 // poll waits for a condition, as WaitFor does, but does not mind that the application has ended: for what is
 // waited for after it has.
-func poll(s *appsession.Session, description string, timeout time.Duration, condition func() bool) {
-	for deadline := time.Now().Add(timeout); !condition(); time.Sleep(100 * time.Millisecond) {
+func poll(s *appsession.Session, description string, condition func() bool) {
+	for deadline := time.Now().Add(trayWait); !condition(); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			s.Fail("Timed out waiting for %s", description)
 		}

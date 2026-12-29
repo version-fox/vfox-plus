@@ -230,7 +230,7 @@ func (r *runner) capture(name string, extraEnv []string, vfoxArgs ...string) err
 	}
 	stderrFile, err := os.Create(stderrPath)
 	if err != nil {
-		stdoutFile.Close()
+		_ = stdoutFile.Close()
 		return err
 	}
 	cmd := exec.Command(r.vfox, vfoxArgs...)
@@ -267,7 +267,7 @@ func (r *runner) capture(name string, extraEnv []string, vfoxArgs ...string) err
 func (r *runner) retry(vfoxArgs ...string) error {
 	joined := strings.Join(vfoxArgs, " ")
 	for attempt := 1; attempt <= 5; attempt++ {
-		cmd := exec.Command(r.vfox, vfoxArgs...)
+		cmd := exec.Command(r.vfox, vfoxArgs...) //nolint:gosec // Running the vfox that was named is what capture is for.
 		cmd.Dir = "/"
 		cmd.Env = r.environ(nil)
 		cmd.Stdin = r.null
@@ -350,7 +350,7 @@ func run(vfox, mavenVersion string, print, errOut io.Writer, only captureSet) er
 	if err != nil {
 		return err
 	}
-	defer null.Close()
+	defer func() { _ = null.Close() }()
 
 	r := &runner{vfox: vfox, out: out, home: home, env: baseEnv(home), null: null, print: print, errOut: errOut}
 	pluginDir := func(name string) string { return filepath.Join(home, ".vfox", "plugin", name) }

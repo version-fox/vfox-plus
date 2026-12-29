@@ -126,7 +126,7 @@ func newApplication(t *testing.T, activates bool) *application {
 			}}, nil
 		},
 		"Event": func(id int32, event string, _ dbus.Variant, _ uint32) *dbus.Error {
-			app.note(event + ":" + string(rune('0'+id)))
+			app.note(event + ":" + string('0'+id))
 			return nil
 		},
 	}

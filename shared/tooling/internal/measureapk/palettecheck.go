@@ -163,7 +163,7 @@ func (s *session) openPalette(c config) (string, error) {
 		}
 		fmt.Fprintf(s.log, "palette: warning: Ctrl+K did not open the palette within %s: opening it with the button of the header (\"Search\") instead, which does not prove the shortcut\n", paletteOpens)
 	}
-	shot, err := s.tapOnPage(paletteSearchLabel, tabTimeout, "button of the header that searches")
+	shot, err := s.tapOnPage(paletteSearchLabel, "button of the header that searches")
 	if err != nil {
 		s.keepDump(c.shots, "palette-search-not-found", shot)
 		_ = s.screenshotTo(filepath.Join(c.shots, "palette-search-not-found.png"))

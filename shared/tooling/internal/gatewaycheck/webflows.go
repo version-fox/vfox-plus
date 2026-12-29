@@ -99,7 +99,7 @@ func named(language, action, name string) string {
 }
 
 // lead is what the words say before their first {hole}: the part of a sentence that is the same whatever it is about.
-func lead(language, key string) string {
+func lead(language, key string) string { //nolint:unparam // As say and named, which take the language of the page.
 	return strings.TrimSpace(strings.SplitN(words[language][key], "{", 2)[0])
 }
 
@@ -223,21 +223,21 @@ func (p *pages) choose(what, selector, value string) step {
 func (p *pages) holds(what, expression string, extra ...string) step {
 	return func() error {
 		if held, err := evaluate[bool](p, ofPage(expression)); err != nil || !held {
-			return fmt.Errorf("%s does not hold (%v); %s", what, err, p.shown(extra...))
+			return fmt.Errorf("%s does not hold (%v); %s", what, err, p.shown(extra...)) //nolint:errorlint // err is nil where the expression is false
 		}
 		return nil
 	}
 }
 
 // reads fails unless the expression, whose value is a text, says what is wanted.
-func (p *pages) reads(what, expression, want string, extra ...string) step {
+func (p *pages) reads(what, expression, want string) step {
 	return func() error {
 		got, err := evaluate[string](p, ofPage(expression))
 		if err != nil {
 			return fmt.Errorf("%s could not be read: %w", what, err)
 		}
 		if got != want {
-			return fmt.Errorf("%s says %q, want %q; %s", what, got, want, p.shown(extra...))
+			return fmt.Errorf("%s says %q, want %q; %s", what, got, want, p.shown())
 		}
 		return nil
 	}
@@ -540,7 +540,7 @@ func (w *webCheck) plan(tab context.Context) error {
 		return err
 	}
 	if _, err := fmt.Sscanf(said, "Queued %d command", &queued); err != nil || queued < 1 {
-		return fmt.Errorf("the page says %q of the commands that it queued, which has no count (%v)", said, err)
+		return fmt.Errorf("the page says %q of the commands that it queued, which has no count (%v)", said, err) //nolint:errorlint // err is nil where the count is below one
 	}
 	done := say(language, "planDoneMany", "n", fmt.Sprint(queued))
 	if queued == 1 {
@@ -609,7 +609,7 @@ func (w *webCheck) updateOffline(tab context.Context) error {
 		Newer   bool     `json:"newer"`
 	}
 	if err := json.Unmarshal([]byte(answer), &update); err != nil || update.Version != "" || update.Newer || len(update.Notes) != 0 {
-		return fmt.Errorf("/api/update answered %q where GitHub cannot be reached (%v), want 200 with no version, no notes and nothing newer", answer, err)
+		return fmt.Errorf("/api/update answered %q where GitHub cannot be reached (%v), want 200 with no version, no notes and nothing newer", answer, err) //nolint:errorlint // err is nil where the answer is JSON with other values
 	}
 	// The About group keeps its other rows and says nothing of a version that is out, of the one that runs, or of what is new.
 	absent := asJSON([]string{lead("en", "updateCurrent"), say("en", "updateUpToDate"), lead("en", "updateNotesTitle")})
@@ -888,7 +888,7 @@ func groupLine(language, group string) (lead, arrow string) {
 // previewsTheGroup reads what the sheet of the import lists and holds it to the one change that the flow made: a line for the
 // group firstGroup that says what the group is now, without the project that the flow took out of it, and what it becomes, with
 // it. It gives the line.
-func (p *pages) previewsTheGroup(language string) (string, error) {
+func (p *pages) previewsTheGroup(language string) (string, error) { //nolint:unparam // As the flows, which take the language of the page.
 	changes, err := evaluate[[]string](p, ofPage(`[...document.querySelectorAll("#backupDifferences .item")].map(words)`))
 	if err != nil {
 		return "", err
@@ -930,7 +930,7 @@ func (w *webCheck) backup(tab context.Context) (err error) {
 		return err
 	}
 	p := w.pages(tab)
-	en := func(key string, holes ...string) string { return say(language, key, holes...) }
+	en := func(key string) string { return say(language, key) }
 	closed := `!document.getElementById("sheet").classList.contains("open")`
 
 	// The groups as the flow before left them, which the file holds and the import puts back.
@@ -954,7 +954,7 @@ func (w *webCheck) backup(tab context.Context) (err error) {
 	}
 	var written exported
 	if err := json.Unmarshal([]byte(content), &written); err != nil {
-		return fmt.Errorf("the file of the export is not JSON (%v): %.200s", err, content)
+		return fmt.Errorf("the file of the export is not JSON (%w): %.200s", err, content)
 	}
 	if len(written.Settings.Groups) != 2 || written.Settings.Groups[0].Name != firstGroup || len(written.Settings.Groups[0].Projects) != 2 ||
 		written.Settings.Groups[0].Versions[groupSdk] != groupVersion {
@@ -1004,7 +1004,7 @@ func (w *webCheck) backup(tab context.Context) (err error) {
 	appsession.Report("the preview of the import says: %s", said)
 	// Nothing is changed until the import is applied.
 	if _, text, err := p.groups(); err != nil || text != changedText {
-		return fmt.Errorf("the application keeps %s while the import is only previewed (%v), want what it kept before: %s", text, err, changedText)
+		return fmt.Errorf("the application keeps %s while the import is only previewed (%v), want what it kept before: %s", text, err, changedText) //nolint:errorlint // err is nil where only the text differs
 	}
 	applied := `^` + regexp.QuoteMeta(en("backupApplied")) + `$`
 	if err := p.run(

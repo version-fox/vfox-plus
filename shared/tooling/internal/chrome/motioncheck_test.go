@@ -228,7 +228,7 @@ func watch(t *testing.T, tab context.Context, statements string, selectors ...st
 	t.Helper()
 	// The page is at rest where the watching begins, so that what is seen moving is what the action moved: a part that was still coming
 	// in from the action before would be taken for one that this one moves.
-	waitFor(t, browserWait, "the page to be at rest before the action", func() (bool, string) {
+	waitFor(t, "the page to be at rest before the action", func() (bool, string) {
 		running, err := chromedp.Run(tab, chromedp.Evaluate[int](runningScript))
 		if err != nil {
 			return false, err.Error()
@@ -240,7 +240,7 @@ func watch(t *testing.T, tab context.Context, statements string, selectors ...st
 		t.Fatal(err)
 	}
 	// Frames before the action: the elements as they stand.
-	waitFor(t, browserWait, fmt.Sprintf("the page to draw %d frames before the action", framesAsItStands), func() (bool, string) {
+	waitFor(t, fmt.Sprintf("the page to draw %d frames before the action", framesAsItStands), func() (bool, string) {
 		seen, err := recorder.peek()
 		if err != nil {
 			return false, err.Error()
@@ -273,7 +273,7 @@ func TestTheSpringsOfAnActionAreWaitedForUntilThePageIsAtRestAndNoLongerThanThey
 	if err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, browserWait, "the page to draw the frames before the action", func() (bool, string) {
+	waitFor(t, "the page to draw the frames before the action", func() (bool, string) {
 		seen, err := recorder.peek()
 		if err != nil {
 			return false, err.Error()

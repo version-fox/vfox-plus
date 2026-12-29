@@ -92,7 +92,7 @@ func backupScenario(s *appsession.Session, projects featuresProjects) {
 	s.Check(os.WriteFile(notExport, []byte(`{"app":"another","kind":"settings","version":1,"settings":{"theme":"light"}}`), 0o644) == nil, "the file can be written")
 	s.Navigate(appsession.Settings)
 	s.PressKey("backup-import-button")
-	question = s.AnswerChooser(notExport, func(question appsession.Question) string {
+	s.AnswerChooser(notExport, func(question appsession.Question) string {
 		if question.Save || !slices.Equal(question.Extensions, []string{"json"}) {
 			return "the import opens a JSON file"
 		}

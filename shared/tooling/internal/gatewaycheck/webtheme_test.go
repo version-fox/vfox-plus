@@ -211,7 +211,7 @@ route();
 
 // theThemeFlowOn runs the flow of the theme on the page of the interface that reads its colours with the reader, in a browser whose
 // storage has what it keeps of the theme (kept, "" for none), and gives the error that it ends with and what the browser keeps then.
-func theThemeFlowOn(t *testing.T, reader, kept string) (err error, keptAfter string) {
+func theThemeFlowOn(t *testing.T, reader, kept string) (keptAfter string, err error) {
 	t.Helper()
 	var current atomic.Value
 	current.Store(reader)
@@ -238,7 +238,7 @@ func theThemeFlowOn(t *testing.T, reader, kept string) (err error, keptAfter str
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
-	return err, keptAfter
+	return keptAfter, err
 }
 
 // The map is held to its colours after the theme was chosen: a page that reads the colours as the browser says them once it knows them
@@ -246,17 +246,17 @@ func theThemeFlowOn(t *testing.T, reader, kept string) (err error, keptAfter str
 // (every colour of the picture black, and its greys no colours) does not, and says when. Both leave the browser what it kept.
 func TestTheThemeFlowSeesTheMapDrawnInBlackAfterTheThemeIsChosen(t *testing.T) {
 	t.Run("a page that reads the colours as the browser says them", func(t *testing.T) {
-		if err, kept := theThemeFlowOn(t, "rgb", ""); err != nil || kept != "" {
+		if kept, err := theThemeFlowOn(t, "rgb", ""); err != nil || kept != "" {
 			t.Errorf("the flow fails on a page whose map keeps its colours: %v (the browser keeps %q afterwards, and kept none)", err, kept)
 		}
 	})
 	t.Run("a page that reads the colours as the browser says them, in the theme that the browser kept", func(t *testing.T) {
-		if err, kept := theThemeFlowOn(t, "rgb", "light"); err != nil || kept != "light" {
+		if kept, err := theThemeFlowOn(t, "rgb", "light"); err != nil || kept != "light" {
 			t.Errorf("the flow fails on a page whose map keeps its colours: %v (the browser keeps %q afterwards, and kept light)", err, kept)
 		}
 	})
 	t.Run("a page that reads only the hex of its style sheet", func(t *testing.T) {
-		err, kept := theThemeFlowOn(t, "hex", "")
+		kept, err := theThemeFlowOn(t, "hex", "")
 		if err == nil {
 			t.Fatal("the flow passes a map that is black once the dark theme is chosen")
 		}

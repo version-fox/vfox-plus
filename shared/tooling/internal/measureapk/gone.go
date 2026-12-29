@@ -107,7 +107,7 @@ func (s *session) watch() {
 			return out, err
 		}
 		if why, lost := lookAtDeviceTwice(adb, sleep); lost {
-			return out, s.lose(fmt.Errorf("%w: %s (found out by: %v)", errEmulatorBroke, why, err))
+			return out, s.lose(fmt.Errorf("%w: %s (found out by: %w)", errEmulatorBroke, why, err))
 		}
 		return out, err
 	}

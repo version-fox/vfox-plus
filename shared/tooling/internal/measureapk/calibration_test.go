@@ -309,7 +309,7 @@ func TestViewOfWaitsForAPictureWhereThePreviewIsBlackOrShowsAnotherOne(t *testin
 	// The buttons and the frame that happen to have the blue of the picture (the ones of these screens do) are not a view of it.
 	black.overlays, other.overlays = true, true
 	for _, e := range []*emulatedScreen{black, other} {
-		picture := image.Image(gradient(t))
+		picture := gradient(t)
 		if e == other {
 			picture = decoded(t, data)
 		}

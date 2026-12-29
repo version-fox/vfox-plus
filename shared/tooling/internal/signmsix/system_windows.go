@@ -107,7 +107,7 @@ func (windowsSystem) relaunchElevated(args []string) (int, error) {
 		Show:       windows.SW_SHOWNORMAL,
 	}
 	info.Size = uint32(unsafe.Sizeof(info))
-	if result, _, callErr := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); result == 0 {
+	if result, _, callErr := procShellExecuteEx.Call(uintptr(unsafe.Pointer(&info))); result == 0 { //nolint:gosec // the Win32 call takes the pointer of the structure
 		return 0, fmt.Errorf("cannot start the elevated copy: %w", callErr)
 	}
 	if info.Process == 0 {
@@ -136,7 +136,7 @@ func (windowsSystem) addToStore(der []byte, replaces func(*x509.Certificate) boo
 	if err != nil {
 		return err
 	}
-	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0, windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, uintptr(unsafe.Pointer(name)))
+	store, err := windows.CertOpenStore(windows.CERT_STORE_PROV_SYSTEM, 0, 0, windows.CERT_SYSTEM_STORE_LOCAL_MACHINE, uintptr(unsafe.Pointer(name))) //nolint:gosec // the Win32 call takes the pointer of the name, which is kept alive
 	runtime.KeepAlive(name)
 	if err != nil {
 		return fmt.Errorf("cannot open the TrustedPeople store of this machine: %w", err)
@@ -152,7 +152,7 @@ func (windowsSystem) addToStore(der []byte, replaces func(*x509.Certificate) boo
 		if err != nil || current == nil {
 			break
 		}
-		encoded := append([]byte(nil), unsafe.Slice(current.EncodedCert, current.Length)...)
+		encoded := append([]byte(nil), unsafe.Slice(current.EncodedCert, current.Length)...) //nolint:gosec // the certificate of the store is a pointer and a length
 		if parsed, err := x509.ParseCertificate(encoded); err == nil && replaces(parsed) {
 			earlier = append(earlier, windows.CertDuplicateCertificateContext(current))
 		}
@@ -165,7 +165,7 @@ func (windowsSystem) addToStore(der []byte, replaces func(*x509.Certificate) boo
 		}
 	}
 
-	added, err := windows.CertCreateCertificateContext(windows.X509_ASN_ENCODING, &der[0], uint32(len(der)))
+	added, err := windows.CertCreateCertificateContext(windows.X509_ASN_ENCODING, &der[0], uint32(len(der))) //nolint:gosec // a certificate has a few kilobytes
 	if err != nil {
 		return fmt.Errorf("cannot read the certificate: %w", err)
 	}
@@ -184,11 +184,11 @@ func (windowsSystem) install(bundle string) error {
 	if _, err := os.Stat(powershell); err != nil {
 		var lookErr error
 		if powershell, lookErr = exec.LookPath("powershell.exe"); lookErr != nil {
-			return errors.New("Windows PowerShell (powershell.exe) was not found")
+			return errors.New("cannot find Windows PowerShell (powershell.exe)")
 		}
 	}
-	command := exec.Command(powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
-		"$ErrorActionPreference = 'Stop'; Add-AppxPackage -Path $env:VFXTOOL_BUNDLE") //nolint:gosec // The command is a constant.
+	command := exec.Command(powershell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", //nolint:gosec // PowerShell from the system directory or PATH; the command is a constant.
+		"$ErrorActionPreference = 'Stop'; Add-AppxPackage -Path $env:VFXTOOL_BUNDLE")
 	command.Env = append(os.Environ(), "VFXTOOL_BUNDLE="+bundle)
 	command.Stdout = os.Stdout
 	command.Stderr = os.Stderr

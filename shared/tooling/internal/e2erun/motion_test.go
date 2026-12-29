@@ -436,7 +436,7 @@ func TestTheRowsThatAStationaryPointerLightsAreWaitedFor(t *testing.T) {
 		t.Fatalf("the page lit under a pointer that stood still was at rest at once: %q", message)
 	}
 
-	if message := ended(func() { checksOf(w).rowsAreAwakeOnTouch("the toolchain", mark) }); message != "" {
+	if message := ended(func() { checksOf(w).rowsAreAwakeOnTouch(mark) }); message != "" {
 		t.Errorf("the checks fail rows that come in under a pointer that stood still: %s\nreported:\n%s", message, strings.Join(w.reports, "\n"))
 	}
 	if !strings.Contains(strings.Join(w.reports, "\n"), "at rest, the toolchain, its rows in: the window asked for no frame in 3 s") {
@@ -458,7 +458,7 @@ func TestTheWaitForTheRowsEndsWhereTheEntranceAndTheTailDo(t *testing.T) {
 	w := newWorld(policy())
 	w.rules.RowsSettle = false
 	mark := w.Open(appsession.Toolchain)
-	message := ended(func() { checksOf(w).rowsAreAwakeOnTouch("the toolchain", mark) })
+	message := ended(func() { checksOf(w).rowsAreAwakeOnTouch(mark) })
 	if !strings.Contains(message, "the window still asked for a frame") || !strings.Contains(message, "by 4.4 s even on a computer that is busy") {
 		t.Errorf("rows that never settle: %q", message)
 	}
@@ -700,7 +700,7 @@ func TestTheToolchainRowsThePointerIsTakenToAreTheFirstThreePlugins(t *testing.T
 func TestTheChecksFailWhereTheToolchainListsNoPlugin(t *testing.T) {
 	w := newWorld(policy())
 	w.rows = nil
-	if message := ended(func() { checksOf(w).rowsAreAwakeOnTouch("the toolchain", w.Open(appsession.Toolchain)) }); !strings.Contains(message, "lists no plugin") {
+	if message := ended(func() { checksOf(w).rowsAreAwakeOnTouch(w.Open(appsession.Toolchain)) }); !strings.Contains(message, "lists no plugin") {
 		t.Errorf("the failure is %q, want one that the toolchain lists no plugin", message)
 	}
 }

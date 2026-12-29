@@ -18,6 +18,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -468,7 +469,7 @@ func checkUnvirtualized(manifest []byte, source string) error {
 	capable := false
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -478,14 +479,14 @@ func checkUnvirtualized(manifest []byte, source string) error {
 		if !ok {
 			continue
 		}
-		switch {
-		case start.Name == (xml.Name{Space: virtualizationNamespace, Local: "ExcludedDirectory"}):
+		switch start.Name {
+		case xml.Name{Space: virtualizationNamespace, Local: "ExcludedDirectory"}:
 			var directory string
 			if err := decoder.DecodeElement(&directory, &start); err != nil {
 				return fmt.Errorf("%s has an invalid AppxManifest.xml: %w", source, err)
 			}
 			excluded[strings.TrimSpace(directory)] = true
-		case start.Name == (xml.Name{Space: restrictedNamespace, Local: "Capability"}):
+		case xml.Name{Space: restrictedNamespace, Local: "Capability"}:
 			capable = capable || slices.ContainsFunc(start.Attr, func(a xml.Attr) bool {
 				return a.Name.Local == "Name" && a.Value == "unvirtualizedResources"
 			})
@@ -511,7 +512,7 @@ func checkManifestOrder(manifest []byte, source string) error {
 	var pkgChildren, propChildren []string
 	for {
 		token, err := decoder.Token()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {

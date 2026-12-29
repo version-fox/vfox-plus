@@ -34,7 +34,7 @@ import (
 func runReal(command []string, run runner) error {
 	vfox := os.Getenv("VFOX_PLUS_E2E_VFOX")
 	if vfox == "" {
-		return errors.New("Set VFOX_PLUS_E2E_VFOX to the vfox executable.")
+		return errors.New("set VFOX_PLUS_E2E_VFOX to the vfox executable")
 	}
 	root, err := appsession.FindRepoRoot()
 	if err != nil {

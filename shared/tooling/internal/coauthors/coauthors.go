@@ -30,7 +30,7 @@ import (
 	"strings"
 )
 
-const usage = "Usage: check-coauthors [--root DIR] <revision range>"
+const usage = "usage: check-coauthors [--root DIR] <revision range>"
 
 // toolAddresses are the addresses that AI agents and tools write in the trailer, in lowercase.
 var toolAddresses = []string{

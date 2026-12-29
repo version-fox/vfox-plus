@@ -169,7 +169,7 @@ func taken(number int) bool {
 }
 
 // errEnded is what an Xvfb that ended before it listened is: the display is taken, or Xvfb cannot start.
-var errEnded = errors.New("Xvfb ended before it listened")
+var errEnded = errors.New("the server Xvfb ended before it listened")
 
 // startServer starts Xvfb on the first free display, and says which that is.
 func startServer(screen string) (*server, string, error) {
@@ -192,7 +192,7 @@ func startServer(screen string) (*server, string, error) {
 		return nil, "", fmt.Errorf("none of the %d displays from :%d up is free", searchLimit, firstDisplay)
 	}
 	// Ten ends in a row are not ten displays that are taken.
-	return nil, "", fmt.Errorf("Xvfb did not start on any of %d displays; the last: %w", startAttempts, last)
+	return nil, "", fmt.Errorf("the server Xvfb did not start on any of %d displays; the last: %w", startAttempts, last)
 }
 
 // server is an Xvfb that was started.
@@ -260,13 +260,13 @@ func (s *server) listening(reader io.Reader) (string, error) {
 		}
 		number, err := strconv.Atoi(strings.TrimSpace(got.text))
 		if err != nil || number < 0 {
-			return "", fmt.Errorf("Xvfb said %q where it should say the number of its display", strings.TrimSpace(got.text))
+			return "", fmt.Errorf("the server Xvfb said %q where it should say the number of its display", strings.TrimSpace(got.text))
 		}
 		return ":" + strconv.Itoa(number), nil
 	case <-s.exited:
 		return "", s.ended()
 	case <-timeout.C:
-		return "", fmt.Errorf("Xvfb did not say that it listens within %v%s", listenTimeout, s.printed())
+		return "", fmt.Errorf("the server Xvfb did not say that it listens within %v%s", listenTimeout, s.printed())
 	}
 }
 
@@ -404,7 +404,7 @@ func SmokeTest(executable string, opt Options) error {
 	if opt.Timeout <= 0 {
 		opt.Timeout = DefaultTimeout
 	}
-	return interrupt.Guard("smoke-test", func(steps *interrupt.Cleanups) error {
+	return interrupt.Guard("smoke-test", func(steps *interrupt.Cleanups) (err error) {
 		var d *Display
 		if err := steps.Make(func() (func(), error) {
 			var err error
@@ -419,10 +419,14 @@ func SmokeTest(executable string, opt Options) error {
 		if err != nil {
 			return err
 		}
-		defer log.Close()
+		defer func() {
+			if cerr := log.Close(); cerr != nil && err == nil {
+				err = fmt.Errorf("close the log: %w", cerr)
+			}
+		}()
 		argv := append(append([]string{}, opt.Prefix...), executable)
 		argv = append(argv, opt.Args...)
-		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd := exec.Command(argv[0], argv[1:]...) //nolint:gosec // Running the application that was named is what the smoke test is for.
 		cmd.Env = append(os.Environ(), append(d.Environ(), opt.ExtraEnv...)...)
 		cmd.Stdout = log
 		cmd.Stderr = log

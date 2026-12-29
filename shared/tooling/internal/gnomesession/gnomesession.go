@@ -45,7 +45,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"time"
 )
 
 const usage = "Usage: gnome-session [--user NAME] [--extension ID|none] [--monitor WIDTHxHEIGHT] [--set SCHEMA:KEY=VALUE]... [--in-container] <command...>"
@@ -59,9 +58,6 @@ const noExtension = "none"
 
 // defaultMonitor is the size of the virtual monitor of the shell.
 const defaultMonitor = "1280x800"
-
-// How long the shell has to be up with the extension in it.
-const startTimeout = 90 * time.Second
 
 // options are the parsed arguments.
 type options struct {

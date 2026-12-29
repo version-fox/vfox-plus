@@ -393,7 +393,7 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 		}
 		sc.frames++
 		e := &emulatedScreen{rect: ciPreview, origin: sc.window.Min, scale: float64(ciPreview.Dx()) / float64(sc.window.Dx()), overlays: !sc.plain,
-			black: sc.frames <= sc.blank, noise: 2, seed: uint32(sc.frames), gain: sc.gain}
+			black: sc.frames <= sc.blank, noise: 2, seed: uint32(sc.frames), gain: sc.gain} //nolint:gosec // a count of a few frames
 		var out bytes.Buffer
 		if err := png.Encode(&out, e.render(sc.shown)); err != nil {
 			t.Fatal(err)

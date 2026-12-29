@@ -141,7 +141,7 @@ func taskbarWindow() windows.HWND {
 	if err != nil {
 		return 0
 	}
-	found, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), 0)
+	found, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("FindWindowW").Call(uintptr(unsafe.Pointer(class)), 0) //nolint:gosec // The Windows API takes a pointer.
 	return windows.HWND(found)
 }
 
@@ -223,7 +223,7 @@ func shellRecords() ([]shellRecord, error) {
 		record.Executable, _, _ = key.GetStringValue("ExecutablePath")
 		record.ToolTip, _, _ = key.GetStringValue("InitialTooltip")
 		if promoted, _, err := key.GetIntegerValue("IsPromoted"); err == nil {
-			record.Promoted = int(promoted)
+			record.Promoted = int(promoted) //nolint:gosec // IsPromoted is a flag of 32 bits.
 		}
 		_ = key.Close()
 		records = append(records, record)

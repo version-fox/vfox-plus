@@ -84,11 +84,11 @@ func Run(args []string) error {
 	packages := append([]string(nil), args...)
 	seconds, err := envvar.Int("APT_DOWNLOAD_SECONDS", 900)
 	if err != nil {
-		return fmt.Errorf("installpkgs: invalid APT_DOWNLOAD_SECONDS: %v", err)
+		return fmt.Errorf("installpkgs: invalid APT_DOWNLOAD_SECONDS: %w", err)
 	}
 	parallel, err := envvar.Int("APT_PARALLEL", 8)
 	if err != nil {
-		return fmt.Errorf("installpkgs: invalid APT_PARALLEL: %v", err)
+		return fmt.Errorf("installpkgs: invalid APT_PARALLEL: %w", err)
 	}
 	deadline := time.Now().Unix() + seconds
 
@@ -117,7 +117,7 @@ func Run(args []string) error {
 	}
 	if err := aptGet(fmt.Sprintf("%ds", left), append([]string{"install", "--download-only", "-y", "--no-install-recommends"}, packages...)...); err != nil {
 		fmt.Printf("::error::Could not download the packages (the limit is %d seconds); the mirrors are probably slow.\n", seconds)
-		return fmt.Errorf("installpkgs: could not download the packages: %v", err)
+		return fmt.Errorf("installpkgs: could not download the packages: %w", err)
 	}
 
 	// Killing dpkg half way would leave packages unpacked but not configured,
@@ -274,7 +274,7 @@ func prefetch(packages []string, deadline int64, parallel int64) error {
 		return err
 	}
 	listPath := list.Name()
-	defer os.Remove(listPath)
+	defer func() { _ = os.Remove(listPath) }()
 	// apt prints the archives for an empty directory, not for the archives
 	// that are in the directory, which it takes for good ones: it is shown
 	// an empty directory, and fetch checks them.
@@ -282,7 +282,7 @@ func prefetch(packages []string, deadline int64, parallel int64) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(empty)
+	defer func() { _ = os.Remove(empty) }()
 	var output bytes.Buffer
 	_ = runApt("2m", &output, io.Discard, append([]string{
 		"-o", "Dir::Cache::Archives=" + empty,
@@ -292,7 +292,9 @@ func prefetch(packages []string, deadline int64, parallel int64) error {
 	for _, e := range expand(parsePrintURIs(output.String()), mirrors) {
 		fmt.Fprintln(list, strings.Join(e.fields, " "))
 	}
-	list.Close()
+	if err := list.Close(); err != nil {
+		return err
+	}
 	content, err := os.ReadFile(listPath)
 	if err != nil {
 		return err

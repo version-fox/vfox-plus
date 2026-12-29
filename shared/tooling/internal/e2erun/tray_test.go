@@ -80,7 +80,7 @@ func TestTheRecordOfAnIconIsFoundByTheNameOfItsProgram(t *testing.T) {
 			t.Errorf("%s: recordOf(%q) = %+v, %t, want the record 2", name, executable, record, found)
 		}
 	}
-	if record, found := recordOf(records, `C:\other\application.exe`); found {
+	if record, found := recordOf(records, `C:\other\application.exe`); found { //nolint:misspell // A path, not a word.
 		t.Errorf("the record of another program was found: %+v", record)
 	}
 	if record, found := recordOf(records, ""); found {

@@ -29,19 +29,6 @@ import (
 // scenario: on Linux there is a stand-in for the host of the tray (package trayhost), which a CI
 // runner needs because it has no panel; on Windows the desktop is the runner's own.
 
-// trayToolTip is what the icon says it is.
-const trayToolTip = "vfox+ is running in the background"
-
-// trayMenu is the menu of the icon, in English, which the scenario chooses by position and
-// checks by label. The empty one is the separator.
-var trayMenu = []string{"Open vfox+", "", "Quit vfox+"}
-
-// The positions of the entries that the scenario chooses.
-const (
-	menuOpen = 0
-	menuQuit = 2
-)
-
 // How long what the scenario waits for may take: the window to close or to open, the icon to come
 // or to go, the application to end.
 const trayWait = 30 * time.Second
