@@ -247,6 +247,9 @@ The folder is always a whole path. Where there is none to be had (no `HOME`, and
 variables it needs: it keeps nothing in the folder that it was started in. The lock of the tasks
 (`tasks.lock`), the [notices](#the-notices) (`notices.json`), the profiles of the user, and the certificate and the key of the server for other devices
 (`serve-cert.pem` and `serve-key.pem`) are kept in the same folder, so none of them goes there either.
+The desktop application also keeps the size, the place and the maximized state of its window there
+(`window-state.json`, mygo's `WindowOptions.StateKey`); the end-to-end build keeps none, so that its windows
+are the ones that a scenario asks for.
 A `settings.json` that is a link, such as one to a file that a dotfile manager keeps, is written through:
 the link stays, and the file that it leads to is replaced, with the mode that it had.
 
@@ -401,7 +404,8 @@ shaper `go-text/typesetting` under the Unlicense or a BSD license, and the
 `golang.org/x` modules under BSD licenses, as is the Go standard library; the
 TOML parser `BurntSushi/toml` (MIT), the one that vfox uses, reads the `.vfox.toml` of a project; the
 QR encoder `skip2/go-qrcode` (MIT) encodes the pairing link of the settings as a
-QR code for the phone app to scan, and the QR decoder `makiuchi-d/gozxing` (MIT, a Go port of ZXing) reads the QR code of a photo for the phone app to pair with; the
+QR code for the phone app to scan (the phone app reads the QR code of a photo or of a picture with mygo's
+camera plugin, which uses the system's reader and needs no Go decoder); the
 file lock `gofrs/flock` (BSD-3-Clause) takes the cross-process locks of the tasks on files, and
 a wait for it can be ended with a context, which is how cancelling a task ends it (Nodra, the state library of
 [Awesome MyGo](https://awesomemygo.dev/state), depends on it, and its five files start no process and open no socket); the
@@ -411,8 +415,8 @@ License 2.0 and the MIT license, and their notices ship with the application
 GLib, Pango and Cairo, which are under the LGPL: mygo loads them from the system
 when it starts, and the package depends on them as declared in
 `vfxtool runtask` (`shared/tooling/internal/runtask`). The tray icon on Linux needs no library
-of the system: the application speaks the protocol of the panels over the session bus with
-`godbus/dbus` (BSD-2-Clause) (see [The tray](#the-tray)). The public tunnel runs `cloudflared`
+of its own: mygo speaks the protocol of the panels over the session bus with the GLib that it has
+loaded (see [The tray](#the-tray)). The public tunnel runs `cloudflared`
 (Apache-2.0), which the application downloads only when the person turns the tunnel on (see
 [Remote front ends](#remote-front-ends)). The tests of the SSH hosts in
 `mygo` additionally use `golang.org/x/crypto` (an SSH server, BSD-3-Clause), which the application
@@ -768,45 +772,47 @@ it. The code does not refuse them (on Linux the icon is made wherever a StatusNo
 session bus), and nothing of it is tested or promised.
 Its menu has *Open vfox+* and *Quit vfox+*. It is the way back to the window, and the way to end the
 application, that a process without a window would otherwise lack. The code is `mygo/ui/tray.go`, with
-the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tray_other.go`.
+the icon, which is mygo's on both systems, in `mygo/ui/tray_native.go`, and what differs between the
+systems in `mygo/ui/tray_linux.go` and `mygo/ui/tray_other.go`.
 
 - **When.** `App.releaseWindow` makes the icon (`showTray`) as it lets go of the window, and
   `App.openWindow` removes it (`hideTray`), so the application has no icon while it has a
   window, and the state in which the memory matters most holds nothing for it.
-- **The identity.** On Linux the icon is an item of the StatusNotifierItem protocol, which the code puts
-  on the session bus itself, with the godbus library, and not through a library of the desktop. The item
-  has the ID of the application, by which a desktop keeps the settings it has for the icon. Each
-  appearance is a new item under a name of its own on the bus, `org.freedesktop.StatusNotifierItem-PID-N`,
-  with a counter. Opening the window gives the name up, so the desktop takes the icon out of its panel and
-  forgets the item; closing the window again makes the next item, under the next name. On Windows the ID keeps the place that the user gave the icon, which mygo 0.9.1 honours.
-  This is the protocol's way, and it is the one that GNOME Shell handles. The library that the application
-  loaded before (libayatana-appindicator3) kept one item for the life of the application. GNOME Shell kept
-  the indicator it had for an item that registered again under the same ID, hidden, so the icon stayed out
-  of the panel after its first appearance, and each appearance left a hidden indicator behind (about 1.6 MB
-  of the shell's memory each time). `vfxtool e2e-run tray-gnome` checks both.
+- **The identity.** On Linux the icon is an item of the StatusNotifierItem protocol, which mygo serves on
+  the session bus itself, not through a library of the desktop. The item has the ID
+  `PROGRAM-dev.vfox.VfoxPlus` (mygo puts the name of the program before the ID of the application), by which a
+  desktop keeps the settings it has for the icon. Each appearance is a new item with a connection to the bus of
+  its own and a name of its own, `org.kde.StatusNotifierItem-PID-N-UNIQUE`, with a counter and the unique name
+  of the connection. Opening the window closes the connection, so the desktop takes the icon out of its panel and
+  forgets the item; closing the window again makes the next item, under the next name. On Windows the ID keeps
+  the place that the user gave the icon. A new item for each appearance is the protocol's way, and it is the one
+  that GNOME Shell handles. The library that the application loaded first (libayatana-appindicator3) kept one
+  item for the life of the application: GNOME Shell kept the indicator it had for an item that registered again
+  under the same ID, hidden, so the icon stayed out of the panel after its first appearance, and each appearance
+  left a hidden indicator behind (about 1.6 MB of the shell's memory each time). `vfxtool e2e-run tray-gnome`
+  checks both.
 - **A seam, like the window.** `desktop.newTray` takes `trayOptions` (the PNG, the tool tip, the
-  entries as label and click, and what activation does) and returns a `trayIcon` (`Update`,
-  `Destroy`). `newNativeTray` puts the item on the bus on Linux, and calls `mygo.NewTray` on Windows. The tests replace it with a recorder (`fakeTray`) that clicks the entries.
+  entries as label and click, and what a click does) and returns a `trayIcon` (`Update`,
+  `Destroy`). `newNativeTray` calls `mygo.NewTray`. The tests replace it with a recorder (`fakeTray`) that clicks
+  the entries.
 - **The menu is the way back.** On Linux the item is a menu (`ItemIsMenu`), so a click on the icon shows
-  it, and the panel needs no activation for that. The item also takes `Activate`, which brings the window
-  back, for a desktop that calls it on a click instead of showing the menu.
+  it. The application listens to no click there (`listenClicks`): the item then refuses `Activate`, which has a
+  desktop that would call it open the menu, and keeps the AppIndicator extension of GNOME from holding the menu
+  back for the time of a double click. On Windows a click brings the window back.
 - **The icon waits for a host.** The icon is shown by the host of the icons on the session bus, the
   StatusNotifierWatcher. Without a session bus there is no icon. With a session bus, but nothing that owns
-  `org.kde.StatusNotifierWatcher`, the icon is made all the same and waits, holding no connection to the bus:
-  it keeps its text and its menu. It asks the bus whether the watcher has an owner (`waitForHost`) five seconds
-  after it starts to wait, and then at longer intervals, doubling up to once a minute, each time over a connection
-  that it gives up at once. The check is `NameHasOwner`, which starts no service.
-  When the watcher has an owner, the icon connects and is shown, and from then on it is taken again each time
-  that the watcher starts over, as a shell does when it restarts with none of the icons it had (`watchOwners`).
-- **A missing tray is not an error.** No session bus, or a registration that fails: one line in the log ("no icon
-  in the tray: ..."), and the application goes on without it. Starting it again is still the way back.
-  A bus that goes away while the icon is on it takes the icon with it: changing the icon's text or removing it
-  logs that the bus was not told, and the application, with its server and its tasks, goes on.
+  `org.kde.StatusNotifierWatcher`, the item is on the bus all the same, on its connection: mygo registers it
+  when the watcher gets an owner, and again each time that the watcher starts over, as a shell does when it
+  restarts with none of the icons it had. Registering starts no service.
+- **A missing tray is not an error.** No session bus: one line in the log ("no icon in the tray: ..."), and the
+  application goes on without it. Starting it again is still the way back. A bus that goes away ends the
+  application as it ends other programs of GTK, since the session is over.
 - **Removal.** The icon is removed by a goroutine after the choice that asked for the window returns, because
   the libraries of the desktop do not expect the owner of a menu item to disappear in the handler of the item
   (`hideTray`), and at once when the application ends (`OnWillQuit` → `removeTray`), because Windows shows the
-  icon of a program that is gone until the pointer passes over it. On Linux, giving the name up takes the icon
-  away in the same way.
+  icon of a program that is gone until the pointer passes over it. On Linux, closing the connection of the icon
+  takes it away in the same way. A choice of the menu is answered before the application acts on it, so the panel
+  is not left without an answer by the icon that the choice removes.
 - **Language.** The labels are in the language of the settings, which another device can
   change while there is no window to draw it: a listener on the settings (`refreshTray`) writes
   the menu again when the language changed.
@@ -814,23 +820,24 @@ the icon of Linux in `mygo/ui/tray_linux.go` and the icon of mygo in `mygo/ui/tr
   plate (orange shows on a light panel and on a dark one). The repository holds no picture, so
   `vfxtool prepare` draws it with `appicon.RenderFox`, `mygo/assets` embeds it, and it is
   ignored by git like the other collected assets. On Linux the item carries its pixels (the
-  protocol's `IconPixmap`, alpha first), so the desktop finds no file for the picture.
-- **Packaging.** Nothing is linked for the icon, and the package names no library for it: the application
-  speaks the protocol over the session bus, and the panel of the desktop draws the icon.
+  protocol's `IconPixmap`, alpha first, at the picture's size and the smaller sizes that panels draw), so the
+  desktop finds no file for the picture.
+- **Packaging.** Nothing is linked for the icon, and the package names no library for it: mygo speaks the
+  protocol over the session bus, and the panel of the desktop draws the icon.
 
 What the icon costs in memory is in [Memory](memory.md#the-tray-icon). It is tested at four levels:
 
 - **The logic** by the unit tests of `ui`, which replace the tray with a recorder (`fakeTray`) that
-  chooses the entries, and by the tests of the item of Linux itself (its picture, its menu, its name on the bus).
+  chooses the entries; the item of Linux itself is mygo's, which has its own tests.
 - **The protocol** by a stand-in for the host of the tray icons, which a CI runner needs because it
   has no panel: package `trayhost` of the tooling owns `org.kde.StatusNotifierWatcher` on the session
   bus, reads the item and its dbusmenu as the AppIndicator extension of GNOME does, and chooses entries
-  (godbus, BSD-2-Clause, is its one dependency). `vfxtool e2e-run tray`, a step of the `build` job,
+  (godbus, BSD-2-Clause, is its one dependency, of the tooling alone). `vfxtool e2e-run tray`, a step of the `build` job,
   closes the window and checks the icon, its ID, its tool tip, its picture (the pixels that the item carries:
-  a 32 by 32 fox, with no plate) and its menu, chooses *Open vfox+* (the window comes back and the item
+  a 32 by 32 fox, with no plate) and its menu, and that it refuses `Activate`, chooses *Open vfox+* (the window comes back and the item
   leaves the bus), checks that the application opens no link (a stand-in for the browser of the user, registered as the
-  handler of the links, records none), and quits from the menu (the application ends with
-  the code 0, and its item leaves the bus). The host also leaves the bus and comes up again, as a shell does when it restarts: the icon takes
+  handler of the links, records none), and quits from the menu (the choice is
+  answered, the application ends with the code 0, and its item leaves the bus). The host also leaves the bus and comes up again, as a shell does when it restarts: the icon takes
   its place with the new host. Then the application runs where no host has come up yet, and a host that comes up
   after the window has closed takes the icon (`tray-late`). Last, the mode that keeps the application in the tray is tried on its own, with other
   devices not allowed (`lightweight`): the person turns it on in the settings, closing the window leaves the application running with its icon,

@@ -11,3 +11,6 @@
 /assets/icons.json
 /assets/tray.png
 /assets/licenses.txt
+
+# The Windows resources that `vfxtool build` writes for one build.
+*.syso

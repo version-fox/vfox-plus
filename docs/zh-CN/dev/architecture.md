@@ -198,6 +198,7 @@ GUI 自身设置存为 JSON：
 应用不会启动，并说明需要哪些变量：它不会在启动它的文件夹里留下任何东西。任务锁（`tasks.lock`）、[通知](#通知)（`notices.json`）、用户的配置档案，
 以及供其他设备连接的服务器的证书和密钥（`serve-cert.pem` 与 `serve-key.pem`）都放在同一个文件夹，所以它们也不会写到那里。
 `settings.json` 如果是链接（例如指向 dotfile 管理工具保管的文件），会穿过链接写入：链接保持不变，被指向的文件被替换，并保留原来的权限模式。
+桌面应用还把窗口的大小、位置和最大化状态保存在那里（`window-state.json`，mygo 的 `WindowOptions.StateKey`）；端到端构建不保存，这样场景要求什么窗口就是什么窗口。
 
 设置、配置档案在线目录的缓存、网关记住的内容、手机端应用的记录、`cloudflared`、应用安装的 vfox、更新下载的文件，以及设置导出所写入的文件（它替换已有文件时保留原文件的权限模式，新建时是 0600）都以同样的方式写入，
 由 [`mygo/internal/atomicfile`](../../../mygo/internal/atomicfile/atomicfile.go) 完成：先写进该文件所在文件夹里的一个新文件，
@@ -308,14 +309,14 @@ mygo 为 MIT 许可证，其链接的 Go 模块 purego 为 Apache License 2.0，
 `go-text/typesetting` 为 Unlicense 或 BSD，`golang.org/x` 模块与 Go 标准库为 BSD；
 TOML 解析器 `BurntSushi/toml`（MIT，vfox 用的同一个）读取项目的 `.vfox.toml`；
 二维码编码器 `skip2/go-qrcode`（MIT）把设置里的配对链接编码成
-二维码供手机端扫描；二维码解码器 `makiuchi-d/gozxing`（MIT，ZXing 的 Go 移植）读取照片里的二维码，供手机端配对；
+二维码供手机端扫描（手机端用 mygo 的相机插件读取照片或图片里的二维码，插件用系统自带的读取器，不需要 Go 解码器）；
 文件锁 `gofrs/flock`（BSD-3-Clause）以文件取得任务的跨进程锁，对它的等待可以用 context 结束，
 取消任务就是这样结束等待的（Nodra，即 [Awesome MyGo](https://awesomemygo.dev/state) 收录的状态库，依赖它，
 它的五个文件不启动进程，也不打开套接字）；`mygo/ui/mcu` 与 `mygo/ui/shapes` 中的移植代码来自 Apache License 2.0 与 MIT 许可证
 的库，声明随应用发布（[`mygo/NOTICE.txt`](../../../mygo/NOTICE.txt)）。应用不链接 LGPL 的
 GTK 4、GLib、Pango 和 Cairo：mygo 启动时从系统加载，包按
-`vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要系统的库：
-应用用 `godbus/dbus`（BSD-2-Clause）通过会话总线说 StatusNotifierItem 协议，由桌面的面板画出图标（见[托盘](#托盘)）。公网隧道运行
+`vfxtool runtask`（`shared/tooling/internal/runtask`）声明依赖。托盘图标在 Linux 上不需要另外的库：
+mygo 用它已经加载的 GLib 通过会话总线说 StatusNotifierItem 协议，由桌面的面板画出图标（见[托盘](#托盘)）。公网隧道运行
 `cloudflared`（Apache-2.0），只有当人开启隧道时应用才下载它（见[远端前端](#远端前端)）。`mygo` 中 SSH 主机的测试还使用 `golang.org/x/crypto`（SSH 服务器，BSD-3-Clause），应用从不构建它。应用不含 X 类
 强 copyleft 代码；若有 B 类弱 copyleft 依赖，按其许可证发布。`shared/tooling`
 中的构建工具（`vfxtool`，不随应用发布）还用 `go-github`（内存报告的 GitHub API）、
@@ -560,48 +561,44 @@ GNOME，由 Shell 的 AppIndicator 扩展把它显示在面板里（Ubuntu 默�
 KDE Plasma 和托盘是旧式（XEmbed）的桌面，请用户换到 GNOME，或者不用这个图标，没有图标时应用照常运行。
 代码并不拒绝它们（Linux 上会话总线上有 StatusNotifierWatcher 就会创建图标），
 但这些都没有测试，也不作承诺。菜单有*打开 vfox+*和*退出 vfox+*。没有窗口的进程原本缺少的两样东西，回到窗口的路和结束应用的路，由它提供。代码在
-`mygo/ui/tray.go`，Linux 的图标在 `mygo/ui/tray_linux.go`，mygo 的图标在 `mygo/ui/tray_other.go`。
+`mygo/ui/tray.go`，两个系统上都用 mygo 的图标，在 `mygo/ui/tray_native.go`，两个系统的差别在 `mygo/ui/tray_linux.go` 与
+`mygo/ui/tray_other.go`。
 
 - **何时。**`App.releaseWindow` 在放掉窗口时创建图标（`showTray`），`App.openWindow` 把它移除
   （`hideTray`），所以应用有窗口时没有图标，内存最要紧的那个状态不为它占用任何东西。
-- **身份。**Linux 上图标是 StatusNotifierItem 协议的一个条目，由代码自己（用 godbus）放到会话总线上，不通过桌面的库。
-  条目带着应用的 ID，桌面凭它保存对这个图标的设置。每次出现都是会话总线上的一个新条目，用一个名字：
-  `org.freedesktop.StatusNotifierItem-PID-N`，N 是计数器。打开窗口时放掉这个名字，桌面于是把图标从面板里拿掉并忘记该条目；
-  再次关窗时，下一个名字的新条目出现。Windows 上，ID 保留用户给图标定下的位置（mygo 0.9.1 遵守这一点）。
-  这是协议的做法，也是 GNOME Shell 能正确处理的做法。应用以前加载的库（libayatana-appindicator3）在应用的整个生命周期里只保留一个条目：
+- **身份。**Linux 上图标是 StatusNotifierItem 协议的一个条目，由 mygo 自己放到会话总线上，不通过桌面的库。
+  条目的 ID 是 `程序名-dev.vfox.VfoxPlus`（mygo 在应用的 ID 前加上程序名），桌面凭它保存对这个图标的设置。每次出现都是一个新条目，
+  有自己的总线连接和自己的名字 `org.kde.StatusNotifierItem-PID-N-UNIQUE`（N 是计数器，UNIQUE 是连接的唯一名）。
+  打开窗口时关闭这条连接，桌面于是把图标从面板里拿掉并忘记该条目；再次关窗时，下一个名字的新条目出现。Windows 上，ID 保留用户给图标定下的位置。
+  每次出现一个新条目是协议的做法，也是 GNOME Shell 能正确处理的做法。应用最早加载的库（libayatana-appindicator3）在应用的整个生命周期里只保留一个条目：
   GNOME Shell 对同一 ID 重新注册的条目保留着原来隐藏的指示器，图标在第一次出现之后就留在面板外，而且每次出现都会留下一个隐藏的指示器
   （每次约 1.6 MB 的 Shell 内存）。`vfxtool e2e-run tray-gnome` 检查这两点。
-- **与窗口一样是一道接缝。**`desktop.newTray` 接收 `trayOptions`（PNG、提示文字、由标签与点击组成的条目、以及激活时做什么），
-  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 在 Linux 上把条目放到总线上，在 Windows 上调用 `mygo.NewTray`；
-  测试用一个记录器（`fakeTray`）替换它，并由它点击条目。
-- **回到窗口靠菜单。**Linux 上条目本身就是菜单（`ItemIsMenu`），点击图标即显示菜单，不需要激活。条目也实现了 `Activate`，
-  供那些不显示菜单、而是对点击调用 `Activate` 的桌面使用，它同样打开窗口。
+- **与窗口一样是一道接缝。**`desktop.newTray` 接收 `trayOptions`（PNG、提示文字、由标签与点击组成的条目、以及点击图标时做什么），
+  返回 `trayIcon`（`Update`、`Destroy`）。`newNativeTray` 调用 `mygo.NewTray`；测试用一个记录器（`fakeTray`）替换它，并由它点击条目。
+- **回到窗口靠菜单。**Linux 上条目本身就是菜单（`ItemIsMenu`），点击图标即显示菜单。应用在那里不监听点击（`listenClicks`）：
+  条目因此拒绝 `Activate`，让本会调用它的桌面改为打开菜单，GNOME 的 AppIndicator 扩展也不会为了等双击而推迟菜单。Windows 上点击图标回到窗口。
 - **等待宿主。**图标由会话总线上的宿主显示，即 StatusNotifierWatcher。没有会话总线就没有图标。会话总线在、但上面没有
-  谁拥有 `org.kde.StatusNotifierWatcher` 时，图标照常创建并等着，等待期间不占用与总线的连接：它保存文字与菜单，
-  先等五秒，之后每次仍没有就加倍等待、最长一分钟（`waitForHost`），每次都用一条随即放掉的连接询问总线 watcher 有没有 owner，
-  检查用的是 `NameHasOwner`，它不会启动服务。
-  watcher 有了 owner 以后，图标才连上总线并显示，之后 watcher 每次重新启动都再接管一次（外壳重启时，它没有原来的图标）
-  （`watchOwners`）。
-- **没有托盘不算错误。**没有会话总线，或者向 watcher 注册失败：日志里一行（"no icon in the tray: ..."），应用不带图标继续运行。
-  再次启动它，仍是回到窗口的路。图标在总线上时总线消失，图标随之消失：改它的文字或移除它时只在日志里记下总线没有得到通知，
-  应用连同它的服务器和任务继续运行。
+  谁拥有 `org.kde.StatusNotifierWatcher` 时，条目照样带着自己的连接放在总线上：watcher 有了 owner 时 mygo 去注册，
+  之后 watcher 每次重新启动都再注册一次（外壳重启时，它没有原来的图标）。注册不会启动服务。
+- **没有托盘不算错误。**没有会话总线：日志里一行（"no icon in the tray: ..."），应用不带图标继续运行。
+  再次启动它，仍是回到窗口的路。会话总线消失时，应用和其他 GTK 程序一样随之结束，因为会话已经结束。
 - **移除。**图标由一个 goroutine 在请求窗口的那次选择返回之后移除，因为桌面的库不指望菜单项的所有者在该项的处理函数里消失
   （`hideTray`）；应用结束时则立即移除（`OnWillQuit` → `removeTray`），因为 Windows 会一直显示已经退出的程序的图标，直到指针划过。
-  在 Linux 上放掉名字同样把图标拿掉。
+  在 Linux 上关闭图标的连接同样把图标拿掉。菜单的选择先得到回复，应用才去处理，所以这次选择移除图标不会让面板收不到回复。
 - **语言。**标签使用设置里的语言，而别的设备可以在没有窗口可画时修改它：设置上的一个监听（`refreshTray`）在语言变了时重写菜单。
 - **图片。**`tray.png` 32×32 像素，是应用图标的狐狸，不带底板（橙色在浅色和深色面板上都看得清）。仓库里不放图片，所以由
   `vfxtool prepare` 用 `appicon.RenderFox` 绘制，`mygo/assets` 内嵌，与其他收集来的资源一样被 git 忽略。在 Linux 上，条目自己带着
-  图片的像素（协议的 `IconPixmap`，alpha 在前），桌面不需要找文件。
-- **打包。**图标什么也不链接，包也不为它声明库：应用通过会话总线说协议，图标由桌面的面板画出。
+  图片的像素（协议的 `IconPixmap`，alpha 在前，有图片原尺寸和面板常用的较小尺寸），桌面不需要找文件。
+- **打包。**图标什么也不链接，包也不为它声明库：mygo 通过会话总线说协议，图标由桌面的面板画出。
 
 图标的内存开销见[内存页](memory.md#托盘图标)。它在四个层面上测试：
 
-- **逻辑**：`ui` 的单元测试，把托盘换成一个记录器（`fakeTray`），由它选择条目；Linux 上条目本身（图片、菜单、总线上的名字）也有单元测试。
+- **逻辑**：`ui` 的单元测试，把托盘换成一个记录器（`fakeTray`），由它选择条目；Linux 上的条目本身是 mygo 的，由 mygo 自己测试。
 - **协议**：用一个替身托盘宿主，CI 的运行器需要它，因为运行器没有面板：工具链的 `trayhost` 包在会话总线上拥有
   `org.kde.StatusNotifierWatcher`，像 GNOME 的 AppIndicator 扩展那样读取条目及其 dbusmenu，并选择条目
-  （godbus，BSD-2-Clause，是它唯一的依赖）。`vfxtool e2e-run tray`（`build` 任务的一步）关闭窗口，检查图标、它的 ID、
-  提示文字、图片（条目自己带的像素，32×32 的狐狸，无底板）和菜单；选*打开 vfox+*（窗口回来，条目离开总线）；并确认应用不打开任何链接
-  （一个注册为链接处理程序的、代替用户浏览器的程序什么也不会收到）；从菜单退出（应用以 0 结束，条目离开总线）。
+  （godbus，BSD-2-Clause，是它唯一的依赖，只有工具链用它）。`vfxtool e2e-run tray`（`build` 任务的一步）关闭窗口，检查图标、它的 ID、
+  提示文字、图片（条目自己带的像素，32×32 的狐狸，无底板）和菜单，以及它拒绝 `Activate`；选*打开 vfox+*（窗口回来，条目离开总线）；并确认应用不打开任何链接
+  （一个注册为链接处理程序的、代替用户浏览器的程序什么也不会收到）；从菜单退出（这次选择得到回复，应用以 0 结束，条目离开总线）。
   然后宿主重新启动一次，图标跟着新的宿主走；再之后，在窗口关闭时还没有宿主的地方运行应用，宿主出现以后图标由它接管（`tray-late`）。最后单独试用来让应用留在托盘里的那个模式，不允许其他设备（`lightweight`）：用户在设置里打开它，
   关闭窗口后应用带着图标继续运行，图标把窗口带回来；再把它关掉，关闭窗口就结束应用。
 - **Shell**：用真正的 GNOME Shell。`vfxtool gnome-session` 在 `shared/sandbox/gnome.Dockerfile` 的容器里，在没有屏幕的 Ubuntu GNOME Shell 50

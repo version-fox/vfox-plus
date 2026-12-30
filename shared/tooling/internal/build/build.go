@@ -19,6 +19,7 @@
 package build
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 	"strings"
 
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/prepare"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/winres"
 )
 
 // config holds the parsed command line.
@@ -48,7 +50,8 @@ type config struct {
 // the application through for the end-to-end scenarios, the memory measurement and
 // the screenshots (MYGO_AUTOMATION names its socket); release builds must not have
 // it. With --goos/--goarch the build cross-compiles, for example
-// --goos windows --goarch amd64 for the MSIX packaging. The application is the
+// --goos windows --goarch amd64 for the MSIX packaging. A Windows executable
+// carries the icon and the version of mygo/VERSION (package winres). The application is the
 // only main package: it takes no arguments, and serving other devices is one of its
 // settings.
 func Run(args []string) error {
@@ -86,6 +89,13 @@ func Run(args []string) error {
 		env = withEnv(env, "GOARCH="+cfg.goarch)
 	}
 	cmd.Env = env
+	if cfg.targetGoos() == "windows" {
+		remove, err := addWindowsResources(root, cfg.targetGoarch())
+		if err != nil {
+			return err
+		}
+		defer remove()
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -124,6 +134,37 @@ func (c config) targetGoos() string {
 		return c.goos
 	}
 	return runtime.GOOS
+}
+
+// targetGoarch returns the effective GOARCH: the --goarch flag, GOARCH or the host.
+func (c config) targetGoarch() string {
+	return cmp.Or(c.goarch, os.Getenv("GOARCH"), runtime.GOARCH)
+}
+
+// addWindowsResources writes the icon and the version information of the executable into the
+// main package of the module in root, where go build links them from, and returns what removes
+// them: no generated file is kept (git ignores *.syso all the same).
+func addWindowsResources(root, goarch string) (remove func(), err error) {
+	version, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err != nil {
+		return nil, fmt.Errorf("the version of the Windows resources: %w", err)
+	}
+	const company = "Han Li and contributors"
+	syso, err := winres.Syso(goarch, winres.Info{
+		Name:       "vfox+",
+		Version:    strings.TrimSpace(string(version)),
+		Company:    company,
+		Copyright:  "Copyright 2026 " + company,
+		Executable: "vfox-plus.exe",
+	})
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(root, "resources_windows_"+goarch+".syso")
+	if err := os.WriteFile(path, syso, 0o644); err != nil { //nolint:gosec // G306: a file of the source tree, as readable as the others.
+		return nil, fmt.Errorf("write the Windows resources: %w", err)
+	}
+	return func() { _ = os.Remove(path) }, nil
 }
 
 // ldflags returns the -ldflags value. On Windows the application is a program of

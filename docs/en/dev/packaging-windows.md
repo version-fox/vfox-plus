@@ -70,6 +70,10 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" vfxtool build-msix \
   --executable vfox-plus.exe dist
 ```
 
+`vfxtool build` puts the application's icon and its version information (of `mygo/VERSION`) into a Windows
+executable: it writes them as a `.syso` file into `mygo/` for the one build and removes it
+(`shared/tooling/internal/winres`). Without them the window and the taskbar show the icon of no application.
+
 Only one `--stage-*` is needed for a single-architecture bundle. The output is
 reproducible: ZIP entries are stored (no compression), sorted, with timestamps
 from `SOURCE_DATE_EPOCH`. The exception is `[Content_Types].xml`, which is a

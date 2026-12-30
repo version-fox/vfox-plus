@@ -40,7 +40,8 @@ The phone must reach the PC, on the same Wi-Fi or on another network route.
    the picture and the pasted link are what is left.
 
    **Picture** (相册) chooses a picture of the code from the library of the phone.
-   Only PNG and JPEG pictures can be read.
+   It can be any picture that the phone itself reads, such as a PNG, a JPEG or a HEIC
+   picture.
 
    **Paste** (粘贴) pastes the link that you copied. Then tap **Connect** (连接). You can
    also type or paste the link into the field *Pairing link* (配对链接) and tap

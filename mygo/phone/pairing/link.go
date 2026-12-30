@@ -15,7 +15,7 @@
 // Package pairing reads what the phone needs to pair with a desktop server: the
 // pairing link as it is pasted or read from a QR code, the fingerprint of the
 // server's certificate in the form the desktop application shows it, and the
-// QR code of a picture.
+// QR codes of a picture.
 package pairing
 
 import (
