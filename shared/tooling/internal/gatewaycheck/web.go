@@ -837,7 +837,7 @@ func (p *pages) script(statement string) step {
 func (p *pages) check(what, expression string) step {
 	return func() error {
 		if holds, err := evaluate[bool](p, expression); err != nil || !holds {
-			return fmt.Errorf("%s does not hold (%v)", what, err)
+			return fmt.Errorf("%s does not hold (%v)", what, err) //nolint:errorlint // err is nil where the expression is false
 		}
 		return nil
 	}

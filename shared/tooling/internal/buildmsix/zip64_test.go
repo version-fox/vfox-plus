@@ -148,8 +148,8 @@ func TestCheckZip64(t *testing.T) {
 	// those of the ZIP64 end record and of the first central directory record.
 	mutate := func(change func(data []byte, record, central int) []byte) []byte {
 		data := append([]byte(nil), samples["package"]...)
-		record := int(le.Uint64(data[len(data)-42+8:])) // The locator holds the offset of the record.
-		return change(data, record, int(le.Uint64(data[record+48:])))
+		record := int(le.Uint64(data[len(data)-42+8:]))               //nolint:gosec // An offset in the small package of the test. The locator holds the offset of the record.
+		return change(data, record, int(le.Uint64(data[record+48:]))) //nolint:gosec // An offset in the small package of the test.
 	}
 	for name, test := range map[string]struct {
 		data []byte

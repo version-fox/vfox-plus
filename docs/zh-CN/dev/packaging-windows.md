@@ -51,6 +51,9 @@ SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" vfxtool build-msix \
   --executable vfox-plus.exe dist
 ```
 
+`vfxtool build` 把应用图标和版本信息（取自 `mygo/VERSION`）写进 Windows 可执行文件：为这一次构建在 `mygo/`
+里写一个 `.syso` 文件，构建完删掉（`shared/tooling/internal/winres`）。没有它们，窗口和任务栏显示不出应用图标。
+
 只需单架构则只传一个 `--stage-*`，bundle 含单包。输出可复现：ZIP 条目 Store（不压缩）、排序、时间戳取
 `SOURCE_DATE_EPOCH`。例外是 `[Content_Types].xml`：它是由存储块组成的 DEFLATE 条目（仍未压缩，所以没有压缩器
 会改变字节）。压缩包是 ZIP64，与 MakeAppx 的写法一致。原因见[签名说明](#签名说明维护者)。

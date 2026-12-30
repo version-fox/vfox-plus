@@ -54,7 +54,7 @@ func Run(args []string) error {
 		rest = rest[2:]
 	}
 	if len(rest) != 0 {
-		return fmt.Errorf("Usage: docs-check [--root DIR]")
+		return fmt.Errorf("usage: docs-check [--root DIR]")
 	}
 	if root == "" {
 		var err error

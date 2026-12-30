@@ -81,7 +81,7 @@ func Menu(k Ctx, anchor ui.Element, open *ui.Signal[bool], items func() []MenuIt
 		}
 		panel.Style(s.Padding(8, 0), s.Radius(CornerLarge), k.Background(cs.SurfaceContainer),
 			s.MinWidth(minWidth), s.MaxWidth(func() float32 { return max(minWidth(), 280) }), k.Elevation(3))
-		panel.FocusGroup(ui.Vertical)
+		panel.FocusGroup(ui.Vertical).Role(ui.RoleMenu)
 		// Where the menu is is what the census asks of it: it is in the window.
 		en := k.register(panel, Node{Role: RoleMenu, Enabled: true, Modal: true}, liveNode{})
 		if en != nil {
@@ -245,6 +245,8 @@ func menuItem(k Ctx, anchor ui.Element, open *ui.Signal[bool], item MenuItem, li
 	if item.Selected {
 		el.Style(k.Background(cs.SecondaryContainer))
 	}
+	// What assistive technology is told: an entry of a menu, and not a plain button.
+	el.Role(ui.RoleMenuItem)
 	if focus {
 		el.AutoFocus()
 	}

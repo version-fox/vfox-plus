@@ -393,7 +393,7 @@ func (r *Root) pairTakePhoto(p *pairReading) {
 				r.later(func() { p.camOn.Set(false) })
 			}
 		} else {
-			link, note = pairReadCode(path)
+			link, note = r.pairReadCode(ctx, path)
 		}
 		r.later(func() { r.pairFinish(p, link, note) })
 		return nil
@@ -417,7 +417,7 @@ func (r *Root) pairPickPicture(p *pairReading) {
 		case len(paths) == 0:
 			// The user went back, and chose nothing.
 		default:
-			link, note = pairReadCode(paths[0])
+			link, note = r.pairReadCode(ctx, paths[0])
 		}
 		r.later(func() { r.pairFinish(p, link, note) })
 		return nil
@@ -427,7 +427,7 @@ func (r *Root) pairPickPicture(p *pairReading) {
 // pairReadCode returns the pairing link of the picture at path, and removes the copy of
 // the picture: the camera and the picker keep their copies in the app's temporary
 // directory. When there is no link, it returns the key of the message that says why.
-func pairReadCode(path string) (string, string) {
+func (r *Root) pairReadCode(ctx context.Context, path string) (string, string) {
 	defer func() { _ = os.Remove(path) }()
 	// The path is a copy that the camera or the picker wrote in the app's temporary
 	// directory, not text that the user typed. Clean only normalises its spelling.
@@ -435,7 +435,9 @@ func pairReadCode(path string) (string, string) {
 	if err != nil {
 		return "", "phonePairPhotoFailed"
 	}
-	text, err := pairing.DecodeQR(data)
+	// The picker may be another activity, which suspends the app and ends the calls: the reading
+	// is waited for all the same.
+	text, err := pairing.ReadPicture(context.WithoutCancel(ctx), data, r.readCodes)
 	switch {
 	case err == nil:
 		return text, ""

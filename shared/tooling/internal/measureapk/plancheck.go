@@ -55,9 +55,8 @@ var (
 	// planBarLabel is the button of the bar of the registry that opens the plan: "Plan", and "Plan (2)" with two plugins picked.
 	planBarLabel   = regexp.MustCompile(`^(Plan|预演)(?: ?[(（]\d+[)）])?$`)
 	planBarOneOnly = regexp.MustCompile(`^(Plan \(1\)|预演（1）)$`)
-	// planPickLabel is the button of the card of the plugin that adds it to the plan, and planUnpickLabel what it says once it is.
-	planPickLabel   = regexp.MustCompile(`^(Add to plan|加入预演) ` + planPlugin + `$`)
-	planUnpickLabel = regexp.MustCompile(`^(Remove from plan|移出预演) ` + planPlugin + `$`)
+	// planPickLabel is the button of the card of the plugin that adds it to the plan.
+	planPickLabel = regexp.MustCompile(`^(Add to plan|加入预演) ` + planPlugin + `$`)
 	// planTitleLabel is the title of the dialog of the plan, planPreviewLabel the button of the dialog that previews it, and
 	// planApplyLabel the one that applies it.
 	planTitleLabel   = regexp.MustCompile(`^(Preview a plan|预演安装计划)$`)

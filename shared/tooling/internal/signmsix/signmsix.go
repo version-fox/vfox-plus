@@ -415,10 +415,10 @@ func checkArchive(path string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", file.Name, err)
 		}
-		read, err := io.Copy(io.Discard, entry)
+		read, err := io.Copy(io.Discard, entry) //nolint:gosec // the bytes of our own bundle are thrown away as they are read
 		_ = entry.Close()
-		if err != nil || uint64(read) != file.UncompressedSize64 {
-			return fmt.Errorf("%s is a corrupt entry (method %d, %d of %d bytes): %v", file.Name, file.Method, read, file.UncompressedSize64, err)
+		if err != nil || uint64(read) != file.UncompressedSize64 { //nolint:gosec // a count of copied bytes is not negative
+			return fmt.Errorf("%s is a corrupt entry (method %d, %d of %d bytes): %v", file.Name, file.Method, read, file.UncompressedSize64, err) //nolint:errorlint // err is nil where only the size differs
 		}
 	}
 	return nil

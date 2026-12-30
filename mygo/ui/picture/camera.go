@@ -63,6 +63,12 @@ func measure(p *ui.Painter, span ui.Span) (w, h float32) {
 // without the scale of the window, in mygo 1.0 in a line that can be a pixel of the window higher, with its baseline as
 // much lower: the words of the map sat below the middle of their pills and of their grounds.
 func write(p *ui.Painter, span ui.Span, x, y float32, col style.Color) {
+	// The origin is on a whole device pixel. A glyph is rasterized, which allocates, for each position within a pixel that it
+	// is drawn at, and unhinted text has four: text that swings or follows the pointer would rasterize its glyphs anew as it
+	// moves, where from a whole pixel each glyph of a string has one position wherever the string is.
+	if s := p.Scale(); s > 0 {
+		x = float32(math.Round(float64(x*s))) / s
+	}
 	p.Text(p.ShapeText(span.Text, span.Style, 0), x, y, col)
 }
 

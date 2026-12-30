@@ -29,6 +29,7 @@ package runtask
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -43,8 +44,6 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/display"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
-
-const usage = "Usage: runtask <task>"
 
 // What a task starts: its programs, its virtual display and the smoke test of the
 // application, and where tester builds. They are variables so that a test can stand in
@@ -61,7 +60,7 @@ func inHome(parts ...string) string {
 	return filepath.Join(append([]string{testerHome}, parts...)...)
 }
 
-// Runtime dependencies of the release binary on Ubuntu 26.04; the
+// Depends is the runtime dependencies of the release binary on Ubuntu 26.04; the
 // installation test checks that they are complete. The executable is linked
 // to the C library alone: mygo loads GTK 4, which brings GLib, Pango, Cairo
 // and the rest, when it starts (see docs/en/dev/architecture.md#dependencies).
@@ -73,7 +72,7 @@ func inHome(parts ...string) string {
 // Fonts: Ubuntu Sans, or any other sans-serif font of the desktop.
 const Depends = "libc6, libgtk-4-1 (>= 4.14), libglib2.0-0t64, libpango-1.0-0, libpangoft2-1.0-0, libcairo2, libgdk-pixbuf-2.0-0, fontconfig, fonts-ubuntu | fonts-noto-core"
 
-// Chinese text needs a CJK font, the file choosers go through the desktop
+// Recommends is what the package recommends. Chinese text needs a CJK font, the file choosers go through the desktop
 // portal where there is one, and links open in the browser. Screen readers
 // reach the window through the accessibility bus of at-spi2-core, which GTK 4
 // speaks to itself: GTK 3 brought the bus in through libatspi, the library of
@@ -238,7 +237,7 @@ func Run(args []string) error {
 		return nil
 	}
 	if !ValidTask(task) {
-		return fmt.Errorf("Unknown task: %s. Use vfxtool sandbox.", task)
+		return fmt.Errorf("unknown task: %s (use vfxtool sandbox)", task)
 	}
 	e := loadEnv()
 	app := filepath.Join(e.work, "mygo")
@@ -403,7 +402,7 @@ func Run(args []string) error {
 		}
 		// Like `tee`: the output goes to the log and to the console.
 		fmt.Print(out)
-		if err := os.WriteFile(filepath.Join(os.TempDir(), "measure.log"), []byte(out), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(os.TempDir(), "measure.log"), []byte(out), 0o644); err != nil { //nolint:gosec // The log has a fixed name, as `tee` gave it.
 			return err
 		}
 		var memory strings.Builder
@@ -630,7 +629,7 @@ func Run(args []string) error {
 		return shell.Run()
 
 	default:
-		return fmt.Errorf("Unknown task: %s. Use vfxtool sandbox.", task)
+		return fmt.Errorf("unknown task: %s (use vfxtool sandbox)", task)
 	}
 }
 
@@ -901,7 +900,7 @@ func installDebTest(pkg string, patterns ...string) error {
 	_ = ldd.Run()
 	if strings.Contains(lddOut.String(), "not found") {
 		fmt.Fprint(os.Stderr, lddOut.String())
-		return fmt.Errorf("The dependencies of the package miss the libraries above.")
+		return errors.New("the dependencies of the package miss the libraries above")
 	}
 	for _, path := range []string{"/usr/bin/vfox-plus"} {
 		st, err := os.Stat(path)

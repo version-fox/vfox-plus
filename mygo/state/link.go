@@ -182,17 +182,17 @@ type LinkRequest struct {
 // added.
 type pendingLinks struct {
 	links []LinkRequest
-	done  func(linked int, problems []error)
+	done  func(linked int, queued []*VfoxTask, problems []error)
 }
 
 // AddAndLink queues adding the plugin that `vfox add` knows as plugin, and once
 // vfox has added it, links each install as a version of it (see LinkFirst).
 // Called again before the plugin is added, as for another of its installs, the
 // installs of both calls are linked. done, if set, is then told how many installs
-// of its call were linked and why the others were not, on a goroutine of its own;
+// of its call were linked, by which tasks, and why the others were not, on a goroutine of its own;
 // when vfox cannot add the plugin, which the task says, nothing is linked and done
 // is not told.
-func (m *EnvModel) AddAndLink(plugin string, links []LinkRequest, done func(linked int, problems []error)) (*VfoxTask, error) {
+func (m *EnvModel) AddAndLink(plugin string, links []LinkRequest, done func(linked int, queued []*VfoxTask, problems []error)) (*VfoxTask, error) {
 	if len(links) == 0 {
 		return nil, errors.New("there is nothing to link")
 	}
@@ -244,12 +244,14 @@ func (m *EnvModel) linkPending(task *VfoxTask) {
 // linkAdded links what waited for plugin to be added: each directory once, under
 // a name that no other of them takes.
 func (m *EnvModel) linkAdded(plugin string, waiting []pendingLinks) {
-	taken, linkedPaths := map[string]bool{}, map[string]bool{}
+	taken, linkedPaths := map[string]bool{}, map[string]*VfoxTask{}
 	for _, call := range waiting {
 		linked := 0
+		var tasks []*VfoxTask
 		var problems []error
 		for _, link := range call.links {
-			if linkedPaths[link.Path] {
+			if task := linkedPaths[link.Path]; task != nil {
+				tasks = append(tasks, task)
 				linked++
 				continue
 			}
@@ -259,11 +261,12 @@ func (m *EnvModel) linkAdded(plugin string, waiting []pendingLinks) {
 				problems = append(problems, err)
 				continue
 			}
-			taken[queued.Command.Version], linkedPaths[link.Path] = true, true
+			taken[queued.Command.Version], linkedPaths[link.Path] = true, queued
+			tasks = append(tasks, queued)
 			linked++
 		}
 		if call.done != nil {
-			call.done(linked, problems)
+			call.done(linked, tasks, problems)
 		}
 	}
 }

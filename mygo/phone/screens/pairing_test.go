@@ -15,13 +15,11 @@
 package screens
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
 	"image/png"
 	"io"
 	"log"
@@ -37,8 +35,7 @@ import (
 	"testing"
 	"time"
 
-	qrcode "github.com/skip2/go-qrcode"
-
+	"github.com/egoist/mygo/plugins/camera"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/version-fox/vfox-plus/mygo/core/vfox"
@@ -1301,21 +1298,22 @@ func pairPictureFile(t *testing.T, data []byte) string {
 }
 
 // TestAPictureOfACodeGivesItsLinkAndIsRemoved checks the reading of a picture: a picture
-// of a pairing code gives its link, and the copy of the picture is removed afterwards.
+// of a pairing code gives its link, and the copy of the picture is removed afterwards. The
+// system reads the codes, which the reader of this test does in its place.
 func TestAPictureOfACodeGivesItsLinkAndIsRemoved(t *testing.T) {
 	link := "https://192.168.1.10:8369/auth/connect/Ab-9_z"
-	code, err := qrcode.New(link, qrcode.Medium)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, code.Image(256)); err != nil {
-		t.Fatal(err)
-	}
-	path := pairPictureFile(t, buf.Bytes())
-	got, note := pairReadCode(path)
+	path := pairPictureFile(t, []byte("a picture of the code"))
+	var read []byte
+	root := &Root{readCodes: func(_ context.Context, data []byte) ([]string, error) {
+		read = data
+		return []string{"https://example.com", link}, nil
+	}}
+	got, note := root.pairReadCode(t.Context(), path)
 	if got != link || note != "" {
 		t.Errorf("pairReadCode = %q, %q; want the link and no note", got, note)
+	}
+	if string(read) != "a picture of the code" {
+		t.Errorf("the reader was given %q, not the picture", read)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("the copy of the picture was kept: %v", err)
@@ -1325,21 +1323,19 @@ func TestAPictureOfACodeGivesItsLinkAndIsRemoved(t *testing.T) {
 // TestAPictureThatHoldsNoCodeSaysWhy checks the notes of the pictures that give no link:
 // a picture without a code, a file that is not a picture, and a copy that is missing.
 func TestAPictureThatHoldsNoCodeSaysWhy(t *testing.T) {
-	var blank bytes.Buffer
-	if err := png.Encode(&blank, image.NewGray(image.Rect(0, 0, 64, 64))); err != nil {
-		t.Fatal(err)
-	}
 	cases := []struct {
 		name string
 		path string
+		read error
 		want string
 	}{
-		{"a picture without a code", pairPictureFile(t, blank.Bytes()), "phonePairNoQRCode"},
-		{"a file that is not a picture", pairPictureFile(t, []byte("not a picture")), "phonePairNotPicture"},
-		{"a copy that is missing", filepath.Join(t.TempDir(), "missing"), "phonePairPhotoFailed"},
+		{"a picture without a code", pairPictureFile(t, []byte("blank")), nil, "phonePairNoQRCode"},
+		{"a file that is not a picture", pairPictureFile(t, []byte("not a picture")), camera.ErrBadImage, "phonePairNotPicture"},
+		{"a copy that is missing", filepath.Join(t.TempDir(), "missing"), nil, "phonePairPhotoFailed"},
 	}
 	for _, c := range cases {
-		link, note := pairReadCode(c.path)
+		root := &Root{readCodes: func(context.Context, []byte) ([]string, error) { return nil, c.read }}
+		link, note := root.pairReadCode(t.Context(), c.path)
 		if link != "" || note != c.want {
 			t.Errorf("%s: pairReadCode = %q, %q; want no link and the note %q", c.name, link, note, c.want)
 		}

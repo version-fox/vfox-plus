@@ -306,7 +306,7 @@ func readTarGz(t *testing.T, data []byte) map[string]*tar.Header {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	members := map[string]*tar.Header{}
 	tr := tar.NewReader(gz)
 	for {
@@ -318,7 +318,7 @@ func readTarGz(t *testing.T, data []byte) map[string]*tar.Header {
 			t.Fatal(err)
 		}
 		members[header.Name] = header
-		if _, err := io.Copy(io.Discard, tr); err != nil {
+		if _, err := io.Copy(io.Discard, tr); err != nil { //nolint:gosec // The archive that the test has just built.
 			t.Fatal(err)
 		}
 	}
@@ -332,7 +332,7 @@ func readTarGzFile(t *testing.T, data []byte, name string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	tr := tar.NewReader(gz)
 	for {
 		header, err := tr.Next()
@@ -349,7 +349,7 @@ func readTarGzFile(t *testing.T, data []byte, name string) []byte {
 			}
 			return content
 		}
-		if _, err := io.Copy(io.Discard, tr); err != nil {
+		if _, err := io.Copy(io.Discard, tr); err != nil { //nolint:gosec // The archive that the test has just built.
 			t.Fatal(err)
 		}
 	}
@@ -471,7 +471,9 @@ func TestRunBuildsDebAndTarball(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gz.Close()
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if !strings.Contains(string(changelog), "vfox-plus-test (1.2.3) unstable; urgency=medium") {
 		t.Fatalf("changelog content wrong:\n%s", changelog)
 	}
@@ -679,12 +681,14 @@ func TestReproducibleBuild(t *testing.T) {
 			}
 		}
 		stampFile(stage)
-		filepath.Walk(stage, func(path string, info os.FileInfo, err error) error {
+		if err := filepath.Walk(stage, func(path string, info os.FileInfo, err error) error {
 			if err != nil {
 				t.Fatal(err)
 			}
-			return os.Chtimes(path, stamp, stamp)
-		})
+			return os.Chtimes(path, stamp, stamp) //nolint:gosec // The stage of the test, which nobody else writes.
+		}); err != nil {
+			t.Fatal(err)
+		}
 		runBuild(t,
 			"--package", "vfox-plus-test",
 			"--version", "1.2.3",

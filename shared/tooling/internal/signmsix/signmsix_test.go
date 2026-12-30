@@ -362,7 +362,7 @@ func TestElevationRelaunch(t *testing.T) {
 	if err := run(t, directory, sys, nil); err == nil || !strings.Contains(err.Error(), "exited with code 1") {
 		t.Errorf("a failed copy: %v", err)
 	}
-	sys = &fakeSystem{relaunchErr: errors.New("The operation was canceled by the user.")}
+	sys = &fakeSystem{relaunchErr: errors.New("The operation was canceled by the user.")} //nolint:revive // The words of Windows.
 	if err := run(t, directory, sys, nil); err == nil || !strings.Contains(err.Error(), "canceled by the user") {
 		t.Errorf("a refused prompt: %v", err)
 	}

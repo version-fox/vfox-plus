@@ -300,7 +300,7 @@ var oneBreak = map[string]string{"FAKE_TOOL": "crash", "FAKE_CRASH": "during"}
 func TestThePhoneFlowsScriptEndsEachSessionAsItIsDocumentedTo(t *testing.T) {
 	const (
 		planPassed    = "plan\tpassed\t\npalette\tpassed\t\n"
-		didNotPass    = "::error title=The plan check did not pass::"
+		didNotPass    = "::error title=The plan check did not pass::" //nolint:gosec // the names and lines of a script, not credentials
 		report        = "--report-broken"
 		askedAgain    = "measure-again=true\n"
 		runsAgain     = ": that says nothing of the app, the session runs again on a new emulator."

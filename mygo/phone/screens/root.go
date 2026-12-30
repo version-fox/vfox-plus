@@ -40,6 +40,7 @@ import (
 	"github.com/version-fox/vfox-plus/mygo/phone/app"
 	"github.com/version-fox/vfox-plus/mygo/phone/i18n"
 	"github.com/version-fox/vfox-plus/mygo/phone/internal/programpages"
+	"github.com/version-fox/vfox-plus/mygo/phone/pairing"
 	"github.com/version-fox/vfox-plus/mygo/phone/remote"
 	"github.com/version-fox/vfox-plus/mygo/ui/kit"
 	"github.com/version-fox/vfox-plus/mygo/ui/pages"
@@ -177,6 +178,9 @@ type Root struct {
 	// openCamera makes the camera of the pairing page. It is a field so that the tests, which
 	// have no camera, count what the screens do with one; see openSystemCamera.
 	openCamera func(onCode func(string)) (pairCamera, error)
+	// readCodes reads the QR codes of a photo or of a picture. It is a field so that the tests,
+	// which run where the system has no reader, can give one.
+	readCodes pairing.ReadCodes
 	// camera is the pairing page whose camera is open, nil without one (see
 	// releaseHiddenCamera). Only the main thread uses it.
 	camera *pairReading
@@ -212,7 +216,8 @@ func New() (*Root, error) {
 	router := ui.NewRouter(app.RootPath)
 	root := &Root{
 		router: router, env: kit.NewEnv(kit.NewTheme(seedColor, false, false, 1)), service: service,
-		pickFile: pickPluginFile, openCamera: openSystemCamera, free: returnMemory,
+		pickFile: pickPluginFile, openCamera: openSystemCamera, readCodes: pairing.SystemReadCodes,
+		free:  returnMemory,
 		docks: map[*float32]float32{}, clock: time.Now,
 	}
 	root.env.Painting = root.restAfterFrames

@@ -43,8 +43,8 @@ package fetch
 
 import (
 	"context"
-	"crypto/md5"
-	"crypto/sha1"
+	"crypto/md5"  //nolint:gosec // apt names the hash of an archive, which may be an MD5 or a SHA-1.
+	"crypto/sha1" //nolint:gosec // apt names the hash of an archive, which may be an MD5 or a SHA-1.
 	"crypto/sha256"
 	"crypto/sha512"
 	"encoding/hex"
@@ -74,7 +74,7 @@ var stdout io.Writer = os.Stdout
 // <hash> <address>..., as described above.
 func Run(args []string) error {
 	if len(args) < 5 {
-		return errors.New("Usage: fetch <archive directory> <size> <file name> <hash> <address...>")
+		return errors.New("usage: fetch <archive directory> <size> <file name> <hash> <address...>")
 	}
 	directory, sizeText, name, hashText := args[0], args[1], args[2], args[3]
 	original := append([]string(nil), args[4:]...)
@@ -92,11 +92,11 @@ func Run(args []string) error {
 	}
 	minimum, err := envvar.Int("APT_MIN_SPEED", 262144)
 	if err != nil {
-		return fmt.Errorf("fetch: invalid APT_MIN_SPEED: %v", err)
+		return fmt.Errorf("fetch: invalid APT_MIN_SPEED: %w", err)
 	}
 	window, err := envvar.Int("APT_SPEED_TIME", 10)
 	if err != nil {
-		return fmt.Errorf("fetch: invalid APT_SPEED_TIME: %v", err)
+		return fmt.Errorf("fetch: invalid APT_SPEED_TIME: %w", err)
 	}
 
 	final := filepath.Join(directory, name)
@@ -107,7 +107,7 @@ func Run(args []string) error {
 			return nil
 		}
 		fmt.Fprintf(stdout, "%s: the archive in the directory is not the one that apt expects; removed\n", name)
-		os.Remove(final)
+		_ = os.Remove(final) // What stays of it is checked again, or written over.
 	}
 
 	// The mirrors keep what the runners list; without a proxy between them.
@@ -132,7 +132,7 @@ func Run(args []string) error {
 				break
 			}
 			fmt.Fprintf(stdout, "%s: the hash is not %s; starting again\n", name, hashText)
-			os.Remove(partial)
+			_ = os.Remove(partial) // What stays of it is checked again, or written over.
 			wrong++
 			if wrong >= 3 {
 				return fmt.Errorf("%s: no mirror sends the right file", name)
@@ -142,7 +142,7 @@ func Run(args []string) error {
 		}
 		// More than the file has is not a part of it.
 		if have(partial) > size {
-			os.Remove(partial)
+			_ = os.Remove(partial) // What stays of it is checked again, or written over.
 		}
 		start := have(partial)
 		best := ""
@@ -160,7 +160,7 @@ func Run(args []string) error {
 			// A server that does not continue a download sends all of the
 			// file, which is not taken (curl would say 33): start again.
 			if rangeIgnored {
-				os.Remove(partial)
+				_ = os.Remove(partial) // What stays of it is checked again, or written over.
 			}
 			if gain := have(partial) - before; gain > bestGain {
 				best, bestGain = address, gain
@@ -263,9 +263,9 @@ func checkHash(path, hashText string) bool {
 	var h hash.Hash
 	switch parts[0] {
 	case "md5":
-		h = md5.New()
+		h = md5.New() //nolint:gosec // apt names the hash of an archive, which may be an MD5 or a SHA-1.
 	case "sha1":
-		h = sha1.New()
+		h = sha1.New() //nolint:gosec // apt names the hash of an archive, which may be an MD5 or a SHA-1.
 	case "sha256":
 		h = sha256.New()
 	case "sha512":
@@ -582,13 +582,13 @@ func fetchOne(client *http.Client, address, partial string, have, size int64, ha
 	// go-getter appends to the partial (curl would say 33): discard it and
 	// report it, so that the download starts again from the next mirror.
 	if sent, header, status := recorder.lastGet(); sent && have > 0 && header != "" && status == http.StatusOK {
-		os.Remove(partial)
+		_ = os.Remove(partial) // What stays of it is checked again, or written over.
 		return 0, "curl: (33) HTTP server doesn't seem to support byte ranges", true
 	}
 	// A server that has more than the file is not the server of the file: what came
 	// from it is no part of it, as of a server that does not continue a download.
 	if reason := tracker.tooLong(); reason != "" {
-		os.Remove(partial)
+		_ = os.Remove(partial) // What stays of it is checked again, or written over.
 		return speed, "curl: (63) Maximum file size exceeded: " + reason, false
 	}
 	if tracker.isSlow() {

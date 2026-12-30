@@ -119,9 +119,9 @@ The license of a module that the app compiles in asks for its notice where the a
 people, so the app carries them. `licenses.txt`, which `vfxtool prepare` writes into
 `mygo/assets` and the app embeds, holds them, and the Settings tab shows them under
 *About → Open-source licenses*. The phone app is a main package of its own, and the modules that it
-compiles in are not those of the desktop application: it adds `makiuchi-d/gozxing` and
-`golang.org/x/xerrors`. So `vfxtool prepare` checks and lists the modules of `./phone` for each ABI
-that mygo builds, as well as those of the desktop builds, and one file serves every build
+compiles in may differ from those of the desktop application. So `vfxtool prepare` checks and lists
+the modules of `./phone` for each ABI that mygo builds, as well as those of the desktop builds, and one
+file serves every build
 ([Dependencies](architecture.md#dependencies)).
 
 The APK holds Java and Kotlin libraries too, which are no Go modules, and which Gradle builds
@@ -380,7 +380,10 @@ workflow itself:
   name QEMU or a segfault, and it keeps the crash database that the emulator writes (`emu-crash-*.db` under
   `/tmp/android-*`) in the artifact as a `.tar.gz` where it is under 20 MB, and only lists it where it is larger.
 - What the three checks do. `--check-live-scan FILE` pairs the phone through its camera in the place of the deep
-  link, which fills the link in with no camera. The preview of the app shows only a zoomed part of the picture that
+  link, which fills the link in with no camera. First it checks the reading of a photo (mygo's
+  `camera.ReadCodes`, which only a phone has): the camera shows the code light on dark, which the live reading does
+  not read, the tool taps *Photo* and *Take the photo*, and the dialog of the trust has to open with the address of
+  the code; the dialog is closed without pairing (`photoread.go`; `live scan: photo:` in the log). The preview of the app shows only a zoomed part of the picture that
   the camera is given (on the emulator of CI, 995 by 735 pixels of the screen show about 718 by 531 pixels of the
   1280 by 960, from x 1 and y 214: the code in the middle of the picture, 540 pixels wide, was cut by it, and the
   first run read nothing), and which part depends on the emulator. So a try that draws the code in a window of the

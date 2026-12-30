@@ -93,7 +93,7 @@ func selectedBy(pattern string, names []string) ([]string, error) {
 	}
 	expression, err := regexp.Compile(pattern)
 	if err != nil {
-		return nil, fmt.Errorf("the pattern %q is no regular expression: %v", pattern, err)
+		return nil, fmt.Errorf("the pattern %q is no regular expression: %w", pattern, err)
 	}
 	var selected []string
 	for _, name := range names {

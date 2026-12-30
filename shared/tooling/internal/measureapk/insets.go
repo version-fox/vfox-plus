@@ -73,7 +73,7 @@ func (s *session) dialogKeepsClearOfTheBars(c config) error {
 		{tabs[2].label, "toolchain tab"}, {javaRowLabel, "row of Java"}, {addVersionLabel, "button that adds a version"},
 		{distributionButton, "button that chooses the distribution"},
 	} {
-		shot, err := s.tapOnPage(step.label, tabTimeout, step.what)
+		shot, err := s.tapOnPage(step.label, step.what)
 		if err != nil {
 			s.keepDump(c.shots, "insets-not-found", shot)
 			return err

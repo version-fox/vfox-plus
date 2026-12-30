@@ -71,7 +71,7 @@ const workflowsDir = ".github/workflows"
 // MemoryFile is the one file that a memory artifact holds.
 const MemoryFile = "memory.txt"
 
-// MAX_ARTIFACT_BYTES: memory.txt has two short lines; an artifact much larger
+// MaxArtifactBytes (MAX_ARTIFACT_BYTES of the script): memory.txt has two short lines; an artifact much larger
 // than that is not one.
 const MaxArtifactBytes = 64 * 1024
 
@@ -81,6 +81,8 @@ const MaxMemoryFileBytes = 4 * 1024
 // MinChangeMB and DefaultTolerance: the same code does not use the same
 // memory in every CI run. Only a larger difference counts as a change.
 const MinChangeMB = 5
+
+// DefaultTolerance is the relative tolerance of an implementation that Tolerances does not name.
 const DefaultTolerance = 0.05
 
 // Tolerances holds wider tolerances for implementations that vary more, by
@@ -607,7 +609,7 @@ func readArtifactText(ctx context.Context, repo *Repository, artifact *github.Ar
 		return "", false
 	}
 	content, err := io.ReadAll(io.LimitReader(file, MaxMemoryFileBytes+1))
-	file.Close()
+	_ = file.Close()
 	if err != nil {
 		return "", false
 	}
@@ -1030,7 +1032,9 @@ func Report(ctx context.Context, repo *Repository, implementations []string, tec
 			return 0, err
 		}
 		_, err = io.WriteString(file, strings.TrimPrefix(body, Marker+"\n"))
-		file.Close()
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
 		if err != nil {
 			return 0, err
 		}

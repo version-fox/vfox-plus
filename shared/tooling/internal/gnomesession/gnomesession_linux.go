@@ -29,6 +29,9 @@ import (
 	"time"
 )
 
+// How long the shell has to be up with the extension in it.
+const startTimeout = 90 * time.Second
+
 // computer is what the command asks of the machine that it runs on: who it is, whether it is in a container, and the two
 // parts of it. The tests give it fakes: what the command does to the machine that it is for, they must not do to this one.
 type computer struct {

@@ -527,7 +527,7 @@ func RunScenario(cfg Config, name string, scenario func(*Session)) error {
 	defer timer.Stop()
 	err = session.Run(name, scenario)
 	if late.Load() {
-		return errors.New("The scenario did not finish in time.")
+		return errors.New("the scenario did not finish in time")
 	}
 	return err
 }

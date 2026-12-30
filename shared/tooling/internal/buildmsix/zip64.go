@@ -79,7 +79,7 @@ func CheckZip64(data []byte) error {
 	if le.Uint32(record) != zip64EndSignature {
 		return fmt.Errorf("has no ZIP64 end record at %d, where the locator points", recordStart)
 	}
-	if size := le.Uint64(record[4:]); size != uint64(len(record)-12) || size < zip64EndSize-12 {
+	if size := le.Uint64(record[4:]); size != uint64(len(record)-12) || size < zip64EndSize-12 { //nolint:gosec // The record was checked above to be longer than 12 bytes.
 		return fmt.Errorf("has a ZIP64 end record of %d bytes after its size field, which does not end where the locator starts", size)
 	}
 	if made, needed := le.Uint16(record[12:]), le.Uint16(record[14:]); made != zipVersionZip64 || needed != zipVersionZip64 {

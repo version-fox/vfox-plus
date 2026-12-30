@@ -78,6 +78,7 @@ func tabTapsOf(names [4]string, more map[string]string) map[string]string {
 const (
 	photoTap       = "280 950"
 	stopTap        = "750 950"
+	shootTap       = "300 1050"
 	trustTap       = "760 1880"
 	cancelTap      = "250 1880"
 	dialogCloseTap = "864 1398"
@@ -109,7 +110,7 @@ func pairingScreen(note string) string {
 // CI (ciPreview), under the line that says what to do and the buttons of the app.
 func cameraScreen(line string) string {
 	return cover("Pair with the computer", flowNode("Photo", true, 60, 900, 500, 1000), flowNode(line, false, 100, 700, 980, 780),
-		flowNode("Cancel", true, 600, 900, 900, 1000),
+		flowNode("Cancel", true, 600, 900, 900, 1000), flowNode("Take the photo", true, 100, 1000, 500, 1100),
 		`  <node text="" class="android.widget.FrameLayout" clickable="false" bounds="[0,0][1080,2400]" />`,
 		`  <node text="" class="android.view.TextureView" clickable="false" bounds="[42,832][1037,1567]" />`)
 }
@@ -354,7 +355,7 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 		},
 		next: map[string]map[string]string{
 			"pairing":     {},
-			"camera":      {stopTap: "pairing"},
+			"camera":      {stopTap: "pairing", shootTap: "trust"},
 			"trust":       {trustTap: "overview", cancelTap: "pairing"},
 			"unreachable": {dialogCloseTap: "pairing"},
 			"asking":      {allowTap: "camera", onceTap: "camera"},
@@ -374,7 +375,7 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 			data, _ := os.ReadFile(sc.file)
 			sc.pictures = append(sc.pictures, data)
 			sc.shown, _ = png.Decode(bytes.NewReader(data))
-			if !bytes.Equal(data, sc.gradient) {
+			if !bytes.Equal(data, sc.gradient) && !darkGround(sc.shown) {
 				sc.codes++
 			}
 			sc.m.next["pairing"][photoTap] = sc.photoTo
@@ -393,7 +394,7 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 		}
 		sc.frames++
 		e := &emulatedScreen{rect: ciPreview, origin: sc.window.Min, scale: float64(ciPreview.Dx()) / float64(sc.window.Dx()), overlays: !sc.plain,
-			black: sc.frames <= sc.blank, noise: 2, seed: uint32(sc.frames), gain: sc.gain}
+			black: sc.frames <= sc.blank, noise: 2, seed: uint32(sc.frames), gain: sc.gain} //nolint:gosec // a count of a few frames
 		var out bytes.Buffer
 		if err := png.Encode(&out, e.render(sc.shown)); err != nil {
 			t.Fatal(err)
@@ -415,13 +416,20 @@ func newScanScene(t *testing.T, reads ...bool) *scanScene {
 // reading reports whether the live reading catches the code that the camera shows now: the one that a test says it does, or one that is
 // whole in the window.
 func (sc *scanScene) reading() bool {
-	if sc.shown == nil || len(sc.pictures) == 0 || bytes.Equal(sc.pictures[len(sc.pictures)-1], sc.gradient) {
+	// The live reading passes a code that is light on dark by, which the photo alone reads (photoread.go).
+	if sc.shown == nil || len(sc.pictures) == 0 || bytes.Equal(sc.pictures[len(sc.pictures)-1], sc.gradient) || darkGround(sc.shown) {
 		return false
 	}
 	if sc.reads != nil {
 		return sc.codes <= len(sc.reads) && sc.reads[sc.codes-1]
 	}
 	return sc.inWindow()
+}
+
+// darkGround says whether the picture has a black corner, as the picture whose code is light on dark has.
+func darkGround(picture image.Image) bool {
+	r, g, b, _ := picture.At(picture.Bounds().Min.X, picture.Bounds().Min.Y).RGBA()
+	return r == 0 && g == 0 && b == 0
 }
 
 // inWindow says whether the picture that is shown has all of its dark pixels in the window, and some.
@@ -969,8 +977,8 @@ func TestMeasureWithTheLiveScanPairsByTheCameraAndMeasuresAsBefore(t *testing.T)
 	if got := deepLinkCommands(d); got != 0 {
 		t.Errorf("the app was opened with a link %d times, want 0", got)
 	}
-	if sc.opened != 2 {
-		t.Errorf("the camera was opened %d times, want twice: for the gradient, and for the code", sc.opened)
+	if sc.opened != 3 {
+		t.Errorf("the camera was opened %d times, want 3 times: for the photo, the gradient, and the code", sc.opened)
 	}
 	for _, name := range []string{"memory.txt", "memory-paired.txt"} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
@@ -1046,8 +1054,8 @@ func TestMeasureGoesOnWithThePlanAndThePaletteAfterALiveScanThatFailed(t *testin
 	if got := deepLinkCommands(d); got != 1 {
 		t.Errorf("the link was opened %d times, want once: the phone is paired with it after the camera failed", got)
 	}
-	if scan.opened != 5 {
-		t.Errorf("the camera was opened %d times, want 5 (the three tries)", scan.opened)
+	if scan.opened != 6 {
+		t.Errorf("the camera was opened %d times, want 6 (the photo and the three tries)", scan.opened)
 	}
 	// The memory of the paired session is measured as it is without the camera.
 	if _, err := os.Stat(filepath.Join(dir, "memory-paired.txt")); err != nil {

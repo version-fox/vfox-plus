@@ -159,7 +159,7 @@ func TestRunCommandInstallProgress(t *testing.T) {
 	}
 	var wantErr strings.Builder
 	for _, percent := range []int{10, 45, 80, 100} {
-		wantErr.WriteString(fmt.Sprintf("\rDownloading... %3d%% [=====>    ]\r", percent))
+		fmt.Fprintf(&wantErr, "\rDownloading... %3d%% [=====>    ]\r", percent)
 	}
 	if got := errOut.String(); got != wantErr.String() {
 		t.Errorf("install stderr = %q, want %q", got, wantErr.String())

@@ -127,7 +127,7 @@ func TestTheTitleOfAGroupThatSaysACountIsTheHeadingThatAPlainTitleIs(t *testing.
 				if len(read) != 1 || read[0].Name != say(n) || read[0].Level != 2 {
 					t.Errorf("%s %s: assistive technology reads the headings %+v, want one of the second level named %q", language, key, read, say(n))
 				}
-				if got, want := counted.tester.AccessAll(), plain.tester.AccessAll(); !reflect.DeepEqual(got, want) {
+				if got, want := readOf(counted.tester), readOf(plain.tester); !reflect.DeepEqual(got, want) {
 					t.Errorf("%s %s %q: assistive technology reads %+v, and of the plain title %+v", language, key, say(n), got, want)
 				}
 				if got := primDifferences(plain.tester.Image(), counted.tester.Image()); got != 0 {
@@ -206,7 +206,7 @@ func TestATitleThatSaysNoNumberIsThePlainHeadingAndGoesBackToTheCountedOne(t *te
 	if got, want := w.census(), plain.census(); !slices.Equal(got, want) {
 		t.Fatalf("for none the census reads %q, and of the plain title %q", got, want)
 	}
-	if got, want := w.tester.AccessAll(), plain.tester.AccessAll(); !reflect.DeepEqual(got, want) {
+	if got, want := readOf(w.tester), readOf(plain.tester); !reflect.DeepEqual(got, want) {
 		t.Fatalf("for none assistive technology reads %+v, and of the plain title %+v", got, want)
 	}
 	primRests(t, w.tester, "the title for none")

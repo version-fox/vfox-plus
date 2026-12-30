@@ -44,7 +44,7 @@ func RunRebundle(args []string) error {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return fmt.Errorf("Usage: rebundle --package NAME --version VERSION --publisher PUBLISHER [--identity ID] <directory>")
+		return fmt.Errorf("usage: rebundle --package NAME --version VERSION --publisher PUBLISHER [--identity ID] <directory>")
 	}
 	if *pkg == "" || *version == "" || *publisher == "" {
 		return fmt.Errorf("--package, --version and --publisher are required")

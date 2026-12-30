@@ -156,7 +156,7 @@ func Run(args []string) error {
 		case "--executable":
 			dest = &opts.executable
 		default:
-			return fmt.Errorf("Unknown option: %s", arg)
+			return fmt.Errorf("unknown option: %s", arg)
 		}
 		*dest = rest[1]
 		rest = rest[2:]
@@ -169,7 +169,7 @@ func Run(args []string) error {
 	}
 	opts.output = rest[0]
 	if len(rest) > 1 {
-		return fmt.Errorf("Too many arguments: %q", rest[1:])
+		return fmt.Errorf("too many arguments: %q", rest[1:])
 	}
 	return runWithOptions(opts)
 }
@@ -280,7 +280,7 @@ func MapMsixArch(goarch string) (string, error) {
 	case "386", "x86":
 		return "x86", nil
 	default:
-		return "", fmt.Errorf("Unsupported architecture for MSIX: %s", goarch)
+		return "", fmt.Errorf("unsupported architecture for MSIX: %s", goarch)
 	}
 }
 
@@ -290,15 +290,15 @@ func ToQuadVersion(version string) (string, error) {
 	version = strings.TrimSpace(version)
 	parts := strings.Split(version, ".")
 	if len(parts) < 1 || len(parts) > 4 {
-		return "", fmt.Errorf("Not a valid MSIX version: %s", version)
+		return "", fmt.Errorf("not a valid MSIX version: %s", version)
 	}
 	for _, part := range parts {
 		if part == "" {
-			return "", fmt.Errorf("Not a valid MSIX version: %s", version)
+			return "", fmt.Errorf("not a valid MSIX version: %s", version)
 		}
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 || n > 65535 {
-			return "", fmt.Errorf("Not a valid MSIX version: %s", version)
+			return "", fmt.Errorf("not a valid MSIX version: %s", version)
 		}
 	}
 	for len(parts) < 4 {
@@ -509,22 +509,6 @@ func sourceEpoch() int64 {
 	return time.Now().Unix()
 }
 
-// countingWriter counts the bytes written through it.
-type countingWriter struct {
-	w ioWriter
-	n int64
-}
-
-type ioWriter interface {
-	Write([]byte) (int, error)
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += int64(n)
-	return n, err
-}
-
 // zipEntry is one file of a deterministic ZIP.
 type zipEntry struct {
 	name string
@@ -629,11 +613,11 @@ func writeZipOrdered(entries []zipEntry, mtime time.Time) ([]byte, error) {
 		if len(e.name) > 0xFFFF || uint64(len(e.data)) > 0xFFFFFFFF || uint64(len(payload)) > 0xFFFFFFFF || uint64(len(out.data)) > 0xFFFFFFFF {
 			return nil, fmt.Errorf("%s does not fit into an archive without ZIP64 extra fields (4 GiB)", e.name)
 		}
-		r.size, r.compressed, r.offset = uint32(len(e.data)), uint32(len(payload)), uint32(len(out.data))
+		r.size, r.compressed, r.offset = uint32(len(e.data)), uint32(len(payload)), uint32(len(out.data)) //nolint:gosec // The three were checked above to fit.
 		out.u32(zipLocalHeaderSignature)
 		out.u16(zipVersionNeeded, r.flags, r.method, dosTime, dosDate)
 		out.u32(r.crc, r.compressed, r.size)
-		out.u16(uint16(len(e.name)), 0) // The name, and no extra field.
+		out.u16(uint16(len(e.name)), 0) //nolint:gosec // The length was checked above to fit. The name, and no extra field.
 		out.data = append(out.data, e.name...)
 		out.data = append(out.data, payload...)
 		records = append(records, r)
@@ -643,7 +627,7 @@ func writeZipOrdered(entries []zipEntry, mtime time.Time) ([]byte, error) {
 		out.u32(zipCentralHeaderSignature)
 		out.u16(zipVersionZip64, zipVersionNeeded, r.flags, r.method, dosTime, dosDate)
 		out.u32(r.crc, r.compressed, r.size)
-		out.u16(uint16(len(r.name)), 0, 0, 0, 0) // The name, then no extra field, comment, disk number or internal attributes.
+		out.u16(uint16(len(r.name)), 0, 0, 0, 0) //nolint:gosec // The length was checked above to fit. The name, then no extra field, comment, disk number or internal attributes.
 		out.u32(0, r.offset)                     // No external attributes, and the offset of the local header.
 		out.data = append(out.data, r.name...)
 	}
@@ -674,8 +658,8 @@ func dosDateTime(t time.Time) (uint16, uint16) {
 	if year > 2107 {
 		year = 2107
 	}
-	dosTime := uint16(t.Hour()<<11 | t.Minute()<<5 | t.Second()/2)
-	dosDate := uint16((year-1980)<<9 | int(t.Month())<<5 | t.Day())
+	dosTime := uint16(t.Hour()<<11 | t.Minute()<<5 | t.Second()/2)  //nolint:gosec // An hour, a minute and half a second fit into 16 bits.
+	dosDate := uint16((year-1980)<<9 | int(t.Month())<<5 | t.Day()) //nolint:gosec // The year was bounded above, so the date fits into 16 bits.
 	return dosTime, dosDate
 }
 

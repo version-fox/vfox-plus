@@ -611,7 +611,7 @@ func restoresInARehearsalAlone(t *testing.T, step usedAction) {
 				"it to cacheOff with the input that stops it", step.uses)
 		}
 		for name, want := range inputs {
-			if got := input(step.with, name); got != want && !(want == "false" && got == onlyInARehearsal) {
+			if got := input(step.with, name); got != want && (want != "false" || got != onlyInARehearsal) {
 				t.Errorf("the job build of release.yml gives %s %s %q: a release would restore from the Actions cache", action, name, got)
 			}
 		}

@@ -46,7 +46,7 @@ func signedFixture(t *testing.T, cfg MsixConfig) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := io.Copy(entry, source); err != nil {
+		if _, err := io.Copy(entry, source); err != nil { //nolint:gosec // The package that the test has just built.
 			t.Fatal(err)
 		}
 		if err := source.Close(); err != nil {

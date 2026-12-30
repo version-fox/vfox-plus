@@ -27,7 +27,7 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 )
 
-const usage = "Usage: e2e-run <fake|real|python|plugins|tray|tray-gnome> <application command...>"
+const usage = "usage: e2e-run <fake|real|python|plugins|tray|tray-gnome> <application command...>"
 
 // IsValidScenario reports whether s names a known end-to-end scenario.
 func IsValidScenario(s string) bool {
@@ -42,7 +42,7 @@ func IsValidScenario(s string) bool {
 // ValidateScenario returns an error unless s is a known scenario.
 func ValidateScenario(s string) error {
 	if !IsValidScenario(s) {
-		return fmt.Errorf("Unknown scenario: %s", s)
+		return fmt.Errorf("unknown scenario: %s", s)
 	}
 	return nil
 }

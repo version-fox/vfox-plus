@@ -177,7 +177,7 @@ func newServer(t *testing.T, mode serverMode) *server {
 				`<form method="post" action="/auth/connect/abc"><button type="submit">Pair this browser</button></form></body>`)
 			return
 		}
-		http.SetCookie(w, &http.Cookie{Name: "session", Value: "paired", Path: "/"})
+		http.SetCookie(w, &http.Cookie{Name: "session", Value: "paired", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		if paired {
 			// A gateway that is paired with no application takes the browser to its own page.
 			http.Redirect(w, r, "/", http.StatusSeeOther)
@@ -271,7 +271,7 @@ func (s *server) seen(t *testing.T, want ...string) []string {
 		s.mu.Lock()
 		notes := make([]string, len(s.notes))
 		for i, note := range s.notes {
-			notes[i], _ = unescape(note)
+			notes[i] = unescape(note)
 		}
 		s.mu.Unlock()
 		missing := false
@@ -287,8 +287,8 @@ func (s *server) seen(t *testing.T, want ...string) []string {
 	}
 }
 
-func unescape(note string) (string, error) {
-	return strings.NewReplacer("%3D", "=", "%3A", ":", "%2F", "/").Replace(note), nil
+func unescape(note string) string {
+	return strings.NewReplacer("%3D", "=", "%3A", ":", "%2F", "/").Replace(note)
 }
 
 // needChrome is the browser of the tests, or the end of the test (chrometest.Require).

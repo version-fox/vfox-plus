@@ -366,7 +366,7 @@ func Run(args []string) error {
 	checkRestore := flags.Bool("check-restore", false, "start the paired app again, which has to be paired still, back it up, clear its data and restore the backup, and fail unless the app then asks to pair again (needs --pair-link-file)")
 	mobileNetwork := flags.Bool("mobile-network", false, "keep the device to its mobile network for the paired session, where it reaches the computer of the link without its WiFi (needs --pair-link-file); a device that adb reaches over the network keeps its WiFi")
 	checkInput := flags.Bool("check-input-type", false, "read what the field of the pairing link asks of the keyboard, and fail unless it is the keyboard of addresses, with no capitalization and no corrections (needs --pair-link-file)")
-	checkLiveScan := flags.String("check-live-scan", "", "pair the phone with the code that its camera reads: the file that the emulator reads as its back camera (-camera-back imagefile:FILE, with a picture in it when the emulator starts) is given the pairing code of the computer, and the app has to read it, fill in the link and ask to trust the computer (needs --pair-link-file and --loopback-link-file, which make the codes)")
+	checkLiveScan := flags.String("check-live-scan", "", "pair the phone with the code that its camera reads: the file that the emulator reads as its back camera (-camera-back imagefile:FILE, with a picture in it when the emulator starts) is given the pairing code of the computer, and the app has to read it, fill in the link and ask to trust the computer, after it has read a code that is light on dark from a photo that it takes (needs --pair-link-file and --loopback-link-file, which make the codes)")
 	checkPlan := flags.Bool("check-plan", false, "pick a plugin in the registry, preview the plan, apply it, wait for its tasks to end and undo it, and fail unless each step shows what it should (needs --pair-link-file)")
 	checkPalette := flags.Bool("check-palette", false, "open the command palette with Ctrl+K, type \"install java 21\" and fail unless it offers \"Install java@21 by name\", then do the same in Chinese for the plan (needs --pair-link-file)")
 	aapt2 := flags.String("aapt2", "", "the aapt2 of the build tools (default: the newest in ANDROID_HOME, or the one on the PATH)")
@@ -722,6 +722,10 @@ func (s *session) paired(c config, pkg, activity string, links *pairingLinks) (e
 		}
 	} else {
 		scanned := s.guarded("live scan", func() (err error) {
+			// The reading of a photo comes first: the pairing by the live reading leaves the page of the pairing.
+			if err := s.checkPhotoRead(c, pkg, links); err != nil {
+				return err
+			}
 			match, err = s.pairByScan(c, pkg, links)
 			return err
 		})
@@ -1318,8 +1322,8 @@ func (s *session) tapWhen(pattern *regexp.Regexp, timeout time.Duration, what st
 // tapOnPage is tapWhen on a page of the app that has paired. When the app loses its connection, which it does for a
 // moment on a slow emulator, a strip above the page says so and moves what is under it: a tap that is aimed at a screen
 // with the strip lands elsewhere once the strip has gone, so the tool waits for a screen without it.
-func (s *session) tapOnPage(pattern *regexp.Regexp, timeout time.Duration, what string) (screen, error) {
-	return s.tapWhere(pattern, timeout, what, func(shot screen) bool { return !hasStrip(shot) })
+func (s *session) tapOnPage(pattern *regexp.Regexp, what string) (screen, error) {
+	return s.tapWhere(pattern, tabTimeout, what, func(shot screen) bool { return !hasStrip(shot) })
 }
 
 // tapWhere is tapWhen on the screens that ready accepts.

@@ -111,7 +111,7 @@ func main() {
 	// it starts, so that it starts as they say.
 	workspace.Settings.Load()
 	web := pair.NewHost(workspace, withReleaseCheck(pair.HostOptions{SettingsDir: settingsDir, Quit: mygo.App.Quit, Version: ui.Version}, environment))
-	application, err := ui.New(ui.Options{Workspace: workspace, Environment: environment, Web: web, SSHAuth: sshAuth})
+	application, err := ui.New(ui.Options{Workspace: workspace, Environment: environment, Web: web, SSHAuth: sshAuth, SettingsDir: settingsDir})
 	if err != nil {
 		log.Fatal(err)
 	}

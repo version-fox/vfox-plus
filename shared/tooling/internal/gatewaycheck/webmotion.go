@@ -84,7 +84,7 @@ type spring struct {
 
 // slides is a part that comes in from a side by the 40 px of a step (vtFromEnd, vtFromStart): its left goes from where it is to
 // where it rests, down where it comes from the end and up where it comes from the start.
-func slides(what, selector string, direction float64) spring {
+func slides(what, selector string, direction float64) spring { //nolint:unparam // As fades and folds, which take the element that they look at.
 	return spring{what: what, selector: selector, measure: chrome.Left, tolerance: 0.5, direction: direction, far: 20, between: 3, past: 4}
 }
 
@@ -104,7 +104,7 @@ func (s spring) seen(recording chrome.Recording) (string, error) {
 	series := recording.Of(s.selector, s.measure)
 	way := series.Way(s.tolerance)
 	if err := way.Eased(s.far, s.between, s.past); err != nil {
-		return "", fmt.Errorf("%s: %v (in %d frames it went %.1f)", s.what, err, len(series), series.Trace(s.tolerance))
+		return "", fmt.Errorf("%s: %w (in %d frames it went %.1f)", s.what, err, len(series), series.Trace(s.tolerance))
 	}
 	if (way.To-way.From)*s.direction <= 0 {
 		return "", fmt.Errorf("%s: it went from %.1f to %.1f, the other way (in %d frames it went %.1f)", s.what, way.From, way.To, len(series), series.Trace(s.tolerance))
@@ -118,7 +118,7 @@ func (s spring) still(recording chrome.Recording) (string, error) {
 	series := recording.Of(s.selector, s.measure)
 	way := series.Way(s.tolerance)
 	if err := way.Jumped(); err != nil {
-		return "", fmt.Errorf("%s, where the browser asks for less motion: %v (in %d frames it went %.1f)", s.what, err, len(series), series.Trace(s.tolerance))
+		return "", fmt.Errorf("%s, where the browser asks for less motion: %w (in %d frames it went %.1f)", s.what, err, len(series), series.Trace(s.tolerance))
 	}
 	return fmt.Sprintf("%s, where the browser asks for less motion: %.1f to %.1f, seen on its way in %d of %d frames", s.what, way.From, way.To, way.Between, way.Frames), nil
 }
@@ -348,7 +348,7 @@ func (w *webCheck) groupMotion(tab context.Context, language string) error {
 		return err
 	}
 	p := w.pages(tab)
-	en := func(key string, holes ...string) string { return say(language, key, holes...) }
+	en := func(key string) string { return say(language, key) }
 	closed := `!document.getElementById("sheet").classList.contains("open")`
 	if all, text, err := p.groups(); err != nil {
 		return err

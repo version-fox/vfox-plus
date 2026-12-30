@@ -96,6 +96,25 @@ jobs:
         # The scripts of shared/scripts, which the workflows and the sandbox run: a warning or an error of ShellCheck, such as a cd whose
         # failure nothing looks at, or a pipe whose reader ends before its writer under pipefail, fails the step.
         run: shellcheck -S warning shared/scripts/*.sh
+      - name: Install golangci-lint
+        # The one of the job lint of mygo.yml: the version and the checksum of mygo/versions.env.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          grep -hE '^GOLANGCI_LINT_[A-Z0-9_]+=' mygo/versions.env > "$RUNNER_TEMP/golangci-lint.env"
+          . "$RUNNER_TEMP/golangci-lint.env"
+          archive="golangci-lint-$GOLANGCI_LINT_VERSION-linux-amd64"
+          gh release download "v$GOLANGCI_LINT_VERSION" --repo golangci/golangci-lint --pattern "$archive.tar.gz" --dir "$RUNNER_TEMP"
+          echo "$GOLANGCI_LINT_SHA256  $RUNNER_TEMP/$archive.tar.gz" | sha256sum --check --strict -
+          tar -xzf "$RUNNER_TEMP/$archive.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$archive" >> "$GITHUB_PATH"
+      - name: Lint vfxtool
+        working-directory: shared/tooling
+        # For Linux and for Windows: `vfxtool sign-msix` has files that only the second one builds.
+        run: |
+          golangci-lint fmt --diff
+          golangci-lint run
+          GOOS=windows CGO_ENABLED=0 golangci-lint run
       - name: Vet and test vfxtool
         # The runner has Chrome, which the tests of the pictures, of the heap and of the awake and motion checks of the web pages drive: they
         # are the only proof that those checks fail on a page that is broken, so a runner that has lost its Chrome fails them, where the

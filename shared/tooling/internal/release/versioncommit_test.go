@@ -159,7 +159,7 @@ func TestCheckVersionCommit(t *testing.T) {
 				other := repo.git("commit-tree", "-m", "another commit", repo.git("rev-parse", released+"^{tree}"))
 				return repo.git("commit-tree", "-m", "Release v1.0.0", "-p", released, "-p", other, repo.git("rev-parse", commit+"^{tree}"))
 			}},
-		{name: "a version that is not one", version: "1.0", wantErr: "Not a version",
+		{name: "a version that is not one", version: "1.0", wantErr: "not a version",
 			make: func(t *testing.T, repo testRepo, _ string) string {
 				return commitVersion(t, repo, "1.0.0", "2026-11-15")
 			}},

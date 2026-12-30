@@ -385,7 +385,10 @@ out again in each frame in which it moves: a pose is a transform, which the soft
 paints point by point over all that it moves, so that the frames in which a page came in cost
 three times as much with one. The rows of the details of a plugin and of the notices are as
 wide as the page, and are moved so too (`pages.Arrival.Wide`). Other rows, tiles and the parts of
-a message are small, and are posed either way. The window is told
+a message are small, and are posed either way. What slides moves by whole device pixels
+(`kit.Env.Whole`): between pixels a desktop of Linux rasterizes each glyph once for each of
+four positions ([egoist/mygo#4943](https://github.com/egoist/mygo/issues/4943)), which the
+frames of the motion pay for in allocations and the window in glyphs that it keeps. The window is told
 how much to move too (`ui.Context.SetMotion`: as the desktop asks, fully or less), so that
 what mygo animates itself, as the springs, the poses, the scrolls and the routers, follows
 the setting like the rest. A dialog grows from the control that opened it and goes back into

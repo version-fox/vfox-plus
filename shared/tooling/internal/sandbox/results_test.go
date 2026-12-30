@@ -90,7 +90,7 @@ func (f *fakeDocker) install(t *testing.T) {
 // stuckResults makes a directory of results that the user of the host cannot delete,
 // as the stage of a package that a task wrote under rootless Docker: a directory
 // without write permission, with a file in it.
-func stuckResults(t *testing.T, dir string) string {
+func stuckResults(t *testing.T, dir string) {
 	t.Helper()
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("only a user who is not root is refused")
@@ -110,7 +110,6 @@ func stuckResults(t *testing.T, dir string) string {
 	if err := os.RemoveAll(dir); err == nil {
 		t.Fatal("the host user can delete what the test made undeletable")
 	}
-	return stage
 }
 
 // root is what root in a container does to the directory that it is given.
@@ -119,7 +118,7 @@ func root(t *testing.T, mount, target string) {
 	path := filepath.Join(mount, strings.TrimPrefix(target, "/parent/"))
 	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			_ = os.Chmod(p, 0o755)
+			_ = os.Chmod(p, 0o755) //nolint:gosec // a temporary directory of the test
 		}
 		return nil
 	})

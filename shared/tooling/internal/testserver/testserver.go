@@ -313,7 +313,7 @@ func Start(pluginFile string) (baseURL string, stop func(), err error) {
 		return "", nil, err
 	}
 	server.listener = listener
-	server.server = &http.Server{Handler: mux}
+	server.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = server.server.Serve(listener) }()
 	return server.baseURL(), func() { _ = server.server.Close() }, nil
 }

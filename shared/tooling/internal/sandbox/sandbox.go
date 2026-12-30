@@ -175,7 +175,7 @@ func Run(args []string) error {
 		if err := s.ensureImage(); err != nil {
 			return err
 		}
-		return s.package_()
+		return s.buildPackage()
 	case "all":
 		if err := s.ensureImage(); err != nil {
 			return err
@@ -312,7 +312,7 @@ func sourceEpoch(repo string) string {
 	if epoch := strings.TrimSpace(os.Getenv("SOURCE_DATE_EPOCH")); epoch != "" {
 		return epoch
 	}
-	if out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%ct").Output(); err == nil {
+	if out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%ct").Output(); err == nil { //nolint:gosec // git is given the repository of the developer as an argument, without a shell
 		if epoch := strings.TrimSpace(string(out)); epoch != "" {
 			return epoch
 		}
@@ -719,7 +719,7 @@ func (s *session) census(group string) error {
 	return s.runTask("none", runtask.CensusTask(group), nil)
 }
 
-func (s *session) package_() error {
+func (s *session) buildPackage() error {
 	if err := s.runTask("bridge", "deps", nil); err != nil {
 		return err
 	}

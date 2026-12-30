@@ -87,7 +87,7 @@ func Dial(ctx context.Context, path string) (*Client, error) {
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("connect to the application at %s: %w (the last attempt: %v)", path, ctx.Err(), err)
+			return nil, fmt.Errorf("connect to the application at %s: %w (the last attempt: %w)", path, ctx.Err(), err)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}

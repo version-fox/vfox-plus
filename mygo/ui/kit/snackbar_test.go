@@ -166,9 +166,9 @@ func TestASnackbarThatHasToBeSeenIsNotPushedOut(t *testing.T) {
 // snackNames are the names that assistive technology reads of the snack bars of the window.
 func snackNames(h *tested) []string {
 	var names []string
-	for _, node := range h.tester.Access().Nodes {
+	for _, node := range h.tester.AccessAll() {
 		if node.Role == ui.RoleStatus {
-			names = append(names, node.Label)
+			names = append(names, node.Name)
 		}
 	}
 	return names

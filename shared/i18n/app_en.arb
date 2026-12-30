@@ -4640,7 +4640,7 @@
   "@phonePairPickFailed": {
     "description": "Phone app: says that no picture could be chosen from the gallery."
   },
-  "phonePairNotPicture": "That file is not a PNG or JPEG picture.",
+  "phonePairNotPicture": "The phone cannot read that picture.",
   "@phonePairNotPicture": {
     "description": "Phone app: says that the chosen file is not a picture that the app reads."
   },

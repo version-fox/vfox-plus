@@ -53,7 +53,7 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 	version := req.Input
 	if manual {
 		if req.Ref != mainRef {
-			return "", fmt.Errorf("Run the release from main, not from %s", req.RefName)
+			return "", fmt.Errorf("run the release from main, not from %s", req.RefName)
 		}
 	} else {
 		version = strings.TrimPrefix(req.RefName, "v")
@@ -66,7 +66,7 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 	}
 	if !manual {
 		if err := checkFiles(version, repo.ReadFile); err != nil {
-			return "", fmt.Errorf("The commit of v%s must say %s in %s, %s, %s and the metainfo: %w",
+			return "", fmt.Errorf("the commit of v%s must say %s in %s, %s, %s and the metainfo: %w",
 				version, version, VersionFile, AppFile, PhoneConfigFile, err)
 		}
 		return version, nil
@@ -76,7 +76,7 @@ func CheckVersion(req Request, repo Repository) (string, error) {
 		return "", err
 	}
 	if exists {
-		return "", fmt.Errorf("Tag v%s exists already", version)
+		return "", fmt.Errorf("tag v%s exists already", version)
 	}
 	tags, err := repo.Tags()
 	if err != nil {

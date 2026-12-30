@@ -32,9 +32,26 @@ import (
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/trayhost"
 )
 
-// trayItemID is the ID of the icon: the ID of the application, by which a desktop keeps the
-// settings it has for the icon, and which therefore stays the same from one appearance to the next.
-const trayItemID = "dev.vfox.VfoxPlus"
+// trayToolTip is what the icon says it is.
+const trayToolTip = "vfox+ is running in the background"
+
+// trayMenu is the menu of the icon, in English, which the scenario chooses by position and
+// checks by label. The empty one is the separator.
+var trayMenu = []string{"Open vfox+", "", "Quit vfox+"}
+
+// The positions of the entries that the scenario chooses.
+const (
+	menuOpen = 0
+	menuQuit = 2
+)
+
+// trayItemIDSuffix ends the ID of the icon, which mygo makes of the name of the program and the ID of
+// the application. A desktop keeps the settings it has for the icon by that ID, which therefore stays
+// the same from one appearance to the next.
+const trayItemIDSuffix = "-dev.vfox.VfoxPlus"
+
+// trayItemPrefix begins the name that an icon has on the session bus.
+const trayItemPrefix = "org.kde.StatusNotifierItem-"
 
 // runTray runs the application on a desktop that has a tray: the stand-in for the host of the tray
 // icons (package trayhost) owns the name of the watcher on the session bus before the application
@@ -89,7 +106,6 @@ func linuxLightweightDesktop(host *trayhost.Host) lightweightDesktop {
 			return func() {
 				chooseInMenu(s, item, menuOpen)
 				waitForTheWindow(s)
-				waitPassive(s, item)
 				waitGone(s, item)
 				s.Check(host.Registered() == 0, "the icon goes when the window comes back")
 			}
@@ -117,23 +133,17 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 
 	s.Check(host.Registered() == 1, "one icon is in the tray")
 	// The item is a menu, so a click on the icon shows the menu, which is how the user gets to the
-	// window. A desktop that activates the icon all the same brings the window back.
+	// window. It refuses Activate, so that a desktop which would call it opens the menu at once.
 	// A failure says what the item answered: a call that the application did not answer is not the same as one it refused.
-	if err := first.Activate(); err != nil {
-		s.Fail("Check failed: Activate brings the window back: the item answered %v", err)
+	if err := first.Activate(); !errors.Is(err, trayhost.ErrNoActivation) {
+		s.Fail("Check failed: the icon takes no activation, so that a click shows the menu: it answered %v", err)
 	}
-	waitForTheWindow(s)
-	s.Step("activated: the window is back")
-	waitPassive(s, first)
-	closeTheWindow(s)
-	first = nextIcon(s, host)
-	checkIcon(s, first)
+	s.Check(strings.HasPrefix(first.Service, trayItemPrefix), "the icon has a name of an item on the bus: "+first.Service)
 
 	s.Check(!s.HasWindow(), "the window is closed")
 	s.Step("choose Open vfox+")
 	chooseInMenu(s, first, menuOpen)
 	waitForTheWindow(s)
-	waitPassive(s, first)
 	waitGone(s, first)
 	s.Check(host.Registered() == 0, "the icon goes when the window comes back")
 
@@ -157,8 +167,8 @@ func trayScenario(s *appsession.Session, host *trayhost.Host) {
 	s.Check(!s.HasWindow() && s.Alive(), "the application is as it was")
 
 	s.Step("choose Quit vfox+")
-	chooseQuitInMenu(s, third)
-	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
+	chooseInMenu(s, third, menuQuit) // answered before the application acts on it (issue #289)
+	s.ClickButtonThatEnds("Quit")    // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
 	waitGone(s, third)
@@ -171,9 +181,12 @@ func lateHostScenario(s *appsession.Session) {
 	s.WaitForText("In use")
 	s.Step("close the window, with no host of the tray icons on the bus")
 	closeTheWindow(s)
-	s.WaitFor("the application to say that its icon waits for a host", trayWait, func() bool {
-		return strings.Contains(s.LogText(), "the icon waits for a host of the tray icons")
-	})
+	bus, err := dbus.ConnectSessionBus()
+	if err != nil {
+		s.Fail("%v", err)
+	}
+	defer func() { _ = bus.Close() }()
+	s.WaitFor("the icon to be on the bus, waiting for a host", trayWait, func() bool { return hasItemName(s, bus) })
 	s.Check(s.Alive(), "the application runs on while its icon waits for a host")
 
 	s.Step("the host of the tray icons comes up")
@@ -187,14 +200,13 @@ func lateHostScenario(s *appsession.Session) {
 	s.Step("choose Open vfox+")
 	chooseInMenu(s, item, menuOpen)
 	waitForTheWindow(s)
-	waitPassive(s, item)
 	waitGone(s, item)
 
 	s.Step("close the window again, and quit from the menu")
 	closeTheWindow(s)
 	second := nextIcon(s, host)
 	checkIcon(s, second)
-	chooseQuitInMenu(s, second)
+	chooseInMenu(s, second, menuQuit)
 	s.ClickButtonThatEnds("Quit") // the question of the quit button, which the tray asks too: the application ends as it is confirmed
 	s.Check(s.WaitExit(trayWait), "the application ends")
 	s.Check(s.ExitError() == nil, fmt.Sprintf("it ends with the code 0 (%v)", s.ExitError()))
@@ -242,20 +254,6 @@ func chooseInMenu(s *appsession.Session, item *trayhost.Item, index int) {
 	}
 }
 
-// chooseQuitInMenu chooses Quit vfox+. The application ends as it takes the choice, so the bus may
-// say that the application went away before it answered: that is the end the scenario waits for, and
-// the scenario checks that the application ended (WaitExit), so the answer is not needed.
-func chooseQuitInMenu(s *appsession.Session, item *trayhost.Item) {
-	entries, err := pickInMenu(item, menuQuit)
-	var failure dbus.Error
-	if errors.As(err, &failure) && failure.Name == "org.freedesktop.DBus.Error.NoReply" {
-		return
-	}
-	if err != nil {
-		s.Fail("Check failed: %s is chosen in the menu: %v; the menu answered %+v", trayMenu[menuQuit], err, entries)
-	}
-}
-
 // pickInMenu chooses the entry at index once the menu offers it, and returns what the menu answered.
 func pickInMenu(item *trayhost.Item, index int) ([]trayhost.Entry, error) {
 	label := trayMenu[index]
@@ -278,6 +276,15 @@ func pickInMenu(item *trayhost.Item, index int) ([]trayhost.Entry, error) {
 	return entries, err
 }
 
+// hasItemName says whether an application has an icon on the bus, whether a host has taken it or not.
+func hasItemName(s *appsession.Session, bus *dbus.Conn) bool {
+	var names []string
+	if err := bus.BusObject().Call("org.freedesktop.DBus.ListNames", 0).Store(&names); err != nil {
+		s.Fail("%v", err)
+	}
+	return slices.ContainsFunc(names, func(name string) bool { return strings.HasPrefix(name, trayItemPrefix) })
+}
+
 // nextIcon waits for the application to register its icon with the host.
 func nextIcon(s *appsession.Session, host *trayhost.Host) *trayhost.Item {
 	ctx, cancel := context.WithTimeout(context.Background(), trayWait)
@@ -287,15 +294,6 @@ func nextIcon(s *appsession.Session, host *trayhost.Host) *trayhost.Item {
 		s.Fail("%v\nThe application wrote:\n%s", err, s.LogText())
 	}
 	return item
-}
-
-// waitPassive waits for the icon to be taken away.
-func waitPassive(s *appsession.Session, item *trayhost.Item) {
-	ctx, cancel := context.WithTimeout(context.Background(), trayWait)
-	defer cancel()
-	if err := item.WaitPassive(ctx); err != nil {
-		s.Fail("%v", err)
-	}
 }
 
 // waitGone waits for the application to take the item off the bus, which it does with the icon.
@@ -313,19 +311,20 @@ func checkIcon(s *appsession.Session, item *trayhost.Item) trayhost.Properties {
 	if err != nil {
 		s.Fail("%v", err)
 	}
-	s.Check(properties.ID == trayItemID, fmt.Sprintf("the icon has the ID of the application: %q", properties.ID))
+	s.Check(strings.HasSuffix(properties.ID, trayItemIDSuffix), fmt.Sprintf("the icon has the ID of the application: %q", properties.ID))
 	s.Check(properties.Title == trayToolTip, fmt.Sprintf("the icon says what it is: %q", properties.Title))
 	s.Check(properties.Status == "Active" && properties.Category == "ApplicationStatus", fmt.Sprintf("the icon is active: %+v", properties))
-	s.Check(properties.Menu != "", "the icon has a menu")
+	s.Check(properties.Menu != "" && properties.ItemIsMenu, "the icon is its menu")
 
 	// The picture is in the item itself: the panel draws the pixels that the item has, and finds no
 	// file or name of the desktop's themes for them.
-	s.Check(properties.IconName == "" && len(properties.Pixmaps) == 1,
+	s.Check(properties.IconName == "" && len(properties.Pixmaps) > 0,
 		fmt.Sprintf("the picture is in the item, and no name of a theme: %q, %d pictures", properties.IconName, len(properties.Pixmaps)))
-	if len(properties.Pixmaps) == 1 {
-		picture := properties.Pixmaps[0]
+	// The item has the picture at the sizes that panels draw, the largest being the one of the application.
+	if len(properties.Pixmaps) > 0 {
+		picture := properties.Pixmaps[len(properties.Pixmaps)-1]
 		s.Check(picture.Width == 32 && picture.Height == 32 && len(picture.Pixels) == 4*32*32,
-			fmt.Sprintf("the picture is 32 by 32 pixels, not %d by %d with %d bytes", picture.Width, picture.Height, len(picture.Pixels)))
+			fmt.Sprintf("the largest picture is 32 by 32 pixels, not %d by %d with %d bytes", picture.Width, picture.Height, len(picture.Pixels)))
 		if len(picture.Pixels) == 4*32*32 {
 			// Each pixel is alpha, then red, green and blue: the fox is opaque at the middle, and the corner is clear.
 			middle := 4 * (16*32 + 16)

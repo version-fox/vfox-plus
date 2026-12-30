@@ -39,15 +39,31 @@ type Part struct {
 // what they do with an offset (docs/en/dev/design-system.md#motion).
 func MoveBy(k Ctx, el ui.Element, x, y *ui.Animated) ui.Element {
 	if !k.Env.Software.Peek() {
-		return el.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+		return PoseBy(k, el, x, y)
 	}
 	if x != nil {
-		el.Style(s.Left(x.Get))
+		el.Style(s.Left(k.Env.whole(x)))
 	}
 	if y != nil {
-		el.Style(s.Top(y.Get))
+		el.Style(s.Top(k.Env.whole(y)))
 	}
 	return el
+}
+
+// PoseBy moves el by x and y, in dp, as a pose, which costs no layout and on whole device pixels (Env.Whole); x or y is nil for
+// an element that does not move that way. It is for what is small; MoveBy is for what is large.
+func PoseBy(k Ctx, el ui.Element, x, y *ui.Animated) ui.Element {
+	across, down := k.Env.whole(x), k.Env.whole(y)
+	return el.Style(ui.LivePose(func() s.Transform {
+		var pose s.Transform
+		if across != nil {
+			pose.X = across()
+		}
+		if down != nil {
+			pose.Y = down()
+		}
+		return pose
+	}))
 }
 
 // Pose gives el what the parts do to it, together: their translations and turns add, their scales and their opacities

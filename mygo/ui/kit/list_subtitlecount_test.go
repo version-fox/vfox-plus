@@ -230,7 +230,7 @@ func TestTheSubtitleOfAnItemThatSaysACountIsTheTextThatAPlainSubtitleIs(t *testi
 				if got := counted.read(); !slices.Equal(got, []string{"frontend", say(n)}) {
 					t.Errorf("%s: assistive technology reads the texts %q, want those of the title and of the subtitle", name, got)
 				}
-				if got, want := counted.tester.AccessAll(), plain.tester.AccessAll(); !reflect.DeepEqual(got, want) {
+				if got, want := readOf(counted.tester), readOf(plain.tester); !reflect.DeepEqual(got, want) {
 					t.Errorf("%s: assistive technology reads %+v, and of the plain subtitle %+v", name, got, want)
 				}
 				if !told(counted.tester, say(n)) {
@@ -847,7 +847,7 @@ func TestASubtitleThatSaysNoNumberIsThePlainSubtitleOfTheItemAndGoesBackToTheCou
 	if got, want := w.census(), plain.census(); !slices.Equal(got, want) {
 		t.Fatalf("for none the census reads %q, and of the plain subtitle %q", got, want)
 	}
-	if got, want := w.tester.AccessAll(), plain.tester.AccessAll(); !reflect.DeepEqual(got, want) {
+	if got, want := readOf(w.tester), readOf(plain.tester); !reflect.DeepEqual(got, want) {
 		t.Fatalf("for none assistive technology reads %+v, and of the plain subtitle %+v", got, want)
 	}
 	if got := w.subtitle(t).Counted; got != "" {

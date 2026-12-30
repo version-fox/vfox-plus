@@ -89,7 +89,7 @@ const codeBase = 100
 // parseRelease reads a version that a release may have: major.minor.patch, whose versionCode is its own. It says why
 // another text is not one.
 func parseRelease(version string) ([3]int, error) {
-	notVersion := fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+	notVersion := fmt.Errorf("not a version (major.minor.patch, without v): %s", version)
 	if !versionPattern.MatchString(version) {
 		return [3]int{}, notVersion
 	}
@@ -98,7 +98,7 @@ func parseRelease(version string) ([3]int, error) {
 		return [3]int{}, notVersion // A number that no integer holds.
 	}
 	if nums[1] >= codeBase || nums[2] >= codeBase {
-		return [3]int{}, fmt.Errorf("The minor and the patch number of %s must be below %d: the versionCode of the phone app is "+
+		return [3]int{}, fmt.Errorf("the minor and the patch number of %s must be below %d: the versionCode of the phone app is "+
 			"major × 10000 + minor × 100 + patch, so a larger one has the code of another version", version, codeBase)
 	}
 	return nums, nil

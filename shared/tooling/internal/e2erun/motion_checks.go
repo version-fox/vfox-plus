@@ -96,7 +96,7 @@ func (c awakeChecks) onAnApplicationThatHasInstalled() {
 	c.awakeOnTouch(mapPicture, pictures...)
 
 	c.w.Report("the rows of the toolchain ask for frames as the pointer comes to them, and for none at rest")
-	c.rowsAreAwakeOnTouch("the toolchain", c.w.Open(appsession.Toolchain))
+	c.rowsAreAwakeOnTouch(c.w.Open(appsession.Toolchain))
 
 	c.w.Report("with the motion set to Reduced nothing moves")
 	c.w.Reduce()
@@ -181,7 +181,7 @@ func between(readings []reading, i int, from, to time.Duration) int {
 	if first < 0 || last < first {
 		return 0
 	}
-	return readings[last].counts[i] - readings[first].counts[i]
+	return readings[last].counts[i] - readings[first].counts[i] //nolint:gosec // Both are indexes of readings: the guard above saw to it.
 }
 
 // firstAsked is when the window first asked for a frame in the readings that probed it, and whether it did.
@@ -446,7 +446,8 @@ func (c awakeChecks) plugins() []automation.Node {
 
 // rowsAreAwakeOnTouch has the rows of a list, which have no count of frames, ask for none at rest and for some as the pointer comes to
 // them: the window says whether it asks for a frame. The page was shown at the mark.
-func (c awakeChecks) rowsAreAwakeOnTouch(page string, mark time.Time) {
+func (c awakeChecks) rowsAreAwakeOnTouch(mark time.Time) {
+	const page = "the toolchain"
 	// The pointer that the pictures left where it was is over whatever the page has there, a row of it too, which is lit as the page comes
 	// in: it is taken to a place that nothing covers, and the rows that come in settle within the entrance of the page.
 	away := c.awayFrom()

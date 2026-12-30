@@ -19,6 +19,7 @@
 package build
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -28,7 +29,9 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/prepare"
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/winres"
 )
 
 // config holds the parsed command line.
@@ -48,7 +51,8 @@ type config struct {
 // the application through for the end-to-end scenarios, the memory measurement and
 // the screenshots (MYGO_AUTOMATION names its socket); release builds must not have
 // it. With --goos/--goarch the build cross-compiles, for example
-// --goos windows --goarch amd64 for the MSIX packaging. The application is the
+// --goos windows --goarch amd64 for the MSIX packaging. A Windows executable
+// carries the icon and the version of mygo/VERSION (package winres). The application is the
 // only main package: it takes no arguments, and serving other devices is one of its
 // settings.
 func Run(args []string) error {
@@ -86,12 +90,21 @@ func Run(args []string) error {
 		env = withEnv(env, "GOARCH="+cfg.goarch)
 	}
 	cmd.Env = env
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go build in %s: %w", root, err)
-	}
-	return nil
+	// The guard removes the Windows resources also where the build is interrupted: left in mygo/, a
+	// later build would link them, with the version that they were written for.
+	return interrupt.Guard("build", func(steps *interrupt.Cleanups) error {
+		if cfg.targetGoos() == "windows" {
+			if err := steps.Make(func() (func(), error) { return addWindowsResources(root, cfg.targetGoarch()) }); err != nil {
+				return err
+			}
+		}
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("go build in %s: %w", root, err)
+		}
+		return nil
+	})
 }
 
 // parseArgs parses [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>,
@@ -112,18 +125,46 @@ func parseArgs(args []string) (config, error) {
 	}
 	rest := fs.Args()
 	if len(rest) != 1 || rest[0] == "" {
-		return config{}, errors.New("Usage: build [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>")
+		return config{}, errors.New("usage: build [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>")
 	}
 	cfg.output = rest[0]
 	return cfg, nil
 }
 
-// targetGoos returns the effective GOOS: the --goos flag or the host.
+// targetGoos returns the effective GOOS: the --goos flag, GOOS or the host.
 func (c config) targetGoos() string {
-	if c.goos != "" {
-		return c.goos
+	return cmp.Or(c.goos, os.Getenv("GOOS"), runtime.GOOS)
+}
+
+// targetGoarch returns the effective GOARCH: the --goarch flag, GOARCH or the host.
+func (c config) targetGoarch() string {
+	return cmp.Or(c.goarch, os.Getenv("GOARCH"), runtime.GOARCH)
+}
+
+// addWindowsResources writes the icon and the version information of the executable into the
+// main package of the module in root, where go build links them from, and returns what removes
+// them: no generated file is kept (git ignores *.syso all the same).
+func addWindowsResources(root, goarch string) (remove func(), err error) {
+	version, err := os.ReadFile(filepath.Join(root, "VERSION"))
+	if err != nil {
+		return nil, fmt.Errorf("the version of the Windows resources: %w", err)
 	}
-	return runtime.GOOS
+	const company = "Han Li and contributors"
+	syso, err := winres.Syso(goarch, winres.Info{
+		Name:       "vfox+",
+		Version:    strings.TrimSpace(string(version)),
+		Company:    company,
+		Copyright:  "Copyright 2026 " + company,
+		Executable: "vfox-plus.exe",
+	})
+	if err != nil {
+		return nil, err
+	}
+	path := filepath.Join(root, "resources_windows_"+goarch+".syso")
+	if err := os.WriteFile(path, syso, 0o644); err != nil { //nolint:gosec // G306: a file of the source tree, as readable as the others.
+		return nil, fmt.Errorf("write the Windows resources: %w", err)
+	}
+	return func() { _ = os.Remove(path) }, nil
 }
 
 // ldflags returns the -ldflags value. On Windows the application is a program of
@@ -153,7 +194,7 @@ func (c config) tags() string {
 // not to the module, mirroring build.sh.
 func resolveOutput(output string) (string, error) {
 	if output == "" {
-		return "", errors.New("Usage: build [--e2e] <output>")
+		return "", errors.New("usage: build [--e2e] <output>")
 	}
 	dir := filepath.Dir(output)
 	if dir != "" && dir != "." {

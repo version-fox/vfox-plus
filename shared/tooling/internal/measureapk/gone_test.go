@@ -372,7 +372,7 @@ func TestGuardedTakesTheAbortOfTheWaitsAndNothingElse(t *testing.T) {
 		t.Errorf("guarded = %v for a check that passed", err)
 	}
 	failure := errors.New("the plan failed")
-	if err := s.guarded("plan", func() error { return failure }); err != failure {
+	if err := s.guarded("plan", func() error { return failure }); !errors.Is(err, failure) {
 		t.Errorf("guarded = %v for a check that failed, want its error as it was", err)
 	}
 	defer func() {

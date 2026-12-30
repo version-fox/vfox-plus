@@ -91,7 +91,9 @@ func readZip(t *testing.T, data []byte) map[string][]byte {
 		if _, err := buf.ReadFrom(rc); err != nil {
 			t.Fatal(err)
 		}
-		rc.Close()
+		if err := rc.Close(); err != nil {
+			t.Fatal(err)
+		}
 		out[f.Name] = buf.Bytes()
 		if want := methodOf(f.Name); f.Method != want {
 			t.Errorf("%s uses method %d, want %d", f.Name, f.Method, want)
@@ -352,7 +354,7 @@ func TestRebundleAfterTheSignaturesGrewThePackages(t *testing.T) {
 			t.Fatal(err)
 		}
 		// A signature makes the package larger, by a different amount for each.
-		padded := append(msix, bytes.Repeat([]byte{byte(len(arch))}, 1000+100*len(arch))...)
+		padded := append(msix, bytes.Repeat([]byte{byte(len(arch))}, 1000+100*len(arch))...) //nolint:gosec // The name of an architecture is a few bytes long.
 		name := filepath.Join(directory, "vfox-plus_0.1.0_"+arch+".msix")
 		if err := os.WriteFile(name, padded, 0o644); err != nil {
 			t.Fatal(err)
@@ -396,7 +398,7 @@ func TestRebundleAfterTheSignaturesGrewThePackages(t *testing.T) {
 			t.Fatalf("%s is not in the bundle", match[1])
 		}
 		dataOffset, err := file.DataOffset()
-		if err != nil || dataOffset != offset || int64(file.UncompressedSize64) != size {
+		if err != nil || dataOffset != offset || strconv.FormatUint(file.UncompressedSize64, 10) != match[3] {
 			t.Errorf("%s: the manifest says %d+%d, the bundle has %d+%d (%v)", match[1], offset, size, dataOffset, file.UncompressedSize64, err)
 		}
 		want, err := os.ReadFile(filepath.Join(directory, match[1]))

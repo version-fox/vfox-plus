@@ -182,7 +182,7 @@ func parseColor(s string, opacity float64) color.NRGBA {
 	if err != nil || len(s) != 7 {
 		panic("appicon: colour " + s)
 	}
-	return color.NRGBA{uint8(v >> 16), uint8(v >> 8), uint8(v), uint8(math.Round(opacity * 255))}
+	return color.NRGBA{uint8(v >> 16 & 0xff), uint8(v >> 8 & 0xff), uint8(v & 0xff), uint8(math.Round(opacity * 255))}
 }
 
 // linearGradient is an image.Image of a gradient between two points in pixels, which is
@@ -239,7 +239,7 @@ func parsePath(d string) ([]command, error) {
 		n := arity[op]
 		if op == 'Z' {
 			if len(nums) > 0 {
-				return fmt.Errorf("Z with numbers")
+				return fmt.Errorf("the command Z has numbers")
 			}
 			cmds = append(cmds, command{op: 'Z'})
 			return nil

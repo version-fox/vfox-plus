@@ -76,7 +76,7 @@ func listen(t *testing.T, path string, answer handler) {
 						return
 					}
 					result, failure := answer(request.Method, request.Params)
-					response := map[string]any{"id": json.RawMessage(request.ID)}
+					response := map[string]any{"id": request.ID}
 					if failure != nil {
 						response["error"] = failure
 					} else {
@@ -228,7 +228,7 @@ func TestGoneTellsTheEndOfTheApplicationFromWhatItAnswers(t *testing.T) {
 		"the end of the file in a line":   fmt.Errorf("act: %w", io.ErrUnexpectedEOF),
 		"a reset of the connection":       fmt.Errorf("act: %w", &net.OpError{Op: "read", Net: "unix", Err: errors.New("connection reset by peer")}),
 		"a pipe that broke":               fmt.Errorf("act: %w", &net.OpError{Op: "write", Net: "unix", Err: errors.New("broken pipe")}),
-		"a reset that windows words with": fmt.Errorf("act: %w", &net.OpError{Op: "wsarecv", Net: "unix", Err: errors.New("An existing connection was forcibly closed by the remote host.")}),
+		"a reset that windows words with": fmt.Errorf("act: %w", &net.OpError{Op: "wsarecv", Net: "unix", Err: errors.New("An existing connection was forcibly closed by the remote host.")}), //nolint:revive,staticcheck // The words of Windows, as they are.
 	} {
 		if !Gone(err) {
 			t.Errorf("%s is the end of the connection", name)
@@ -262,10 +262,10 @@ func TestWaitForWindowWaitsForTheFirst(t *testing.T) {
 	calls := 0
 	client := dial(t, func(method string, _ map[string]any) (any, *Error) {
 		calls++
-		switch {
-		case calls == 1:
+		switch calls {
+		case 1:
 			return nil, &Error{Code: "no_window", Message: "the app has no window"}
-		case calls == 2:
+		case 2:
 			return map[string]any{"windows": []any{}}, nil
 		}
 		return map[string]any{"windows": []Window{{ID: 3, Title: "vfox+", Kind: "content", Focused: true, Visible: true}}}, nil

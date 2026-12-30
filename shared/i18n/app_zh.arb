@@ -920,7 +920,7 @@
   "phonePaletteKeys": "点按即可运行。键盘：↑↓ 选择，↵ 运行，Esc 关闭。",
   "phonePairPhotoFailed": "无法读取照片。",
   "phonePairPickFailed": "无法选择图片。",
-  "phonePairNotPicture": "这个文件不是 PNG 或 JPEG 图片。",
+  "phonePairNotPicture": "手机无法读取这张图片。",
   "phonePairPictureTooLarge": "图片太大，无法读取。请选择较小的图片。",
   "phonePairNoQRCode": "未找到二维码。",
   "phonePairProbing": "正在检查电脑…",

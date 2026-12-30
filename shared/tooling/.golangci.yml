@@ -1,0 +1,72 @@
+# Copyright 2026 Han Li and contributors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Lint and formatting of vfxtool, with the linters of mygo/.golangci.yml. CI fails on any finding:
+#
+#   golangci-lint fmt --diff
+#   golangci-lint run && GOOS=windows golangci-lint run
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    errcheck:
+      exclude-functions:
+        # vfxtool prints what it does: a line that cannot be written to the terminal has nobody to be told.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    gosec:
+      # What gosec warns a service about is what these tools are for: they are run by the developer and by CI, on paths and
+      # programs that they are given, and write build trees that others read. The other rules apply.
+      excludes:
+        - G204 # a program is started with arguments that are not constants
+        - G301 # a directory is made with more than 0750
+        - G302 # a file is given more than 0600
+        - G304 # a file is opened by a path that is not a constant
+        - G306 # a file is written with more than 0600
+        - G703 # a path comes from an argument or from the environment
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - disableStutteringCheck
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: error-strings
+        - name: receiver-naming
+  exclusions:
+    rules:
+      # The error that says how a command is run is the whole message that vfxtool prints, so it begins with "Usage:" as the
+      # help of a command does.
+      - linters: [staticcheck]
+        text: ST1005
+        source: '"Usage: |errors\.New\((usage|shotsUsage|webUsage|demoUsage)\)'
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/version-fox/vfox-plus

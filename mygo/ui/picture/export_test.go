@@ -17,6 +17,7 @@ package picture
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -107,7 +108,12 @@ func TimedDrawings(t testing.TB) func() []time.Duration {
 
 // AllocatedDrawings lists how many objects each frame that a picture draws allocated while it drew, in the order of the frames,
 // until the test ends. It reads the memory statistics around each frame, which stops the world: the frames are not timed.
+//
+// The collector is off meanwhile: a collection empties the pools that the toolkit and the runtime draw with, and the frame after
+// it makes their objects anew, up to 15 over what the picture makes of a frame, whenever the collection happens to come.
 func AllocatedDrawings(t testing.TB) func() []uint64 {
+	percent := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(percent) })
 	var (
 		mu     sync.Mutex
 		counts []uint64

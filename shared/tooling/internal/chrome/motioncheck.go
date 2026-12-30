@@ -220,7 +220,7 @@ func (r Recording) Idle() error {
 	if len(r) == 0 {
 		return fmt.Errorf("the page drew no frame")
 	}
-	if first, last := r[0].Active, r[len(r)-1].Active; last > first {
+	if first, last := r[0].Active, r[len(r)-1].Active; last > first { //nolint:gosec // An empty recording returned above.
 		return fmt.Errorf("the page still runs %d animations in its last frame, where it ran %d in its first", last, first)
 	}
 	return nil
@@ -269,7 +269,7 @@ func (r Recording) Ran(selector string) []string {
 func (s Series) Trace(tolerance float64) Series {
 	var trace Series
 	for i, value := range s {
-		if i == 0 || i == len(s)-1 || math.Abs(value-s[i-1]) > tolerance {
+		if i == 0 || i == len(s)-1 || math.Abs(value-s[i-1]) > tolerance { //nolint:gosec // i is above 0 here.
 			trace = append(trace, value)
 		}
 	}
@@ -317,7 +317,7 @@ func (s Series) Way(tolerance float64) Way {
 		if over >= -tolerance {
 			arrived = true
 		}
-		if !arrived && i > 0 && (value-s[i-1])*direction < -tolerance {
+		if !arrived && i > 0 && (value-s[i-1])*direction < -tolerance { //nolint:gosec // i is above 0 here.
 			way.Back++
 		}
 	}

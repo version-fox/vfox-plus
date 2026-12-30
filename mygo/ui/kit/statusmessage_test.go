@@ -567,7 +567,7 @@ func compareWithBare(t *testing.T, m stateShape, width float32) {
 	if !slices.Equal(nodes[0], nodes[1]) {
 		t.Errorf("the nodes of the message with its actions in boxes are\n%q\nand where they are bare\n%q", nodes[0], nodes[1])
 	}
-	if a, b := held.tester.AccessAll(), bare.tester.AccessAll(); !reflect.DeepEqual(a, b) {
+	if a, b := readOf(held.tester), readOf(bare.tester); !reflect.DeepEqual(a, b) {
 		t.Errorf("what assistive technology reads of the message with its actions in boxes is\n%+v\nand where they are bare\n%+v", a, b)
 	}
 	picture := held.tester.Image()
@@ -789,6 +789,12 @@ func TestTheEntranceOfAMessageAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 			for range 30 {
 				w.tester.Frame()
 			}
+		})
+		// From mygo beta.19 the toolkit notes where a pose put the text of an element, to keep it on whole pixels: once per element,
+		// the first time that it is between them, and not in each frame.
+		maps.DeleteFunc(counted, func(site string, _ int) bool {
+			return strings.Contains(site, "ui.(*engine).watches ") || strings.Contains(site, "ui.(*moveWatch).rests ") ||
+				strings.Contains(site, "ui.(*engine).mark ")
 		})
 		if try == 0 || counted.Total() < rising.Total() {
 			rising = counted

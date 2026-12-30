@@ -75,6 +75,18 @@ func TestTheApplicationOfWindowsHasNoConsole(t *testing.T) {
 	}
 }
 
+// GOOS of the environment is the target of go build, so it is the one of the flags and resources too.
+func TestTheTargetIsTheOneOfTheEnvironment(t *testing.T) {
+	t.Setenv("GOOS", "windows")
+	t.Setenv("GOARCH", "arm64")
+	if got := (config{}); got.targetGoos() != "windows" || got.targetGoarch() != "arm64" {
+		t.Errorf("target %s/%s, want windows/arm64", got.targetGoos(), got.targetGoarch())
+	}
+	if got := (config{goos: "linux", goarch: "amd64"}); got.targetGoos() != "linux" || got.targetGoarch() != "amd64" {
+		t.Errorf("target %s/%s, want the one of the flags", got.targetGoos(), got.targetGoarch())
+	}
+}
+
 func TestResolveOutput(t *testing.T) {
 	cwd, err := os.Getwd()
 	if err != nil {

@@ -86,11 +86,11 @@ func (r *Repository) DownloadArtifact(ctx context.Context, id int64) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil) //nolint:gosec // the address is the one that the API of GitHub gave
 	if err != nil {
 		return nil, err
 	}
-	response, err := r.Downloads.Do(request)
+	response, err := r.Downloads.Do(request) //nolint:gosec // the address is the one that the API of GitHub gave
 	if err != nil {
 		return nil, err
 	}

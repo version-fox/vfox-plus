@@ -52,7 +52,7 @@ var Assets = []Asset{
 // name, or when two files have the same name.
 func CheckAssets(root, version string) ([]string, error) {
 	if !versionPattern.MatchString(version) {
-		return nil, fmt.Errorf("Not a version (major.minor.patch, without v): %s", version)
+		return nil, fmt.Errorf("not a version (major.minor.patch, without v): %s", version)
 	}
 	var files []string
 	seen := map[string]string{}

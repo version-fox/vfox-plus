@@ -16,7 +16,7 @@ package fetch
 
 import (
 	"bytes"
-	"crypto/md5"
+	"crypto/md5" //nolint:gosec // The MD5 that apt may name is what is tested.
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -40,7 +40,7 @@ const testName = "pkg_1.0_amd64.deb"
 
 var testContent = func() []byte {
 	content := make([]byte, 300_000)
-	rand.New(rand.NewSource(7)).Read(content)
+	_, _ = rand.New(rand.NewSource(7)).Read(content) //nolint:gosec // Bytes that are the same in every run; it never fails.
 	return content
 }()
 
@@ -486,7 +486,7 @@ func TestRunReplacesShortFinal(t *testing.T) {
 func TestRunHashTypes(t *testing.T) {
 	f := newFixture(t)
 	m := newMirror(t, testContent)
-	sum := md5.Sum(testContent)
+	sum := md5.Sum(testContent) //nolint:gosec // The MD5 that apt may name is what is tested.
 	hash := "MD5Sum:" + hex.EncodeToString(sum[:])
 	f.assertFetched(t, f.run(t, []string{m.url()}, withHash(hash)))
 }
@@ -776,11 +776,11 @@ func TestGetterChecksumParam(t *testing.T) {
 }
 
 func TestRunUsage(t *testing.T) {
-	if err := Run([]string{"/tmp"}); err == nil || !strings.Contains(err.Error(), "Usage: fetch") {
+	if err := Run([]string{"/tmp"}); err == nil || !strings.Contains(err.Error(), "usage: fetch") {
 		t.Fatalf("err = %v", err)
 	}
 	t.Setenv("APT_DEADLINE", strconv.FormatInt(time.Now().Unix()+60, 10))
-	if err := Run(nil); err == nil || !strings.Contains(err.Error(), "Usage: fetch") {
+	if err := Run(nil); err == nil || !strings.Contains(err.Error(), "usage: fetch") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -790,7 +790,7 @@ func TestCheckHash(t *testing.T) {
 	if err := os.WriteFile(file, testContent, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := md5.Sum(testContent)
+	sum := md5.Sum(testContent) //nolint:gosec // The MD5 that apt may name is what is tested.
 	if !checkHash(file, "MD5Sum:"+hex.EncodeToString(sum[:])) {
 		t.Error("MD5Sum must match")
 	}
@@ -825,7 +825,7 @@ func equalStrings(a, b []string) bool {
 		return false
 	}
 	for i := range a {
-		if a[i] != b[i] {
+		if a[i] != b[i] { //nolint:gosec // The lengths were compared above.
 			return false
 		}
 	}

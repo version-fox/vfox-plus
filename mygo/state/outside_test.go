@@ -256,7 +256,7 @@ func TestAddingAPluginLinksItsInstalls(t *testing.T) {
 	task, err := m.AddAndLink("golang", []state.LinkRequest{
 		{Names: state.LinkNames("1.23.4", []string{"golang-org"}), Path: "/usr/local/go"},
 		{Names: []string{"1.23.4"}, Path: "/opt/go"},
-	}, func(linked int, problems []error) { told <- outcome{linked, problems} })
+	}, func(linked int, _ []*state.VfoxTask, problems []error) { told <- outcome{linked, problems} })
 	if err != nil || task.Command.Operation != vfox.OperationAddPlugin {
 		t.Fatalf("%+v %v", task, err)
 	}
@@ -274,7 +274,7 @@ func TestAddingAPluginLinksItsInstalls(t *testing.T) {
 		t.Errorf("linked with %q", got)
 	}
 	// A plugin that cannot be added links nothing.
-	task, err = m.AddAndLink("ruby", []state.LinkRequest{{Names: []string{"1"}, Path: "/r"}}, func(int, []error) { t.Error("ruby linked") })
+	task, err = m.AddAndLink("ruby", []state.LinkRequest{{Names: []string{"1"}, Path: "/r"}}, func(int, []*state.VfoxTask, []error) { t.Error("ruby linked") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,8 +310,14 @@ func TestAddingAPluginAgainWhileItIsAddedLinksTheInstallsOfEveryCall(t *testing.
 		On("link golang@1.22.0 /opt/go", core.ProcessOutput{Stdout: "Linked\n"})
 	m := systemModel(t, runner, state.WorkspaceOptions{}, "/home/u")
 	told := make(chan string, 2)
-	tell := func(call string) func(int, []error) {
-		return func(linked int, problems []error) { told <- fmt.Sprintf("%s: %d %v", call, linked, problems) }
+	tell := func(call string) func(int, []*state.VfoxTask, []error) {
+		return func(linked int, tasks []*state.VfoxTask, problems []error) {
+			// Each install that is linked has the task that links it, also one that another call asked for first.
+			if len(tasks) != linked {
+				t.Errorf("%s: %d tasks for %d links", call, len(tasks), linked)
+			}
+			told <- fmt.Sprintf("%s: %d %v", call, linked, problems)
+		}
 	}
 	first, err := m.AddAndLink("golang", []state.LinkRequest{{Names: []string{"1.23.4"}, Path: "/usr/local/go"}}, tell("first"))
 	if err != nil {

@@ -427,7 +427,7 @@ func setAsideLiterals(heading string) (string, []string) {
 
 // isASCIIPunctuation reports whether a backslash before the byte escapes it.
 func isASCIIPunctuation(b byte) bool {
-	return b >= '!' && b <= '~' && !(b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z')
+	return b >= '!' && b <= '~' && (b < '0' || b > '9') && (b < 'a' || b > 'z') && (b < 'A' || b > 'Z')
 }
 
 // slug is the anchor that GitHub gives a heading with the text: in lower case, without what is neither a letter, a

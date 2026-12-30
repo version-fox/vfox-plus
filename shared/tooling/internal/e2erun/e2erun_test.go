@@ -24,11 +24,11 @@ func TestRunValidatesItsArguments(t *testing.T) {
 		args []string
 		want string
 	}{
-		"nothing":                    {nil, "Usage: e2e-run"},
-		"no application":             {[]string{"fake"}, "Usage: e2e-run"},
-		"a scenario that is not one": {[]string{"screenshots", "application"}, "Unknown scenario: screenshots"},
-		"no application for tray":    {[]string{"tray"}, "Usage: e2e-run"},
-		"no application for gnome":   {[]string{"tray-gnome"}, "Usage: e2e-run"},
+		"nothing":                    {nil, "usage: e2e-run"},
+		"no application":             {[]string{"fake"}, "usage: e2e-run"},
+		"a scenario that is not one": {[]string{"screenshots", "application"}, "unknown scenario: screenshots"},
+		"no application for tray":    {[]string{"tray"}, "usage: e2e-run"},
+		"no application for gnome":   {[]string{"tray-gnome"}, "usage: e2e-run"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

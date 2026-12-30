@@ -223,6 +223,18 @@ const scanTileModule = 5
 // module needs).
 var scanPictures = [scanTries]scanPicture{{share: 0.60}, {module: scanTileModule}, {share: 0.80}}
 
+// prepareCamera fails where the file that the emulator reads as its camera is not there, and grants the camera to the app.
+func (s *session) prepareCamera(c config, pkg string) error {
+	if _, err := os.Stat(c.checkLiveScan); err != nil {
+		return fmt.Errorf("the file of the camera is not there (%w): the emulator reads its back camera from it, which it was to be started with: -camera-back imagefile:%s", err, c.checkLiveScan)
+	}
+	// An app that does not ask for the camera refuses the grant: the dialog of the system is then answered.
+	if _, err := s.adb("shell", "pm", "grant", pkg, cameraPermission); err != nil {
+		fmt.Fprintf(s.log, "live scan: warning: the camera was not granted to the app beforehand (%v): the dialog of the system is answered instead\n", err)
+	}
+	return nil
+}
+
 // pairByScan pairs the phone with the code that the camera of the emulator sees, as the package documentation of this file
 // says, and returns the match of the line that the app logs for the pairing, as pairPhone does. It is --check-live-scan.
 func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match []string, err error) {
@@ -234,16 +246,12 @@ func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match [
 			err = fmt.Errorf("live scan: %w", err)
 		}
 	}()
-	if _, err := os.Stat(c.checkLiveScan); err != nil {
-		return nil, fmt.Errorf("the file of the camera is not there (%w): the emulator reads its back camera from it, which it was to be started with: -camera-back imagefile:%s", err, c.checkLiveScan)
-	}
-	// An app that does not ask for the camera refuses the grant: the dialog of the system is then answered.
-	if _, err := s.adb("shell", "pm", "grant", pkg, cameraPermission); err != nil {
-		fmt.Fprintf(s.log, "live scan: warning: the camera was not granted to the app beforehand (%v): the dialog of the system is answered instead\n", err)
+	if err := s.prepareCamera(c, pkg); err != nil {
+		return nil, err
 	}
 	fmt.Fprintf(s.log, "live scan: START: the back camera of the emulator (%s) shows the code that the computer makes for the phone; the app has to read it, fill in the link and ask to trust the computer\n", c.checkLiveScan)
 	for try := 1; ; try++ {
-		match, err = s.scanOnce(c, pkg, links, try, &report)
+		match, err = s.scanOnce(c, links, try, &report)
 		var retry scanRetry
 		if err == nil {
 			s.keepScanNotes(c.shots, report.String())
@@ -263,7 +271,7 @@ func (s *session) pairByScan(c config, pkg string, links *pairingLinks) (match [
 // scanOnce is one try of the scan: the window that the preview shows, measured where the try puts the code in it, a new code on the
 // camera, the camera turned on, the dialog of the trust that it opens, and the pairing. An error that is a scanRetry is one that another
 // try may mend.
-func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int, report *strings.Builder) ([]string, error) {
+func (s *session) scanOnce(c config, links *pairingLinks, try int, report *strings.Builder) ([]string, error) {
 	name := fmt.Sprintf("live-scan-%d", try)
 	plan := scanPictures[try-1]
 	if err := s.cameraOff(c); err != nil {
@@ -308,7 +316,7 @@ func (s *session) scanOnce(c config, pkg string, links *pairingLinks, try int, r
 		_ = writeFile(filepath.Join(c.shots, name+"-picture.png"), string(data))
 	}
 	s.scanNote(report, "live scan: try %d of %d: the camera shows %s, of the code of %s; tapping Photo", try, scanTries, shows.what, address)
-	if _, err := s.tapOnPage(photoLabel, tabTimeout, "button that opens the camera"); err != nil {
+	if _, err := s.tapOnPage(photoLabel, "button that opens the camera"); err != nil {
 		return nil, err
 	}
 	attempt := scanTry{name: name, view: view, shows: shows, report: report}
@@ -514,7 +522,7 @@ func (s *session) calibrate(c config, name string, try int, report *strings.Buil
 		return cameraView{}, err
 	}
 	s.scanNote(report, "live scan: try %d of %d: the camera shows a picture of %d by %d pixels that is the colour of the place of each pixel, to measure what the preview shows of it; tapping Photo", try, scanTries, cameraWidth, cameraHeight)
-	if _, err := s.tapOnPage(photoLabel, tabTimeout, "button that opens the camera"); err != nil {
+	if _, err := s.tapOnPage(photoLabel, "button that opens the camera"); err != nil {
 		return cameraView{}, err
 	}
 	view, err := s.measureView(c, name, try, report)

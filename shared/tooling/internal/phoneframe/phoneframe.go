@@ -103,7 +103,7 @@ func parseColor(text string) (color.NRGBA, error) {
 	if err != nil || len(text) != 6 {
 		return color.NRGBA{}, fmt.Errorf("frame-phone: %q is not a colour, which is RRGGBB", text)
 	}
-	return color.NRGBA{R: uint8(value >> 16), G: uint8(value >> 8), B: uint8(value), A: 255}, nil
+	return color.NRGBA{R: uint8(value >> 16), G: uint8(value >> 8), B: uint8(value), A: 255}, nil //nolint:gosec // each channel is one byte of the 24 bits
 }
 
 // CutTop returns the picture without its first rows, which hold the status bar of the device. It fails when

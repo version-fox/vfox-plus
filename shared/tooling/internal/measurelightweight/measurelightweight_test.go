@@ -112,7 +112,7 @@ func TestPairingTakesTheSessionFromTheAnswerToTheLink(t *testing.T) {
 	mux := http.NewServeMux()
 	// Only a POST pairs, as at the application.
 	mux.HandleFunc("POST /auth/connect/abc", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "vfox-plus-session", Value: "s1", Path: "/", Secure: true, HttpOnly: true})
+		http.SetCookie(w, &http.Cookie{Name: "vfox-plus-session", Value: "s1", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("/api/inventory", func(w http.ResponseWriter, r *http.Request) {

@@ -127,7 +127,7 @@ func Attach() (*Host, error) {
 	var owned bool
 	if err := conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, watcherName).Store(&owned); err != nil || !owned {
 		_ = conn.Close()
-		return nil, fmt.Errorf("nothing on the session bus owns %s: the desktop has no host of tray icons (%v)", watcherName, err)
+		return nil, fmt.Errorf("nothing on the session bus owns %s: the desktop has no host of tray icons (%v)", watcherName, err) //nolint:errorlint // err is nil where the name has no owner
 	}
 	if err := h.listen(); err != nil {
 		_ = conn.Close()
@@ -306,11 +306,11 @@ func (h *Host) dispatch() {
 			}
 			switch signal.Name {
 			case itemInterface + ".NewStatus":
-				if status, _ := firstString(signal.Body); status == "Passive" {
-					h.find(string(signal.Sender), signal.Path, func(item *Item) { item.markPassive() })
+				if firstString(signal.Body) == "Passive" {
+					h.find(signal.Sender, signal.Path, func(item *Item) { item.markPassive() })
 				}
 			case "org.freedesktop.DBus.NameOwnerChanged":
-				name, _ := firstString(signal.Body)
+				name := firstString(signal.Body)
 				if len(signal.Body) == 3 && signal.Body[2] == "" {
 					h.find(name, "", func(item *Item) { item.markGone() })
 				}
@@ -347,12 +347,12 @@ func (h *Host) find(service string, path dbus.ObjectPath, fn func(*Item)) {
 	}
 }
 
-func firstString(body []any) (string, bool) {
+func firstString(body []any) string {
 	if len(body) == 0 {
-		return "", false
+		return ""
 	}
-	s, ok := body[0].(string)
-	return s, ok
+	s, _ := body[0].(string)
+	return s
 }
 
 // Close leaves the bus: the name of the watcher is free again.
@@ -566,7 +566,7 @@ func (i *Item) Choose(index int) error {
 		return err
 	}
 	data := dbus.MakeVariant(int32(0))
-	call := i.object(properties.Menu).Call(menuInterface+".Event", 0, entries[index].ID, "clicked", data, uint32(time.Now().Unix()))
+	call := i.object(properties.Menu).Call(menuInterface+".Event", 0, entries[index].ID, "clicked", data, uint32(time.Now().Unix())) //nolint:gosec // the timestamp of a D-Bus menu event has 32 bits
 	if call.Err != nil {
 		return fmt.Errorf("choose %q: %w", entries[index].Label, call.Err)
 	}

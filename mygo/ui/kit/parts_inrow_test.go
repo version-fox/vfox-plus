@@ -134,7 +134,7 @@ func TestTheTitleOfAGroupInARowIsTheHeaderThatTheRowHadWithItsPaddingTakenOff(t 
 							if got, want := made.census(), nested.census(); !slices.Equal(got, want) {
 								t.Fatalf("%s: the census reads %q, and with the header nested %q", name, got, want)
 							}
-							if got, want := made.tester.AccessAll(), nested.tester.AccessAll(); !reflect.DeepEqual(got, want) {
+							if got, want := readOf(made.tester), readOf(nested.tester); !reflect.DeepEqual(got, want) {
 								t.Fatalf("%s: assistive technology reads %+v, and with the header nested %+v", name, got, want)
 							}
 							if got := primDifferences(made.tester.Image(), nested.tester.Image()); got != 0 {
