@@ -212,6 +212,10 @@ func testsdkProfile() profile.Profile {
 // tests start their own, whatever else runs on the machine of the developer.
 func (a *App) allowsSeveralInstances() bool { return a.environment["MYGO_AUTOMATION"] != "" }
 
+// windowStateKey is empty: the window of a scenario and of the pictures has the size that they ask
+// for, whatever an earlier run left.
+func (a *App) windowStateKey() string { return "" }
+
 // windowSize is the size of the window in dp: VFOX_PLUS_E2E_WINDOW, as WIDTHxHEIGHT,
 // opens the window of the compact layout for its screenshots.
 func (a *App) windowSize() (width, height int) {

@@ -797,19 +797,12 @@ The icon in the tray that stands for the application while its window is closed 
 it opens. The rows above are therefore the rows without it where nothing shows an icon, as on a CI
 runner: with a window it holds nothing.
 
-The icon is now drawn by the application itself, over the session bus, and loads no library for it, which the
+The icon is now mygo's, served over the session bus on a connection of its own, and loads no library for it, which the
 table below does not show: the table is of the version that loaded `libayatana-appindicator3`, measured on this
-host before it was replaced. The present icon, measured by `vfxtool measure-lightweight --tray` in the devcontainer
-of the repository (WSL2, Ubuntu 26.04) in six runs, costs between −440 KB and +720 KB of resident memory, which is
-within the noise of the machine (a mean of −73 KB), and between −48 KB and +208 KB of private memory (a mean of
-122 KB): the connection to the bus, the items and the registration of the icon. The runs differ by more than the
-icon costs, so the figures are ranges. Where no host shows the icon, it waits holding no connection (see
-[the architecture](architecture.md#the-tray)), so the rows without a host are the rows without an icon. CI measures
-the icon on its runner, with the same tool (below). With mygo 1.0 and GTK 4 the cost is the difference of two runs whose
-heap of C the frames of the window had grown by a different amount before it closed, which swung it from −7.7 MB to
-+11.6 MB, past the budget of CI; since the application gives that heap back
-([motion and memory](#motion-and-memory)), the icon costs between −36 KB and +208 KB of private memory, in four runs
-under Xvfb, and −172 KB on the runner of CI (`cbbf58f`, mygo 1.0.0-beta.8).
+host before it was replaced. One run of `vfxtool measure-lightweight --tray` in the devcontainer of the repository
+(WSL2, Ubuntu 26.04, mygo 1.0.0-beta.18) read −624 KB of resident and +48 KB of private memory for the icon, which is
+within the noise of the machine. Where no host shows the icon, its connection is there all the same, waiting for one
+(see [the architecture](architecture.md#the-tray)). CI measures the icon on its runner, with the same tool (below).
 
 With the library, where there is one, the icon cost little. Measured on the same host before the pages of files were paged
 out, with a stand-in StatusNotifier host that registers as `org.kde.StatusNotifierWatcher` (package

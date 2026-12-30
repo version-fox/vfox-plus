@@ -7,6 +7,9 @@ Settings. On wide windows they sit in the side rail; on narrow windows they
 move to the bottom bar. While tasks run, a dock at the bottom of the pages
 says what they do.
 
+The window opens at the size that you left it at, maximized if it was, and where
+the desktop allows it, at the same place.
+
 ## Environments
 
 ![The environments of vfox: the computer, distributions of WSL, a development container and an SSH host](https://iili.io/nkDqkveN.png)

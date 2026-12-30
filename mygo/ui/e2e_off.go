@@ -21,6 +21,12 @@ package ui
 
 func (a *App) startE2E() {}
 
+// mainWindowState is the name under which the size and the place of the window are kept.
+const mainWindowState = "main"
+
+// windowStateKey names what is remembered of the window.
+func (a *App) windowStateKey() string { return mainWindowState }
+
 func (a *App) reportTray(trayIcon) {}
 
 func (a *App) windowSize() (width, height int) { return defaultWidth, defaultHeight }

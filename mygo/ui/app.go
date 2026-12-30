@@ -62,6 +62,9 @@ type Options struct {
 	Environment map[string]string
 	// Web is the server for other devices, which the settings switch on and off.
 	Web Web
+	// SettingsDir is the folder of the settings, where the size and the place of the window are
+	// kept too (window_state.go). Empty, mygo keeps them in its own folder.
+	SettingsDir string
 }
 
 // surface is the window as the application uses it.
@@ -116,6 +119,7 @@ type App struct {
 	win         atomic.Pointer[surface]
 	workspace   *state.Workspace
 	web         Web
+	settingsDir string
 	env         *kit.Env
 	environment map[string]string
 	locales     []string
@@ -200,7 +204,7 @@ func New(options Options) (*App, error) {
 		return nil, err
 	}
 	a := &App{
-		workspace: options.Workspace, web: options.Web, environment: options.Environment,
+		workspace: options.Workspace, web: options.Web, settingsDir: options.SettingsDir, environment: options.Environment,
 		locales: i18n.SystemLocales(options.Environment), english: english, clock: time.Now,
 		sshAuthTurn: make(chan struct{}, 1), sshAuth: options.SSHAuth,
 	}
@@ -276,6 +280,9 @@ func (a *App) Run() {
 	// The window has no menu bar: the application is the pages, and the text
 	// fields bring their own editing commands.
 	mygo.App.SetMenu(nil)
+	if a.settingsDir != "" {
+		mygo.App.SetWindowStateStore(newWindowStates(a.settingsDir))
+	}
 	if !a.allowsSeveralInstances() && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -340,6 +347,8 @@ func (a *App) openWindow() {
 		// around. A window of mygo 1.0 counts its title bar in its size otherwise: under GNOME the pages were 37 dp shorter
 		// than GTK 3 had them.
 		UseContentSize: true,
+		// The size above is that of the first window: from then on it is the one that the person left.
+		StateKey: a.windowStateKey(),
 	}, a.view)
 	win.OnFocus(a.windowFocused)
 	a.win.Store(&win)
