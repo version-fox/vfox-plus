@@ -7,7 +7,7 @@ require (
 	// same library (MIT; see docs/en/dev/architecture.md#dependencies).
 	github.com/BurntSushi/toml v1.6.0
 	github.com/ebitengine/purego v0.11.3
-	github.com/egoist/mygo v1.0.0-beta.18
+	github.com/egoist/mygo v1.0.0-beta.19
 	// Takes the lock of the tasks across processes, and waits for it so that
 	// cancelling a task can end the wait. It meets the second rule of "Choosing
 	// a dependency" (Nodra, the state library of awesomemygo.dev, depends on it),

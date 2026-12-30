@@ -790,6 +790,12 @@ func TestTheEntranceOfAMessageAllocatesNothingPerFrameOfItsOwn(t *testing.T) {
 				w.tester.Frame()
 			}
 		})
+		// From mygo beta.19 the toolkit notes where a pose put the text of an element, to keep it on whole pixels: once per element,
+		// the first time that it is between them, and not in each frame.
+		maps.DeleteFunc(counted, func(site string, _ int) bool {
+			return strings.Contains(site, "ui.(*engine).watches ") || strings.Contains(site, "ui.(*moveWatch).rests ") ||
+				strings.Contains(site, "ui.(*engine).mark ")
+		})
 		if try == 0 || counted.Total() < rising.Total() {
 			rising = counted
 		}
