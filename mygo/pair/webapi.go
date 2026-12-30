@@ -756,7 +756,7 @@ func startTask(ctx context.Context, model *state.EnvModel, req taskRequest) (*st
 			}
 			links = append(links, state.LinkRequest{Names: state.LinkNames(link.Version, nil), Path: link.Path})
 		}
-		task, err := model.AddAndLink(name, links, func(linked int, problems []error) {
+		task, err := model.AddAndLink(name, links, func(_ int, _ []*state.VfoxTask, problems []error) {
 			for _, problem := range problems {
 				log.Printf("linking what addAndLink asked for: %v", problem)
 			}

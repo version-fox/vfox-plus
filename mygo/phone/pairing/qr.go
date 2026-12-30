@@ -36,10 +36,26 @@ var (
 	ErrPictureTooLarge = errors.New("the picture is too large to read; choose a smaller one")
 )
 
-// wholePixels is the most pixels of a picture that the system reads whatever its
-// format is (camera.ReadCodes): it decodes a larger PNG or JPEG smaller, and
-// refuses one past its bounds.
-const wholePixels = 16 << 20
+// The bounds of the pictures that the system reads (camera.ReadCodes): a side of
+// at most sidePixels and at most allPixels pixels, which it decodes smaller where
+// they are many; an interlaced PNG, which it cannot, of at most wholePixels.
+const (
+	sidePixels  = 32768
+	allPixels   = 256 << 20
+	wholePixels = 16 << 20
+)
+
+// pastBounds reports whether data is a PNG or JPEG past what the system reads.
+func pastBounds(data []byte) bool {
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return false
+	}
+	pixels := int64(config.Width) * int64(config.Height)
+	// The last byte of the header of a PNG, the 29th of the file, says whether it is interlaced.
+	interlaced := format == "png" && len(data) > 28 && data[28] != 0
+	return max(config.Width, config.Height) > sidePixels || pixels > allPixels || interlaced && pixels > wholePixels
+}
 
 // ReadCodes reads the texts of the QR codes of a picture, each once: none, and no
 // error, where it holds no code, and an error that wraps camera.ErrBadImage where
@@ -64,14 +80,13 @@ func SystemReadCodes(ctx context.Context, data []byte) ([]string, error) {
 // finds: the first that is a pairing link (ParseLink), where the picture holds
 // several codes, else the first, which the caller says why it is no link. A
 // picture that cannot be read is ErrNotPicture, or ErrPictureTooLarge where it is
-// a PNG or JPEG of more than wholePixels pixels; a picture with no readable code
+// a PNG or JPEG past the bounds of the system; a picture with no readable code
 // is ErrNoQRCode.
 func ReadPicture(ctx context.Context, data []byte, read ReadCodes) (string, error) {
 	texts, err := read(ctx, data)
 	switch {
 	case errors.Is(err, camera.ErrBadImage):
-		config, _, configErr := image.DecodeConfig(bytes.NewReader(data))
-		if configErr == nil && int64(config.Width)*int64(config.Height) > wholePixels {
+		if pastBounds(data) {
 			return "", fmt.Errorf("%w: %w", ErrPictureTooLarge, err)
 		}
 		return "", fmt.Errorf("%w: %w", ErrNotPicture, err)

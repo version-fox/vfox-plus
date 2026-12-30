@@ -17,7 +17,9 @@ package pairing_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"image"
 	"image/png"
 	"testing"
@@ -68,11 +70,20 @@ func TestReadPictureSaysWhyThereIsNoCode(t *testing.T) {
 		"no code":             {encode(64, 64), reader(nil), pairing.ErrNoQRCode},
 		"not a picture":       {[]byte("text"), reader(camera.ErrBadImage), pairing.ErrNotPicture},
 		"a broken picture":    {encode(64, 64)[:40], reader(camera.ErrBadImage), pairing.ErrNotPicture},
-		"too large":           {encode(5000, 4000), reader(camera.ErrBadImage), pairing.ErrPictureTooLarge},
+		"too large":           {encode(33000, 1), reader(camera.ErrBadImage), pairing.ErrPictureTooLarge},
+		"large and damaged":   {encode(5000, 4000), reader(camera.ErrBadImage), pairing.ErrNotPicture},
+		"large interlaced":    {interlaced(encode(5000, 4000)), reader(camera.ErrBadImage), pairing.ErrPictureTooLarge},
 		"a reader that fails": {nil, reader(errors.ErrUnsupported), pairing.ErrNoQRCode},
 	} {
 		if text, err := pairing.ReadPicture(t.Context(), tc.data, tc.read); !errors.Is(err, tc.want) || text != "" {
 			t.Errorf("%s: ReadPicture = %q, %v; want %v", name, text, err, tc.want)
 		}
 	}
+}
+
+// interlaced marks the PNG in data as interlaced, with the checksum of its header.
+func interlaced(data []byte) []byte {
+	data[28] = 1
+	binary.BigEndian.PutUint32(data[29:], crc32.ChecksumIEEE(data[12:29]))
+	return data
 }

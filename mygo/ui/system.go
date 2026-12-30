@@ -972,8 +972,8 @@ func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) 
 	for i, f := range list {
 		requests[i] = f.request()
 	}
-	_, err := model.AddAndLink(plugin, requests, func(linked int, problems []error) {
-		a.post(func() { a.notifyLinked(model, linked, problems) })
+	_, err := model.AddAndLink(plugin, requests, func(linked int, queued []*state.VfoxTask, problems []error) {
+		a.post(func() { a.sayQueued(model, linked, queued, problems) })
 	})
 	if err != nil {
 		a.notifyOf(model, a.describeError(err))
@@ -990,6 +990,14 @@ func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) 
 func stillGoing(task *state.VfoxTask) bool {
 	status := task.Status()
 	return status == state.TaskQueued || status == state.TaskRunning
+}
+
+// sayQueued is notifyLinked for the links that tasks do: where all of them have ended and none was refused, their own snack
+// bars have said it, and this one would take their place (see stillGoing).
+func (a *App) sayQueued(model *state.EnvModel, linked int, tasks []*state.VfoxTask, problems []error) {
+	if len(problems) > 0 || slices.ContainsFunc(tasks, stillGoing) {
+		a.notifyLinked(model, linked, problems)
+	}
 }
 
 // notifyLinked says how many links were queued in the environment of model, and why others were not, which is named where
@@ -1077,9 +1085,7 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 				}
 				a.post(func() {
 					a.unselect(keys...)
-					if len(problems) > 0 || slices.ContainsFunc(tasks, stillGoing) {
-						a.notifyLinked(model, queued, problems)
-					}
+					a.sayQueued(model, queued, tasks, problems)
 				})
 			}()
 		},
