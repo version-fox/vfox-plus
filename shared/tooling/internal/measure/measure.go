@@ -152,8 +152,10 @@ func resolveFakeVfox(fixturesRootFlag, fakeVfoxFlag string) (fakeExplicit, fixtu
 }
 
 // settle is how long the application rests at a measuring point before it is
-// measured: what it loads after the page has been shown has been loaded by then.
-const settle = 3 * time.Second
+// measured: what it loads after the page has been shown has been loaded by then, and the window has come to rest. It rests two
+// seconds after its last frame, which the longest entrance of a page has it draw 1.4 s after the page is shown, and gives back
+// then what it held for the frames: the spare buffer of the frames of mygo, and the heaps of the application.
+const settle = 6 * time.Second
 
 // Run implements `measure [--output FILE] [--fixtures-root DIR] [--fake-vfox FILE] <app command...>`.
 // It mirrors the old shared/tools/measure.sh.

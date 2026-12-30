@@ -12,34 +12,30 @@ the Memory section of the [mygo README](implementation-mygo.md#memory).
 ## Results
 
 In MB, for the application and all of its child processes together, in Docker on
-Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-10. "Home" is the
+Ubuntu 26.04 with Xvfb (1280 × 800, no GPU), on 2026-12-30: the medians of nine runs. "Home" is the
 [overview](ui-spec.md#overview), which the application opens with, and "Versions" is
-the page of Node.js in the toolchain with its 877 versions to download listed.
-
-These numbers were read while the water of the overview map still flowed for 6 s. The water now rests
-once it has flowed in, so the window rests, and frees its spare frame, sooner. The Home page reads 46 to 47 MB of PSS in the
-reports that CI posts on the pull request, against about 49 MB on main (identical runs vary by about 10 MB, so the samples
-overlap); the sandbox table below has not been measured again.
+the page of Node.js in the toolchain with its 885 versions to download listed.
 
 | Implementation                   | Technology                                                        | Processes | Home PSS | Home RSS | Versions PSS | Versions RSS | The list adds (PSS) |
 | -------------------------------- | ----------------------------------------------------------------- | --------: | -------: | -------: | -----------: | -----------: | ------------------: |
-| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.14, Go 1.27.5, GTK 4 (purego), CPU renderer | 1 | 56 | 62 | 40 | 45 | −16 |
+| [mygo](../../../mygo/README.md) | mygo 1.0.0-beta.19, Go 1.27.5, GTK 4 (purego), CPU renderer | 1 | 35 | 41 | 39 | 44 | +4 |
 
-mygo (56 MB of PSS on the Home page, in one process) draws on the processor from a
-Go executable of about 31 MB and loads GTK 4 from the system, with the libraries that GTK 4
+mygo (35 MB of PSS on the Home page, in one process) draws on the processor from a
+Go executable of about 34 MB and loads GTK 4 from the system, with the libraries that GTK 4
 links on Ubuntu 26.04 (a look at its mappings under Xvfb found 114 libraries, GStreamer, CUPS,
 colord and Vulkan among them, the larger ones a few hundred KB of PSS each, whether the
 application uses them or not). The application keeps mapped the pages of those files that it
 runs, and takes the others out of its mappings once its window has started up and each time
 the window rests ([the pages that a start ran once](#the-pages-that-a-start-ran-once)): the
 table counts what the process maps, and the files stay in the page cache of the system. The
-Home page is read three seconds after it appears, by which time the water of its map has flowed in and
-come to rest, and the heap of C that its frames used is trimmed once a second at most (see
-[Motion and memory](#motion-and-memory)), which is why it reads differently from run to run:
-54 to 58 MB of PSS in the nine runs, 58 in four of them. The list of versions, where nothing
-moves, reads 16 MB less with its 877 versions (40 MB in eight of the nine runs, 41 in one): its frames
-rest, the application unmaps the files once more, and it gives back what the frames left in
-the heaps of Go and of C.
+Home page is read six seconds after it appears, when the window has rested: the water of its map has
+flowed in and come to rest, and the application has given back what the frames left in the heaps of Go
+and of C (see [Motion and memory](#motion-and-memory)). The nine runs read 34 to 36 MB of PSS on the
+Home page and 36 to 39 MB with the list.
+
+Until 2026-12-30 the Home page was read three seconds after it appeared, before the window rested, and
+the tables of those days read about 20 MB more (56 MB on 2026-12-10, while the water still flowed for
+6 s). The numbers below of earlier versions were read so, and compare only with each other.
 
 On mygo 1.0.0-beta.8, on 2026-12-09, the Home page read 55 MB and the list 40, and the same nine runs
 of the build before those two changes (`42f39a7`), in the same session, read
@@ -61,24 +57,27 @@ The phone app (`mygo/phone`) is not in this table: it runs on Android, where
 [The phone app](#the-phone-app)). Its numbers come from another system and another
 method, so they are compared only with each other.
 
-## The frame pool of mygo beta.14
+## The frame pool of mygo
 
 From mygo 1.0.0-beta.14 the Linux renderer keeps the buffers of the frames that it draws in a pool (egoist/mygo#3687 and
-egoist/mygo#3688): while a window animates, the frame that GTK shows plus one spare, which is the double buffer (1280 × 800 × 4 B,
-about 4 MB), and `Surface.Idle` frees the spare once the window has drawn no frame for 2 seconds. The pool has no
-setting, and the application cannot reach it (`Idle` is internal to mygo). On the Home page this read about 8 MB more
-PSS than with beta.12. The increase is accepted as the baseline of the application (tracked in
-[#277](https://github.com/version-fox/vfox-plus/issues/277); upstream egoist/mygo#4211, closed): the Home page reads
-46 MB in CI against 41.5 MB on main (the medians of the samples below). The Home page is read 3 seconds after it appears, 0.3 to 0.4 s before the window rests, two seconds
-after its last frame ([the Home page at the reading point](#the-home-page-at-the-reading-point)), so the spare may not have been freed yet. egoist/mygo#4212, merged after beta.14 and not yet released,
-also frees a second spare that no frame took for 20 frames; re-measure when a release that has it is adopted.
+egoist/mygo#3688): while a window animates, the frame that GTK shows plus one spare, which is the double buffer, and
+`Surface.Idle` frees the spare once the window has drawn no frame for 2 seconds. The pool has no setting, and the application
+cannot reach it (`Idle` is internal to mygo). The spare is by design (egoist/mygo#4211). The Home page was read 3 seconds after it
+appears, 0.3 to 0.4 s before the window rests, so the reading held the spare and read about 8 MB more PSS than with beta.12
+([#277](https://github.com/version-fox/vfox-plus/issues/277)). It is read 6 seconds after it appears now
+([the Home page at the reading point](#the-home-page-at-the-reading-point)), when the window has rested.
 
-The samples are the `memory-mygo` artifacts of CI (Home PSS, MB): on `main`, 45, 38, 37, 38, 45 and 49 (the runs of
-[`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1)); on beta.14, 45, 45, 46, 48, 49 and 46 (the
-runs of #276, the last at `2807e05e`). Identical runs vary by about 10 MB, so the samples overlap. On one machine, nine
-interleaved runs of each build with the same resources read 115 MB (beta.12) and 114 MB (beta.14) as medians, so the
-increase is not seen there. A change of the Home PSS of 5 to 10 MB therefore needs the medians of several runs to
-tell it from noise.
+Measured on 2026-12-30 with one application ([`69844a1`](https://github.com/version-fox/vfox-plus/commit/69844a1)) built with
+each version of mygo, nine interleaved runs of each on one runner of CI (medians, Home PSS):
+
+| mygo | read after 3 s | read after 6 s |
+| --- | ---: | ---: |
+| 1.0.0-beta.12 | 45 MB | 39 MB |
+| 1.0.0-beta.19 | 48 MB | 35 MB |
+
+At rest beta.19 holds 4 MB less than beta.12. Of what it holds more while it draws, the spare is the larger part (a build of
+beta.19 patched to keep none read 41 MB after 3 s) and the glyphs that beta.15 and later rasterize at four positions within a
+pixel are about 2 MB (patched to use one: 46 MB; egoist/mygo#4943).
 
 ## Motion and memory
 
@@ -271,8 +270,8 @@ The rhythm keeps its own in a struct of a few KB (what each touch began, the pha
 of the texts that it laid out and the drawings of the icons of its five stories, each kept within a bound), found by the clock and let go of with it; a
 frame of it makes at most 30 objects in any of its states, where its ceiling is 40 (it made 74 before it kept the styles and the icons), and none at rest
 (`TestTheFramesOfTheRhythmAllocateNoMoreThanTheCeilingInEveryStateAndAtEveryEvent`).
-What the Home page that CI reads 3 seconds
-after it appears holds then depends on when the window draws its last frame: the entrance has no tail, and the window asks for its last
+What the Home page holds 3 seconds
+after it appears depends on when the window draws its last frame: the entrance has no tail, and the window asks for its last
 frame when the longest entrance of the page, that of the water of the map, is over, about 1.4 s after the page is shown
 ([the Home page at the reading point](#the-home-page-at-the-reading-point)). A scene that adds motion adds
 it behind the clock, with a budget for the frame and a ceiling for its allocations, each kept by a test, and with an image only for as
@@ -300,8 +299,9 @@ the stamps that fly), not for a scale or an opacity, which a tenth would be most
 
 ### The Home page at the reading point
 
-CI reads the Home page 3 seconds after "In use" shows (`settle` of `shared/tooling/internal/measure/measure.go`), and what the window
-holds then depends on when it drew its last frame, because of two timers of the application (`ui/app.go`): the pages of its files are
+CI read the Home page 3 seconds after "In use" shows until 2026-12-30, and reads it 6 seconds after since (`settle` of
+`shared/tooling/internal/measure/measure.go`), when the window has rested. What the window
+holds at 3 seconds depends on when it drew its last frame, because of two timers of the application (`ui/app.go`): the pages of its files are
 taken out of the mappings of the process two seconds after its first frame (`settleDelay`, once:
 [the pages that a start ran once](#the-pages-that-a-start-ran-once)), and the memory that the frames left in the heaps is given
 back, and the pages again, two seconds after the last frame (`restDelay`). A frame that is drawn after the files were unmapped runs
@@ -1213,12 +1213,12 @@ Private other. The mapped library is what the app gives back once it rests (see 
    [above](#results)) on the current display, with a new, empty home directory and
    the fake vfox of [`shared/fixtures`](../../../shared/fixtures), which replays
    captured output (so no real vfox runs).
-2. It waits for the Home page and for 3 seconds more, so that the application has
+2. It waits for the Home page and for 6 seconds more, so that the application has
    loaded what it loads when it starts (by then the water of the map of the overview has
-   flowed in and come to rest), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
+   flowed in and come to rest, and the window has rested), and adds up `Rss` and `Pss` from `/proc/<pid>/smaps_rollup` for the
    application and every process below it.
 3. It opens the available versions of Node.js through the elements of the window
-   (the automation plugin of mygo), waits for the 885 versions and for 3 seconds, and
+   (the automation plugin of mygo), waits for the 885 versions and for 6 seconds, and
    measures again.
 
 The binary that is measured has to lie on a disk. On a tmpfs, as `/tmp` often is, its pages are
