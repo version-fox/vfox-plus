@@ -23,6 +23,7 @@ package ui
 import (
 	"math"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -892,14 +893,18 @@ func TestTheMotionOfThePagesOfThePluginsAllocatesNothingOfItsOwnInAFrame(t *test
 				return moving, rest
 			}
 			// The window is not the only thing that allocates in the process: the services of the tests that ran before go on in the background,
-			// and what they allocate in the meantime is counted too. The least of three is the window's.
+			// and what they allocate in the meantime is counted too. One window in a dozen also reads a few more or less than the others, so the
+			// median of three is taken of the frames on the way: the least of them, taken of the page whose rows are in place, would hold the
+			// rows to a window that drew less. A window at rest allocates nothing, so the least of three is its own.
 			best := func(arrival bool) (moving, rest float64) {
-				moving, rest = math.Inf(1), math.Inf(1)
-				for range 3 {
+				var ways [3]float64
+				rest = math.Inf(1)
+				for i := range ways {
 					m, r := frames(arrival)
-					moving, rest = min(moving, m), min(rest, r)
+					ways[i], rest = m, min(rest, r)
 				}
-				return moving, rest
+				slices.Sort(ways[:])
+				return ways[1], rest
 			}
 			with, atRest := best(true)
 			without, _ := best(false)
