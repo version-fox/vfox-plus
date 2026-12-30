@@ -940,7 +940,7 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 		other = request.Names[1+i]
 	}
 	go func() {
-		_, err := model.Link(f.plugin, name, f.install.Path, false)
+		task, err := model.Link(f.plugin, name, f.install.Path, false)
 		a.post(func() {
 			var problem *state.LinkNameError
 			switch {
@@ -954,7 +954,9 @@ func (a *App) linkOne(model *state.EnvModel, f foundSDK) {
 				a.notifyOf(model, a.describeError(err))
 			default:
 				a.unselect(f.key())
-				a.notify(a.T("systemLinked", "count", 1))
+				if stillGoing(task) {
+					a.notify(a.T("systemLinked", "count", 1))
+				}
 			}
 		})
 	}()
@@ -981,6 +983,13 @@ func (a *App) addAndLink(model *state.EnvModel, plugin string, list []foundSDK) 
 		a.unselect(f.key())
 	}
 	a.notify(a.T("systemAdding", "name", plugin))
+}
+
+// stillGoing reports whether task has not ended. That a task was queued is only news until then: said later, it would take the
+// place of the snack bar that says how the task ended.
+func stillGoing(task *state.VfoxTask) bool {
+	status := task.Status()
+	return status == state.TaskQueued || status == state.TaskRunning
 }
 
 // notifyLinked says how many links were queued in the environment of model, and why others were not, which is named where
@@ -1050,8 +1059,10 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 				queued := 0
 				var problems []error
 				var keys []string
+				var tasks []*state.VfoxTask
 				for _, f := range added {
-					if _, err := model.LinkFirst(f.plugin, f.request()); err != nil {
+					task, err := model.LinkFirst(f.plugin, f.request())
+					if err != nil {
 						var problem *state.LinkNameError
 						// What went wrong is said on the main thread, in the language of the window.
 						if !errors.As(err, &problem) {
@@ -1061,11 +1072,14 @@ func (a *App) askLinkSelected(model *state.EnvModel, list []foundSDK) {
 						continue
 					}
 					queued++
+					tasks = append(tasks, task)
 					keys = append(keys, f.key())
 				}
 				a.post(func() {
 					a.unselect(keys...)
-					a.notifyLinked(model, queued, problems)
+					if len(problems) > 0 || slices.ContainsFunc(tasks, stillGoing) {
+						a.notifyLinked(model, queued, problems)
+					}
 				})
 			}()
 		},
