@@ -21,6 +21,7 @@ package picture_test
 
 import (
 	"image"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -713,6 +714,9 @@ func TestTheFramesOfTheLoomAllocateNoMoreThanItsCeilingInAnyState(t *testing.T) 
 	}
 	const pieces, settle = 64, 5
 	ceiling := ceilings["loom"]
+	// Off for all the states, as AllocatedDrawings has it off within each: a collection between two of them empties the pools too.
+	percent := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(percent) })
 	var most, mostCheering uint64
 	where, whereCheering := "", ""
 	check := func(t *testing.T, name string, found []uint64, limit uint64, cheering bool) {
