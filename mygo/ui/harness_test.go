@@ -454,7 +454,9 @@ func (ta *testApp) openTester(view func()) {
 		checkReactive(ta.t, old)
 		old.Close()
 	}
-	tester := mui.NewTesterWith(view, ta.width, ta.height, ta.options)
+	options := ta.options
+	options.FontRendering = testerFonts
+	tester := mui.NewTesterWith(view, ta.width, ta.height, options)
 	ta.tester = tester
 	ta.t.Cleanup(func() {
 		if ta.tester == tester {
@@ -469,6 +471,16 @@ func closeTester(t testing.TB, tester *mui.Tester) {
 	t.Helper()
 	checkReactive(t, tester)
 	tester.Close()
+}
+
+// testerFonts is how the windows that the tests make rasterize text: as mygo's Tester does, unless a test sets it.
+var testerFonts mui.FontRendering
+
+// hintedText has the windows that a test makes fit their text to the pixel grid, until it ends.
+func hintedText(t testing.TB) {
+	was := testerFonts
+	testerFonts = mui.FontRendering{Antialias: "gray", Hinting: "medium", HintMetrics: true}
+	t.Cleanup(func() { testerFonts = was })
 }
 
 // checkReactive holds what a window made to the rules of mygo's signals: nothing read once in a view's body that changes,

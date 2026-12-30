@@ -28,7 +28,8 @@ import (
 )
 
 // The text of a pill of the map is painted from the layout that the pill is sized and placed by, so it is in the middle
-// of the pill: it is the same as that text painted from its own layout, on the same ground. Painted by RichText, which
+// of the pill: it is the same as that text painted from its own layout, on the same ground, from the whole pixel that
+// write starts it on. Painted by RichText, which
 // lays the text out again, in mygo 1.0 in a line a pixel higher with its baseline a pixel lower, the words of the map
 // sat below the middle of their pills and of the grounds of their names, on the desktop and on the phone.
 func TestTheTextOfAPillIsWhereThePillMeasuredIt(t *testing.T) {
@@ -45,6 +46,7 @@ func TestTheTextOfAPillIsWhereThePillMeasuredIt(t *testing.T) {
 				ground.Y += below
 				p.Fill(ground, cs.SecondaryContainer, ground.H/2)
 				span := picture.PillSpan(text, scale)
+				x = float32(math.Round(float64(x*p.Scale()))) / p.Scale()
 				p.Text(p.ShapeText(span.Text, span.Style, 0), x, y+below, cs.OnSecondaryContainer)
 			})
 		})

@@ -93,6 +93,20 @@ func pictureOf(tt *ui.Tester) *image.RGBA {
 	return out
 }
 
+// inkTop is the first row of the box of a picture that has ink on the ground that its corner shows, or the row under the box.
+func inkTop(img *image.RGBA, box image.Rectangle, tol int) int {
+	ground := img.RGBAAt(box.Min.X, box.Min.Y)
+	far := func(a, b uint8) bool { return int(a)-int(b) > tol || int(b)-int(a) > tol }
+	for y := box.Min.Y; y < box.Max.Y; y++ {
+		for x := box.Min.X; x < box.Max.X; x++ {
+			if c := img.RGBAAt(x, y); far(c.R, ground.R) || far(c.G, ground.G) || far(c.B, ground.B) {
+				return y
+			}
+		}
+	}
+	return box.Max.Y
+}
+
 // The number of the tasks that wait rolls where it changes, and does not jump: in the frame that shows the new number the old digit is where it was; then the old one goes up
 // and out as the new one comes in from below; and after the spring has settled the picture is that of a window that always said the new number, which then asks for no frame.
 func TestTheCountOfTheTasksThatWaitRollsInTheDockAndTheDockRests(t *testing.T) {
@@ -127,9 +141,11 @@ func TestTheCountOfTheTasksThatWaitRollsInTheDockAndTheDockRests(t *testing.T) {
 		fromThree, fromTwo := pixDiffer(img, three, box, tol), pixDiffer(img, two, box, tol)
 		switch {
 		case i == 1:
-			// The frame that shows the new number: the old digit is a frame into its spring, so it is still nearer to its place than the new one is to its own.
-			if fromThree >= fromTwo || fromTwo < 20 {
-				t.Errorf("frame 1: the number differs from the old one by %d pixels and from the new one by %d: the old digit should be nearer to where it was", fromThree, fromTwo)
+			// The frame that shows the new number: the old digit is a frame into its spring, so it has left its place by a pixel or
+			// two and the number is not yet the new one. (How many pixels two digits, or a digit and itself a pixel higher, differ
+			// by is what their shapes are, which the text stack chooses.)
+			if was, is := inkTop(three, box, tol), inkTop(img, box, tol); is > was+2 || is < was-2 || fromTwo < 20 {
+				t.Errorf("frame 1: the old digit starts at row %d and was at %d, and the number differs from the new one by %d pixels: the old digit should be near where it was", is, was, fromTwo)
 			}
 		case fromThree > 20 && fromTwo > 20:
 			movedBoth++

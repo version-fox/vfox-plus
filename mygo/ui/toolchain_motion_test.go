@@ -867,6 +867,11 @@ func TestTheMotionOfThePagesOfThePluginsAllocatesNothingOfItsOwnInAFrame(t *test
 	if raceDetector {
 		t.Skip("the race detector allocates more")
 	}
+	// Text on the pixel grid, where a desktop of Linux has it by default between pixels: there a glyph is rasterized for each of
+	// four positions within a pixel the first time that it is drawn at it, so that rows that slide in fill the glyph cache of their
+	// window as they go, which the rows that are in place do not. What is measured is what a frame of the motion allocates, not
+	// what the cache holds yet; on the grid a glyph has one position wherever its row is.
+	hintedText(t)
 	for _, c := range pageCases() {
 		t.Run(c.name, func(t *testing.T) {
 			// frames is what a frame allocates while the rows are on their way and what one allocates at rest.
