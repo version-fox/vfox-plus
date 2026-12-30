@@ -36,7 +36,8 @@ func enters(k Ctx, index int, after time.Duration, fade bool) Part {
 	if rise == nil {
 		return Part{}
 	}
-	part := Part{pose: func() s.Transform { return s.Transform{Y: rise.Get()} }}
+	env := k.Env
+	part := Part{pose: func() s.Transform { return s.Transform{Y: env.Whole(rise.Get())} }}
 	if in != nil {
 		part.alpha = in.Get
 	}
@@ -82,7 +83,7 @@ func risingBlock(k Ctx, index int) Part {
 	if rise == nil {
 		return Part{}
 	}
-	return Part{rise: rise.Get}
+	return Part{rise: k.Env.whole(rise)}
 }
 
 // EntranceAfter is Entrance that waits: the whole of the entrance sets off after later than it would, which is how long the thing that

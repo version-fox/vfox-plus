@@ -193,7 +193,7 @@ func slide(k kit.Ctx, side float32, delay time.Duration, wide bool, build func()
 	x, y := ui.NewAnimated(across, theme.Motion.DefaultSpatial.RiseAnim()), ui.NewAnimated(rise, theme.Motion.DefaultSpatial.RiseAnim())
 	switch {
 	case !wide:
-		holder.Style(ui.LivePose(ui.AnimatedPose{X: x, Y: y}))
+		kit.PoseBy(k, holder, x, y)
 	case side == 0:
 		kit.MoveBy(k, holder, nil, y)
 	default:
