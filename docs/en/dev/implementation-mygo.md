@@ -354,7 +354,7 @@ components.
   outside; the kit styles them.
 - **Lists** are virtual: only the rows in view are built, their heights are
   remembered, and a jump of thousands of pixels costs the same as a step. The
-  version list of Node.js has 877 entries. mygo measures a row at the width that what
+  version list of Node.js has 885 entries. mygo measures a row at the width that what
   it holds fits in and lays it out as wide as the list, so each row holds what it
   shows in a column as wide as the list, which it is measured at
   ([`parts.go`](../../../mygo/ui/parts.go), `listWidth`). A List gives what holds it

@@ -258,7 +258,7 @@ mygo 只构建一次窗口的视图：窗口元素包括容器（`ui.Row`、`ui.
   什么都不动时静止（`Theme.Still`）。
 - **浮层**——菜单、tooltip、对话框、snack bar——是 mygo popover、tooltip、dialog 与
   toast，管焦点、Escape 与外部按压；kit 定样式。
-- **列表**虚拟：只构建可见行，记行高，千像素跳跃与单步同价。Node.js 版本列表 877 项。mygo 按行内容
+- **列表**虚拟：只构建可见行，记行高，千像素跳跃与单步同价。Node.js 版本列表 885 项。mygo 按行内容
   恰好放得下的宽度度量一行，却按列表的宽度排版，所以每一行把显示的内容放进与列表同宽的列中，度量与排版
   一致（[`parts.go`](../../../mygo/ui/parts.go)，`listWidth`）。List 不给容纳它的元素提供自身宽度：含 List
   的对话框取其内容在最宽时的宽度（`kit.DialogContentWidth`），行数少的则改用列。

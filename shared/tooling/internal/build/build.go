@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/version-fox/vfox-plus/shared/tooling/internal/interrupt"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/prepare"
 	"github.com/version-fox/vfox-plus/shared/tooling/internal/winres"
 )
@@ -89,19 +90,21 @@ func Run(args []string) error {
 		env = withEnv(env, "GOARCH="+cfg.goarch)
 	}
 	cmd.Env = env
-	if cfg.targetGoos() == "windows" {
-		remove, err := addWindowsResources(root, cfg.targetGoarch())
-		if err != nil {
-			return err
+	// The guard removes the Windows resources also where the build is interrupted: left in mygo/, a
+	// later build would link them, with the version that they were written for.
+	return interrupt.Guard("build", func(steps *interrupt.Cleanups) error {
+		if cfg.targetGoos() == "windows" {
+			if err := steps.Make(func() (func(), error) { return addWindowsResources(root, cfg.targetGoarch()) }); err != nil {
+				return err
+			}
 		}
-		defer remove()
-	}
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("go build in %s: %w", root, err)
-	}
-	return nil
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+		if err := cmd.Run(); err != nil {
+			return fmt.Errorf("go build in %s: %w", root, err)
+		}
+		return nil
+	})
 }
 
 // parseArgs parses [--e2e] [--root DIR] [--goos OS] [--goarch ARCH] <output>,
@@ -128,12 +131,9 @@ func parseArgs(args []string) (config, error) {
 	return cfg, nil
 }
 
-// targetGoos returns the effective GOOS: the --goos flag or the host.
+// targetGoos returns the effective GOOS: the --goos flag, GOOS or the host.
 func (c config) targetGoos() string {
-	if c.goos != "" {
-		return c.goos
-	}
-	return runtime.GOOS
+	return cmp.Or(c.goos, os.Getenv("GOOS"), runtime.GOOS)
 }
 
 // targetGoarch returns the effective GOARCH: the --goarch flag, GOARCH or the host.
